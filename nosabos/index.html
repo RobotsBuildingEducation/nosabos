@@ -12,6 +12,7 @@
       } catch { /* Keep the app's default when browser storage is unavailable. */ }
       document.documentElement.dataset.themeMode = mode;
       document.documentElement.style.colorScheme = mode;
+      window.__piyaliEllipsisT0 = performance.now();
     })();
   </script>
   <!-- startup-preload -->
@@ -49,6 +50,8 @@
       display: flex;
       gap: 6px;
       font: 600 40px/1 system-ui, sans-serif;
+    }
+    .loading-ellipsis[data-startup-initial-ellipsis] .loading-ellipsis__dots {
       opacity: 0;
       animation: loading-ellipsis-appear 160ms ease 180ms forwards;
     }
@@ -87,7 +90,8 @@
     @keyframes loading-ellipsis-appear { to { opacity: 1; } }
     @keyframes loading-ellipsis-pulse { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
     @media (prefers-reduced-motion: reduce) {
-      .loading-ellipsis__dots { opacity: 1; animation: none; }
+      .loading-ellipsis__dots,
+      .loading-ellipsis[data-startup-initial-ellipsis] .loading-ellipsis__dots { opacity: 1 !important; animation: none !important; }
       .loading-ellipsis__dots > span { animation: none; opacity: 0.65; }
     }
   </style>
@@ -127,7 +131,7 @@
 
 <body>
   <div id="root">
-    <div class="loading-ellipsis" role="status">
+    <div class="loading-ellipsis" data-startup-initial-ellipsis role="status">
       <div class="loading-ellipsis__anchor">
         <span class="loading-ellipsis__label">Loading…</span>
         <span class="loading-ellipsis__dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span>
