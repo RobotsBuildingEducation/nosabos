@@ -49,9 +49,18 @@ class SoundManager {
 
   async _doInit() {
     try {
-      await Tone.start();
-
-      await this.ensureContextRunning();
+      // On iOS Safari, Tone.start() / AudioContext.resume() invoked after an
+      // async dynamic import (outside a synchronous user gesture) can return a
+      // Promise that never settles until a later gesture unlocks the context.
+      // Race with a short timeout so initialization never deadlocks; subsequent
+      // taps call ensureContextRunning() synchronously inside the gesture.
+      await Promise.race([
+        (async () => {
+          await Tone.start();
+          await this.ensureContextRunning();
+        })(),
+        new Promise((resolve) => setTimeout(resolve, 400)),
+      ]);
 
       Tone.Destination.volume.value = Tone.gainToDb(this.volume);
       this.initialized = true;
@@ -67,13 +76,17 @@ class SoundManager {
     try {
       const state = Tone.context.state;
       if (state !== "running") {
-        // Always try Tone.start() first (handles initial unlock + resume)
-        await Tone.start();
-
-        // If still not running (e.g. iOS "interrupted" state), force resume
-        if (Tone.context.state !== "running") {
-          await Tone.context.resume();
-        }
+        // Race resume calls against a short timeout so iOS Safari never hangs
+        // awaiting a suspended AudioContext outside a gesture.
+        await Promise.race([
+          (async () => {
+            await Tone.start();
+            if (Tone.context.state !== "running") {
+              await Tone.context.resume();
+            }
+          })(),
+          new Promise((resolve) => setTimeout(resolve, 250)),
+        ]);
       }
       return Tone.context.state === "running";
     } catch (err) {

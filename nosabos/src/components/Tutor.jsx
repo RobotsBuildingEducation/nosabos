@@ -98,7 +98,7 @@ import {
 import {
   appCheckFetch,
   database,
-  analytics,
+  logAnalyticsEvent,
   gradingLiteModel,
   simplemodel,
 } from "../firebaseResources/firebaseResources";
@@ -106,7 +106,6 @@ import {
 // bridge) so the tool's parameter schema matches what the Live model expects —
 // not the @firebase/vertexai Schema re-exported by firebaseResources.
 import { Schema } from "firebase/ai";
-import { logEvent } from "firebase/analytics";
 
 import useUserStore from "../hooks/useUserStore";
 import VoiceOrb from "./VoiceOrbNext";
@@ -8469,7 +8468,7 @@ export default function Tutor({
       targetLang: tLang,
       kind: "tutor_kickoff",
     });
-    logEvent(analytics, "tutor_lesson_kickoff_requested", {
+    logAnalyticsEvent("tutor_lesson_kickoff_requested", {
       lessonId: selectedTutorLessonRef.current?.id || "",
     });
   }
@@ -8498,7 +8497,7 @@ export default function Tutor({
           },
         }),
       );
-      logEvent(analytics, "tutor_lesson_welcome_requested", {
+      logAnalyticsEvent("tutor_lesson_welcome_requested", {
         lessonId: selectedTutorLessonRef.current?.id || "",
       });
     } catch {
@@ -8572,7 +8571,7 @@ export default function Tutor({
         }),
       );
       tutorRestoredConversationNeedsContextRef.current = false;
-      logEvent(analytics, "tutor_lesson_kickoff_requested", {
+      logAnalyticsEvent("tutor_lesson_kickoff_requested", {
         lessonId: selectedTutorLessonRef.current?.id || "",
       });
     } catch (error) {
@@ -9185,7 +9184,7 @@ export default function Tutor({
           );
           await syncTutorDailyGoalXpFromFirestore(npub);
         }
-        logEvent(analytics, lesson.isGoal ? "tutor_goal_completed" : "tutor_repair_completed", {
+        logAnalyticsEvent(lesson.isGoal ? "tutor_goal_completed" : "tutor_repair_completed", {
           lessonId: lesson.id,
           xpRequired,
         });
@@ -9364,7 +9363,7 @@ export default function Tutor({
         writeStoredTutorLessonId(targetLangRef.current, lesson.id);
       }
       setShowTutorLessonComplete(true);
-      logEvent(analytics, "tutor_lesson_completed", {
+      logAnalyticsEvent("tutor_lesson_completed", {
         lessonId: lesson.id,
         xpRequired,
       });
@@ -10180,7 +10179,7 @@ export default function Tutor({
           },
         });
         await syncTutorDailyGoalXpFromFirestore(npub);
-        logEvent(analytics, "conversation_turn_xp", { xp: xpGain });
+        logAnalyticsEvent("conversation_turn_xp", { xp: xpGain });
         return awardResult;
       } catch (error) {
         console.error("Failed to award Tutor turn XP:", error);
@@ -10970,7 +10969,7 @@ export default function Tutor({
           refreshOpenAITutorTranscriptionContext();
         }
         void recoverFromSemanticTutorClosingAct(rid, mid);
-        logEvent(analytics, "conversation_turn", {
+        logAnalyticsEvent("conversation_turn", {
           action: "turn_completed",
         });
 

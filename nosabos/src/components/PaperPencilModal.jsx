@@ -13,8 +13,10 @@ import useSoundSettings from "../hooks/useSoundSettings";
 import { submitActionSound } from "../constants/sounds";
 import RandomCharacter from "./RandomCharacter";
 import { useThemeStore } from "../useThemeStore";
-import { t as tFn } from "../utils/translation";
+import { registerLocaleOverrides, t as tFn } from "../utils/translation";
 import { PAPER_PENCIL_MODAL_TRANSLATIONS } from "../utils/paperPencilModalTranslations";
+
+registerLocaleOverrides(PAPER_PENCIL_MODAL_TRANSLATIONS);
 import paperPencilMangaArt from "../assets/paper_pencil_manga.webp";
 import { APP_BUTTON_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
 import {

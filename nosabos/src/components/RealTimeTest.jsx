@@ -66,10 +66,9 @@ import {
 import {
   appCheckFetch,
   database,
-  analytics,
+  logAnalyticsEvent,
   simplemodel,
 } from "../firebaseResources/firebaseResources";
-import { logEvent } from "firebase/analytics";
 
 import useUserStore from "../hooks/useUserStore";
 import VoiceOrb from "./VoiceOrbNext";
@@ -3687,7 +3686,7 @@ Return ONLY JSON:
           });
         }
         updateMessage(mid, (m) => ({ ...m, done: true }));
-        logEvent(analytics, "handleTurn", { action: "turn_completed" });
+        logAnalyticsEvent("handleTurn", { action: "turn_completed" });
         respToMsg.current.delete(rid);
       }
       return;

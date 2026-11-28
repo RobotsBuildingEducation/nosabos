@@ -183,16 +183,16 @@ const CopyButton = styled.button`
   border: none;
   border-radius: 5px;
   background-color: transparent;
-  color: ${({ theme, copied }) =>
+  color: ${({ $cardTheme, copied }) =>
     copied
       ? "gold"
-      : theme === "web5"
+      : $cardTheme === "web5"
       ? "cyan"
-      : theme === "nostr"
+      : $cardTheme === "nostr"
       ? "#ff42b7"
-      : theme === "cashu"
+      : $cardTheme === "cashu"
       ? "#00bfff"
-      : theme === "BTC"
+      : $cardTheme === "BTC"
       ? "#333"
       : "#ffb300"};
   cursor: pointer;

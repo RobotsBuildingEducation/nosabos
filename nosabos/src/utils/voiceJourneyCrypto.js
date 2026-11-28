@@ -1,5 +1,3 @@
-import { getPublicKey, nip19, nip44 } from "nostr-tools";
-
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const binding = (npub, lang, milestone) => encoder.encode(`piyali-voice-journey:v1:${npub}:${lang}:${milestone}`);
@@ -12,6 +10,7 @@ const unhex = value => {
 // Wrap only the random AES key with NIP-44; audio exceeds NIP-44's message
 // limit. The existing account key never leaves this device or its signer.
 export async function journeyKeyWrapper(npub) {
+  const { getPublicKey, nip19, nip44 } = await import("nostr-tools");
   const decoded = nip19.decode(npub);
   if (decoded.type !== "npub") throw new Error("Sign in to access recordings");
   if (localStorage.getItem("local_npub") !== npub) throw new Error("Account changed");

@@ -932,30 +932,35 @@ const LandingPage = ({ onAuthenticated }) => {
     usePublicIdentity();
   const playSound = useSoundSettings((s) => s.playSound);
   const warmupAudio = useSoundSettings((s) => s.warmupAudio);
+  const preloadAudio = useSoundSettings((s) => s.preloadAudio);
   const themeMode = useThemeStore((s) => s.themeMode);
   const syncThemeMode = useThemeStore((s) => s.syncThemeMode);
 
-  // Warm up the audio context on the first interaction so the very first sound
-  // (e.g. the sign-in/create button) plays cleanly instead of glitching with a
-  // hum while a cold AudioContext unlocks. Mirrors the main app's warmup, which
-  // never ran here because LandingPage renders before <App /> mounts.
+  // Preload Tone.js during idle time after first paint so soundManagerInstance
+  // is ready synchronously inside the user's first gesture (required on iOS).
+  // Keep gesture listeners attached until warmupAudio() confirms the context is running.
   useEffect(() => {
+    let active = true;
+    const idleTimer = window.setTimeout(() => {
+      if (active) preloadAudio();
+    }, 1500);
+    const cleanupListeners = () => {
+      document.removeEventListener("pointerdown", handleFirstInteraction);
+      document.removeEventListener("keydown", handleFirstInteraction);
+    };
     const handleFirstInteraction = () => {
-      warmupAudio();
-      document.removeEventListener("pointerdown", handleFirstInteraction);
-      document.removeEventListener("keydown", handleFirstInteraction);
+      void warmupAudio().then((running) => {
+        if (running) cleanupListeners();
+      });
     };
-    document.addEventListener("pointerdown", handleFirstInteraction, {
-      once: true,
-    });
-    document.addEventListener("keydown", handleFirstInteraction, {
-      once: true,
-    });
+    document.addEventListener("pointerdown", handleFirstInteraction);
+    document.addEventListener("keydown", handleFirstInteraction);
     return () => {
-      document.removeEventListener("pointerdown", handleFirstInteraction);
-      document.removeEventListener("keydown", handleFirstInteraction);
+      active = false;
+      window.clearTimeout(idleTimer);
+      cleanupListeners();
     };
-  }, [warmupAudio]);
+  }, [preloadAudio, warmupAudio]);
 
   const [lang, commitLang] = useState(() => {
     // Respect a language already chosen elsewhere (e.g. on /links or a previous

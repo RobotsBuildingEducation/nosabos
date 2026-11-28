@@ -58,10 +58,9 @@ import { doc, setDoc, getDoc, increment, updateDoc } from "firebase/firestore";
 import {
   appCheckFetch,
   database,
-  analytics,
+  logAnalyticsEvent,
   simplemodel,
 } from "../firebaseResources/firebaseResources";
-import { logEvent } from "firebase/analytics";
 
 import useUserStore from "../hooks/useUserStore";
 import VoiceOrb from "./VoiceOrbNext";
@@ -3291,7 +3290,7 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
 
     try {
       await awardXp(npub, xpGain, targetLangRef.current);
-      logEvent(analytics, "conversation_goal_completed", { xp: xpGain });
+      logAnalyticsEvent("conversation_goal_completed", { xp: xpGain });
     } catch {}
   }
 
@@ -3330,7 +3329,7 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
 
     try {
       await awardXp(npub, xpGain, targetLangRef.current);
-      logEvent(analytics, "conversation_turn_xp", { xp: xpGain });
+      logAnalyticsEvent("conversation_turn_xp", { xp: xpGain });
     } catch {}
   }
 
@@ -3573,7 +3572,7 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
           });
         }
         updateMessage(mid, (m) => ({ ...m, done: true }));
-        logEvent(analytics, "conversation_turn", {
+        logAnalyticsEvent("conversation_turn", {
           action: "turn_completed",
         });
 

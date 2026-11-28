@@ -34,7 +34,6 @@ import React, {
   lazy,
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -164,13 +163,18 @@ import useSoundSettings, {
   DEFAULT_TUTOR_VOLUME,
 } from "./hooks/useSoundSettings";
 
-import Onboarding from "./components/Onboarding";
 import LoadingEllipsis from "./components/LoadingEllipsis.jsx";
+import FeatureErrorBoundary from "./components/FeatureErrorBoundary.jsx";
 import { getBootLoadingStage } from "./utils/bootLoadingStage.js";
 import BottomDrawerDragHandle from "./components/BottomDrawerDragHandle";
 import VoicePreferenceField from "./components/VoicePreferenceField";
 
-import { translations } from "./utils/translation";
+import {
+  ensureTranslationsLoaded,
+  getTranslationRevision,
+  subscribeTranslations,
+  translations,
+} from "./utils/translation";
 import { callResponses, DEFAULT_RESPONSES_MODEL } from "./utils/llm";
 import { clampCefrLevel, maxCefrLevel } from "./utils/phonicsLevel";
 import { isMasterUnlockActive } from "./utils/masterUnlock";
@@ -180,10 +184,7 @@ import QuestionActionArea from "./components/QuestionActionArea";
 import ActivityActionRow from "./components/ActivityActionRow";
 import { isFullNavigationSkillTreeMode } from "./utils/activityControls";
 import useQuestionActionStore from "./hooks/useQuestionActionStore";
-import DailyGoalModal from "./components/DailyGoalModal";
-import DailyGoalPetPanel from "./components/DailyGoalPetPanel.jsx";
 import { getCustomizeModalCopy } from "./components/companionCustomizeCopy";
-import { IdentityPanel } from "./components/IdentityDrawer";
 import SubscriptionGate from "./components/SubscriptionGate";
 import PatreonKeyReplacementGate from "./components/PatreonKeyReplacementGate";
 import SubscriptionSettingsPanel from "./components/SubscriptionSettingsPanel";
@@ -191,7 +192,7 @@ import { SUBSCRIPTION_SETTINGS_COPY } from "./components/subscriptionSettingsCop
 import { resolveSubscriptionAccess } from "./components/subscriptionAccessModel";
 import { useNostrWalletStore } from "./hooks/useNostrWalletStore";
 import { LuKey } from "react-icons/lu";
-import { getAuthoredPhonicsFocusCards } from "./data/phonics/index.js";
+import { loadAuthoredPhonicsFocusCards } from "./data/phonics/loader.js";
 
 import JourneyMilestoneGate from "./components/JourneyMilestoneGate";
 import useVoiceJourney from "./hooks/useVoiceJourney";
@@ -204,12 +205,8 @@ import {
 } from "./utils/dailyImmersion";
 import useNotesStore from "./hooks/useNotesStore";
 import useRepairFocusStore from "./hooks/useRepairFocusStore";
-import {
-  getTeamMemberProgress,
-  getUserTeams,
-  subscribeToTeamInvites,
-} from "./utils/teams";
-import SkillTree, { GAME_LOADING_MESSAGES } from "./components/SkillTree";
+import { subscribeToTeamInvites } from "./utils/teamInvites";
+import { GAME_LOADING_MESSAGES } from "./utils/gameLoadingMessages";
 import DailyPlateHome from "./components/DailyPlateHome";
 import {
   PLATE_BONUS_TOAST_COPY,
@@ -273,7 +270,6 @@ import {
   migrateUserToSchemaV2,
   USER_SCHEMA_VERSION,
 } from "./utils/userDataSchema";
-import CompanionRepairModal from "./components/CompanionRepairModal";
 import {
   startLesson,
   completeLesson,
@@ -291,17 +287,11 @@ import {
   getLocalDayKey,
 } from "./utils/flashcardReview";
 import { RiArrowLeftLine } from "react-icons/ri";
-import SessionTimerModal from "./components/SessionTimerModal";
 import SessionTimerBadge from "./components/SessionTimerBadge";
-import CommunityLanguageResourcesModal from "./components/CommunityLanguageResourcesModal";
 import {
   getRemainingSeconds,
   setRemainingSeconds,
 } from "./provider/SessionTimerProvider";
-import ProficiencyTestModal from "./components/ProficiencyTestModal";
-import PaperPencilModal from "./components/PaperPencilModal";
-import GettingStartedModal from "./components/GettingStartedModal";
-import BitcoinSupportModal from "./components/BitcoinSupportModal";
 import RandomCharacter from "./components/RandomCharacter";
 import XpProgressHeader from "./components/XpProgressHeader";
 import {
@@ -481,6 +471,34 @@ function PracticeCompletionDetails({ details, appLanguage }) {
 // between. The cached promise resets on failure so a later attempt can retry.
 let rpgGameComponentPromise = null;
 const LoadingMiniGame = lazy(() => import("./components/LoadingMiniGame.jsx"));
+const SkillTree = lazy(() => import("./components/SkillTree"));
+const Onboarding = lazy(() => import("./components/Onboarding"));
+const IdentityPanel = lazy(() =>
+  import("./components/IdentityDrawer").then((mod) => ({
+    default: mod.IdentityPanel,
+  })),
+);
+const DailyGoalModal = lazy(() => import("./components/DailyGoalModal"));
+const DailyGoalPetPanel = lazy(() =>
+  import("./components/DailyGoalPetPanel.jsx"),
+);
+const CompanionRepairModal = lazy(() =>
+  import("./components/CompanionRepairModal"),
+);
+const SessionTimerModal = lazy(() => import("./components/SessionTimerModal"));
+const CommunityLanguageResourcesModal = lazy(() =>
+  import("./components/CommunityLanguageResourcesModal"),
+);
+const ProficiencyTestModal = lazy(() =>
+  import("./components/ProficiencyTestModal"),
+);
+const PaperPencilModal = lazy(() => import("./components/PaperPencilModal"));
+const GettingStartedModal = lazy(() =>
+  import("./components/GettingStartedModal"),
+);
+const BitcoinSupportModal = lazy(() =>
+  import("./components/BitcoinSupportModal"),
+);
 const GrammarBook = lazy(() => import("./components/GrammarBook"));
 const RealTimeTest = lazy(() => import("./components/RealTimeTest"));
 const Vocabulary = lazy(() => import("./components/Vocabulary"));
@@ -651,7 +669,13 @@ function hasVisibleChakraModalSurface() {
     const element = elements[i];
     if (element.getAttribute("aria-hidden") === "true") continue;
     if (typeof element.checkVisibility === "function") {
-      if (element.checkVisibility({ checkVisibilityCSS: true })) return true;
+      if (
+        element.checkVisibility({
+          visibilityProperty: true,
+          checkVisibilityCSS: true,
+        })
+      )
+        return true;
       continue;
     }
     const style = window.getComputedStyle(element);
@@ -1797,6 +1821,10 @@ function TopBar({
     user?.completedGoalDates,
     user?.lastGoalDayKey,
     user?.dailyGoalPetLastAccountedDay,
+    user?.dailyGoalPetReachedDates,
+    user?.createdAt,
+    user?.progress?.dailyGoalXp,
+    user?.stats?.dailyGoalXp,
     user?.dailyQuestBlueprint,
     user?.dailyQuestRepair,
     user?.dailyQuestExplanations,
@@ -2893,26 +2921,36 @@ function TopBar({
                     minH={0}
                   >
                     <Box maxW="600px" mx="auto" w="100%">
-                      <IdentityPanel
-                        onClose={closeSettings}
-                        t={t}
-                        appLanguage={appLanguage}
-                        activeNpub={activeNpub}
-                        activeNsec={activeNsec}
-                        auth={auth}
-                        onSwitchedAccount={onSwitchedAccount}
-                        cefrResult={cefrResult}
-                        cefrLoading={cefrLoading}
-                        cefrError={cefrError}
-                        onRunCefrAnalysis={() =>
-                          onRunCefrAnalysis?.({ dailyGoalXp, dailyXp })
-                        }
-                        user={user}
-                        onSelectIdentity={onSelectIdentity}
-                        isIdentitySaving={isIdentitySaving}
-                        postNostrContent={postNostrContent}
-                        showHeader={false}
-                      />
+                      <FeatureErrorBoundary>
+                        <Suspense
+                          fallback={
+                            <Flex justify="center" py={8}>
+                              <LoadingEllipsis />
+                            </Flex>
+                          }
+                        >
+                          <IdentityPanel
+                            onClose={closeSettings}
+                            t={t}
+                            appLanguage={appLanguage}
+                            activeNpub={activeNpub}
+                            activeNsec={activeNsec}
+                            auth={auth}
+                            onSwitchedAccount={onSwitchedAccount}
+                            cefrResult={cefrResult}
+                            cefrLoading={cefrLoading}
+                            cefrError={cefrError}
+                            onRunCefrAnalysis={() =>
+                              onRunCefrAnalysis?.({ dailyGoalXp, dailyXp })
+                            }
+                            user={user}
+                            onSelectIdentity={onSelectIdentity}
+                            isIdentitySaving={isIdentitySaving}
+                            postNostrContent={postNostrContent}
+                            showHeader={false}
+                          />
+                        </Suspense>
+                      </FeatureErrorBoundary>
                     </Box>
                   </TabPanel>
                   <TabPanel
@@ -2951,12 +2989,18 @@ function TopBar({
           </DrawerBody>
         </DrawerContent>
       </Drawer>
-      <CommunityLanguageResourcesModal
-        isOpen={Boolean(communityLanguageCode)}
-        onClose={() => setCommunityLanguageCode(null)}
-        languageCode={communityLanguageCode}
-        appLanguage={appLanguage}
-      />
+      {Boolean(communityLanguageCode) && (
+        <FeatureErrorBoundary>
+          <Suspense fallback={null}>
+            <CommunityLanguageResourcesModal
+              isOpen={Boolean(communityLanguageCode)}
+              onClose={() => setCommunityLanguageCode(null)}
+              languageCode={communityLanguageCode}
+              appLanguage={appLanguage}
+            />
+          </Suspense>
+        </FeatureErrorBoundary>
+      )}
       <Modal
         isOpen={isPostsInfoOpen}
         onClose={() => setIsPostsInfoOpen(false)}
@@ -3029,7 +3073,7 @@ const PATREON_CANCEL_REPLACEMENT_ENDPOINT = "/api/patreon/cancel-replacement";
 const PATREON_DISCONNECT_ENDPOINT = "/api/patreon/disconnect";
 const PATREON_CHECKOUT_URL = "https://subscribe.piyali.app/";
 
-export default function App({ onBootReady } = {}) {
+export default function App() {
   const toast = useToast();
   const initRef = useRef(false);
   const location = useLocation();
@@ -3055,6 +3099,10 @@ export default function App({ onBootReady } = {}) {
     isOnboardingRoute || isSubscriptionRoute,
     "Onboarding or subscription in progress",
   );
+  const handleCloseHelpChat = useCallback(() => {
+    pendingHelpChatPromptRef.current = "";
+    helpChatDisclosure.onClose();
+  }, [helpChatDisclosure]);
   const handleSendToHelpChat = useCallback(
     (text) => {
       const payload = (text || "").trim();
@@ -3116,10 +3164,16 @@ export default function App({ onBootReady } = {}) {
         scheduleMidnight();
       }
     };
+    const handleFocus = () => {
+      syncDay();
+      scheduleMidnight();
+    };
     document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", handleFocus);
     return () => {
       clearTimeout(midnightId);
       document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", handleFocus);
     };
   }, []);
 
@@ -3321,6 +3375,9 @@ export default function App({ onBootReady } = {}) {
     const delayMs = teamsOpen ? 0 : 2500;
     const timerId = setTimeout(async () => {
       try {
+        const { getUserTeams, getTeamMemberProgress } = await import(
+          "./utils/teams"
+        );
         const teams = await getUserTeams(activeNpub);
         if (!active) return;
         setTeamsPreload({ npub: activeNpub, teams, memberProgress: null });
@@ -3405,6 +3462,13 @@ export default function App({ onBootReady } = {}) {
   const [appLanguage, setAppLanguage] = useState(() => {
     return detectInitialLanguage();
   });
+  const [, setTranslationRevision] = useState(() => getTranslationRevision());
+  useEffect(() => {
+    return subscribeTranslations((rev) => setTranslationRevision(rev));
+  }, []);
+  useEffect(() => {
+    void ensureTranslationsLoaded(appLanguage);
+  }, [appLanguage]);
   // Guards stale Firestore snapshots from reverting an in-flight language change.
   usePiyaliAchievements(user, resolvedTargetLang, activeNpub, appLanguage);
   const pendingLangRef = useRef(null);
@@ -3957,7 +4021,7 @@ export default function App({ onBootReady } = {}) {
   const setSoundSettingsTutorVolume = useSoundSettings((s) => s.setTutorVolume);
   const playSound = useSoundSettings((s) => s.playSound);
   const warmupAudio = useSoundSettings((s) => s.warmupAudio);
-
+  const preloadAudio = useSoundSettings((s) => s.preloadAudio);
   const playRandomChord = useSoundSettings((s) => s.playRandomChord);
 
   const [cefrResult, setCefrResult] = useState(null);
@@ -4013,23 +4077,31 @@ export default function App({ onBootReady } = {}) {
     setSoundSettingsTutorVolume,
   ]);
 
-  // Warm up audio on first user interaction to eliminate mobile audio delay
+  // Preload Tone.js during idle after first paint so soundManagerInstance is
+  // already in memory before the user's first gesture (required on iOS Safari),
+  // and keep listeners attached until warmupAudio() confirms the context runs.
   useEffect(() => {
+    let active = true;
+    const idleTimer = window.setTimeout(() => {
+      if (active) preloadAudio();
+    }, 1200);
+    const cleanupListeners = () => {
+      document.removeEventListener("touchstart", handleFirstInteraction);
+      document.removeEventListener("click", handleFirstInteraction);
+    };
     const handleFirstInteraction = () => {
-      warmupAudio();
-      // Remove listeners after first interaction
-      document.removeEventListener("touchstart", handleFirstInteraction);
-      document.removeEventListener("click", handleFirstInteraction);
+      void warmupAudio().then((running) => {
+        if (running) cleanupListeners();
+      });
     };
-    document.addEventListener("touchstart", handleFirstInteraction, {
-      once: true,
-    });
-    document.addEventListener("click", handleFirstInteraction, { once: true });
+    document.addEventListener("touchstart", handleFirstInteraction);
+    document.addEventListener("click", handleFirstInteraction);
     return () => {
-      document.removeEventListener("touchstart", handleFirstInteraction);
-      document.removeEventListener("click", handleFirstInteraction);
+      active = false;
+      window.clearTimeout(idleTimer);
+      cleanupListeners();
     };
-  }, [warmupAudio]);
+  }, [preloadAudio, warmupAudio]);
 
   // Tabs (order: Chat, Stories, History, Grammar, Vocabulary, Random)
   const [currentTab, setCurrentTab] = useState(
@@ -4157,6 +4229,14 @@ export default function App({ onBootReady } = {}) {
     }
     return "plate";
   });
+  const [hasVisitedSkillTree, setHasVisitedSkillTree] = useState(
+    () => pathMode !== "plate",
+  );
+  useEffect(() => {
+    if (pathMode !== "plate") {
+      setHasVisitedSkillTree(true);
+    }
+  }, [pathMode]);
   const lastPathTargetRef = useRef(null);
   const [voiceConnectionStatuses, setVoiceConnectionStatuses] = useState({
     conversations: "disconnected",
@@ -4984,17 +5064,26 @@ export default function App({ onBootReady } = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Initialize wallet on app load so it's ready for spending
-  // In your component or app initialization:
+  // Defer background wallet hydration until after the initial app shell is
+  // interactive so cold boot avoids opening a second Nostr relay pool or
+  // fetching Cashu modules during critical startup. IdentityDrawer still
+  // initializes the wallet immediately if the user opens Account settings first.
   useEffect(() => {
-    const initialize = async () => {
+    if (isLoadingApp || !hasUserHydrated) return undefined;
+    if (useNostrWalletStore.getState().isWalletReady) return undefined;
+    let cancelled = false;
+    const timerId = setTimeout(async () => {
+      if (cancelled || useNostrWalletStore.getState().isWalletReady) return;
       const connected = await init();
-      if (connected) {
+      if (!cancelled && connected && !useNostrWalletStore.getState().cashuWallet) {
         await initWallet();
       }
+    }, 4000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timerId);
     };
-    initialize();
-  }, []);
+  }, [isLoadingApp, hasUserHydrated, init, initWallet]);
 
   const onboardingDone = useMemo(() => {
     return hasCompletedOnboarding(user);
@@ -8033,7 +8122,19 @@ export default function App({ onBootReady } = {}) {
         );
         break;
     }
-    return <Suspense fallback={null}>{panel}</Suspense>;
+    return (
+      <FeatureErrorBoundary>
+        <Suspense
+          fallback={
+            <Flex justify="center" align="center" minH="220px">
+              <LoadingEllipsis />
+            </Flex>
+          }
+        >
+          {panel}
+        </Suspense>
+      </FeatureErrorBoundary>
+    );
   };
 
   /* -----------------------------------
@@ -9829,8 +9930,18 @@ export default function App({ onBootReady } = {}) {
           const mode = nextGoalMode(bucket, blueprint);
           if (!mode) return;
           const routedBlueprint = { ...blueprint, mode };
-          const surface = mode === "phonics" && !getAuthoredPhonicsFocusCards({ targetLang: resolvedTargetLang, supportLang: appLanguage, blueprint: routedBlueprint }).length
-            ? "tutor" : GOAL_SURFACES[mode];
+          const phonicsFocusCards =
+            mode === "phonics"
+              ? await loadAuthoredPhonicsFocusCards({
+                  targetLang: resolvedTargetLang,
+                  supportLang: appLanguage,
+                  blueprint: routedBlueprint,
+                })
+              : null;
+          const surface =
+            mode === "phonics" && !phonicsFocusCards?.length
+              ? "tutor"
+              : GOAL_SURFACES[mode];
           useGoalFocusStore.getState().setFocus({
             npub: activeNpub,
             targetLang: resolvedTargetLang,
@@ -9858,8 +9969,18 @@ export default function App({ onBootReady } = {}) {
         const stepsDone = plateSnapshot.byKind?.repair?.count || 0;
         const step = getNextRepairStep(repairPlanToday, stepsDone);
         if (step) {
-          const repairSurface = step.mode === "phonics" && !getAuthoredPhonicsFocusCards({ targetLang: resolvedTargetLang, supportLang: appLanguage, plan: step.plan }).length
-            ? "tutor" : REPAIR_MODE_TO_SURFACE[step.mode];
+          const repairPhonicsCards =
+            step.mode === "phonics"
+              ? await loadAuthoredPhonicsFocusCards({
+                  targetLang: resolvedTargetLang,
+                  supportLang: appLanguage,
+                  plan: step.plan,
+                })
+              : null;
+          const repairSurface =
+            step.mode === "phonics" && !repairPhonicsCards?.length
+              ? "tutor"
+              : REPAIR_MODE_TO_SURFACE[step.mode];
           if (repairSurface) {
             useRepairFocusStore.getState().setFocus({
               plan: step.plan,
@@ -10590,19 +10711,6 @@ export default function App({ onBootReady } = {}) {
     isResolvingSubscription,
   });
   const isBootLoading = bootLoadingStage !== null;
-  const isProfileReady = !isLoadingApp && Boolean(user);
-
-  useLayoutEffect(() => {
-    const tracker = window.__piyaliStartupResources;
-    tracker?.beginPage("app");
-    tracker?.completeCode("app");
-    tracker?.setStep("profile", isProfileReady);
-    tracker?.setStep("access", isProfileReady && !isResolvingSubscription);
-    tracker?.setStep("lessons", isProfileReady && !shouldHoldForInitialSkillTree);
-    if (isBootLoading) tracker?.setStep("page", false);
-    onBootReady?.(!isBootLoading);
-  }, [isProfileReady, isResolvingSubscription, shouldHoldForInitialSkillTree, isBootLoading, onBootReady]);
-
 
   useEffect(() => {
     if (hasCompletedInitialSkillTreeBoot) return;
@@ -10636,7 +10744,7 @@ export default function App({ onBootReady } = {}) {
   ]);
 
   if (isBootLoading) {
-    return <LoadingEllipsis language={appLanguage} />;
+    return <LoadingEllipsis language={appLanguage} showSlowFallback />;
   }
 
   const onboardingInitialDraft = {
@@ -10658,11 +10766,21 @@ export default function App({ onBootReady } = {}) {
   ) {
     return (
       <Box minH="100vh" bg="gray.900" color="gray.100">
-        <Onboarding
-          userLanguage={appLanguage}
-          onComplete={handleOnboardingComplete}
-          initialDraft={onboardingInitialDraft}
-        />
+        <FeatureErrorBoundary>
+          <Suspense
+            fallback={
+              <Flex justify="center" align="center" minH="100vh">
+                <LoadingEllipsis />
+              </Flex>
+            }
+          >
+            <Onboarding
+              userLanguage={appLanguage}
+              onComplete={handleOnboardingComplete}
+              initialDraft={onboardingInitialDraft}
+            />
+          </Suspense>
+        </FeatureErrorBoundary>
       </Box>
     );
   }
@@ -10867,45 +10985,49 @@ export default function App({ onBootReady } = {}) {
       />
 
       {teamsDrawerMounted && (
-        <Suspense fallback={null}>
-          <TeamsDrawer
-            key={activeNpub}
-            isOpen={teamsOpen}
-            fetchGlobalTeamFeed={getGlobalNotesWithProfilesByHashtag}
-            onClose={() => setTeamsOpen(false)}
-            userLanguage={appLanguage}
-            currentUser={user}
-            targetLang={resolvedTargetLang}
-            t={t}
-            pendingInviteCount={pendingTeamInviteCount}
-            initialTeams={activeTeamsPreload?.teams ?? null}
-            initialTeamMemberProgress={activeTeamsPreload?.memberProgress ?? null}
-            initialTeamInvites={
-              preloadedTeamInvites?.npub === activeNpub
-                ? preloadedTeamInvites.invites
-                : null
-            }
-            hasUnseenInvites={hasUnseenTeamInvite}
-            onInvitesViewed={handleTeamInvitesViewed}
-          />
-        </Suspense>
+        <FeatureErrorBoundary>
+          <Suspense fallback={null}>
+            <TeamsDrawer
+              key={activeNpub}
+              isOpen={teamsOpen}
+              fetchGlobalTeamFeed={getGlobalNotesWithProfilesByHashtag}
+              onClose={() => setTeamsOpen(false)}
+              userLanguage={appLanguage}
+              currentUser={user}
+              targetLang={resolvedTargetLang}
+              t={t}
+              pendingInviteCount={pendingTeamInviteCount}
+              initialTeams={activeTeamsPreload?.teams ?? null}
+              initialTeamMemberProgress={activeTeamsPreload?.memberProgress ?? null}
+              initialTeamInvites={
+                preloadedTeamInvites?.npub === activeNpub
+                  ? preloadedTeamInvites.invites
+                  : null
+              }
+              hasUnseenInvites={hasUnseenTeamInvite}
+              onInvitesViewed={handleTeamInvitesViewed}
+            />
+          </Suspense>
+        </FeatureErrorBoundary>
       )}
 
       {notesDrawerMounted && (
-        <Suspense fallback={null}>
-          <NotesDrawer
-            isOpen={notesOpen}
-            onClose={() => {
-              setNotesOpen(false);
-              setMemoryInitialTab("repairs");
-            }}
-            appLanguage={appLanguage}
-            targetLang={resolvedTargetLang}
-            npub={activeNpub}
-            initialTab={memoryInitialTab}
-            journeyResource={journeyResource}
-          />
-        </Suspense>
+        <FeatureErrorBoundary>
+          <Suspense fallback={null}>
+            <NotesDrawer
+              isOpen={notesOpen}
+              onClose={() => {
+                setNotesOpen(false);
+                setMemoryInitialTab("repairs");
+              }}
+              appLanguage={appLanguage}
+              targetLang={resolvedTargetLang}
+              npub={activeNpub}
+              initialTab={memoryInitialTab}
+              journeyResource={journeyResource}
+            />
+          </Suspense>
+        </FeatureErrorBoundary>
       )}
 
       <JourneyMilestoneGate
@@ -10934,15 +11056,21 @@ export default function App({ onBootReady } = {}) {
         }}
       />
 
-      <CompanionRepairModal
-        isOpen={repairModalOpen}
-        onClose={() => setRepairModalOpen(false)}
-        plan={repairPlanToday}
-        targetLang={resolvedTargetLang}
-        appLanguage={appLanguage}
-        npub={activeNpub}
-        startIndex={plateSnapshot.byKind?.repair?.count || 0}
-      />
+      {repairModalOpen && (
+        <FeatureErrorBoundary>
+          <Suspense fallback={null}>
+            <CompanionRepairModal
+              isOpen={repairModalOpen}
+              onClose={() => setRepairModalOpen(false)}
+              plan={repairPlanToday}
+              targetLang={resolvedTargetLang}
+              appLanguage={appLanguage}
+              npub={activeNpub}
+              startIndex={plateSnapshot.byKind?.repair?.count || 0}
+            />
+          </Suspense>
+        </FeatureErrorBoundary>
+      )}
 
       {!isGameFullScreen && (
         <BottomActionBar
@@ -11011,83 +11139,96 @@ export default function App({ onBootReady } = {}) {
             />
           )}
           {showAlphabetBootcamp ? (
-            <Suspense
-              fallback={
-                <Flex justify="center" align="center" minH="240px">
-                  <LoadingEllipsis />
-                </Flex>
-              }
-            >
-              <AlphabetBootcamp
-                appLanguage={appLanguage}
-                targetLang={resolvedTargetLang}
-                npub={activeNpub}
-                languageXp={userProgress?.totalXp || 0}
-                cefrLevel={phonicsCourseLevel}
-                placementLevel={phonicsPlacementLevel}
-                onFocusedPracticeUnavailable={handlePhonicsFocusUnavailable}
-                pauseMs={user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS}
-              />
-            </Suspense>
-          ) : (
-            // In plate mode the skill tree renders nothing visible, but it
-            // stays mounted (display:none) so the keep-alive voice surfaces
+            <FeatureErrorBoundary>
+              <Suspense
+                fallback={
+                  <Flex justify="center" align="center" minH="240px">
+                    <LoadingEllipsis />
+                  </Flex>
+                }
+              >
+                <AlphabetBootcamp
+                  appLanguage={appLanguage}
+                  targetLang={resolvedTargetLang}
+                  npub={activeNpub}
+                  languageXp={userProgress?.totalXp || 0}
+                  cefrLevel={phonicsCourseLevel}
+                  placementLevel={phonicsPlacementLevel}
+                  onFocusedPracticeUnavailable={handlePhonicsFocusUnavailable}
+                  pauseMs={user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS}
+                />
+              </Suspense>
+            </FeatureErrorBoundary>
+          ) : hasVisitedSkillTree ? (
+            // Mount SkillTree only after the learner visits a non-plate mode
+            // (path, flashcards, conversations, tutor). Once visited, keep it
+            // mounted (display:none in plate mode) so keep-alive voice surfaces
             // survive mode switches without contributing scroll height.
             <Box
               display={pathMode === "plate" ? "none" : "block"}
               aria-hidden={pathMode === "plate"}
             >
-              <SkillTree
-                targetLang={resolvedTargetLang}
-                level={resolvedLevel}
-                supportLang={resolvedSupportLang}
-                userProgress={userProgress}
-                dailyPlateSnapshot={plateSnapshot}
-                onStartLesson={handleStartLesson}
-                onCompleteFlashcard={handleCompleteFlashcard}
-                onRandomPracticeFlashcard={handleRandomPracticeFlashcard}
-                pauseMs={user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS}
-                showMultipleLevels={true}
-                levels={relevantLevels}
-                introTutorialLevel={introTutorialLevel}
-                // Mode-specific level props
-                activeLessonLevel={displayActiveLessonLevel}
-                activeFlashcardLevel={displayActiveFlashcardLevel}
-                currentLessonLevel={currentLessonLevel}
-                currentFlashcardLevel={currentFlashcardLevel}
-                tutorUnlockedLevel={tutorUnlockedLevel}
-                placementLevel={user?.proficiencyPlacements?.[resolvedTargetLang] || null}
-                onLessonLevelChange={handleLessonLevelChange}
-                onFlashcardLevelChange={handleFlashcardLevelChange}
-                lessonLevelCompletionStatus={lessonLevelCompletionStatus}
-                flashcardLevelCompletionStatus={flashcardLevelCompletionStatus}
-                isLessonProgressReady={isActiveLessonProgressReady}
-                isFlashcardProgressReady={isActiveFlashcardProgressReady}
-                // Legacy props (for backwards compatibility)
-                activeCEFRLevel={activeCEFRLevel}
-                currentCEFRLevel={currentCEFRLevel}
-                onLevelChange={handleLevelChange}
-                levelCompletionStatus={levelCompletionStatus}
-                // Conversations props
-                activeNpub={activeNpub}
-                // Path mode props (lifted from SkillTree)
-                pathMode={pathMode}
-                onPathModeChange={setPathMode}
-                scrollToLatestTrigger={scrollToLatestTrigger}
-                scrollToLatestUnlockedRef={scrollToLatestUnlockedRef}
-                initialUnits={skillTreeInitialUnits.units}
-                initialUnitsKey={skillTreeInitialUnits.key || ""}
-                onTutorFirstLessonComplete={handleTutorFirstLessonComplete}
-                onTutorDailyGoalCelebration={handleTutorDailyGoalCelebration}
-                bottomActionBarMinimized={isBottomActionBarMinimized}
-                onVoiceConnectionStatusChange={
-                  handleVoiceConnectionStatusChange
-                }
-                // Tutorial props
-                isTutorialComplete={hasCompletedSkillTreeTutorial}
-              />
+              <FeatureErrorBoundary>
+                <Suspense
+                  fallback={
+                    <Flex justify="center" align="center" minH="260px">
+                      <LoadingEllipsis />
+                    </Flex>
+                  }
+                >
+                  <SkillTree
+                    targetLang={resolvedTargetLang}
+                    level={resolvedLevel}
+                    supportLang={resolvedSupportLang}
+                    userProgress={userProgress}
+                    dailyPlateSnapshot={plateSnapshot}
+                    onStartLesson={handleStartLesson}
+                    onCompleteFlashcard={handleCompleteFlashcard}
+                    onRandomPracticeFlashcard={handleRandomPracticeFlashcard}
+                    pauseMs={user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS}
+                    showMultipleLevels={true}
+                    levels={relevantLevels}
+                    introTutorialLevel={introTutorialLevel}
+                    // Mode-specific level props
+                    activeLessonLevel={displayActiveLessonLevel}
+                    activeFlashcardLevel={displayActiveFlashcardLevel}
+                    currentLessonLevel={currentLessonLevel}
+                    currentFlashcardLevel={currentFlashcardLevel}
+                    tutorUnlockedLevel={tutorUnlockedLevel}
+                    placementLevel={user?.proficiencyPlacements?.[resolvedTargetLang] || null}
+                    onLessonLevelChange={handleLessonLevelChange}
+                    onFlashcardLevelChange={handleFlashcardLevelChange}
+                    lessonLevelCompletionStatus={lessonLevelCompletionStatus}
+                    flashcardLevelCompletionStatus={flashcardLevelCompletionStatus}
+                    isLessonProgressReady={isActiveLessonProgressReady}
+                    isFlashcardProgressReady={isActiveFlashcardProgressReady}
+                    // Legacy props (for backwards compatibility)
+                    activeCEFRLevel={activeCEFRLevel}
+                    currentCEFRLevel={currentCEFRLevel}
+                    onLevelChange={handleLevelChange}
+                    levelCompletionStatus={levelCompletionStatus}
+                    // Conversations props
+                    activeNpub={activeNpub}
+                    // Path mode props (lifted from SkillTree)
+                    pathMode={pathMode}
+                    onPathModeChange={setPathMode}
+                    scrollToLatestTrigger={scrollToLatestTrigger}
+                    scrollToLatestUnlockedRef={scrollToLatestUnlockedRef}
+                    initialUnits={skillTreeInitialUnits.units}
+                    initialUnitsKey={skillTreeInitialUnits.key || ""}
+                    onTutorFirstLessonComplete={handleTutorFirstLessonComplete}
+                    onTutorDailyGoalCelebration={handleTutorDailyGoalCelebration}
+                    bottomActionBarMinimized={isBottomActionBarMinimized}
+                    onVoiceConnectionStatusChange={
+                      handleVoiceConnectionStatusChange
+                    }
+                    // Tutorial props
+                    isTutorialComplete={hasCompletedSkillTreeTutorial}
+                  />
+                </Suspense>
+              </FeatureErrorBoundary>
             </Box>
-          )}
+          ) : null}
         </Box>
       )}
 
@@ -11169,126 +11310,166 @@ export default function App({ onBootReady } = {}) {
                   case "realtime":
                     return (
                       <TabPanel key="realtime" px={0} py={{ base: 0, md: 2 }}>
-                        <Suspense fallback={null}>
-                          <RealTimeTest
-                            key={`realtime-${lessonModuleNonce}`}
-                            isActive={currentTab === "realtime"}
-                            auth={auth}
-                            activeNpub={activeNpub}
-                            activeNsec={activeNsec}
-                            level={user?.progress?.level}
-                            supportLang={resolvedSupportLang}
-                            targetLang={resolvedTargetLang}
-                            showTranslations={user?.progress?.showTranslations}
-                            pauseMs={
-                              user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS
+                        <FeatureErrorBoundary>
+                          <Suspense
+                            fallback={
+                              <Flex justify="center" align="center" minH="220px">
+                                <LoadingEllipsis />
+                              </Flex>
                             }
-                            helpRequest={user?.progress?.helpRequest}
-                            practicePronunciation={
-                              user?.progress?.practicePronunciation
-                            }
-                            lesson={activeLesson}
-                            lessonContent={activeLessonContent?.realtime}
-                            onSkip={switchToRandomLessonMode}
-                            bottomActionBarMinimized={isBottomActionBarMinimized}
-                            onSwitchedAccount={handleSwitchedAccount}
-                          />
-                        </Suspense>
+                          >
+                            <RealTimeTest
+                              key={`realtime-${lessonModuleNonce}`}
+                              isActive={currentTab === "realtime"}
+                              auth={auth}
+                              activeNpub={activeNpub}
+                              activeNsec={activeNsec}
+                              level={user?.progress?.level}
+                              supportLang={resolvedSupportLang}
+                              targetLang={resolvedTargetLang}
+                              showTranslations={user?.progress?.showTranslations}
+                              pauseMs={
+                                user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS
+                              }
+                              helpRequest={user?.progress?.helpRequest}
+                              practicePronunciation={
+                                user?.progress?.practicePronunciation
+                              }
+                              lesson={activeLesson}
+                              lessonContent={activeLessonContent?.realtime}
+                              onSkip={switchToRandomLessonMode}
+                              bottomActionBarMinimized={isBottomActionBarMinimized}
+                              onSwitchedAccount={handleSwitchedAccount}
+                            />
+                          </Suspense>
+                        </FeatureErrorBoundary>
                       </TabPanel>
                     );
                   case "stories":
                     return (
                       <TabPanel key="stories" px={0} py={{ base: 0, md: 2 }}>
-                        <Suspense fallback={null}>
-                          <StoryMode
-                            key={`stories-${lessonModuleNonce}`}
-                            userLanguage={appLanguage}
-                            activeNpub={activeNpub}
-                            activeNsec={activeNsec}
-                            targetLang={resolvedTargetLang}
-                            supportLang={resolvedSupportLang}
-                            pauseMs={
-                              user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS
+                        <FeatureErrorBoundary>
+                          <Suspense
+                            fallback={
+                              <Flex justify="center" align="center" minH="220px">
+                                <LoadingEllipsis />
+                              </Flex>
                             }
-                            lesson={activeLesson}
-                            lessonContent={activeLessonContent?.stories}
-                            onSkip={switchToRandomLessonMode}
-                            lessonEarnedXp={activeLessonEarnedXp}
-                          />
-                        </Suspense>
+                          >
+                            <StoryMode
+                              key={`stories-${lessonModuleNonce}`}
+                              userLanguage={appLanguage}
+                              activeNpub={activeNpub}
+                              activeNsec={activeNsec}
+                              targetLang={resolvedTargetLang}
+                              supportLang={resolvedSupportLang}
+                              pauseMs={
+                                user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS
+                              }
+                              lesson={activeLesson}
+                              lessonContent={activeLessonContent?.stories}
+                              onSkip={switchToRandomLessonMode}
+                              lessonEarnedXp={activeLessonEarnedXp}
+                            />
+                          </Suspense>
+                        </FeatureErrorBoundary>
                       </TabPanel>
                     );
                   case "reading":
                     return (
                       <TabPanel key="reading" px={0} py={{ base: 0, md: 2 }}>
-                        <Suspense fallback={null}>
-                          <History
-                            key={`reading-${lessonModuleNonce}`}
-                            userLanguage={appLanguage}
-                            lesson={activeLesson}
-                            lessonContent={activeLessonContent?.reading}
-                            onSkip={switchToRandomLessonMode}
-                            lessonEarnedXp={activeLessonEarnedXp}
-                          />
-                        </Suspense>
+                        <FeatureErrorBoundary>
+                          <Suspense
+                            fallback={
+                              <Flex justify="center" align="center" minH="220px">
+                                <LoadingEllipsis />
+                              </Flex>
+                            }
+                          >
+                            <History
+                              key={`reading-${lessonModuleNonce}`}
+                              userLanguage={appLanguage}
+                              lesson={activeLesson}
+                              lessonContent={activeLessonContent?.reading}
+                              onSkip={switchToRandomLessonMode}
+                              lessonEarnedXp={activeLessonEarnedXp}
+                            />
+                          </Suspense>
+                        </FeatureErrorBoundary>
                       </TabPanel>
                     );
                   case "grammar":
                     return (
                       <TabPanel key="grammar" px={0} py={{ base: 0, md: 2 }}>
-                        <Suspense fallback={null}>
-                          <GrammarBook
-                            key={`grammar-${lessonModuleNonce}`}
-                            userLanguage={appLanguage}
-                            activeNpub={activeNpub}
-                            activeNsec={activeNsec}
-                            pauseMs={
-                              user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS
+                        <FeatureErrorBoundary>
+                          <Suspense
+                            fallback={
+                              <Flex justify="center" align="center" minH="220px">
+                                <LoadingEllipsis />
+                              </Flex>
                             }
-                            lesson={activeLesson}
-                            lessonContent={activeLessonContent?.grammar}
-                            isFinalQuiz={activeLesson?.isFinalQuiz || false}
-                            quizConfig={
-                              activeLesson?.quizConfig || {
-                                questionsRequired: 10,
-                                passingScore: 8,
+                          >
+                            <GrammarBook
+                              key={`grammar-${lessonModuleNonce}`}
+                              userLanguage={appLanguage}
+                              activeNpub={activeNpub}
+                              activeNsec={activeNsec}
+                              pauseMs={
+                                user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS
                               }
-                            }
-                            onSkip={switchToRandomLessonMode}
-                            onExitQuiz={handleReturnToSkillTree}
-                            onSendHelpRequest={handleSendToHelpChat}
-                            lessonEarnedXp={activeLessonEarnedXp}
-                          />
-                        </Suspense>
+                              lesson={activeLesson}
+                              lessonContent={activeLessonContent?.grammar}
+                              isFinalQuiz={activeLesson?.isFinalQuiz || false}
+                              quizConfig={
+                                activeLesson?.quizConfig || {
+                                  questionsRequired: 10,
+                                  passingScore: 8,
+                                }
+                              }
+                              onSkip={switchToRandomLessonMode}
+                              onExitQuiz={handleReturnToSkillTree}
+                              onSendHelpRequest={handleSendToHelpChat}
+                              lessonEarnedXp={activeLessonEarnedXp}
+                            />
+                          </Suspense>
+                        </FeatureErrorBoundary>
                       </TabPanel>
                     );
                   case "vocabulary":
                     return (
                       <TabPanel key="vocabulary" px={0} py={{ base: 0, md: 2 }}>
-                        <Suspense fallback={null}>
-                          <Vocabulary
-                            key={`vocabulary-${lessonModuleNonce}`}
-                            userLanguage={appLanguage}
-                            activeNpub={activeNpub}
-                            activeNsec={activeNsec}
-                            pauseMs={
-                              user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS
+                        <FeatureErrorBoundary>
+                          <Suspense
+                            fallback={
+                              <Flex justify="center" align="center" minH="220px">
+                                <LoadingEllipsis />
+                              </Flex>
                             }
-                            lesson={activeLesson}
-                            lessonContent={activeLessonContent?.vocabulary}
-                            isFinalQuiz={activeLesson?.isFinalQuiz || false}
-                            quizConfig={
-                              activeLesson?.quizConfig || {
-                                questionsRequired: 10,
-                                passingScore: 8,
+                          >
+                            <Vocabulary
+                              key={`vocabulary-${lessonModuleNonce}`}
+                              userLanguage={appLanguage}
+                              activeNpub={activeNpub}
+                              activeNsec={activeNsec}
+                              pauseMs={
+                                user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS
                               }
-                            }
-                            onSkip={switchToRandomLessonMode}
-                            onExitQuiz={handleReturnToSkillTree}
-                            onSendHelpRequest={handleSendToHelpChat}
-                            lessonEarnedXp={activeLessonEarnedXp}
-                          />
-                        </Suspense>
+                              lesson={activeLesson}
+                              lessonContent={activeLessonContent?.vocabulary}
+                              isFinalQuiz={activeLesson?.isFinalQuiz || false}
+                              quizConfig={
+                                activeLesson?.quizConfig || {
+                                  questionsRequired: 10,
+                                  passingScore: 8,
+                                }
+                              }
+                              onSkip={switchToRandomLessonMode}
+                              onExitQuiz={handleReturnToSkillTree}
+                              onSendHelpRequest={handleSendToHelpChat}
+                              lessonEarnedXp={activeLessonEarnedXp}
+                            />
+                          </Suspense>
+                        </FeatureErrorBoundary>
                       </TabPanel>
                     );
                   case "game":
@@ -11352,17 +11533,19 @@ export default function App({ onBootReady } = {}) {
       )}
 
       {helpChatMounted && (
-        <Suspense fallback={null}>
-          <HelpChatFab
-            ref={attachHelpChatRef}
-            progress={user?.progress}
-            appLanguage={appLanguage}
-            isOpen={helpChatDisclosure.isOpen}
-            onOpen={helpChatDisclosure.onOpen}
-            onClose={helpChatDisclosure.onClose}
-            showFloatingTrigger={false}
-          />
-        </Suspense>
+        <FeatureErrorBoundary>
+          <Suspense fallback={null}>
+            <HelpChatFab
+              ref={attachHelpChatRef}
+              progress={user?.progress}
+              appLanguage={appLanguage}
+              isOpen={helpChatDisclosure.isOpen}
+              onOpen={helpChatDisclosure.onOpen}
+              onClose={handleCloseHelpChat}
+              showFloatingTrigger={false}
+            />
+          </Suspense>
+        </FeatureErrorBoundary>
       )}
 
       <PaperPencilModalSharedBackdropWrapper
@@ -11398,14 +11581,20 @@ export default function App({ onBootReady } = {}) {
         }
       />
 
-      <BitcoinSupportModal
-        isOpen={showTutorialBitcoinModal}
-        onClose={handleCloseTutorialBitcoinModal}
-        userLanguage={appLanguage}
-        identity={user?.identity || ""}
-        onSelectIdentity={handleIdentitySelection}
-        isIdentitySaving={isIdentitySaving}
-      />
+      {showTutorialBitcoinModal && (
+        <FeatureErrorBoundary>
+          <Suspense fallback={null}>
+            <BitcoinSupportModal
+              isOpen={showTutorialBitcoinModal}
+              onClose={handleCloseTutorialBitcoinModal}
+              userLanguage={appLanguage}
+              identity={user?.identity || ""}
+              onSelectIdentity={handleIdentitySelection}
+              isIdentitySaving={isIdentitySaving}
+            />
+          </Suspense>
+        </FeatureErrorBoundary>
+      )}
 
       <Modal
         isOpen={timeUpOpen}
@@ -11584,17 +11773,23 @@ export default function App({ onBootReady } = {}) {
                 </VStack>
               </Box>
 
-              <DailyGoalPetPanel
-                lang={appLanguage}
-                health={celebrationPetHealth}
-                petName={user?.dailyGoalPetName || ""}
-                petType={dailyGoalPetType}
-                companionLevel={companionLevel}
-                lastOutcome="achieved"
-                lastDelta={celebrationPetDelta}
-                variant="celebration"
-                showPreview={false}
-              />
+              {celebrateOpen && (
+                <FeatureErrorBoundary>
+                  <Suspense fallback={null}>
+                    <DailyGoalPetPanel
+                      lang={appLanguage}
+                      health={celebrationPetHealth}
+                      petName={user?.dailyGoalPetName || ""}
+                      petType={dailyGoalPetType}
+                      companionLevel={companionLevel}
+                      lastOutcome="achieved"
+                      lastDelta={celebrationPetDelta}
+                      variant="celebration"
+                      showPreview={false}
+                    />
+                  </Suspense>
+                </FeatureErrorBoundary>
+              )}
 
               <Button
                 size={{ base: "md", md: "lg" }}
@@ -11684,18 +11879,24 @@ export default function App({ onBootReady } = {}) {
                 </Text>
               </VStack>
 
-              <DailyGoalPetPanel
-                lang={appLanguage}
-                health={100}
-                petName={companionUnlockModal?.name || ""}
-                petType={companionUnlockModal?.type || DEFAULT_PET_TYPE}
-                companionLevel={
-                  companionUnlockModal?.reachedLevel || companionLevel
-                }
-                variant="celebration"
-                celebrationTone="unlock"
-                showPreview={false}
-              />
+              {Boolean(companionUnlockModal) && (
+                <FeatureErrorBoundary>
+                  <Suspense fallback={null}>
+                    <DailyGoalPetPanel
+                      lang={appLanguage}
+                      health={100}
+                      petName={companionUnlockModal?.name || ""}
+                      petType={companionUnlockModal?.type || DEFAULT_PET_TYPE}
+                      companionLevel={
+                        companionUnlockModal?.reachedLevel || companionLevel
+                      }
+                      variant="celebration"
+                      celebrationTone="unlock"
+                      showPreview={false}
+                    />
+                  </Suspense>
+                </FeatureErrorBoundary>
+              )}
 
               <VStack spacing={4} w="100%">
                 <Button
@@ -12408,12 +12609,16 @@ function DailyGoalModalGate({ appChainOpen, ...props }) {
   if (isOpen) hasEverOpened.current = true;
   if (!hasEverOpened.current) return null;
   return (
-    <DailyGoalModal
-      isOpen={isOpen}
-      useSharedBackdrop={appChainOpen || isOpen || siblingOpen}
-      dismissible={dismissible}
-      {...props}
-    />
+    <FeatureErrorBoundary>
+      <Suspense fallback={null}>
+        <DailyGoalModal
+          isOpen={isOpen}
+          useSharedBackdrop={appChainOpen || isOpen || siblingOpen}
+          dismissible={dismissible}
+          {...props}
+        />
+      </Suspense>
+    </FeatureErrorBoundary>
   );
 }
 
@@ -12425,11 +12630,15 @@ function SessionTimerModalGate({ appChainOpen, ...props }) {
   if (isOpen) hasEverOpened.current = true;
   if (!hasEverOpened.current) return null;
   return (
-    <SessionTimerModal
-      isOpen={isOpen}
-      useSharedBackdrop={appChainOpen || isOpen || siblingOpen}
-      {...props}
-    />
+    <FeatureErrorBoundary>
+      <Suspense fallback={null}>
+        <SessionTimerModal
+          isOpen={isOpen}
+          useSharedBackdrop={appChainOpen || isOpen || siblingOpen}
+          {...props}
+        />
+      </Suspense>
+    </FeatureErrorBoundary>
   );
 }
 
@@ -12438,12 +12647,19 @@ function ProficiencyTestModalSharedBackdropWrapper({
   appChainOpen,
   ...props
 }) {
+  const hasEverOpened = useRef(false);
+  if (isOpen) hasEverOpened.current = true;
+  if (!hasEverOpened.current) return null;
   return (
-    <ProficiencyTestModal
-      isOpen={isOpen}
-      useSharedBackdrop={isOpen || appChainOpen}
-      {...props}
-    />
+    <FeatureErrorBoundary>
+      <Suspense fallback={null}>
+        <ProficiencyTestModal
+          isOpen={isOpen}
+          useSharedBackdrop={isOpen || appChainOpen}
+          {...props}
+        />
+      </Suspense>
+    </FeatureErrorBoundary>
   );
 }
 
@@ -12452,12 +12668,19 @@ function PaperPencilModalSharedBackdropWrapper({
   appChainOpen,
   ...props
 }) {
+  const hasEverOpened = useRef(false);
+  if (isOpen) hasEverOpened.current = true;
+  if (!hasEverOpened.current) return null;
   return (
-    <PaperPencilModal
-      isOpen={isOpen}
-      useSharedBackdrop={isOpen || appChainOpen}
-      {...props}
-    />
+    <FeatureErrorBoundary>
+      <Suspense fallback={null}>
+        <PaperPencilModal
+          isOpen={isOpen}
+          useSharedBackdrop={isOpen || appChainOpen}
+          {...props}
+        />
+      </Suspense>
+    </FeatureErrorBoundary>
   );
 }
 
@@ -12466,12 +12689,19 @@ function GettingStartedModalSharedBackdropWrapper({
   appChainOpen,
   ...props
 }) {
+  const hasEverOpened = useRef(false);
+  if (isOpen) hasEverOpened.current = true;
+  if (!hasEverOpened.current) return null;
   return (
-    <GettingStartedModal
-      isOpen={isOpen}
-      useSharedBackdrop={isOpen || appChainOpen}
-      {...props}
-    />
+    <FeatureErrorBoundary>
+      <Suspense fallback={null}>
+        <GettingStartedModal
+          isOpen={isOpen}
+          useSharedBackdrop={isOpen || appChainOpen}
+          {...props}
+        />
+      </Suspense>
+    </FeatureErrorBoundary>
   );
 }
 

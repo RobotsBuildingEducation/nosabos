@@ -9,7 +9,34 @@ import { readAchievementRelayEvents } from "../achievements/relayTransport.js";
 import { progressionSnapshot, readProgressLedger, mergeStoredProgress, restoreProgressJournal, subscribeProgress, refreshProgressRevision } from "../achievements/progressionRuntime.js";
 import { ACHIEVEMENTS, CATALOG_VERSION, completeCollectionAwards, earnedTutorAchievementIds, hasEarnedRequirement, hasCompletedCourses, isCatalogAchievement } from "../achievements/catalog.js";
 export { ACHIEVEMENTS } from "../achievements/catalog.js";
-import { finalizeEvent, getPublicKey, nip19, SimplePool, verifyEvent } from "nostr-tools";
+import { bech32 } from "bech32";
+
+let nostrToolsPromise = null;
+let loadedNostrTools = null;
+function loadNostrTools() {
+  if (loadedNostrTools) return Promise.resolve(loadedNostrTools);
+  return (nostrToolsPromise ||= import("nostr-tools")
+    .then((mod) => {
+      loadedNostrTools = mod;
+      return mod;
+    })
+    .catch((error) => {
+      nostrToolsPromise = null;
+      throw error;
+    }));
+}
+
+function decodeBech32Key(value, expectedPrefix) {
+  const decoded = bech32.decode(value);
+  if (decoded.prefix !== expectedPrefix) return null;
+  const bytes = Uint8Array.from(bech32.fromWords(decoded.words));
+  if (bytes.length !== 32) return null;
+  return bytes;
+}
+
+function bytesToHex(bytes) {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 export const ACHIEVEMENT_KIND = 30078;
 export const ACHIEVEMENT_D = "learning-achievements";
@@ -134,8 +161,8 @@ export function watchAchievementProgress(npub) {
 export const pubkeyFromNpub = (npub) => {
   if (!npub) return "";
   try {
-    const decoded = nip19.decode(npub);
-    return decoded.type === "npub" ? decoded.data : "";
+    const bytes = decodeBech32Key(npub, "npub");
+    return bytes ? bytesToHex(bytes) : "";
   } catch {
     return /^[0-9a-f]{64}$/i.test(npub) ? npub : "";
   }
@@ -154,11 +181,11 @@ export const resolveEffectiveIdentity = (providedNpub) => {
   if (!npub) {
     if (storedNpub) {
       npub = storedNpub;
-    } else if (storedNsec && storedNsec.startsWith("nsec1")) {
+    } else if (storedNsec && storedNsec.startsWith("nsec1") && loadedNostrTools) {
       try {
-        const decoded = nip19.decode(storedNsec);
+        const decoded = loadedNostrTools.nip19.decode(storedNsec);
         if (decoded.type === "nsec") {
-          npub = nip19.npubEncode(getPublicKey(decoded.data));
+          npub = loadedNostrTools.nip19.npubEncode(loadedNostrTools.getPublicKey(decoded.data));
           localStorage.setItem("local_npub", npub);
         }
       } catch {
@@ -170,12 +197,13 @@ export const resolveEffectiveIdentity = (providedNpub) => {
   return { npub, nsec: storedNsec, isNip07 };
 };
 
-export const setLocalNostrKey = (keyString) => {
+export const setLocalNostrKey = async (keyString) => {
   if (typeof window === "undefined" || !keyString) return null;
   const trimmed = keyString.trim();
 
   if (trimmed.startsWith("nsec1")) {
     try {
+      const { nip19, getPublicKey } = await loadNostrTools();
       const decoded = nip19.decode(trimmed);
       if (decoded.type === "nsec") {
         const derivedNpub = nip19.npubEncode(getPublicKey(decoded.data));
@@ -190,8 +218,8 @@ export const setLocalNostrKey = (keyString) => {
 
   if (trimmed.startsWith("npub1")) {
     try {
-      const decoded = nip19.decode(trimmed);
-      if (decoded.type === "npub") {
+      const bytes = decodeBech32Key(trimmed, "npub");
+      if (bytes) {
         localStorage.setItem("local_npub", trimmed);
         return { npub: trimmed };
       }
@@ -220,6 +248,7 @@ export const getSigner = async (expectedNpub) => {
     }
 
     if (nsec) {
+      const { finalizeEvent, getPublicKey, nip19 } = await loadNostrTools();
       let secretBytes = null;
       if (nsec.startsWith("nsec1")) {
         try {
@@ -319,6 +348,7 @@ async function syncAccountAchievements(effectiveNpub, { strict = false } = {}) {
   storeAchievements(effectiveNpub, localMap, { schedule: false });
   if (!hex) return localMap;
 
+  const { SimplePool, verifyEvent } = await loadNostrTools();
   const pool = new SimplePool();
   try {
     const authenticate = template => signAchievementTemplate(effectiveNpub, template, `auth:${JSON.stringify(template.tags)}`);
@@ -356,6 +386,7 @@ async function syncAccountAchievements(effectiveNpub, { strict = false } = {}) {
 }
 
 async function signAchievementTemplate(npub, template, requestKey) {
+  const { verifyEvent } = await loadNostrTools();
   const signer = await withSyncDeadline(signerRequest(`${npub}:key`, () => getSigner(npub)));
   if (!signer) throw new Error("A matching signer is needed to publish achievements");
   const signed = await withSyncDeadline(signerRequest(`${npub}:${requestKey}`, () => signer(typeof template === "function" ? template() : template)));

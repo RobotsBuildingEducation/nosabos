@@ -7,7 +7,7 @@
 // Deliberately plain (no entrance animations, no imports from other
 // component files' internals) — App.jsx's conductor drives the guided
 // session; this screen is where it starts and ends.
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, HStack, Text, VStack } from "@chakra-ui/react";
 import { CheckCircleIcon } from "@chakra-ui/icons";
 import { FiPlay, FiRotateCcw } from "react-icons/fi";
@@ -17,7 +17,8 @@ import { WaveBar } from "./WaveBar";
 import PlatePetPanel from "./PlatePetPanel";
 import PlateScoreJourney from "./PlateScoreJourney";
 import PlateActivityHeatmap from "./PlateActivityHeatmap";
-import AchievementCelebrationModal from "./AchievementCelebrationModal.jsx";
+import FeatureErrorBoundary from "./FeatureErrorBoundary.jsx";
+const AchievementCelebrationModal = lazy(() => import("./AchievementCelebrationModal.jsx"));
 import useSoundSettings from "../hooks/useSoundSettings";
 import { useThemeStore } from "../useThemeStore";
 import { APP_DAILY_QUEST_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
@@ -160,6 +161,10 @@ export default function DailyPlateHome({
   const [now, setNow] = useState(() => new Date());
   const [isResettingPlate, setIsResettingPlate] = useState(false);
   const [isAchievementModalOpen, setIsAchievementModalOpen] = useState(false);
+  const [achievementModalMounted, setAchievementModalMounted] = useState(false);
+  useEffect(() => {
+    if (isAchievementModalOpen) setAchievementModalMounted(true);
+  }, [isAchievementModalOpen]);
 
   useEffect(() => {
     const syncDay = () => {
@@ -188,10 +193,16 @@ export default function DailyPlateHome({
         scheduleMidnight();
       }
     };
+    const handleFocus = () => {
+      syncDay();
+      scheduleMidnight();
+    };
     document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", handleFocus);
     return () => {
       clearTimeout(midnightId);
       document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", handleFocus);
     };
   }, []);
 
@@ -950,13 +961,19 @@ export default function DailyPlateHome({
         ) : null}
         */}
         {/* Achievement Celebration Modal */}
-        <AchievementCelebrationModal
-          isOpen={isAchievementModalOpen}
-          onClose={() => setIsAchievementModalOpen(false)}
-          npub={user?.local_npub || user?.npub || user?.id}
-          appSource="nosabos"
-          language={appLanguage}
-        />
+        {achievementModalMounted && (
+          <FeatureErrorBoundary>
+            <Suspense fallback={null}>
+              <AchievementCelebrationModal
+                isOpen={isAchievementModalOpen}
+                onClose={() => setIsAchievementModalOpen(false)}
+                npub={user?.local_npub || user?.npub || user?.id}
+                appSource="nosabos"
+                language={appLanguage}
+              />
+            </Suspense>
+          </FeatureErrorBoundary>
+        )}
       </VStack>
     </Box>
   );

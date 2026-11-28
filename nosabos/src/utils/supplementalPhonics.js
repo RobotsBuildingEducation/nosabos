@@ -1,4 +1,4 @@
-import { PHONICS_LEVELS, PHONICS_SUPPORTS, PHONICS_TARGETS } from '../data/phonics/index.js';
+import { PHONICS_LEVELS, PHONICS_SUPPORTS, PHONICS_TARGETS } from '../data/phonics/constants.js';
 
 export const SUPPLEMENTAL_PHONICS_VERSION = 'phonics-extra-v1';
 export const SUPPLEMENTAL_DECK_SIZE = 6;

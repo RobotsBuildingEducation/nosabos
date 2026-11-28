@@ -54,6 +54,14 @@ const useSoundSettings = create((set, get) => ({
   },
 
   /**
+   * Preload SoundManager + Tone.js during idle time (without touching AudioContext)
+   * so soundManagerInstance is already in memory before the user's first tap.
+   */
+  preloadAudio: () => {
+    void loadSoundManager().catch(() => {});
+  },
+
+  /**
    * Initialize the audio system. Must be called from a user gesture (click/tap).
    * This is required due to browser autoplay policies.
    * Uses a shared promise to prevent race conditions when multiple calls happen
@@ -68,13 +76,21 @@ const useSoundSettings = create((set, get) => ({
       return initPromise;
     }
 
-    // Start initialization and store the promise
+    // Start initialization and store the promise.
+    // When soundManagerInstance is already preloaded, kick off sm.init()
+    // synchronously BEFORE awaiting so Tone.start() executes inside the user
+    // gesture call stack (required by iOS Safari).
+    const preloaded = soundManagerInstance;
+    const preloadedInit = preloaded ? preloaded.init() : null;
+
     initPromise = (async () => {
       try {
-        // When soundManagerInstance is already preloaded, call .init() synchronously
-        // before awaiting so Tone.start() runs inside the user gesture stack frame.
-        const sm = soundManagerInstance || (await loadSoundManager());
-        await sm.init();
+        const sm = preloaded || (await loadSoundManager());
+        if (preloadedInit) {
+          await preloadedInit;
+        } else {
+          await sm.init();
+        }
         // Sync current settings with soundManager
         sm.setEnabled(get().soundEnabled);
         sm.setVolume(get().volume / 100);
@@ -93,9 +109,14 @@ const useSoundSettings = create((set, get) => ({
   /**
    * Warm up the audio system on first user interaction.
    * Call this on a user gesture (click, touch) to initialize Tone.js.
+   * Returns true only when the AudioContext is actually running so callers
+   * can keep listening on iOS Safari if the first tap had to download Tone.js.
    */
   warmupAudio: async () => {
     const state = get();
+    if (soundManagerInstance && state.isInitialized) {
+      return soundManagerInstance.ensureContextRunning();
+    }
     if (!state.isInitialized) {
       const ready = await state.initAudio();
       if (!ready) return false;
@@ -114,6 +135,10 @@ const useSoundSettings = create((set, get) => ({
     const state = get();
     if (!state.soundEnabled) return;
 
+    // Trigger haptic feedback synchronously inside the user gesture so it
+    // never misses gesture timing while Tone.js lazy-loads.
+    triggerHaptic();
+
     // Auto-initialize on first sound play attempt (user gesture)
     if (!state.isInitialized) {
       const success = await state.initAudio();
@@ -123,7 +148,7 @@ const useSoundSettings = create((set, get) => ({
     const sm = soundManagerInstance || (await loadSoundManager());
     // Try to ensure context is running, but still attempt to play even if
     // resume fails — on mobile the context may resume mid-gesture and the
-    // sound can still fire.  Haptic feedback should always trigger.
+    // sound can still fire.
     await sm.ensureContextRunning();
 
     // Special handling for random chord
@@ -132,9 +157,6 @@ const useSoundSettings = create((set, get) => ({
     } else {
       sm.play(soundName);
     }
-
-    // Trigger haptic feedback alongside the sound
-    triggerHaptic();
   },
 
   /**

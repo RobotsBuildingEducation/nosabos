@@ -38,15 +38,17 @@ test("static translations have required decentralized identity copy", () => {
   }
 });
 
-test("translation.jsx includes all allow_posts_info keys for inline languages", () => {
-  const translationFile = fs.readFileSync(path.join(__dirname, "translation.jsx"), "utf8");
-  for (const key of REQUIRED_INFO_KEYS) {
-    const matches = translationFile.match(new RegExp(`\\b${key}\\b`, "g")) || [];
-    // Key should appear in en, es, it, fr, ja sections
-    assert.ok(
-      matches.length >= 5,
-      `Expected key '${key}' to appear at least 5 times in translation.jsx (found ${matches.length})`,
-    );
+test("split locale translations include all allow_posts_info keys for en, es, it, fr, ja", () => {
+  const locales = ["en", "es", "it", "fr", "ja"];
+  for (const lang of locales) {
+    const filePath = path.join(__dirname, "translations", `${lang}.jsx`);
+    const content = fs.readFileSync(filePath, "utf8");
+    for (const key of REQUIRED_INFO_KEYS) {
+      assert.ok(
+        new RegExp(`\\b${key}\\b`).test(content),
+        `Expected key '${key}' in translations/${lang}.jsx`,
+      );
+    }
   }
 });
 

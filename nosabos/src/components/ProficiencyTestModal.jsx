@@ -16,8 +16,11 @@ import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound, submitActionSound } from "../constants/sounds";
 import dogSticker from "../assets/10.webp";
 import { useThemeStore } from "../useThemeStore";
-import { t as tFn } from "../utils/translation";
+import { registerLocaleOverrides, t as tFn } from "../utils/translation";
+import { PROFICIENCY_MODAL_TRANSLATIONS } from "../utils/proficiencyModalTranslations";
 import { estimateSelfReportedPlacement, SELF_ASSESSMENT_OPTIONS } from "../utils/proficiencySelfAssessment";
+
+registerLocaleOverrides(PROFICIENCY_MODAL_TRANSLATIONS);
 import { getCefrLevelDetails } from "../utils/cefrLevelInfo";
 import {
   nativeModalMotionProps,

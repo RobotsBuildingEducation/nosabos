@@ -276,6 +276,7 @@ import {
   nativeModalMotionProps,
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
+import FeatureErrorBoundary from "./FeatureErrorBoundary.jsx";
 
 const LoadingMiniGame = lazy(() => import("./LoadingMiniGame"));
 const Conversations = lazy(() => import("./Conversations"));
@@ -3163,6 +3164,79 @@ export default function SkillTree({
                 display={isModeVisible("flashcards") ? "block" : "none"}
                 aria-hidden={!isModeVisible("flashcards")}
               >
+                <FeatureErrorBoundary>
+                  <Suspense fallback={<SkillTreeModeFallback />}>
+                    <KeepAliveFlashcardSkillTree key={goalSessionKey}
+                      userProgress={userProgress}
+                      dailyPlateSnapshot={dailyPlateSnapshot}
+                      onStartFlashcard={handleFlashcardComplete}
+                      onRandomPractice={handleRandomPractice}
+                      targetLang={targetLang}
+                      supportLang={supportLang}
+                      activeCEFRLevel={effectiveActiveLevel}
+                      placementLevel={placementLevel}
+                      pauseMs={pauseMs}
+                      isActive={isModeVisible("flashcards")}
+                      isProgressReady={isFlashcardProgressReady}
+                    />
+                  </Suspense>
+                </FeatureErrorBoundary>
+              </Box>
+            ) : null}
+
+            {shouldMountMode("conversations") ? (
+              <Box
+                display={isModeVisible("conversations") ? "block" : "none"}
+                aria-hidden={!isModeVisible("conversations")}
+              >
+                <FeatureErrorBoundary>
+                  <Suspense fallback={<SkillTreeModeFallback />}>
+                    <KeepAliveConversations key="conversations"
+                      activeNpub={activeNpub}
+                      targetLang={targetLang}
+                      supportLang={supportLang}
+                      pauseMs={pauseMs}
+                      maxProficiencyLevel={maxProficiencyLevel}
+                      isActive={isModeVisible("conversations")}
+                      bottomActionBarMinimized={bottomActionBarMinimized}
+                      onConnectionStatusChange={
+                        handleConversationsConnectionStatusChange
+                      }
+                    />
+                  </Suspense>
+                </FeatureErrorBoundary>
+              </Box>
+            ) : null}
+
+            {shouldMountMode("tutor") ? (
+              <Box
+                display={isModeVisible("tutor") ? "block" : "none"}
+                aria-hidden={!isModeVisible("tutor")}
+              >
+                <FeatureErrorBoundary>
+                  <Suspense fallback={<SkillTreeModeFallback />}>
+                    <KeepAliveTutor key={goalSessionKey}
+                      activeNpub={activeNpub}
+                      targetLang={targetLang}
+                      supportLang={supportLang}
+                      pauseMs={pauseMs}
+                      maxProficiencyLevel={maxProficiencyLevel}
+                      onFirstLessonComplete={onTutorFirstLessonComplete}
+                      onDailyGoalCelebration={onTutorDailyGoalCelebration}
+                      isActive={isModeVisible("tutor")}
+                      bottomActionBarMinimized={bottomActionBarMinimized}
+                      onConnectionStatusChange={handleTutorConnectionStatusChange}
+                    />
+                  </Suspense>
+                </FeatureErrorBoundary>
+              </Box>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {isModeVisible("path") && pathModeContent}
+            {isModeVisible("flashcards") && (
+              <FeatureErrorBoundary>
                 <Suspense fallback={<SkillTreeModeFallback />}>
                   <KeepAliveFlashcardSkillTree key={goalSessionKey}
                     userProgress={userProgress}
@@ -3172,20 +3246,15 @@ export default function SkillTree({
                     targetLang={targetLang}
                     supportLang={supportLang}
                     activeCEFRLevel={effectiveActiveLevel}
-                    placementLevel={placementLevel}
                     pauseMs={pauseMs}
-                    isActive={isModeVisible("flashcards")}
+                    isActive
                     isProgressReady={isFlashcardProgressReady}
                   />
                 </Suspense>
-              </Box>
-            ) : null}
-
-            {shouldMountMode("conversations") ? (
-              <Box
-                display={isModeVisible("conversations") ? "block" : "none"}
-                aria-hidden={!isModeVisible("conversations")}
-              >
+              </FeatureErrorBoundary>
+            )}
+            {isModeVisible("conversations") && (
+              <FeatureErrorBoundary>
                 <Suspense fallback={<SkillTreeModeFallback />}>
                   <KeepAliveConversations key="conversations"
                     activeNpub={activeNpub}
@@ -3193,21 +3262,17 @@ export default function SkillTree({
                     supportLang={supportLang}
                     pauseMs={pauseMs}
                     maxProficiencyLevel={maxProficiencyLevel}
-                    isActive={isModeVisible("conversations")}
+                    isActive
                     bottomActionBarMinimized={bottomActionBarMinimized}
                     onConnectionStatusChange={
                       handleConversationsConnectionStatusChange
                     }
                   />
                 </Suspense>
-              </Box>
-            ) : null}
-
-            {shouldMountMode("tutor") ? (
-              <Box
-                display={isModeVisible("tutor") ? "block" : "none"}
-                aria-hidden={!isModeVisible("tutor")}
-              >
+              </FeatureErrorBoundary>
+            )}
+            {isModeVisible("tutor") && (
+              <FeatureErrorBoundary>
                 <Suspense fallback={<SkillTreeModeFallback />}>
                   <KeepAliveTutor key={goalSessionKey}
                     activeNpub={activeNpub}
@@ -3217,64 +3282,12 @@ export default function SkillTree({
                     maxProficiencyLevel={maxProficiencyLevel}
                     onFirstLessonComplete={onTutorFirstLessonComplete}
                     onDailyGoalCelebration={onTutorDailyGoalCelebration}
-                    isActive={isModeVisible("tutor")}
+                    isActive
                     bottomActionBarMinimized={bottomActionBarMinimized}
                     onConnectionStatusChange={handleTutorConnectionStatusChange}
                   />
                 </Suspense>
-              </Box>
-            ) : null}
-          </>
-        ) : (
-          <>
-            {isModeVisible("path") && pathModeContent}
-            {isModeVisible("flashcards") && (
-              <Suspense fallback={<SkillTreeModeFallback />}>
-                <KeepAliveFlashcardSkillTree key={goalSessionKey}
-                  userProgress={userProgress}
-                  dailyPlateSnapshot={dailyPlateSnapshot}
-                  onStartFlashcard={handleFlashcardComplete}
-                  onRandomPractice={handleRandomPractice}
-                  targetLang={targetLang}
-                  supportLang={supportLang}
-                  activeCEFRLevel={effectiveActiveLevel}
-                  pauseMs={pauseMs}
-                  isActive
-                  isProgressReady={isFlashcardProgressReady}
-                />
-              </Suspense>
-            )}
-            {isModeVisible("conversations") && (
-              <Suspense fallback={<SkillTreeModeFallback />}>
-                <KeepAliveConversations key="conversations"
-                  activeNpub={activeNpub}
-                  targetLang={targetLang}
-                  supportLang={supportLang}
-                  pauseMs={pauseMs}
-                  maxProficiencyLevel={maxProficiencyLevel}
-                  isActive
-                  bottomActionBarMinimized={bottomActionBarMinimized}
-                  onConnectionStatusChange={
-                    handleConversationsConnectionStatusChange
-                  }
-                />
-              </Suspense>
-            )}
-            {isModeVisible("tutor") && (
-              <Suspense fallback={<SkillTreeModeFallback />}>
-                <KeepAliveTutor key={goalSessionKey}
-                  activeNpub={activeNpub}
-                  targetLang={targetLang}
-                  supportLang={supportLang}
-                  pauseMs={pauseMs}
-                  maxProficiencyLevel={maxProficiencyLevel}
-                  onFirstLessonComplete={onTutorFirstLessonComplete}
-                  onDailyGoalCelebration={onTutorDailyGoalCelebration}
-                  isActive
-                  bottomActionBarMinimized={bottomActionBarMinimized}
-                  onConnectionStatusChange={handleTutorConnectionStatusChange}
-                />
-              </Suspense>
+              </FeatureErrorBoundary>
             )}
           </>
         )}

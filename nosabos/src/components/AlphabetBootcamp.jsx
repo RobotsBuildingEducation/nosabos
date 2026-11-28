@@ -34,7 +34,15 @@ import {
   Spinner,
 } from "@chakra-ui/react";
 import { motion } from "framer-motion";
-import { getAuthoredPhonicsDeck, partitionPhonicsProgress, PHONICS_CONTROLS, PHONICS_LEVELS, PHONICS_TARGET_NAMES } from "../data/phonics/index.js";
+import {
+  getAuthoredPhonicsDeck,
+  isPhonicsLanguageLoaded,
+  loadPhonicsLanguage,
+  partitionPhonicsProgress,
+  PHONICS_CONTROLS,
+  PHONICS_LEVELS,
+  PHONICS_TARGET_NAMES,
+} from "../data/phonics/loader.js";
 import { FiVolume2 } from "react-icons/fi";
 import { FaMicrophone, FaStop } from "react-icons/fa";
 import {
@@ -1714,14 +1722,35 @@ export default function AlphabetBootcamp({
   const accountScope = [npub || "guest", targetLang].join(":");
   const [courseProgressState, setCourseProgressState] = useState({ scope: null, counts: {} });
   const courseCounts = courseProgressState.scope === accountScope ? courseProgressState.counts : {};
-  const curriculumCards = useMemo(() => PHONICS_LEVELS.flatMap(level => getAuthoredPhonicsDeck(targetLang, uiLang, level)), [targetLang, uiLang]);
+  const [loadedPhonicsLang, setLoadedPhonicsLang] = useState(() =>
+    isPhonicsLanguageLoaded(targetLang) ? targetLang : null,
+  );
+  useEffect(() => {
+    let cancelled = false;
+    if (isPhonicsLanguageLoaded(targetLang)) {
+      setLoadedPhonicsLang(targetLang);
+      return undefined;
+    }
+    void loadPhonicsLanguage(targetLang)
+      .then(() => {
+        if (!cancelled) setLoadedPhonicsLang(targetLang);
+      })
+      .catch((err) => {
+        console.warn("Failed to load phonics language pack:", targetLang, err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [targetLang]);
+  const phonicsPackReady = loadedPhonicsLang === targetLang || isPhonicsLanguageLoaded(targetLang);
+  const curriculumCards = useMemo(() => (phonicsPackReady ? PHONICS_LEVELS.flatMap(level => getAuthoredPhonicsDeck(targetLang, uiLang, level)) : []), [targetLang, uiLang, phonicsPackReady]);
   const courseProgress = getPhonicsCourseProgress({ cards: curriculumCards, counts: courseCounts, placementLevel, courseLevel: cefrLevel });
   const initialLevel = courseProgress.entryLevel;
   const scope = [accountScope, initialLevel].join(":");
   const [levelSelection, setLevelSelection] = useState(null);
   const masterUnlocked = isMasterUnlockActive(npub);
   const activeLevel = resolvePhonicsLevel(levelSelection?.scope === scope ? levelSelection.level : courseProgress.unlockedLevel, courseProgress.unlockedLevel, masterUnlocked);
-  const alphabet = useMemo(() => getAuthoredPhonicsDeck(targetLang, uiLang, activeLevel), [targetLang, uiLang, activeLevel]);
+  const alphabet = useMemo(() => (phonicsPackReady ? getAuthoredPhonicsDeck(targetLang, uiLang, activeLevel) : []), [targetLang, uiLang, activeLevel, phonicsPackReady]);
   const knownCountsRef = useRef({ scope: null, counts: {} });
   const rememberCourseCounts = useCallback((counts) => {
     const known = knownCountsRef.current.scope === accountScope ? knownCountsRef.current.counts : {};

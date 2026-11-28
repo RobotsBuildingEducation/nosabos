@@ -77,19 +77,27 @@ export default function GameRouter(props) {
   const [scenarioBuilder, setScenarioBuilder] = useState(
     () => cachedBuildLegacyEpisodeScenario,
   );
+  const [scenarioLoadError, setScenarioLoadError] = useState(null);
 
   useEffect(() => {
     if (!needsFallbackScenarioBuilder || scenarioBuilder) return undefined;
     let cancelled = false;
+    setScenarioLoadError(null);
     void loadLegacyScenarioBuilder()
       .then((builder) => {
         if (!cancelled) setScenarioBuilder(() => builder);
       })
-      .catch(() => {});
+      .catch((error) => {
+        if (!cancelled) setScenarioLoadError(error || new Error("Failed to load RPG episode scenarios"));
+      });
     return () => {
       cancelled = true;
     };
   }, [needsFallbackScenarioBuilder, scenarioBuilder]);
+
+  if (scenarioLoadError) {
+    throw scenarioLoadError;
+  }
 
   const authoredScenario = useMemo(
     () =>

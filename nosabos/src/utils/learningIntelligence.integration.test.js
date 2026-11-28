@@ -45,7 +45,7 @@ globalThis.__astraTest = { firestore, store, focusStore, model, eloModel, isGoal
 globalThis.window = { dispatchEvent() {} };
 const imports = {
   "firebase/firestore": "const { doc, getDoc, runTransaction } = globalThis.__astraTest.firestore;",
-  "../firebaseResources/firebaseResources": "const database = {}; const analytics = null;",
+  "../firebaseResources/firebaseResources": "const database = {}; const logAnalyticsEvent = () => {};",
   "firebase/analytics": "const logEvent = () => {};",
   "../hooks/useUserStore": "const useUserStore = globalThis.__astraTest.store;",
   "../hooks/useGoalFocusStore": "const useGoalFocusStore = globalThis.__astraTest.focusStore;",

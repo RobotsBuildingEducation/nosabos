@@ -1,6 +1,5 @@
 import { doc, getDoc, runTransaction } from "firebase/firestore";
-import { database, analytics } from "../firebaseResources/firebaseResources";
-import { logEvent } from "firebase/analytics";
+import { database, logAnalyticsEvent } from "../firebaseResources/firebaseResources";
 import useUserStore from "../hooks/useUserStore";
 import useGoalFocusStore from "../hooks/useGoalFocusStore";
 import { callResponses } from "./llm";
@@ -437,12 +436,11 @@ export async function recordGoalModeProgress(
   if (result.alreadyCompleted) return result;
   if (result.modeCompleted) {
     try {
-      if (analytics)
-        logEvent(analytics, "goal_mode_completed", {
-          mode,
-          targetLang,
-          dayKey: blueprint.dayKey,
-        });
+      logAnalyticsEvent?.("goal_mode_completed", {
+        mode,
+        targetLang,
+        dayKey: blueprint.dayKey,
+      });
     } catch {
       /* Analytics never blocks earned progress. */
     }
@@ -465,12 +463,11 @@ export async function recordGoalModeProgress(
     );
     if (result.goalCompleted) {
       try {
-        if (analytics)
-          logEvent(analytics, "goal_task_completed", {
-            mode,
-            targetLang,
-            dayKey: blueprint.dayKey,
-          });
+        logAnalyticsEvent?.("goal_task_completed", {
+          mode,
+          targetLang,
+          dayKey: blueprint.dayKey,
+        });
       } catch {
         /* Analytics never blocks earned progress. */
       }
