@@ -1,4 +1,6 @@
 import useUserStore from "../hooks/useUserStore";
+import { useHandsFreeVoiceAdapter } from "../hooks/useHandsFreeVoiceStore";
+import { resolveVoiceChoiceIndex } from "../utils/handsFreeVoice";
 import { prepareSkillTreeLesson, preparationContext } from "../features/lessonPreparation/runtime";
 import { lessonPreparationScope } from "../features/lessonPreparation/session";
 import useGoalFocusStore from "../hooks/useGoalFocusStore";
@@ -2652,6 +2654,7 @@ export default function SkillTree({
   initialUnits = null,
   initialUnitsKey = "",
   introTutorialLevel = null,
+  plateSessionActive = false,
 }) {
   // Lesson-detail modal state lives in useModalStore so clicking a lesson
   // node does NOT re-render this 3,000-line SkillTree component before the
@@ -2985,6 +2988,84 @@ export default function SkillTree({
     scrollToLatestUnlocked,
   ]);
 
+  const voiceVisibleLessons = useMemo(() => {
+    const out = [];
+    for (const unit of visibleUnits || []) {
+      for (const lesson of unit.lessons || []) {
+        const title =
+          typeof lesson.title === "string"
+            ? lesson.title
+            : lesson.title?.[supportLang] || lesson.title?.en || lesson.id;
+        out.push({ lesson, title });
+      }
+    }
+    return out;
+  }, [visibleUnits, supportLang]);
+
+  const latestUnlockedEntry = useMemo(
+    () =>
+      voiceVisibleLessons.find((e) => e.lesson.id === latestUnlockedLessonId) ||
+      voiceVisibleLessons[0] ||
+      null,
+    [voiceVisibleLessons, latestUnlockedLessonId],
+  );
+
+  useHandsFreeVoiceAdapter(
+    pathMode === "path" && voiceVisibleLessons.length > 0
+      ? {
+          id: "skill-tree-map",
+          courseKind: "learn",
+          priority: 20,
+          itemKey: `skill-tree:${effectiveActiveLevel}:${latestUnlockedEntry?.lesson?.id || ""}`,
+          hostingStyle:
+            "You are on the Skill Tree lesson map! Briefly tell the learner their current level and next unlocked lesson title, and ask if they want to start it (call next_item or start_daily_focus), pick another lesson by name (call submit_answer), or navigate somewhere else (navigate_app).",
+          snapshot: {
+            level: effectiveActiveLevel,
+            nextUnlockedLesson: latestUnlockedEntry?.title || "",
+            availableLessons: voiceVisibleLessons.slice(0, 8).map((e, index) => ({
+              index,
+              title: e.title,
+            })),
+          },
+          allowedTools: [
+            "start_daily_focus",
+            "submit_answer",
+            "next_item",
+            "navigate_app",
+            "get_progress_summary",
+            "pause_or_end_voice_mode",
+          ],
+          handlers: {
+            startFlow: async () => {
+              if (latestUnlockedEntry?.lesson) {
+                await handleStartLesson(latestUnlockedEntry.lesson);
+                return { ok: true, started: latestUnlockedEntry.title };
+              }
+              return { ok: false, error: "No unlocked lesson found." };
+            },
+            nextItem: async () => {
+              if (latestUnlockedEntry?.lesson) {
+                await handleStartLesson(latestUnlockedEntry.lesson);
+                return { ok: true, started: latestUnlockedEntry.title };
+              }
+              return { ok: false, error: "No unlocked lesson found." };
+            },
+            submitAnswer: async (payload = {}) => {
+              const titles = voiceVisibleLessons.map((e) => e.title);
+              const idx = resolveVoiceChoiceIndex(payload, titles);
+              const chosen =
+                idx !== -1 ? voiceVisibleLessons[idx] : latestUnlockedEntry;
+              if (chosen?.lesson) {
+                await handleStartLesson(chosen.lesson);
+                return { ok: true, started: chosen.title };
+              }
+              return { ok: false, error: "Could not find that lesson." };
+            },
+          },
+        }
+      : null,
+  );
+
   const pathModeContent = useMemo(() => {
     const isLevelReady =
       renderLoadedUnitsKey === requestedUnitsKey && isLessonProgressReady;
@@ -3155,6 +3236,20 @@ export default function SkillTree({
             <Box
               display={isModeVisible("path") ? "block" : "none"}
               aria-hidden={!isModeVisible("path")}
+              sx={
+                isModeVisible("path")
+                  ? {
+                      animation: "focusStageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+                      "@keyframes focusStageEnter": {
+                        from: { opacity: 0, transform: "translateY(8px)" },
+                        to: { opacity: 1, transform: "translateY(0)" },
+                      },
+                      "@media (prefers-reduced-motion: reduce)": {
+                        animation: "none",
+                      },
+                    }
+                  : undefined
+              }
             >
               {pathModeContent}
             </Box>
@@ -3163,12 +3258,27 @@ export default function SkillTree({
               <Box
                 display={isModeVisible("flashcards") ? "block" : "none"}
                 aria-hidden={!isModeVisible("flashcards")}
+                sx={
+                  isModeVisible("flashcards")
+                    ? {
+                        animation: "focusStageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+                        "@keyframes focusStageEnter": {
+                          from: { opacity: 0, transform: "translateY(8px)" },
+                          to: { opacity: 1, transform: "translateY(0)" },
+                        },
+                        "@media (prefers-reduced-motion: reduce)": {
+                          animation: "none",
+                        },
+                      }
+                    : undefined
+                }
               >
                 <FeatureErrorBoundary>
                   <Suspense fallback={<SkillTreeModeFallback />}>
                     <KeepAliveFlashcardSkillTree key={goalSessionKey}
                       userProgress={userProgress}
                       dailyPlateSnapshot={dailyPlateSnapshot}
+                      plateSessionActive={plateSessionActive}
                       onStartFlashcard={handleFlashcardComplete}
                       onRandomPractice={handleRandomPractice}
                       targetLang={targetLang}
@@ -3188,6 +3298,20 @@ export default function SkillTree({
               <Box
                 display={isModeVisible("conversations") ? "block" : "none"}
                 aria-hidden={!isModeVisible("conversations")}
+                sx={
+                  isModeVisible("conversations")
+                    ? {
+                        animation: "focusStageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+                        "@keyframes focusStageEnter": {
+                          from: { opacity: 0, transform: "translateY(8px)" },
+                          to: { opacity: 1, transform: "translateY(0)" },
+                        },
+                        "@media (prefers-reduced-motion: reduce)": {
+                          animation: "none",
+                        },
+                      }
+                    : undefined
+                }
               >
                 <FeatureErrorBoundary>
                   <Suspense fallback={<SkillTreeModeFallback />}>
@@ -3212,6 +3336,20 @@ export default function SkillTree({
               <Box
                 display={isModeVisible("tutor") ? "block" : "none"}
                 aria-hidden={!isModeVisible("tutor")}
+                sx={
+                  isModeVisible("tutor")
+                    ? {
+                        animation: "focusStageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+                        "@keyframes focusStageEnter": {
+                          from: { opacity: 0, transform: "translateY(8px)" },
+                          to: { opacity: 1, transform: "translateY(0)" },
+                        },
+                        "@media (prefers-reduced-motion: reduce)": {
+                          animation: "none",
+                        },
+                      }
+                    : undefined
+                }
               >
                 <FeatureErrorBoundary>
                   <Suspense fallback={<SkillTreeModeFallback />}>
@@ -3224,6 +3362,7 @@ export default function SkillTree({
                       onFirstLessonComplete={onTutorFirstLessonComplete}
                       onDailyGoalCelebration={onTutorDailyGoalCelebration}
                       isActive={isModeVisible("tutor")}
+                      plateSessionActive={plateSessionActive}
                       bottomActionBarMinimized={bottomActionBarMinimized}
                       onConnectionStatusChange={handleTutorConnectionStatusChange}
                     />
@@ -3241,6 +3380,7 @@ export default function SkillTree({
                   <KeepAliveFlashcardSkillTree key={goalSessionKey}
                     userProgress={userProgress}
                     dailyPlateSnapshot={dailyPlateSnapshot}
+                    plateSessionActive={plateSessionActive}
                     onStartFlashcard={handleFlashcardComplete}
                     onRandomPractice={handleRandomPractice}
                     targetLang={targetLang}
@@ -3283,6 +3423,7 @@ export default function SkillTree({
                     onFirstLessonComplete={onTutorFirstLessonComplete}
                     onDailyGoalCelebration={onTutorDailyGoalCelebration}
                     isActive
+                    plateSessionActive={plateSessionActive}
                     bottomActionBarMinimized={bottomActionBarMinimized}
                     onConnectionStatusChange={handleTutorConnectionStatusChange}
                   />

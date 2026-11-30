@@ -10,7 +10,7 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, HStack, Text, VStack } from "@chakra-ui/react";
 import { CheckCircleIcon } from "@chakra-ui/icons";
-import { FiPlay, FiRotateCcw } from "react-icons/fi";
+import { FiHeadphones, FiPlay, FiRotateCcw } from "react-icons/fi";
 import { motion, useReducedMotion } from "framer-motion";
 
 import { WaveBar } from "./WaveBar";
@@ -20,6 +20,9 @@ import PlateActivityHeatmap from "./PlateActivityHeatmap";
 import FeatureErrorBoundary from "./FeatureErrorBoundary.jsx";
 const AchievementCelebrationModal = lazy(() => import("./AchievementCelebrationModal.jsx"));
 import useSoundSettings from "../hooks/useSoundSettings";
+import useHandsFreeVoiceStore, {
+  useHandsFreeVoiceAdapter,
+} from "../hooks/useHandsFreeVoiceStore";
 import { useThemeStore } from "../useThemeStore";
 import { APP_DAILY_QUEST_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
 import { selectSound } from "../constants/sounds";
@@ -128,6 +131,8 @@ export default function DailyPlateHome({
   isStartingPractice = false,
   onStartPractice,
   onResetPlate,
+  onTestTransition,
+  onTestFinale,
   questKinds,
   onCompanionContinue,
   // Daily-goal modal data, mirrored here for at-a-glance context
@@ -558,13 +563,64 @@ export default function DailyPlateHome({
     ? plateUiCopy(appLanguage, CONTINUE_COPY)
     : plateUiCopy(appLanguage, START_COPY);
 
+  const voiceOnlyActive = useHandsFreeVoiceStore((s) => s.active);
+
   const launchLabelRef = useRef("");
 
   const handleStart = () => {
     launchLabelRef.current = ctaLabel;
     playSound(selectSound);
-    onStartPractice?.();
+    onStartPractice?.({ voiceOnly: voiceOnlyActive });
   };
+
+  useHandsFreeVoiceAdapter({
+    id: "daily-plate-home",
+    courseKind: "home",
+    priority: 10,
+    itemKey: `home:${isCleared ? "cleared" : tasksLocked ? "bubble" : "ready"}:${courses.map((c) => `${c.kind}:${c.count}/${c.target}`).join("|")}`,
+    hostingStyle: isCleared
+      ? "Let the learner know Today's Focus is already cleared in 1 short upbeat sentence, and ask what they'd like to do next (lessons, flashcards, stories, tutor, RPG game, notes, etc. — use navigate_app)."
+      : tasksLocked
+        ? "Briefly share the companion's greeting note and today's Focus lineup in 1-2 short warm sentences, then ask if they're ready to get started. When they confirm, call start_daily_focus."
+        : "Briefly tell the learner today's Focus lineup and which course is first, then ask if they are ready. When they confirm (e.g. 'let's get started', 'yes', 'ready'), call start_daily_focus. If they ask to go to another mode instead, call navigate_app.",
+    snapshot: {
+      isCleared,
+      tasksLocked,
+      companionMessage: showBubble ? bubbleText : "",
+      nextCourse: nextCourse?.kind || "",
+      courses: courses.map((c) => ({
+        kind: c.kind,
+        label: plateUiCopy(appLanguage, PLATE_COURSE_META[c.kind]?.label),
+        count: c.count,
+        target: c.target,
+        done: c.done,
+      })),
+    },
+    allowedTools: [
+      ...(!isCleared ? ["start_daily_focus"] : []),
+      "navigate_app",
+      "get_progress_summary",
+      "list_saved_notes",
+      "pause_or_end_voice_mode",
+    ],
+    handlers: {
+      startFlow: async () => {
+        if (showBubble) {
+          dismissBubble();
+        }
+        await Promise.resolve(onStartPractice?.({ voiceOnly: true }));
+      },
+      nextItem: async () => {
+        if (showBubble) {
+          dismissBubble();
+        }
+        if (!isCleared) {
+          await Promise.resolve(onStartPractice?.({ voiceOnly: true }));
+        }
+        return { ok: true };
+      },
+    },
+  });
 
   // Handler for the reset-plate button (currently commented out below).
   // eslint-disable-next-line no-unused-vars
@@ -839,21 +895,52 @@ export default function DailyPlateHome({
           })}
         </VStack>
 
-        {/* Primary CTA — sits under the tasks; hidden once every quest is done,
-            as the user then picks their own mode from the menu. */}
+        {/* Primary CTA — sits under the tasks; hidden once every quest is
+            done, as the user then picks their own mode from the menu. */}
         {!isCleared ? (
           <Button
+            w="100%"
             onClick={handleStart}
             size="lg"
             colorScheme="teal"
             variant="solid"
-            leftIcon={<FiPlay />}
+            leftIcon={voiceOnlyActive ? <FiHeadphones /> : <FiPlay />}
             isDisabled={tasksLocked}
             isLoading={isStartingPractice}
             loadingText={launchLabelRef.current || ctaLabel}
           >
             {ctaLabel}
           </Button>
+        ) : null}
+
+        {/* Temporary transition preview controls (zero API spend / no progress writes) */}
+        {(onTestTransition || onTestFinale) ? (
+          <HStack spacing={2} justify="center" pt={0.5}>
+            {onTestTransition ? (
+              <Button
+                size="xs"
+                variant="outline"
+                color="var(--app-text-secondary)"
+                borderColor="var(--app-border-strong)"
+                borderRadius="full"
+                onClick={onTestTransition}
+              >
+                Test transition
+              </Button>
+            ) : null}
+            {onTestFinale ? (
+              <Button
+                size="xs"
+                variant="outline"
+                color="var(--app-text-secondary)"
+                borderColor="var(--app-border-strong)"
+                borderRadius="full"
+                onClick={onTestFinale}
+              >
+                Test finale
+              </Button>
+            ) : null}
+          </HStack>
         ) : null}
 
         {/* Pet + daily activity — same data the daily-goal modal shows,

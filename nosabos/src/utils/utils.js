@@ -199,11 +199,10 @@ export async function awardXp(
     }
     const monthData = monthSnap.exists() ? monthSnap.data() : {};
     const langKey =
-      typeof targetLang === "string" && targetLang.trim()
-        ? targetLang.trim().toLowerCase()
-        : typeof data?.progress?.targetLang === "string"
-        ? data.progress.targetLang
-        : "es";
+      (typeof targetLang === "string" && targetLang.trim().toLowerCase()) ||
+      (typeof data?.progress?.targetLang === "string" &&
+        data.progress.targetLang.trim().toLowerCase()) ||
+      "es";
     awardedLangKey = langKey;
     const lessonProgressRef = skillTreeLessonId
       ? doc(
@@ -249,15 +248,17 @@ export async function awardXp(
       },
     };
 
+    let nextActivityMap = null;
     if (activityField) {
       const langActivity = pruneDayEntries(
         existingProgress?.[activityField]?.[langKey] || {},
         todayKey,
       );
       const nextActivityCount = (Number(langActivity?.[todayKey]) || 0) + 1;
+      nextActivityMap = { ...langActivity, [todayKey]: nextActivityCount };
       nextProgress[activityField] = {
         ...(existingProgress?.[activityField] || {}),
-        [langKey]: { ...langActivity, [todayKey]: nextActivityCount },
+        [langKey]: nextActivityMap,
       };
       awardedActivityCount = nextActivityCount;
     }
@@ -309,51 +310,83 @@ export async function awardXp(
       { merge: true },
     );
 
-    tx.set(
-      ref,
-      {
-        ...base,
-        xp: nextTotal,
-        dailyXp: nextDaily,
-        updatedAt: now.toISOString(),
-        progress: nextProgress,
-        dailyGoalPetHealth: nextPetHealth,
-        ...(reached ? {
-          dailyGoalPetReachedDates: [...new Set([...(Array.isArray(data.dailyGoalPetReachedDates) ? data.dailyGoalPetReachedDates : []), todayKey])].sort().slice(-400),
-          dailyGoalPetStartedFull: (base.dailyGoalPetStartedFull ?? data.dailyGoalPetStartedFull) === true && currentPetHealth === 100 && nextPetHealth === 100,
-        } : {}),
-        dailyXpRecent: nextDailyXpRecent,
-        ...(idempotencyKey ? {
-          xpAwardReceipts: {
-            ...Object.fromEntries(
-              Object.entries(data?.xpAwardReceipts || {})
-                .sort((left, right) => String(left[1]).localeCompare(String(right[1])))
-                .slice(-99),
-            ),
-            [idempotencyKey]: now.toISOString(),
-          },
-        } : {}),
-        ...(reached
-          ? {
-              dailyHasCelebrated: true,
-              lastDailyGoalHitAt: serverTimestamp(),
-              ...goalSummary,
-              dailyGoalPetLastOutcome: "achieved",
-              dailyGoalPetLastDelta: DAILY_GOAL_PET_HEALTH_GAIN,
-              dailyGoalPetLastUpdatedAt: now.toISOString(),
-            }
-          : {}),
-      },
-      { merge: true }
-    );
+    const nextXpAwardReceipts = idempotencyKey
+      ? {
+          ...Object.fromEntries(
+            Object.entries(data?.xpAwardReceipts || {})
+              .sort((left, right) => String(left[1]).localeCompare(String(right[1])))
+              .slice(-99),
+          ),
+          [idempotencyKey]: now.toISOString(),
+        }
+      : null;
+
+    const rootFields = {
+      ...base,
+      xp: nextTotal,
+      dailyXp: nextDaily,
+      updatedAt: now.toISOString(),
+      dailyGoalPetHealth: nextPetHealth,
+      ...(reached ? {
+        dailyGoalPetReachedDates: [...new Set([...(Array.isArray(data.dailyGoalPetReachedDates) ? data.dailyGoalPetReachedDates : []), todayKey])].sort().slice(-400),
+        dailyGoalPetStartedFull: (base.dailyGoalPetStartedFull ?? data.dailyGoalPetStartedFull) === true && currentPetHealth === 100 && nextPetHealth === 100,
+      } : {}),
+      dailyXpRecent: nextDailyXpRecent,
+      ...(nextXpAwardReceipts ? { xpAwardReceipts: nextXpAwardReceipts } : {}),
+      ...(reached
+        ? {
+            dailyHasCelebrated: true,
+            lastDailyGoalHitAt: serverTimestamp(),
+            ...goalSummary,
+            dailyGoalPetLastOutcome: "achieved",
+            dailyGoalPetLastDelta: DAILY_GOAL_PET_HEALTH_GAIN,
+            dailyGoalPetLastUpdatedAt: now.toISOString(),
+          }
+        : {}),
+    };
 
     goalPreparationXp = nextGoalPreparationXp({
       bucket: data.learningIntelligence?.[langKey], focus: goalPractice,
       npub, targetLang: langKey, dayKey: todayKey,
       lessonId: options.skillTreeLessonId, amount: delta,
     });
-    if (goalPreparationXp !== null) {
-      tx.update(ref, { [`learningIntelligence.${langKey}.dailyGoal.preparationXp`]: goalPreparationXp });
+
+    if (snap.exists()) {
+      const hasProgressObject =
+        data?.progress &&
+        typeof data.progress === "object" &&
+        !Array.isArray(data.progress);
+      // Use one tx.update (not set(..., { merge: true })) so pruned maps
+      // (dailyXpRecent, xpAwardReceipts, and daily activity windows) replace
+      // their map field in Firestore instead of deep-merging old keys forever.
+      tx.update(ref, {
+        ...rootFields,
+        ...(hasProgressObject
+          ? {
+              "progress.totalXp": nextProgress.totalXp,
+              [`progress.languageXp.${langKey}`]: existingLangXp + delta,
+              ...(activityField
+                ? { [`progress.${activityField}.${langKey}`]: nextActivityMap }
+                : {}),
+            }
+          : { progress: nextProgress }),
+        ...(goalPreparationXp !== null
+          ? {
+              [`learningIntelligence.${langKey}.dailyGoal.preparationXp`]:
+                goalPreparationXp,
+            }
+          : {}),
+      });
+    } else {
+      tx.set(
+        ref,
+        {
+          local_npub: npub,
+          ...rootFields,
+          progress: nextProgress,
+        },
+        { merge: true },
+      );
     }
 
     // Skill Tree activity credits the active lesson document in the same

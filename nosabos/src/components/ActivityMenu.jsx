@@ -313,6 +313,7 @@ function ActivityMenuPortal({
   onClose,
   isLightTheme,
   closeLabel = "Close menu",
+  headerSlot = null,
   children,
 }) {
   const { cardRef, backdropRef, isDragging, handlePointerDown } =
@@ -479,6 +480,17 @@ function ActivityMenuPortal({
                 }}
               />
             </Box>
+            {headerSlot ? (
+              <Box
+                mt={2.5}
+                onPointerDown={(e) => e.stopPropagation()}
+                cursor="default"
+              >
+                {typeof headerSlot === "function"
+                  ? headerSlot({ onClose })
+                  : headerSlot}
+              </Box>
+            ) : null}
           </Box>
 
           {children}
@@ -879,15 +891,51 @@ export default function ActivityMenu({
   triggerIcon,
   triggerProps,
   decoration,
+  headerSlot = null,
   closeLabel = "Close menu",
   placement = "top-start",
 }) {
   const isLightTheme = useThemeStore((s) => s.themeMode) === "light";
+  const [menuOpen, setMenuOpen] = useState(false);
   const [view, setView] = useState("actions");
   const firstModeRef = useRef(null);
   const backRef = useRef(null);
   const modesRef = useRef(null);
   const previousView = useRef(view);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const handleVoiceMenuControl = (event) => {
+      const detail = event?.detail || {};
+      const action = detail.action || "toggle";
+      if (action === "open") {
+        if (detail.view === "modes" || detail.view === "actions") {
+          setView(detail.view);
+        } else {
+          setView("actions");
+        }
+        setMenuOpen(true);
+        onOpen?.();
+        requestAnimationFrame(() => {
+          window.dispatchEvent(new Event("resize"));
+        });
+      } else if (action === "close") {
+        setMenuOpen(false);
+        setView("actions");
+      } else {
+        setMenuOpen((prev) => {
+          const next = !prev;
+          if (!next) setView("actions");
+          else onOpen?.();
+          return next;
+        });
+      }
+    };
+    window.addEventListener("nosabos:activity-menu", handleVoiceMenuControl);
+    return () => {
+      window.removeEventListener("nosabos:activity-menu", handleVoiceMenuControl);
+    };
+  }, [onOpen]);
   useEffect(() => {
     if (previousView.current !== view) {
       if (view === "modes") {
@@ -1014,18 +1062,23 @@ export default function ActivityMenu({
     >
       {decoration}
       <Menu
+        isOpen={menuOpen}
         autoSelect={false}
         placement={placement}
         strategy="fixed"
         gutter={10}
         modifiers={menuModifiers}
         onOpen={() => {
+          setMenuOpen(true);
           onOpen?.();
           requestAnimationFrame(() => {
             window.dispatchEvent(new Event("resize"));
           });
         }}
-        onClose={() => setView("actions")}
+        onClose={() => {
+          setMenuOpen(false);
+          setView("actions");
+        }}
       >
         {({ isOpen, onClose }) => (
           <>
@@ -1072,6 +1125,7 @@ export default function ActivityMenu({
               onClose={onClose}
               isLightTheme={isLightTheme}
               closeLabel={closeLabel}
+              headerSlot={headerSlot}
             >
               {view === "actions" ? (
               <>

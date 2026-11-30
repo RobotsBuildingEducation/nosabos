@@ -23,6 +23,10 @@ import useUserStore from "../hooks/useUserStore";
 import useNotesStore from "../hooks/useNotesStore";
 import useRepairFocusStore, { currentRepairFocus } from "../hooks/useRepairFocusStore";
 import { getLocalDayKey } from "./flashcardReview";
+import {
+  syncCompanionReinforceToSrs,
+  syncCompanionSlipToSrs,
+} from "./srsMemoryBridge";
 import { normalizePlateLang, recordPlateActivity } from "./dailyPlate";
 import {
   buildQuestBubble,
@@ -956,6 +960,21 @@ export async function captureCompanionMemory({
     severity: stored.severity, success: false, support: "prompted",
   } }).catch(error => console.warn("Repair intelligence save failed:", error));
 
+  // Responsibly sync clean word/phrase slips into Flashcard SRS (nudges an
+  // existing card if matched, or seeds a bounded memory card with completed:false).
+  if (stored.expectedAnswer) {
+    void syncCompanionSlipToSrs({
+      npub,
+      targetLang: langKey,
+      supportLang: normalizedSupportLang,
+      sourceMode,
+      concept: trimmedConcept,
+      expectedAnswer: stored.expectedAnswer,
+      cefrLevel,
+      now,
+    }).catch((error) => console.warn("SRS memory slip sync skipped:", error));
+  }
+
   // Celebrate the notes/memory action-bar button so the capture is visible —
   // centralized here so EVERY capture source (flashcards, vocab, grammar,
   // tutor, phonics, conversation) gets the same crystal-shard animation,
@@ -1302,6 +1321,21 @@ export async function markMemoryReinforced({
   await persistBucket(npub, langKey, {
     notes,
     lastPrunedDayKey: bucket.lastPrunedDayKey,
+  });
+
+  // Gently nudge matching started SRS cards when a companion memory note is reinforced.
+  const reinforcedNotes = notes.filter((n) => idSet.has(n.id));
+  reinforcedNotes.forEach((n) => {
+    const targetText = n.expectedAnswer || n.correction || "";
+    if (!targetText) return;
+    void syncCompanionReinforceToSrs({
+      npub,
+      targetLang: langKey,
+      targetText,
+      now,
+    }).catch((error) =>
+      console.warn("SRS memory reinforce sync skipped:", error),
+    );
   });
 }
 

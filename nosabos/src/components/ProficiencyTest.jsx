@@ -78,6 +78,7 @@ import {
 } from "../utils/softStopButton";
 import { getPreferredTTSVoice, TTS_LANG_TAG } from "../utils/tts";
 import useSoundSettings from "../hooks/useSoundSettings";
+import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
 import { submitActionSound, completeSound } from "../constants/sounds";
 import { useThemeStore } from "../useThemeStore";
 import {
@@ -2532,6 +2533,34 @@ Return ONLY valid JSON:
       connectionTransitionRef.current = false;
     }
   }
+
+  const handsFreeVoiceActive = useHandsFreeVoiceStore((s) => s.active);
+  const handsFreeAutoStartedRef = useRef(false);
+  useEffect(() => {
+    if (!handsFreeVoiceActive) {
+      handsFreeAutoStartedRef.current = false;
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      await useHandsFreeVoiceStore
+        .getState()
+        .yieldToNativeVoiceSurface("proficiency_test");
+      if (cancelled || handsFreeAutoStartedRef.current) return;
+      handsFreeAutoStartedRef.current = true;
+      if (status === "disconnected" && !connectionTransitionRef.current) {
+        void start();
+      }
+    })();
+    return () => {
+      cancelled = true;
+      useHandsFreeVoiceStore
+        .getState()
+        .resumeFromNativeVoiceSurface("proficiency_test");
+    };
+    // Intentionally triggers once on mount when Voice-Only Mode enters Proficiency Test
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handsFreeVoiceActive]);
 
   async function stop({ preservePause = false } = {}) {
     const stopEpoch = ++connectionEpochRef.current;

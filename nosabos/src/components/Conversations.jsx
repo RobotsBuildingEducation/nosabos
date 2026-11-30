@@ -86,6 +86,7 @@ import { awardXp } from "../utils/utils";
 import { awardProgressionAchievements } from "../utils/achievements.js";
 import { conversationCompletionEvent } from "../achievements/conversationProgress.js";
 import { recordPlateActivity } from "../utils/dailyPlate";
+import { loadEloAppropriateSrsWords } from "../utils/srsMemoryBridge";
 import { getLanguageXp } from "../utils/progressTracking";
 import {
   SOFT_STOP_BUTTON_BG,
@@ -119,6 +120,8 @@ import {
   getRandomFallbackTopic,
 } from "../data/conversationTopics";
 import useSoundSettings from "../hooks/useSoundSettings";
+import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
+import { detectNativeVoiceEscapeIntent } from "../utils/handsFreeVoice";
 import useModalStore from "../hooks/useModalStore";
 import { selectSound, submitActionSound } from "../constants/sounds";
 import XpProgressHeader from "./XpProgressHeader";
@@ -1433,12 +1436,22 @@ export default function Conversations({
     const customSubjects = currentSettings.conversationSubjects || "";
 
     try {
-      // Get skill tree topics for context
-      const skillTreeTopics = await getRandomSkillTreeTopics(
-        selectedLevel,
-        targetLang,
-        15,
-      );
+      // Get skill tree topics + optional Elo-appropriate SRS words to reinforce naturally
+      const [skillTreeTopics, srsFlavorWords] = await Promise.all([
+        getRandomSkillTreeTopics(selectedLevel, targetLang, 15),
+        loadEloAppropriateSrsWords({
+          user: useUserStore.getState().user,
+          targetLang: targetLangRef.current,
+          eloLevel: selectedLevel,
+          limit: 3,
+        }).catch(() => []),
+      ]);
+      const srsFlavorPrompt =
+        Array.isArray(srsFlavorWords) && srsFlavorWords.length > 0
+          ? `\n\nOptional ${selectedLevel}-appropriate vocabulary from the learner's spaced-repetition queue that you may softly echo in the scenario if it fits naturally (never force awkwardly): ${srsFlavorWords
+              .map((w) => w.text)
+              .join(", ")}.`
+          : "";
 
       const levelDescription =
         selectedLevel === "Pre-A1"
@@ -1465,7 +1478,7 @@ export default function Conversations({
 Live learner performance: ${JSON.stringify(generationPerformanceContextFor(useUserStore.getState().user, targetLangRef.current))}. Use its recent accuracy and weak concepts to tune the topic and support; keep the selected challenge level ${selectedLevel}.
 
 Here are some topics from their learning curriculum that you can reference or be inspired by:
-${skillTreeTopics.join("\n")}${customSubjectsPrompt}
+${skillTreeTopics.join("\n")}${customSubjectsPrompt}${srsFlavorPrompt}
 
 Generate ONE clear, specific conversation topic that:
 1. Is appropriate for ${selectedLevel} level complexity
@@ -2096,6 +2109,15 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
     setUiState("thinking");
     setMood("thoughtful");
     try {
+      if (useHandsFreeVoiceStore.getState().active) {
+        await useHandsFreeVoiceStore
+          .getState()
+          .yieldToNativeVoiceSurface(
+            "conversations",
+            getHandsFreeYieldHandlers(),
+          );
+        if (connectionEpoch !== connectionEpochRef.current) return;
+      }
       // Must precede getUserMedia: a "playback" audioSession (set by the TTS
       // unlock) makes mobile Safari throw "AudioSession category not compatible
       // with audio capture".
@@ -2200,6 +2222,55 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       connectionTransitionRef.current = false;
     }
   }
+
+  const handsFreeVoiceActive = useHandsFreeVoiceStore((s) => s.active);
+  const handsFreeAutoStartedRef = useRef(false);
+  const handsFreeStopRef = useRef(null);
+  const handsFreeStartRef = useRef(null);
+  handsFreeStopRef.current = stop;
+  handsFreeStartRef.current = start;
+  function getHandsFreeYieldHandlers() {
+    return {
+      onReclaim: async () => {
+        if (aliveRef.current || connectionTransitionRef.current || dcRef.current) {
+          await handsFreeStopRef.current?.({ preservePause: true });
+        }
+      },
+      onResume: async () => {
+        if (!connectionTransitionRef.current && !aliveRef.current) {
+          await handsFreeStartRef.current?.({ resume: true });
+        }
+      },
+    };
+  }
+  useEffect(() => {
+    if (!handsFreeVoiceActive || !isActive) {
+      handsFreeAutoStartedRef.current = false;
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      await useHandsFreeVoiceStore
+        .getState()
+        .yieldToNativeVoiceSurface(
+          "conversations",
+          getHandsFreeYieldHandlers(),
+        );
+      if (cancelled || handsFreeAutoStartedRef.current) return;
+      handsFreeAutoStartedRef.current = true;
+      if (status === "disconnected" && !connectionTransitionRef.current) {
+        void start();
+      }
+    })();
+    return () => {
+      cancelled = true;
+      useHandsFreeVoiceStore
+        .getState()
+        .resumeFromNativeVoiceSurface("conversations");
+    };
+    // Intentionally triggers when Conversations becomes active under Voice-Only Mode
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handsFreeVoiceActive, isActive]);
 
   async function stop({ preservePause = false } = {}) {
     const stopEpoch = ++connectionEpochRef.current;
@@ -2469,11 +2540,21 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
     ].filter(Boolean).join("\n\n");
   }
 
+  function isHandsFreeBargeInActive() {
+    return Boolean(useHandsFreeVoiceStore.getState().active);
+  }
+
   function buildTurnDetectionConfig() {
-    if (isMutedRef.current || isPausedRef.current || assistantInputLockedRef.current) {
+    const allowBargeIn = isHandsFreeBargeInActive();
+    if (
+      isMutedRef.current ||
+      isPausedRef.current ||
+      (assistantInputLockedRef.current && !allowBargeIn)
+    ) {
       return null;
     }
-    return buildConversationTurnDetection(pauseMsRef.current);
+    const base = buildConversationTurnDetection(pauseMsRef.current);
+    return allowBargeIn ? { ...base, interrupt_response: true } : base;
   }
 
   function buildRealtimeAudioSession({
@@ -2513,7 +2594,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       enabled,
       muted: isMutedRef.current,
       paused: isPausedRef.current,
-      locked: assistantInputLockedRef.current,
+      locked: assistantInputLockedRef.current && !isHandsFreeBargeInActive(),
     });
     try {
       localRef.current?.getAudioTracks?.().forEach((track) => {
@@ -2533,15 +2614,19 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
     }
   }
 
-  // Prevent background sounds from barging in while the assistant is speaking.
+  // Prevent background sounds from barging in while the assistant is speaking
+  // (unless Voice-Only Mode Smart Barge-In is active).
   function setAssistantInputLocked(locked) {
+    const allowBargeIn = isHandsFreeBargeInActive();
     assistantInputLockedRef.current = locked;
-    if (locked) setLocalMicEnabled(false);
+    if (locked && !allowBargeIn) setLocalMicEnabled(false);
     try {
       if (dcRef.current?.readyState === "open") {
-        dcRef.current.send(
-          JSON.stringify({ type: "input_audio_buffer.clear" }),
-        );
+        if (!allowBargeIn) {
+          dcRef.current.send(
+            JSON.stringify({ type: "input_audio_buffer.clear" }),
+          );
+        }
         dcRef.current.send(
           JSON.stringify({
             type: "session.update",
@@ -2613,6 +2698,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
 
   /** Disable VAD and detach mic track so the user cannot interrupt AI speech. */
   function disableVAD() {
+    if (isHandsFreeBargeInActive()) return;
     setLocalMicEnabled(false);
     if (!dcRef.current || dcRef.current.readyState !== "open") return;
     try {
@@ -2628,16 +2714,14 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
 
   /** Re-enable server VAD and reattach mic track after AI finishes speaking. */
   function enableVAD() {
-    if (isPausedRef.current || isMutedRef.current || assistantInputLockedRef.current) return;
+    if (isPausedRef.current || isMutedRef.current || (assistantInputLockedRef.current && !isHandsFreeBargeInActive())) return;
     setLocalMicEnabled(true);
     if (!dcRef.current || dcRef.current.readyState !== "open") return;
     try {
       dcRef.current.send(
         JSON.stringify({
           type: "session.update",
-          session: buildRealtimeVadSession(
-            buildConversationTurnDetection(pauseMsRef.current),
-          ),
+          session: buildRealtimeVadSession(buildTurnDetectionConfig()),
         }),
       );
     } catch {}
@@ -3379,6 +3463,17 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
       return;
     }
 
+    if (t === "input_audio_buffer.speech_started") {
+      clearAutoStopTimer();
+      if (isHandsFreeBargeInActive() && assistantInputLockedRef.current) {
+        assistantInputLockedRef.current = false;
+        manualResponseRequestedRef.current = false;
+        setUiState("listening");
+        setMood("neutral");
+      }
+      return;
+    }
+
     // Server VAD still owns speech boundaries, but response creation is
     // manual so the current personality can be attached to this exact turn.
     if (t === "input_audio_buffer.speech_stopped") {
@@ -3441,6 +3536,22 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
       (data?.transcript || data?.text)
     ) {
       const text = (data.transcript || data.text || "").trim();
+      if (text && useHandsFreeVoiceStore.getState().active) {
+        const escapeIntent = detectNativeVoiceEscapeIntent(text);
+        if (escapeIntent) {
+          await stop();
+          if (escapeIntent.action === "stop_voice") {
+            void useHandsFreeVoiceStore.getState().stopSession();
+          } else if (escapeIntent.action === "pause_voice") {
+            useHandsFreeVoiceStore.getState().setPaused(true);
+          } else if (escapeIntent.destination) {
+            void useHandsFreeVoiceStore
+              .getState()
+              .resumeAndNavigate(escapeIntent.destination);
+          }
+          return;
+        }
+      }
       if (text) {
         const now = Date.now();
         if (

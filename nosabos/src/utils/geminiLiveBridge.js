@@ -501,6 +501,7 @@ export async function createGeminiLiveRealtimeBridge({
   audioContext = null,
   audioElement = null,
   inputAudioEnabled = true,
+  allowBargeIn = false,
   initialInstructions = "",
   responseInstructionsSuffix = "",
   voice = DEFAULT_GEMINI_LIVE_VOICE,
@@ -513,6 +514,7 @@ export async function createGeminiLiveRealtimeBridge({
   const bridge = new GeminiLiveRealtimeBridge({
     audioElement,
     inputAudioEnabled,
+    allowBargeIn,
     initialInstructions,
     responseInstructionsSuffix,
     voice,
@@ -544,6 +546,7 @@ class GeminiLiveRealtimeBridge {
   constructor({
     audioElement,
     inputAudioEnabled,
+    allowBargeIn = false,
     initialInstructions,
     responseInstructionsSuffix,
     voice,
@@ -554,6 +557,9 @@ class GeminiLiveRealtimeBridge {
     onError,
   }) {
     this.audioElement = audioElement;
+    this.allowBargeIn = Boolean(allowBargeIn);
+    this.bargeInSpeechFrames = 0;
+    this.bargeInResponseId = null;
     this.instructions = initialInstructions || "";
     this.responseInstructionsSuffix = String(
       responseInstructionsSuffix || "",
@@ -895,7 +901,9 @@ class GeminiLiveRealtimeBridge {
     const response = this.pendingManualResponses.shift();
     this.pendingResponses.push(response);
     this.scheduleManualResponseStartTimeout(response);
-    this.setInputAudioEnabled(false);
+    if (!this.allowBargeIn) {
+      this.setInputAudioEnabled(false);
+    }
     this.session
       .send(response.prompt || "Respond now.", true)
       .catch((error) => {
@@ -1055,6 +1063,7 @@ class GeminiLiveRealtimeBridge {
     const interruptedSuppressedAutoTurn =
       !!serverContent.interrupted && this.suppressAutoTurn;
     if (serverContent.interrupted) {
+      this.bargeInResponseId = null;
       this.suppressAutoTurn = false;
       this.finishActiveResponse("response.canceled");
       this.interruptPlayback();
@@ -1151,7 +1160,13 @@ class GeminiLiveRealtimeBridge {
     }
 
     const audioParts = audioPartsFromModelTurn(serverContent.modelTurn);
-    if (audioParts.length) {
+    const isMutedByBargeIn = Boolean(
+      this.bargeInResponseId &&
+        (!this.activeResponse ||
+          this.activeResponse.id === this.bargeInResponseId ||
+          this.bargeInResponseId === "__pending__"),
+    );
+    if (audioParts.length && !isMutedByBargeIn) {
       for (const inlineData of audioParts) {
         this.emitOrBuffer(
           { type: "audio", data: inlineData.data },
@@ -1161,9 +1176,12 @@ class GeminiLiveRealtimeBridge {
     }
 
     if (serverContent.turnComplete && this.activeResponse) {
+      this.bargeInResponseId = null;
       this.flushModelTextFallback(delayRemaining);
       this.serverTurnComplete = true;
       this.emitOrBuffer({ type: "turnComplete" }, delayRemaining);
+    } else if (serverContent.turnComplete) {
+      this.bargeInResponseId = null;
     }
 
     if (serverContent.turnComplete && this.inputTranscript.trim()) {
@@ -1240,6 +1258,36 @@ class GeminiLiveRealtimeBridge {
       }
     }
 
+    // Smart local barge-in (opt-in for Voice-Only Mode): when the tutor is
+    // actively playing audio, cut local playback immediately once 2 consecutive
+    // frames cross an elevated speech threshold (protecting against brief taps
+    // or quiet speakerphone echo) while continuing to stream full PCM upstream
+    // so Gemini's server-side VAD/ASR hears the very first syllable.
+    if (this.allowBargeIn && this.scheduledSources.size > 0) {
+      const bargeInThreshold = Math.max(
+        INPUT_SILENCE_RMS_THRESHOLD * 3.5,
+        0.025,
+      );
+      if (rms >= bargeInThreshold) {
+        this.bargeInSpeechFrames += 1;
+        if (this.bargeInSpeechFrames >= 2) {
+          this.bargeInSpeechFrames = 0;
+          this.bargeInResponseId = this.activeResponse?.id || "__pending__";
+          if (this.responseTimer) {
+            clearTimeout(this.responseTimer);
+            this.responseTimer = null;
+          }
+          this.responseBuffer = [];
+          this.interruptPlayback();
+          void this.emit({ type: "input_audio_buffer.barge_in" });
+        }
+      } else {
+        this.bargeInSpeechFrames = 0;
+      }
+    } else {
+      this.bargeInSpeechFrames = 0;
+    }
+
     // Gemini Live's automatic VAD is designed for a continuous audio stream.
     // Filtering here used to discard quiet/short answers before Gemini could
     // recognize them, and gaps in the stream could leave its turn detector
@@ -1279,6 +1327,12 @@ class GeminiLiveRealtimeBridge {
       startTimeoutId: null,
     };
     this.serverTurnComplete = false;
+    if (
+      this.bargeInResponseId &&
+      this.bargeInResponseId !== this.activeResponse.id
+    ) {
+      this.bargeInResponseId = null;
+    }
     this.clearManualResponseStartTimeout(this.activeResponse);
     if (!this.activeResponse.started) {
       this.activeResponse.started = true;

@@ -112,6 +112,8 @@ import { REALTIME_PRACTICE_VOICE } from "../utils/realtimePracticeVoice";
 import { extractCEFRLevel, getCEFRPromptHint } from "../utils/cefrUtils";
 import { getAdultBeginnerToneRule } from "../utils/adultBeginnerTone";
 import useSoundSettings from "../hooks/useSoundSettings";
+import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
+import { detectNativeVoiceEscapeIntent } from "../utils/handsFreeVoice";
 import { submitActionSound, nextButtonSound, deliciousSound } from "../constants/sounds";
 import { useThemeStore } from "../useThemeStore";
 import { APP_MESSAGE_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
@@ -1457,8 +1459,16 @@ export default function RealTimeTest({
       setTimeout(resolve, timeoutMs);
     });
   }
+  function isHandsFreeBargeInActive() {
+    return Boolean(useHandsFreeVoiceStore.getState().active);
+  }
   function buildTurnDetectionConfig() {
-    if (isMutedRef.current || isPausedRef.current || assistantInputLockedRef.current) {
+    const allowBargeIn = isHandsFreeBargeInActive();
+    if (
+      isMutedRef.current ||
+      isPausedRef.current ||
+      (assistantInputLockedRef.current && !allowBargeIn)
+    ) {
       return null;
     }
     return {
@@ -1466,6 +1476,7 @@ export default function RealTimeTest({
       silence_duration_ms: pauseMsRef.current || 2000,
       threshold: 0.35,
       prefix_padding_ms: 120,
+      interrupt_response: allowBargeIn,
     };
   }
   function buildRealtimeAudioSession({
@@ -1507,7 +1518,7 @@ export default function RealTimeTest({
       enabled,
       muted: isMutedRef.current,
       paused: isPausedRef.current,
-      locked: assistantInputLockedRef.current,
+      locked: assistantInputLockedRef.current && !isHandsFreeBargeInActive(),
     });
     try {
       localRef.current?.getAudioTracks?.().forEach((track) => {
@@ -1526,15 +1537,19 @@ export default function RealTimeTest({
       } catch { /* the connection may already be closed */ }
     }
   }
-  // Prevent background audio from barging in while the assistant is speaking.
+  // Prevent background audio from barging in while the assistant is speaking
+  // (unless Voice-Only Mode Smart Barge-In is active).
   function setAssistantInputLocked(locked) {
+    const allowBargeIn = isHandsFreeBargeInActive();
     assistantInputLockedRef.current = locked;
-    if (locked) setLocalMicEnabled(false);
+    if (locked && !allowBargeIn) setLocalMicEnabled(false);
     try {
       if (dcRef.current?.readyState === "open") {
-        dcRef.current.send(
-          JSON.stringify({ type: "input_audio_buffer.clear" }),
-        );
+        if (!allowBargeIn) {
+          dcRef.current.send(
+            JSON.stringify({ type: "input_audio_buffer.clear" }),
+          );
+        }
         dcRef.current.send(
           JSON.stringify({
             type: "session.update",
@@ -1555,6 +1570,7 @@ export default function RealTimeTest({
 
   /** Disable VAD and detach mic track so the user cannot interrupt AI speech. */
   function disableVAD() {
+    if (isHandsFreeBargeInActive()) return;
     // Detach audio track from the WebRTC sender so no audio reaches the server
     setLocalMicEnabled(false);
     if (!dcRef.current || dcRef.current.readyState !== "open") return;
@@ -1571,7 +1587,13 @@ export default function RealTimeTest({
 
   /** Re-enable server VAD and reattach mic track after AI finishes speaking. */
   function enableVAD() {
-    if (isPausedRef.current || isMutedRef.current || assistantInputLockedRef.current) return;
+    if (
+      isPausedRef.current ||
+      isMutedRef.current ||
+      (assistantInputLockedRef.current && !isHandsFreeBargeInActive())
+    ) {
+      return;
+    }
     // Reattach the mic audio track to the WebRTC sender
     setLocalMicEnabled(true);
     if (!dcRef.current || dcRef.current.readyState !== "open") return;
@@ -1584,7 +1606,7 @@ export default function RealTimeTest({
             silence_duration_ms: pauseMsRef.current || 2000,
             threshold: 0.35,
             prefix_padding_ms: 120,
-            interrupt_response: false,
+            interrupt_response: isHandsFreeBargeInActive(),
           }),
         }),
       );
@@ -1714,6 +1736,15 @@ export default function RealTimeTest({
     setStatus("connecting");
     setUiState("idle");
     try {
+      if (useHandsFreeVoiceStore.getState().active) {
+        await useHandsFreeVoiceStore
+          .getState()
+          .yieldToNativeVoiceSurface(
+            "realtime_chat",
+            getHandsFreeYieldHandlers(),
+          );
+        if (connectionEpoch !== connectionEpochRef.current) return;
+      }
       const npub = currentNpub;
       if (npub) await ensureUserDoc(npub);
       if (connectionEpoch !== connectionEpochRef.current) return;
@@ -1897,6 +1928,55 @@ export default function RealTimeTest({
       connectionTransitionRef.current = false;
     }
   }
+
+  const handsFreeVoiceActive = useHandsFreeVoiceStore((s) => s.active);
+  const handsFreeAutoStartedRef = useRef(false);
+  const handsFreeStopRef = useRef(null);
+  const handsFreeStartRef = useRef(null);
+  handsFreeStopRef.current = stop;
+  handsFreeStartRef.current = start;
+  function getHandsFreeYieldHandlers() {
+    return {
+      onReclaim: async () => {
+        if (aliveRef.current || connectionTransitionRef.current || dcRef.current) {
+          await handsFreeStopRef.current?.({ preservePause: true });
+        }
+      },
+      onResume: async () => {
+        if (!connectionTransitionRef.current && !aliveRef.current) {
+          await handsFreeStartRef.current?.({ resume: true });
+        }
+      },
+    };
+  }
+  useEffect(() => {
+    if (!handsFreeVoiceActive) {
+      handsFreeAutoStartedRef.current = false;
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      await useHandsFreeVoiceStore
+        .getState()
+        .yieldToNativeVoiceSurface(
+          "realtime_chat",
+          getHandsFreeYieldHandlers(),
+        );
+      if (cancelled || handsFreeAutoStartedRef.current) return;
+      handsFreeAutoStartedRef.current = true;
+      if (status === "disconnected" && !connectionTransitionRef.current) {
+        void start();
+      }
+    })();
+    return () => {
+      cancelled = true;
+      useHandsFreeVoiceStore
+        .getState()
+        .resumeFromNativeVoiceSurface("realtime_chat");
+    };
+    // Intentionally triggers once on mount when Voice-Only Mode enters lesson Chat
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handsFreeVoiceActive]);
 
   async function stop({ preservePause = false } = {}) {
     const stopEpoch = ++connectionEpochRef.current;
@@ -2883,17 +2963,6 @@ Return ONLY valid JSON in this exact format (no markdown, no explanation):
       confidence,
     };
     await addDoc(collection(database, "users", npub, "goals"), payload);
-
-    // Increment lesson goal count for variation progression
-    // This ensures the next time user does this lesson, they get a different goal
-    if (prevGoal.lessonScenario) {
-      const userRef = doc(database, "users", npub);
-      const userData = (await getDoc(userRef)).data() || {};
-      const lessonGoalCounts = userData.lessonGoalCounts || {};
-      lessonGoalCounts[prevGoal.lessonScenario] =
-        (lessonGoalCounts[prevGoal.lessonScenario] || 0) + 1;
-      await setDoc(userRef, { lessonGoalCounts }, { merge: true });
-    }
   }
 
   function skipGoal() {
@@ -3508,6 +3577,15 @@ Return ONLY JSON:
       t === "input_audio_buffer.local_speech_active"
     ) {
       clearAutoStopTimer();
+      if (
+        t === "input_audio_buffer.speech_started" &&
+        isHandsFreeBargeInActive() &&
+        assistantInputLockedRef.current
+      ) {
+        assistantInputLockedRef.current = false;
+        setUiState("listening");
+        setMood("neutral");
+      }
       return;
     }
 
@@ -3564,6 +3642,22 @@ Return ONLY JSON:
       (data?.transcript || data?.text)
     ) {
       const text = (data.transcript || data.text || "").trim();
+      if (text && useHandsFreeVoiceStore.getState().active) {
+        const escapeIntent = detectNativeVoiceEscapeIntent(text);
+        if (escapeIntent) {
+          await stop();
+          if (escapeIntent.action === "stop_voice") {
+            void useHandsFreeVoiceStore.getState().stopSession();
+          } else if (escapeIntent.action === "pause_voice") {
+            useHandsFreeVoiceStore.getState().setPaused(true);
+          } else if (escapeIntent.destination) {
+            void useHandsFreeVoiceStore
+              .getState()
+              .resumeAndNavigate(escapeIntent.destination);
+          }
+          return;
+        }
+      }
       if (text) {
         const now = Date.now();
         if (

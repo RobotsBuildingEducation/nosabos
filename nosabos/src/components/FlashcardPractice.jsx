@@ -58,6 +58,9 @@ import useUserStore from "../hooks/useUserStore";
 import { RiBookmarkLine } from "react-icons/ri";
 import { FiHelpCircle } from "react-icons/fi";
 import useSoundSettings from "../hooks/useSoundSettings";
+import useHandsFreeVoiceStore, {
+  useHandsFreeVoiceAdapter,
+} from "../hooks/useHandsFreeVoiceStore";
 import {
   SOFT_STOP_BUTTON_BG,
   SOFT_STOP_BUTTON_GLOW,
@@ -71,6 +74,7 @@ import {
   buildFlashcardReviewUpdate,
   FLASHCARD_REVIEW_STATES,
   getSchedulerRatingOptions,
+  isLeechFlashcardSnapshot,
   mapXpToReviewOutcome,
 } from "../utils/flashcardReview";
 import {
@@ -614,6 +618,12 @@ export default function FlashcardPractice({
 
       // Play feedback sound
       playSound(isYes ? deliciousSound : selectSound);
+      return {
+        ok: true,
+        correct: isYes,
+        xpEarned: isYes ? xp : 0,
+        suggestedRating: isYes ? mapXpToReviewOutcome(xp) : "again",
+      };
     } catch (error) {
       console.error("AI grading error:", error);
       toast({
@@ -622,6 +632,7 @@ export default function FlashcardPractice({
         status: "error",
         duration: 3000,
       });
+      return { ok: false, error: "Could not grade flashcard answer." };
     } finally {
       setIsGrading(false);
     }
@@ -875,7 +886,7 @@ export default function FlashcardPractice({
         setAiSuggestedRating("again");
         setShowResult(true);
       }
-      return;
+      return streamedAnswer;
     }
 
     setIsFlipped(true);
@@ -893,6 +904,7 @@ export default function FlashcardPractice({
       targetLang,
     )}. Reply with ONLY the translated word or phrase, nothing else. No explanations, no quotes, no punctuation unless part of the translation.`;
 
+    let resolvedTranslation = "";
     try {
       const result = await simplemodel.generateContentStream(prompt);
 
@@ -904,7 +916,8 @@ export default function FlashcardPractice({
         if (!chunkText) continue;
 
         fullText += chunkText;
-        setStreamedAnswer(fullText.trim());
+        resolvedTranslation = fullText.trim();
+        setStreamedAnswer(resolvedTranslation);
       }
     } catch (error) {
       console.error("Gemini streaming error:", error);
@@ -918,6 +931,7 @@ export default function FlashcardPractice({
         setShowResult(true);
       }
     }
+    return resolvedTranslation;
   };
 
   const handleShowAnswer = async () => {
@@ -938,10 +952,11 @@ export default function FlashcardPractice({
   };
 
   const handleExplainAnswer = async () => {
-    if (isLoadingExplanation || explanationText) return;
+    if (isLoadingExplanation) return explanationText || "";
+    if (explanationText) return explanationText;
 
     const userAnswer = textAnswer || recognizedText;
-    if (!userAnswer) return;
+    if (!userAnswer) return "";
 
     playSound(selectSound);
 
@@ -968,6 +983,7 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
     const streamChunkText = (chunk) =>
       typeof chunk?.text === "function" ? chunk.text() : chunk?.text || "";
 
+    let resolvedExplanation = "";
     try {
       // Prefer streaming for faster UI feedback
       if (simplemodel) {
@@ -983,13 +999,15 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
           if (!chunkText) continue;
 
           fullText += chunkText;
-          setExplanationText(fullText.trim());
+          resolvedExplanation = fullText.trim();
+          setExplanationText(resolvedExplanation);
         }
 
         if (explanationStreamingRef.current) {
           const finalResp = await result.response;
           const finalText = streamChunkText(finalResp) || fullText;
-          setExplanationText(finalText.trim());
+          resolvedExplanation = finalText.trim();
+          setExplanationText(resolvedExplanation);
         }
       } else {
         const explanation = await callResponses({
@@ -997,7 +1015,8 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
           input: prompt,
         });
 
-        setExplanationText(explanation.trim());
+        resolvedExplanation = explanation.trim();
+        setExplanationText(resolvedExplanation);
       }
     } catch (error) {
       console.error("Error explaining answer:", error);
@@ -1011,12 +1030,21 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
       explanationStreamingRef.current = false;
       setIsLoadingExplanation(false);
     }
+    return resolvedExplanation;
   };
 
-  const handleListenToAnswer = async (e) => {
-    e.stopPropagation(); // Prevent card flip when clicking listen button
+  const handleListenToAnswer = async (e, { waitForEnd = false } = {}) => {
+    e?.stopPropagation?.(); // Prevent card flip when clicking listen button
 
     if (!streamedAnswer || loadingTts) return;
+
+    if (!waitForEnd && useHandsFreeVoiceStore.getState().active) {
+      return useHandsFreeVoiceStore
+        .getState()
+        .runWithMicMuted(() =>
+          handleListenToAnswer({ stopPropagation: () => {} }, { waitForEnd: true }),
+        );
+    }
 
     playSound(selectSound);
 
@@ -1028,6 +1056,20 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
     setIsPlayingAudio(false);
 
     setLoadingTts(true);
+
+    let resolveEnded = null;
+    const endedPromise = waitForEnd
+      ? new Promise((resolve) => {
+          resolveEnded = resolve;
+        })
+      : null;
+    const safetyTimer = waitForEnd
+      ? setTimeout(() => resolveEnded?.(), 15000)
+      : null;
+    const finishWait = () => {
+      if (safetyTimer) clearTimeout(safetyTimer);
+      resolveEnded?.();
+    };
 
     try {
       const player = await getTTSPlayer({
@@ -1061,6 +1103,7 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
         setIsPlayingAudio(false);
         audioRef.current = null;
         player.cleanup?.();
+        finishWait();
       };
 
       player.audio.onended = cleanup;
@@ -1072,12 +1115,136 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
       setLoadingTts(false);
       setIsPlayingAudio(true);
       await player.audio.play();
+      if (endedPromise) {
+        await endedPromise;
+      }
     } catch (error) {
       console.error("TTS error:", error);
       setLoadingTts(false);
       setIsPlayingAudio(false);
+      finishWait();
     }
   };
+
+  const currentConceptText = card
+    ? getConceptText(card, effectiveCardLanguage)
+    : "";
+
+  useHandsFreeVoiceAdapter(
+    isOpen && card
+      ? {
+          id: "flashcard-practice",
+          courseKind: card.isRepair
+            ? "repair"
+            : card.isGoal
+              ? "goal"
+              : "review",
+          priority: 80,
+          itemKey: `flashcard:${card.id}`,
+          hostingStyle:
+            "Ask the learner to translate this flashcard prompt aloud into the target language. When they speak a translation, call submit_answer. If correct, confirm concisely and invite them to say 'next' (or call grade_flashcard with the suggestedRating once ready). If wrong or unsure, call reveal_answer to flip the card, share the translation, and offer to explain ('explain') or move on (call grade_flashcard('again')).",
+          snapshot: {
+            cardNumber: (Number(dailyReviewed) || 0) + 1,
+            dailyGoal: Number(dailyTarget) || 5,
+            concept: currentConceptText,
+            cefrLevel: card.cefrLevel || "A1",
+            isFlipped,
+            revealedTranslation: streamedAnswer || undefined,
+            showResult,
+            isCorrect: showResult ? isCorrect : undefined,
+            aiSuggestedRating: aiSuggestedRating || undefined,
+            explanationText: explanationText || undefined,
+          },
+          allowedTools: [
+            "submit_answer",
+            "reveal_answer",
+            "grade_flashcard",
+            "request_explanation",
+            "bookmark_current_item",
+            "play_reference_audio",
+            "next_item",
+            "skip_item",
+            "pause_or_end_voice_mode",
+          ],
+          handlers: {
+            submitAnswer: async (payload = {}) => {
+              const spoken = String(payload.answer || "").trim();
+              if (!spoken) {
+                return {
+                  ok: false,
+                  error: "No spoken translation was provided.",
+                };
+              }
+              setRecognizedText(spoken);
+              setTextAnswer(spoken);
+              setExplanationText("");
+              const graded = await checkAnswerWithAI(spoken);
+              if (!graded?.ok) {
+                return graded || { ok: false, error: "Could not grade answer." };
+              }
+              let revealed = streamedAnswer || "";
+              if (!graded.correct) {
+                revealed = (await revealAnswer(false)) || revealed;
+              }
+              return {
+                ok: true,
+                correct: graded.correct,
+                xpEarned: graded.xpEarned,
+                suggestedRating: graded.suggestedRating,
+                revealedTranslation: revealed || undefined,
+              };
+            },
+            reveal: async () => {
+              const revealed = await revealAnswer(true);
+              return {
+                ok: true,
+                revealedTranslation: revealed || streamedAnswer || "",
+              };
+            },
+            gradeCard: async (rating) => {
+              const resolvedRating = rating || aiSuggestedRating || (isCorrect ? "good" : "again");
+              await handleReviewRating(resolvedRating);
+              return { ok: true, rating: resolvedRating };
+            },
+            requestExplanation: async () => {
+              const text = await handleExplainAnswer();
+              return {
+                ok: true,
+                explanation:
+                  text ||
+                  "Give a concise 2-sentence explanation of the correct translation.",
+              };
+            },
+            bookmarkNote: async () => {
+              await handleCreateNote();
+              return { ok: true, message: "Saved flashcard to notebook." };
+            },
+            playReferenceClip: async () => {
+              let phrase = streamedAnswer;
+              if (!phrase) {
+                phrase = await revealAnswer(false);
+              }
+              if (!phrase) return { ok: false, error: "No audio available yet." };
+              await handleListenToAnswer(
+                { stopPropagation: () => {} },
+                { waitForEnd: true },
+              );
+              return { ok: true, played: phrase };
+            },
+            nextItem: async () => {
+              const rating =
+                aiSuggestedRating || (isCorrect ? "good" : "again");
+              await handleReviewRating(rating);
+              return { ok: true, rating };
+            },
+            skipItem: async () => {
+              await handleReviewRating("again");
+              return { ok: true, rating: "again" };
+            },
+          },
+        }
+      : null,
+  );
 
   return (
     <Modal
@@ -1189,6 +1356,54 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
                         alignItems="center"
                         sx={{ backfaceVisibility: "hidden" }}
                       >
+                        {isLeechFlashcardSnapshot(card?.reviewProgress) ? (
+                          <Box
+                            mb={1.5}
+                            px={2.5}
+                            py={0.5}
+                            borderRadius="full"
+                            bg={
+                              isLightTheme
+                                ? "rgba(194, 103, 132, 0.14)"
+                                : "rgba(244, 114, 182, 0.18)"
+                            }
+                            border="1px solid"
+                            borderColor={
+                              isLightTheme
+                                ? "rgba(194, 103, 132, 0.35)"
+                                : "rgba(244, 114, 182, 0.4)"
+                            }
+                          >
+                            <Text
+                              fontSize="2xs"
+                              fontWeight="bold"
+                              letterSpacing="wide"
+                              color={isLightTheme ? "pink.700" : "pink.200"}
+                            >
+                              {appLanguage === "es"
+                                ? "Tarjeta difícil · tómate tu tiempo"
+                                : appLanguage === "pt"
+                                  ? "Cartão difícil · sem pressa"
+                                  : appLanguage === "fr"
+                                    ? "Carte difficile · prends ton temps"
+                                    : appLanguage === "it"
+                                      ? "Scheda difficile · prenditi il tuo tempo"
+                                      : appLanguage === "de"
+                                        ? "Knifflige Karte · lass dir Zeit"
+                                        : appLanguage === "ja"
+                                          ? "苦手なカード · じっくり思い出そう"
+                                          : appLanguage === "zh"
+                                            ? "难点闪卡 · 慢慢回忆"
+                                            : appLanguage === "ru"
+                                              ? "Сложная карточка · не спеши"
+                                              : appLanguage === "ar"
+                                                ? "بطاقة صعبة · خذ وقتك"
+                                                : appLanguage === "hi"
+                                                  ? "कठिन कार्ड · आराम से सोचें"
+                                                  : "Tricky card · take your time"}
+                            </Text>
+                          </Box>
+                        ) : null}
                         <Text
                           fontSize="xs"
                           color={

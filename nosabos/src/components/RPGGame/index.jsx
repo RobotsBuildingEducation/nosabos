@@ -79,6 +79,10 @@ import {
   simplemodel,
 } from "../../firebaseResources/firebaseResources";
 import { useSpeechPractice } from "../../hooks/useSpeechPractice";
+import useHandsFreeVoiceStore, {
+  useHandsFreeVoiceAdapter,
+} from "../../hooks/useHandsFreeVoiceStore";
+import { resolveVoiceChoiceIndex } from "../../utils/handsFreeVoice";
 import VoiceWaveIcon from "../VoiceWaveIcon";
 import { useUserStore } from "../../hooks/useUserStore";
 import HelpChatFab from "../HelpChatFab";
@@ -5398,9 +5402,14 @@ export default function RPGGame({
   }, []);
 
   const speakNPCText = useCallback(
-    async (text, { warmAudio, npcIdx } = {}) => {
+    async (text, { warmAudio, npcIdx, explicitManual = false } = {}) => {
       const cleanText = extractSpokenDialogue(text);
       if (!cleanText) return;
+      // In Voice-Only Mode, Gemini Live acts out NPC lines cleanly so
+      // auto-played NPC OpenAI TTS never collides with the live tutor voice.
+      if (!explicitManual && useHandsFreeVoiceStore.getState().active) {
+        return;
+      }
       stopNPCSpeech();
       try {
         const characterId =
@@ -7886,6 +7895,7 @@ export default function RPGGame({
     }, 300);
   };
 
+  const processPlayerSpeechAnswerRef = useRef(null);
   const {
     startRecording,
     stopRecording,
@@ -7902,6 +7912,11 @@ export default function RPGGame({
     speechStopDelayMs: GAME_SPEECH_STOP_DELAY_MS,
     responseDoneDelayMs: GAME_SPEECH_RESPONSE_DONE_DELAY_MS,
     onResult: async ({ recognizedText }) => {
+      return processPlayerSpeechAnswerRef.current?.({ recognizedText });
+    },
+  });
+
+  processPlayerSpeechAnswerRef.current = async ({ recognizedText }) => {
       const heard = (recognizedText || "").trim();
       setLastHeardSpeech(heard);
       if (!dialogue?.node || dialogue.node.responseMode !== "speech") return;
@@ -8134,8 +8149,7 @@ export default function RPGGame({
       callResponses({ input: llmPrompt })
         .then((result) => applySpeechReply(result))
         .catch(() => applySpeechReply(fallbackReply));
-    },
-  });
+  };
 
   useEffect(() => {
     if (!gameComplete || levelCompleteSoundPlayedRef.current) return;
@@ -8333,6 +8347,220 @@ export default function RPGGame({
     }
     goToScenarioSelect();
   }, [goToScenarioSelect, onSkip]);
+
+  const openCurrentObjectiveDialogue = useCallback(() => {
+    if (!scenario || !questSteps.length || dialogue) return false;
+    const stepArc = questSteps[questProgress.currentStepIdx];
+    if (!stepArc) return false;
+    const npcIdx = stepArc.npcIdx;
+    if (currentObjectSearchQuest) {
+      openObjectSearchDialogue(npcIdx);
+      return true;
+    }
+    const question = getQuestionForNPC(npcIdx);
+    if (!question) return false;
+    const nodeId = questProgress.currentNodeId || stepArc?.nodes?.[0]?.id;
+    let node = stepArc?.nodes?.find((n) => n.id === nodeId) || stepArc?.nodes?.[0];
+    if (!node) return false;
+    setLastHeardSpeech("");
+    setDialogue({
+      npcIdx,
+      stepIdx: questProgress.currentStepIdx,
+      npcName:
+        npcCharacterNamesRef.current[npcIdx] ||
+        scenario.npcs?.[npcIdx]?.name ||
+        "NPC",
+      npcCharacter: getDialogueCharacterForNPC(npcIdx),
+      question,
+      node,
+      npcReply: "",
+    });
+    const greetLine = node?.npcLine || node?.prompt || question.prompt;
+    conversationLogRef.current.push({
+      speaker:
+        npcCharacterNamesRef.current[npcIdx] ||
+        scenario.npcs?.[npcIdx]?.name ||
+        "NPC",
+      text: greetLine,
+      npcIdx,
+    });
+    playGameSound("rpgDialogueOpen");
+    if (node?.responseMode === "choice") {
+      generateDynamicChoices(node, npcIdx, questProgress.currentStepIdx);
+    }
+    return true;
+  }, [
+    currentObjectSearchQuest,
+    dialogue,
+    generateDynamicChoices,
+    getDialogueCharacterForNPC,
+    getQuestionForNPC,
+    openObjectSearchDialogue,
+    playGameSound,
+    questProgress.currentNodeId,
+    questProgress.currentStepIdx,
+    questSteps,
+    scenario,
+  ]);
+
+  const rpgCurrentStep = questSteps[questProgress.currentStepIdx] || null;
+  const rpgTargetNpcName = rpgCurrentStep
+    ? npcCharacterNamesRef.current[rpgCurrentStep.npcIdx] ||
+      scenario?.npcs?.[rpgCurrentStep.npcIdx]?.name ||
+      "NPC"
+    : "";
+  const rpgDialogueMode = dialogue?.node?.responseMode || "";
+
+  useHandsFreeVoiceAdapter(
+    !loadingScenarioId
+      ? {
+          id: "rpg-game",
+          courseKind: "learn",
+          priority: 55,
+          itemKey: !scenarioId
+            ? `rpg:picker:${MAP_CHOICES.map((c) => c.id).join(",")}`
+            : gameComplete
+              ? `rpg:complete:${scenarioId}`
+              : dialogue
+                ? `rpg:dlg:${dialogue.stepIdx}:${dialogue.node?.id || ""}:${dialogueNpcText}:${dialogueChoiceTexts.length}`
+                : `rpg:world:${scenarioId}:step-${questProgress.currentStepIdx}`,
+          hostingStyle: !scenarioId
+            ? "You are hosting an interactive language RPG! Briefly list the available worlds and ask which one the learner wants to play (or offer to jump straight into the first one). Call submit_answer with choiceIndex or answer to select a world."
+            : gameComplete
+              ? "Celebrate finishing the RPG adventure in 1 short sentence and invite the learner to say 'next' or 'continue' to move on (call next_item)."
+              : dialogue
+                ? rpgDialogueMode === "choice"
+                  ? "Act out the NPC's line in character (in target language), then briefly share the response choices so the learner can reply naturally (accept any paraphrase/meaning or letter and map to choiceIndex in submit_answer)."
+                  : rpgDialogueMode === "speech"
+                    ? "Act out the NPC's line in character (in target language) and invite the learner to respond aloud in the target language. Call submit_answer with their spoken reply."
+                    : "Narrate the NPC's line briefly and guide the learner (if gather/none, call next_item when they say ready/continue)."
+                : "You are the RPG narrator! Briefly tell the learner who they need to talk to next (targetNpc) and ask if they want to walk right up and talk to them (call next_item when ready) or skip (call skip_item).",
+          snapshot: !scenarioId
+            ? {
+                stage: "scenario_picker",
+                worlds: MAP_CHOICES.map((c, index) => ({
+                  index,
+                  id: c.id,
+                  name: c.name || c.id,
+                })),
+              }
+            : gameComplete
+              ? {
+                  stage: "complete",
+                  xpEarned: authoredXp,
+                  result: "correct",
+                }
+              : dialogue
+                ? {
+                    stage: "dialogue",
+                    npcName: dialogue.npcName || rpgTargetNpcName,
+                    responseMode: rpgDialogueMode,
+                    npcLine: dialogueNpcText,
+                    choices: dialogueChoiceTexts.map((text, index) => ({
+                      index,
+                      label: String.fromCharCode(65 + index),
+                      text,
+                    })),
+                  }
+                : {
+                    stage: "overworld",
+                    targetNpc: rpgTargetNpcName,
+                    stepNumber: questProgress.currentStepIdx + 1,
+                    totalSteps: questSteps.length || 1,
+                    result: "correct",
+                  },
+          allowedTools: [
+            "submit_answer",
+            ...(dialogue ? ["play_reference_audio"] : []),
+            "next_item",
+            "skip_item",
+            "pause_or_end_voice_mode",
+          ],
+          handlers: {
+            submitAnswer: async (payload = {}) => {
+              if (!scenarioId) {
+                const idx = resolveVoiceChoiceIndex(
+                  payload,
+                  MAP_CHOICES.map((c) => c.name || c.id),
+                );
+                const chosen = MAP_CHOICES[idx === -1 ? 0 : idx];
+                if (chosen) {
+                  void handleSelectScenario(chosen.id);
+                  return { ok: true, selectedWorld: chosen.name || chosen.id };
+                }
+                return { ok: false, error: "Could not pick a scenario." };
+              }
+              if (dialogue && rpgDialogueMode === "choice") {
+                const idx = resolveVoiceChoiceIndex(payload, dialogueChoiceTexts);
+                if (idx === -1) {
+                  return {
+                    ok: false,
+                    error: "Could not match that choice. Ask the learner which response they want.",
+                  };
+                }
+                handleAnswer(idx);
+                return { ok: true, selectedChoice: dialogueChoiceTexts[idx] };
+              }
+              if (dialogue && rpgDialogueMode === "speech") {
+                const spoken = String(payload.answer || "").trim();
+                if (!spoken) return { ok: false, error: "No spoken reply received." };
+                await processPlayerSpeechAnswerRef.current?.({
+                  recognizedText: spoken,
+                });
+                return { ok: true, spoken };
+              }
+              if (dialogue && rpgDialogueMode === "none") {
+                completeNPCChapter(dialogue.npcIdx);
+                return { ok: true };
+              }
+              if (!dialogue && !gameComplete) {
+                const opened = openCurrentObjectiveDialogue();
+                return { ok: opened };
+              }
+              return { ok: false, error: "No active RPG prompt to answer." };
+            },
+            playReferenceClip: async () => {
+              if (!dialogueNpcText) return { ok: false, error: "No NPC line to play." };
+              await speakNPCText(dialogueNpcText, {
+                npcIdx: dialogue?.npcIdx,
+                explicitManual: true,
+              });
+              return { ok: true };
+            },
+            nextItem: async () => {
+              if (!scenarioId && MAP_CHOICES[0]) {
+                void handleSelectScenario(MAP_CHOICES[0].id);
+                return { ok: true };
+              }
+              if (gameComplete) {
+                if (completesAuthoredOnContinue && onGameComplete) {
+                  onGameComplete({ xp: authoredXp, score: authoredScore });
+                } else if (typeof onComplete === "function") {
+                  onComplete();
+                } else {
+                  handleSkipStep();
+                }
+                return { ok: true };
+              }
+              if (dialogue && rpgDialogueMode === "none") {
+                completeNPCChapter(dialogue.npcIdx);
+                return { ok: true };
+              }
+              if (!dialogue) {
+                const opened = openCurrentObjectiveDialogue();
+                if (opened) return { ok: true };
+              }
+              handleSkipStep();
+              return { ok: true };
+            },
+            skipItem: async () => {
+              handleSkipStep();
+              return { ok: true };
+            },
+          },
+        }
+      : null,
+  );
 
   // ─── Scenario selection screen ─────────────────────────────────────────
   if (!scenarioId) {

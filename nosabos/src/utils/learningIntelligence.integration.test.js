@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import * as model from "./learningIntelligenceModel.js";
 import * as eloModel from "./performanceEloModel.js";
 import { isGoalLessonReady } from "./lessonProgress.js";
+import { pruneDayEntries } from "./userDataSchema.js";
 const getLocalDayKey = value => {
   assert.ok(value instanceof Date, "The date helper requires an explicit Date");
   return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
@@ -41,7 +42,7 @@ const firestore = {
     return work;
   },
 };
-globalThis.__astraTest = { firestore, store, focusStore, model, eloModel, isGoalLessonReady, getLocalDayKey, callResponses: async options => { prompts.push(options.input); return typeof answer === "function" ? answer(options) : answer; } };
+globalThis.__astraTest = { firestore, store, focusStore, model, eloModel, isGoalLessonReady, pruneDayEntries, getLocalDayKey, callResponses: async options => { prompts.push(options.input); return typeof answer === "function" ? answer(options) : answer; } };
 globalThis.window = { dispatchEvent() {} };
 const imports = {
   "firebase/firestore": "const { doc, getDoc, runTransaction } = globalThis.__astraTest.firestore;",
@@ -51,6 +52,7 @@ const imports = {
   "../hooks/useGoalFocusStore": "const useGoalFocusStore = globalThis.__astraTest.focusStore;",
   "./llm": "const { callResponses } = globalThis.__astraTest;",
   "./flashcardReview": "const { getLocalDayKey } = globalThis.__astraTest;",
+  "./userDataSchema": "const { pruneDayEntries } = globalThis.__astraTest;",
   "./lessonProgress": "const { isGoalLessonReady } = globalThis.__astraTest;",
   "./learningIntelligenceModel": "const { activeGoalFor, changeGoal, compactSummary, mergeEvidence, languageKey, normalizeGoalBlueprint, goalInstructions, GOAL_SURFACES, buildGoalLesson, goalModesFor, goalModeTarget, nextGoalMode } = globalThis.__astraTest.model;",
   "./performanceEloModel": "const { applyGradedOutcome, initialEloLevelForUser, generationPerformanceContextFor, internalEloForUser, questionWorthForUser, SCORE_SCALE_VERSION } = globalThis.__astraTest.eloModel;",
@@ -286,4 +288,12 @@ test("stale, wrong-language and wrong-mode lessons cannot complete a Goal", asyn
   assert.equal(await service.completeGoalLesson({ lesson: model.buildGoalLesson(stale), npub: "test-account", targetLang: "es" }), false);
   assert.equal(await service.completeGoalLesson({ lesson: model.buildGoalLesson({ ...bp, mode: "tutor" }), npub: "test-account", targetLang: "es" }), false);
   assert.equal(databaseUser.learningIntelligence.es.dailyGoal.completed, false);
+});
+
+test("goalDailyActivity prunes stale days outside the 14-day retention window", async () => {
+  const day = reset();
+  databaseUser.progress.goalDailyActivity = { es: { "2020-01-01": 1, [day]: 1 } };
+  await setGoal("Order coffee");
+  assert.equal(databaseUser.progress.goalDailyActivity.es["2020-01-01"], undefined);
+  assert.equal(databaseUser.progress.goalDailyActivity.es[day], 0);
 });

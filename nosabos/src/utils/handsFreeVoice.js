@@ -1,0 +1,1536 @@
+// src/utils/handsFreeVoice.js
+//
+// Pure domain helpers, localized UI copy, tool schema builder, prompt builders,
+// and deterministic voice-answer resolvers for Phase 1 Hands-Free ("Voice-Only")
+// Daily Focus mode.
+
+function pickCopy(lang, copy) {
+  if (!copy || typeof copy !== "object") return "";
+  const normalized =
+    typeof lang === "string" && lang.trim()
+      ? lang.trim().toLowerCase().split("-")[0]
+      : "en";
+  return copy[normalized] || copy.en || "";
+}
+
+export const HANDS_FREE_VOICE_COPY = {
+  toggleLabel: {
+    en: "Voice-only mode",
+    es: "Modo solo voz",
+    pt: "Modo somente voz",
+    fr: "Mode voix uniquement",
+    it: "Modalità solo voce",
+    de: "Nur-Sprachmodus",
+    ja: "音声のみモード",
+    zh: "纯语音模式",
+    ru: "Только голосом",
+    ar: "وضع الصوت فقط",
+    hi: "केवल वॉइस मोड",
+  },
+  toggleHint: {
+    en: "Hands-free live voice guide",
+    es: "Guía de voz en vivo manos libres",
+    pt: "Guia de voz ao vivo sem usar as mãos",
+    fr: "Guide vocal mains libres en direct",
+    it: "Guida vocale dal vivo a mani libere",
+    de: "Freihändiger Live-Sprachguide",
+    ja: "ハンズフリー音声ガイド",
+    zh: "免提实时语音引导",
+    ru: "Живой голосовой гид без рук",
+    ar: "مرشد صوتي مباشر بدون استخدام اليدين",
+    hi: "हैंड्स-फ़्री लाइव वॉइस गाइड",
+  },
+  statusConnecting: {
+    en: "Connecting voice…",
+    es: "Conectando voz…",
+    pt: "Conectando voz…",
+    fr: "Connexion vocale…",
+    it: "Connessione vocale…",
+    de: "Sprache verbindet…",
+    ja: "音声接続中…",
+    zh: "正在连接语音…",
+    ru: "Подключение голоса…",
+    ar: "جارٍ توصيل الصوت…",
+    hi: "वॉइस कनेक्ट हो रही है…",
+  },
+  statusListening: {
+    en: "Listening",
+    es: "Escuchando",
+    pt: "Ouvindo",
+    fr: "À l'écoute",
+    it: "In ascolto",
+    de: "Hört zu",
+    ja: "聞き取り中",
+    zh: "正在倾听",
+    ru: "Слушаю",
+    ar: "يستمع",
+    hi: "सुन रहा है",
+  },
+  statusSpeaking: {
+    en: "Speaking",
+    es: "Hablando",
+    pt: "Falando",
+    fr: "Parle",
+    it: "Sta parlando",
+    de: "Spricht",
+    ja: "再生中",
+    zh: "正在说话",
+    ru: "Говорит",
+    ar: "يتحدث",
+    hi: "बोल रहा है",
+  },
+  statusThinking: {
+    en: "Checking…",
+    es: "Revisando…",
+    pt: "Verificando…",
+    fr: "Vérification…",
+    it: "Controllo…",
+    de: "Prüft…",
+    ja: "確認中…",
+    zh: "正在检查…",
+    ru: "Проверяю…",
+    ar: "جارٍ التحقق…",
+    hi: "जाँच हो रही है…",
+  },
+  statusPaused: {
+    en: "Voice paused",
+    es: "Voz en pausa",
+    pt: "Voz pausada",
+    fr: "Voix en pause",
+    it: "Voce in pausa",
+    de: "Sprache pausiert",
+    ja: "音声一時停止",
+    zh: "语音已暂停",
+    ru: "Голос на паузе",
+    ar: "الصوت متوقف مؤقتاً",
+    hi: "वॉइस रुकी हुई है",
+  },
+  statusYielding: {
+    en: "Live voice active",
+    es: "Voz en vivo activa",
+    pt: "Voz ao vivo ativa",
+    fr: "Voix en direct active",
+    it: "Voce dal vivo attiva",
+    de: "Live-Sprache aktiv",
+    ja: "ライブ音声中",
+    zh: "实时语音中",
+    ru: "Живой голос активен",
+    ar: "الصوت المباشر نشط",
+    hi: "लाइव वॉइस सक्रिय",
+  },
+  pauseAria: {
+    en: "Pause voice guide",
+    es: "Pausar guía de voz",
+    pt: "Pausar guia de voz",
+    fr: "Mettre le guide vocal en pause",
+    it: "Metti in pausa la guida vocale",
+    de: "Sprachguide pausieren",
+    ja: "音声ガイドを一時停止",
+    zh: "暂停语音引导",
+    ru: "Пауза голосового гида",
+    ar: "إيقاف المرشد الصوتي مؤقتاً",
+    hi: "वॉइस गाइड रोकें",
+  },
+  resumeAria: {
+    en: "Resume voice guide",
+    es: "Reanudar guía de voz",
+    pt: "Retomar guia de voz",
+    fr: "Reprendre le guide vocal",
+    it: "Riprendi la guida vocale",
+    de: "Sprachguide fortsetzen",
+    ja: "音声ガイドを再開",
+    zh: "恢复语音引导",
+    ru: "Возобновить голосовой гид",
+    ar: "استئناف المرشد الصوتي",
+    hi: "वॉइस गाइड फिर शुरू करें",
+  },
+  exitAria: {
+    en: "Exit voice-only mode",
+    es: "Salir del modo solo voz",
+    pt: "Sair do modo somente voz",
+    fr: "Quitter le mode voix uniquement",
+    it: "Esci dalla modalità solo voce",
+    de: "Nur-Sprachmodus beenden",
+    ja: "音声のみモードを終了",
+    zh: "退出纯语音模式",
+    ru: "Выйти из голосового режима",
+    ar: "الخروج من وضع الصوت فقط",
+    hi: "केवल वॉइस मोड बंद करें",
+  },
+  takeOverAria: {
+    en: "Interrupt and speak to voice guide",
+    es: "Interrumpir y hablar con la guía de voz",
+    pt: "Interromper e falar com o guia de voz",
+    fr: "Interrompre et parler au guide vocal",
+    it: "Interrompi e parla con la guida vocale",
+    de: "Unterbrechen und mit dem Sprachguide sprechen",
+    ja: "中断して音声ガイドに話す",
+    zh: "打断并对语音引导说话",
+    ru: "Прервать и обратиться к голосовому гиду",
+    ar: "مقاطعة والتحدث إلى المرشد الصوتي",
+    hi: "रोकें और वॉइस गाइड से बात करें",
+  },
+  fallbackTitle: {
+    en: "Continuing in tap mode",
+    es: "Continuando en modo táctil",
+    pt: "Continuando no modo de toque",
+    fr: "Poursuite en mode tactile",
+    it: "Continuo in modalità tocco",
+    de: "Weiter im Tipp-Modus",
+    ja: "タップモードで続行します",
+    zh: "已切换为触控模式继续",
+    ru: "Продолжаем в обычном режиме",
+    ar: "المتابعة في وضع اللمس",
+    hi: "टैप मोड में जारी रखा जा रहा है",
+  },
+  fallbackDescription: {
+    en: "Couldn't start live voice right now. You can keep going by tapping.",
+    es: "No se pudo iniciar la voz en vivo ahora. Puedes seguir tocando la pantalla.",
+    pt: "Não foi possível iniciar a voz ao vivo agora. Você pode continuar tocando.",
+    fr: "Impossible de démarrer la voix en direct. Vous pouvez continuer en touchant.",
+    it: "Impossibile avviare la voce dal vivo ora. Puoi continuare toccando.",
+    de: "Live-Sprache konnte gerade nicht gestartet werden. Du kannst per Tippen weitermachen.",
+    ja: "ライブ音声を開始できませんでした。タップして続けられます。",
+    zh: "暂时无法启动实时语音，你可以继续点击操作。",
+    ru: "Не удалось запустить голосовой режим. Вы можете продолжить нажатиями.",
+    ar: "تعذر بدء الصوت المباشر الآن. يمكنك المتابعة باللمس.",
+    hi: "अभी लाइव वॉइस शुरू नहीं हो सकी। आप टैप करके जारी रख सकते हैं।",
+  },
+  globalVoiceButton: {
+    en: "Voice mode",
+    es: "Modo voz",
+    pt: "Modo voz",
+    fr: "Mode vocal",
+    it: "Modalità voce",
+    de: "Sprachmodus",
+    ja: "音声モード",
+    zh: "语音模式",
+    ru: "Голосовой режим",
+    ar: "وضع الصوت",
+    hi: "वॉइस मोड",
+  },
+  globalStartAria: {
+    en: "Start hands-free voice mode",
+    es: "Iniciar modo manos libres por voz",
+    pt: "Iniciar modo de voz mãos livres",
+    fr: "Démarrer le mode vocal mains libres",
+    it: "Avvia la modalità vocale a mani libere",
+    de: "Freihändigen Sprachmodus starten",
+    ja: "ハンズフリー音声モードを開始",
+    zh: "启动免提语音模式",
+    ru: "Запустить голосовой режим",
+    ar: "بدء وضع الصوت بدون استخدام اليدين",
+    hi: "हैंड्स-फ़्री वॉइस मोड शुरू करें",
+  },
+};
+
+export function handsFreeCopy(lang, key) {
+  return pickCopy(lang, HANDS_FREE_VOICE_COPY[key]);
+}
+
+const LANGUAGE_LABELS = {
+  en: "English",
+  es: "Spanish",
+  pt: "Portuguese",
+  fr: "French",
+  it: "Italian",
+  de: "German",
+  ja: "Japanese",
+  zh: "Mandarin Chinese",
+  ru: "Russian",
+  ar: "Arabic",
+  hi: "Hindi",
+  nah: "Nahuatl",
+  yua: "Yucatec Maya",
+};
+
+export function languageDisplayName(code = "en") {
+  const key = String(code || "en").trim().toLowerCase().split("-")[0];
+  return LANGUAGE_LABELS[key] || code || "English";
+}
+
+export function normalizeVoiceText(value = "") {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[¿¡?!.,;:"'()[\]{}—–-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Returns true when a learner utterance is a clear affirmative / "ready to go"
+ * confirmation (used as a low-latency deterministic fast-path on transition
+ * overlays and start screens). Rejects utterances containing explicit negation
+ * or pause/stop intents.
+ */
+export function isAffirmativeVoiceConfirmation(transcript = "") {
+  const norm = normalizeVoiceText(transcript);
+  if (!norm) return false;
+  if (
+    /\b(no|not|wait|hold on|stop|pause|cancel|dont|don t|espera|pausa|todavia no|aun no|nicht|non|nein)\b/.test(
+      norm,
+    )
+  ) {
+    return false;
+  }
+  return /\b(yes|yeah|yep|yup|sure|ok|okay|ready|lets go|let s go|lets get started|let s get started|get started|started|go ahead|dive in|jump in|kick off|go|start|begin|continue|next|sounds good|do it|si|claro|listo|lista|vamos|empezar|empecemos|empieza|comenzar|comencemos|arranquemos|iniciar|dale|adelante|siguiente|continuar|oui|pret|prete|allons|sim|pronto|pronta|ja|bereit|los|hai|iiyo)\b/.test(
+    norm,
+  );
+}
+
+/**
+ * Returns true when a learner explicitly asks to skip the current question /
+ * exercise (deterministic fast-path so saying "skip" always advances cleanly).
+ */
+export function isSkipVoiceCommand(transcript = "") {
+  const norm = normalizeVoiceText(transcript);
+  if (!norm) return false;
+  if (
+    /\b(dont|don t|do not|no|not|never|no quiero|no saltes)\s+(skip|pass|saltar|omitir|pasar)\b/.test(
+      norm,
+    )
+  ) {
+    return false;
+  }
+  return /^(please\s+)?(skip|skip it|skip this|skip this one|skip question|skip please|pass|next exercise|next section|saltar|saltar esto|saltar pregunta|omitir|pasar|pasa|salta)(\s+please)?$/.test(
+    norm,
+  );
+}
+
+const VOICE_DESTINATION_ALIASES = {
+  next_task: [
+    "next task",
+    "the next task",
+    "next task mode",
+    "next mode",
+    "the next mode",
+    "next course",
+    "the next course",
+    "next activity",
+    "the next activity",
+    "skip task",
+    "skip this task",
+    "skip this mode",
+    "skip mode",
+    "siguiente tarea",
+    "proxima tarea",
+    "siguiente modo",
+    "siguiente curso",
+    "siguiente actividad",
+  ],
+  home: ["home", "daily", "daily focus", "today", "todays focus", "plate", "inicio", "enfoque", "foco"],
+  start_daily_focus: ["start daily", "start tasks", "daily tasks", "empezar tareas", "comenzar tareas"],
+  next_lesson: ["next lesson", "start lesson", "my lesson", "siguiente leccion", "empezar leccion"],
+  lessons: ["lessons", "lesson", "skill tree", "path", "lecciones", "leccion", "arbol", "camino"],
+  flashcards: ["flashcards", "flash cards", "flashcard", "cards", "review", "tarjetas", "repaso"],
+  tutor: ["tutor", "speak", "speaking", "hablar", "profesor"],
+  conversations: ["conversations", "conversation", "chat mode", "conversaciones", "conversacion"],
+  phonics: ["phonics", "alphabet", "sounds", "alfabeto", "fonetica", "sonidos"],
+  vocabulary: ["vocabulary", "vocab", "vocabulario"],
+  grammar: ["grammar", "grammar book", "gramatica"],
+  reading: ["reading", "read", "history", "lectura", "leer"],
+  stories: ["stories", "story", "historias", "historia", "cuentos"],
+  chat: ["chat", "realtime", "real time"],
+  game: ["game", "rpg", "adventure", "juego"],
+  notes: ["notes", "notebook", "bookmarks", "saved notes", "notas", "cuaderno"],
+  journey: ["journey", "voice journey", "milestones", "camino de voz", "trayectoria"],
+  teams: ["teams", "team", "teams drawer", "team drawer", "equipos", "equipo"],
+  settings: ["settings", "preferences", "account settings", "configuracion", "ajustes"],
+  help: ["help", "help chat", "assistant", "support", "assistant chat", "ayuda", "asistente", "soporte"],
+  daily_goal: ["daily goal", "goal manager", "companion", "pet", "meta diaria", "gestor de metas"],
+  session_timer: ["session timer", "focus timer", "timer modal", "temporizador"],
+  menu: ["menu", "activity menu", "bottom menu", "main menu"],
+  modes: ["modes", "mode menu", "switch mode", "modos"],
+  close_overlays: ["close menu", "close drawer", "close modal", "close overlay", "close teams", "close settings", "close notes", "cerrar menu", "cerrar"],
+  proficiency: ["proficiency", "proficiency test", "placement", "examen", "prueba de nivel"],
+  citizenship: ["citizenship", "civics", "ciudadania", "naturalization"],
+  back: ["back", "go back", "exit lesson", "return", "volver", "atras", "salir"],
+};
+
+export function resolveVoiceDestination(raw = "") {
+  const norm = normalizeVoiceText(raw);
+  if (!norm) return "";
+  if (Object.prototype.hasOwnProperty.call(VOICE_DESTINATION_ALIASES, norm)) {
+    return norm;
+  }
+  for (const [canonical, aliases] of Object.entries(VOICE_DESTINATION_ALIASES)) {
+    if (aliases.some((alias) => norm === alias || norm.includes(alias))) {
+      return canonical;
+    }
+  }
+  return "";
+}
+
+const EXPLICIT_NAV_DEST_PATTERNS = [
+  ["teams", /\b(teams?(?: drawer| tab| panel)?|equipos?)\b/],
+  ["settings", /\b(settings|preferences|ajustes|configuracion)\b/],
+  ["help", /\b(help(?: chat)?|assistant(?: chat)?|support(?: chat)?|ayuda|asistente|soporte)\b/],
+  ["daily_goal", /\b(daily goal|goal manager|companion|pet modal|meta diaria|gestor de metas)\b/],
+  ["session_timer", /\b((?:session |focus )?timer(?: modal)?|temporizador)\b/],
+  ["journey", /\b((?:voice )?journey|trayectoria)\b/],
+  ["notes", /\b(saved notes|notes(?: drawer)?|notebook|notas|cuaderno)\b/],
+  ["flashcards", /\b(flash\s*cards?|flashcards?|tarjetas|repaso)\b/],
+  ["next_lesson", /\b(next lesson|start (?:my |the )?lesson|siguiente leccion|empezar leccion)\b/],
+  ["lessons", /\b(lessons?|skill tree|lecciones?)\b/],
+  ["stories", /\b(stories|story mode|historias|cuentos)\b/],
+  ["conversations", /\b(conversations?|conversaciones?)\b/],
+  ["tutor", /\b(tutor|profesor)\b/],
+  ["phonics", /\b(phonics|alphabet|fonetica|alfabeto)\b/],
+  ["vocabulary", /\b(vocabulary|vocab|vocabulario)\b/],
+  ["grammar", /\b(grammar(?: book)?|gramatica)\b/],
+  ["reading", /\b(reading|history|lectura)\b/],
+  ["proficiency", /\b(proficiency(?: test)?|placement test|prueba de nivel)\b/],
+  ["citizenship", /\b(citizenship|civics|ciudadania)\b/],
+  ["home", /\b(home|daily focus|todays focus|today s focus|inicio|enfoque diario)\b/],
+  ["next_task", /\b(next task(?: mode)?|next mode|next course|next activity|this task|this mode|the task|siguiente tarea|proxima tarea|siguiente modo|siguiente curso|siguiente actividad)\b/],
+  ["modes", /\b(modes?(?: menu)?|modos)\b/],
+  ["menu", /\b((?:the |activity |bottom |main )?menu)\b/],
+];
+
+/**
+ * High-precision detector for explicit app-navigation or task-switching voice
+ * commands (e.g. "let's skip this and go to the next task", "open the menu
+ * then open the teams drawer", "skip to flashcards", "open settings", "go
+ * home"). Safe to run inside Tutor, Conversations, RealTimeTest, and Lessons
+ * without matching ordinary answers.
+ */
+export function detectVoiceNavigationIntent(transcript = "") {
+  const norm = normalizeVoiceText(transcript);
+  if (!norm) return "";
+
+  // Reject explicit negations
+  if (
+    /\b(dont|don t|do not|never|not yet|no quiero|no vayas|no cambies|no saltes)\b/.test(
+      norm,
+    )
+  ) {
+    return "";
+  }
+
+  // Never swallow compound / parameterized intents (e.g. "open daily goal and
+  // change my XP to 400", "open timer, set it to 20 minutes, then pause it",
+  // "open the assistant and ask how are you and read the response"). Let Gemini
+  // Live execute the full intent directly via control_app / manage_session_timer.
+  if (
+    /\b(change|set|update|adjust|ask|tell|pause|resume|reset|save|mute|unmute|volume|read|reply|response|answer|dark|light|minutes?|mins?|xp|cambiar|pon|poner|pregunt|pausa|reanudar|reiniciar|guardar|leer)\b/.test(
+      norm,
+    ) ||
+    /\b\d+\b/.test(norm)
+  ) {
+    return "";
+  }
+
+  // Close drawer / menu / modal commands
+  if (
+    /^(please )?(close|dismiss|hide|cerrar|cierra) (the )?(menu|drawer|modal|teams|teams drawer|settings|notes|help|help chat|goal manager|daily goal|timer|this|it)$/.test(
+      norm,
+    )
+  ) {
+    return "close_overlays";
+  }
+
+  // Exact standalone task-switch / exit commands
+  if (
+    /^(let s |lets |please )?(skip this task|skip to the next task|skip to next task|go to the next task|go to next task|next task|next course|move on to the next task|siguiente tarea|proxima tarea|siguiente curso|saltar esta tarea)$/.test(
+      norm,
+    )
+  ) {
+    return "next_task";
+  }
+
+  if (/^(go home|back home|go back home|volver al inicio|ir al inicio)$/.test(norm)) {
+    return "home";
+  }
+
+  // Must contain a clear navigation / task-switch verb phrase so ordinary
+  // target-language sentences ("I like stories", "my tutor is nice") never match.
+  const hasNavVerb =
+    /\b(go to|go back to|switch to|move to|move on to|jump to|head to|take me to|bring me to|open|show(?: me)?|pull up|launch|skip (?:this |it |that )?(?:and |to )?(?:go to |move to |do |start )?|let s do|lets do|ir a|vamos a|cambia a|cambiar a|abre|abrir|muestra|llevame a|saltar a|salta a|pasar a|pasa a)\b/.test(
+      norm,
+    );
+
+  if (!hasNavVerb) return "";
+
+  for (const [canonical, regex] of EXPLICIT_NAV_DEST_PATTERNS) {
+    if (regex.test(norm)) {
+      return canonical;
+    }
+  }
+
+  return "";
+}
+
+/**
+ * Broad, high-precision escape/skip/navigation detector used ONLY inside
+ * yielded native realtime speech surfaces (Tutor, Conversations, RealTimeTest)
+ * while Voice-Only Mode is active. Lets learners interrupt or leave a speech
+ * exercise naturally ("skip this", "skip the task and move to the next mode",
+ * "move on to flashcards", "exit tutor", "stop voice mode") without treating
+ * meta-commands as wrong target-language answers.
+ */
+export function detectNativeVoiceEscapeIntent(transcript = "") {
+  const norm = normalizeVoiceText(transcript);
+  if (!norm) return null;
+
+  // Reject explicit negations
+  if (
+    /\b(dont|don t|do not|never|not yet|no quiero|no vayas|no cambies|no saltes)\b/.test(
+      norm,
+    )
+  ) {
+    return null;
+  }
+
+  // Stop or pause voice mode completely
+  if (
+    /\b(stop|end|exit|quit|turn off|disable|detener|terminar|salir del?)\s+(voice mode|hands free|voice only|modo voz|modo solo voz)\b/.test(
+      norm,
+    )
+  ) {
+    return { action: "stop_voice" };
+  }
+
+  if (/\b(pause|pausar?)\s+(voice mode|voice|hands free|modo voz)\b/.test(norm)) {
+    return { action: "pause_voice" };
+  }
+
+  // Explicit skip / move-on / switch-mode intent inside Tutor/Conversations/Chat
+  const hasSkipOrSwitch =
+    /\b(skip|skipping|move on|move to|go to the next|next task|next mode|next course|next activity|switch to|change to|leave (?:tutor|conversations?)|exit (?:tutor|conversations?)|stop (?:tutor|conversations?)|end (?:tutor|conversations?)|saltar|salta|omitir|siguiente tarea|siguiente modo|siguiente curso|pasar a la siguiente|salir del tutor)\b/.test(
+      norm,
+    );
+
+  if (hasSkipOrSwitch) {
+    // If the learner named a specific destination (other than tutor/conversations
+    // when saying "skip tutor" / "exit tutor"), route directly to that destination!
+    for (const [canonical, regex] of EXPLICIT_NAV_DEST_PATTERNS) {
+      if (canonical === "tutor" || canonical === "conversations") continue;
+      if (regex.test(norm)) {
+        return { action: "navigate", destination: canonical };
+      }
+    }
+
+    if (
+      /\b(exit|leave|quit|stop|end|salir del?)\s+(tutor|conversations?)\b/.test(
+        norm,
+      )
+    ) {
+      return { action: "navigate", destination: "home" };
+    }
+
+    return { action: "navigate", destination: "next_task" };
+  }
+
+  // Fallback to standard explicit navigation ("go to flashcards", "open teams", "go home")
+  const directNav = detectVoiceNavigationIntent(norm);
+  if (directNav) {
+    return { action: "navigate", destination: directNav };
+  }
+
+  return null;
+}
+
+/**
+ * Builds the Gemini Live tool declarations using the provided `firebase/ai`
+ * Schema helper (injected so this module stays pure and unit-testable in Node).
+ */
+export function buildHandsFreeLiveTools(Schema) {
+  return {
+    functionDeclarations: [
+      {
+        name: "start_daily_focus",
+        description:
+          "Start or resume Today's Focus from the home screen once the learner says they are ready.",
+        parameters: Schema.object({
+          properties: {},
+          optionalProperties: [],
+        }),
+      },
+      {
+        name: "submit_answer",
+        description:
+          "Submit the learner's spoken answer(s) to the active exercise so the app evaluates them, updates the visual UI, and awards XP. YOU are the bilingual semantic interpreter: always map the learner's intent (even if spoken in another language, paraphrased, or given as multiple answers at once — e.g. 'saludos' -> categoryIndex 0 for 'Greetings', or sorting 4 words in one sentence) into the canonical indices/arrays from the current screen state. Never ask the learner to repeat an exact UI heading when their intent is clear.",
+        parameters: Schema.object({
+          properties: {
+            answer: Schema.string({
+              description:
+                "The learner's spoken answer text (translation, missing word, full sentence, mystery guess, assembled word, or pronunciation transcript).",
+            }),
+            choiceIndex: Schema.integer({
+              description:
+                "0-based index of a chosen multiple-choice / dialogue-fork / minimal-pair option (0 for A/1, 1 for B/2, etc.).",
+            }),
+            choiceIndices: Schema.array({
+              items: Schema.integer({}),
+              description:
+                "0-based indices for multi-select questions or Morphology Forge pieces.",
+            }),
+            leftIndex: Schema.integer({
+              description:
+                "For single-pair matching: 0-based index of the left-side item from snapshot.leftItems.",
+            }),
+            rightIndex: Schema.integer({
+              description:
+                "For single-pair matching: 0-based index of the right-side item from snapshot.rightItems.",
+            }),
+            pairMatchLeft: Schema.string({
+              description:
+                "For single-pair matching: the left-side item text being paired.",
+            }),
+            pairMatchRight: Schema.string({
+              description:
+                "For single-pair matching: the right-side item text chosen to pair with pairMatchLeft.",
+            }),
+            pairMatches: Schema.array({
+              items: Schema.object({
+                properties: {
+                  leftIndex: Schema.integer({
+                    description: "0-based index in snapshot.leftItems.",
+                  }),
+                  rightIndex: Schema.integer({
+                    description: "0-based index in snapshot.rightItems.",
+                  }),
+                  left: Schema.string({
+                    description: "Left-side item text.",
+                  }),
+                  right: Schema.string({
+                    description: "Right-side item text.",
+                  }),
+                },
+                optionalProperties: ["leftIndex", "rightIndex", "left", "right"],
+              }),
+              description:
+                "For batch matching when the learner pairs 2 or more items in a single utterance.",
+            }),
+            categoryIndex: Schema.integer({
+              description:
+                "For single-word Word Neighborhoods: 0-based index of the category from snapshot.categories (map any synonym/translation like 'saludos' -> index of 'Greetings').",
+            }),
+            category: Schema.string({
+              description:
+                "For single-word Word Neighborhoods: canonical category label from snapshot.categories.",
+            }),
+            itemWord: Schema.string({
+              description:
+                "For single-word Word Neighborhoods: the specific word being sorted.",
+            }),
+            assignments: Schema.array({
+              items: Schema.object({
+                properties: {
+                  itemWord: Schema.string({
+                    description: "The word from snapshot.unsortedWords being sorted.",
+                  }),
+                  categoryIndex: Schema.integer({
+                    description:
+                      "0-based index of the target category from snapshot.categories (resolve synonyms/translations to this index).",
+                  }),
+                  category: Schema.string({
+                    description: "Canonical category label from snapshot.categories.",
+                  }),
+                },
+                optionalProperties: ["categoryIndex", "category"],
+              }),
+              description:
+                "For Word Neighborhoods when the learner sorts one, several, or all words at once in a single turn.",
+            }),
+            selectedTokenIndex: Schema.integer({
+              description:
+                "For Sentence Detective: 0-based index of the buggy token from snapshot.tokens.",
+            }),
+            selectedToken: Schema.string({
+              description:
+                "For Sentence Detective: the buggy word/token the learner identified.",
+            }),
+            repairText: Schema.string({
+              description:
+                "For Sentence Detective: the learner's proposed replacement/fix for the buggy word.",
+            }),
+            verdict: Schema.string({
+              description:
+                "For Natural or Weird?: 'natural' or 'weird' (map any language/paraphrase like 'suena bien'/'normal' -> 'natural', 'raro'/'off' -> 'weird').",
+            }),
+          },
+          optionalProperties: [
+            "answer",
+            "choiceIndex",
+            "choiceIndices",
+            "leftIndex",
+            "rightIndex",
+            "pairMatchLeft",
+            "pairMatchRight",
+            "pairMatches",
+            "categoryIndex",
+            "category",
+            "itemWord",
+            "assignments",
+            "selectedTokenIndex",
+            "selectedToken",
+            "repairText",
+            "verdict",
+          ],
+        }),
+      },
+      {
+        name: "reveal_answer",
+        description:
+          "Flip the active flashcard to reveal the translation, or reveal the next clue in Three-Clue Mystery when the learner asks for another clue or says they don't know.",
+        parameters: Schema.object({
+          properties: {},
+          optionalProperties: [],
+        }),
+      },
+      {
+        name: "grade_flashcard",
+        description:
+          "Record the spaced-repetition rating for the active flashcard and move to the next card. Call this after the learner answered or revealed a flashcard and is ready to move on.",
+        parameters: Schema.object({
+          properties: {
+            rating: Schema.string({
+              description:
+                "One of: 'again' (missed/needed answer), 'hard', 'good' (correct), or 'easy' (instant/effortless).",
+            }),
+          },
+          optionalProperties: [],
+        }),
+      },
+      {
+        name: "request_hint",
+        description:
+          "Open the on-screen question assistant rail and fetch its generated hint whenever the learner says 'I need help', 'help me', 'hint', or 'clue'. Always read the assistant's returned hint text aloud naturally rather than inventing your own separate advice.",
+        parameters: Schema.object({
+          properties: {},
+          optionalProperties: [],
+        }),
+      },
+      {
+        name: "request_explanation",
+        description:
+          "Fetch the app's on-demand explanation after an answer or whenever the learner says 'explain my answer' or 'why?'. Always read the returned explanation naturally rather than inventing a separate explanation.",
+        parameters: Schema.object({
+          properties: {},
+          optionalProperties: [],
+        }),
+      },
+      {
+        name: "bookmark_current_item",
+        description:
+          "Save the current phrase/rule to the learner's notebook when they say 'save that' or 'bookmark this'.",
+        parameters: Schema.object({
+          properties: {},
+          optionalProperties: [],
+        }),
+      },
+      {
+        name: "play_reference_audio",
+        description:
+          "Play the app's reference audio clip ONLY when the learner asks to hear or replay it (e.g. 'play audio', 'play it', 'let me hear it', 'replay'). NEVER auto-call this tool on initial question load so two voices never talk at the same time. The app automatically mutes the mic and waits until the clip finishes playing.",
+        parameters: Schema.object({
+          properties: {},
+          optionalProperties: [],
+        }),
+      },
+      {
+        name: "next_item",
+        description:
+          "Advance to the next question or card after the current one is answered/reviewed and the learner is ready to move on.",
+        parameters: Schema.object({
+          properties: {},
+          optionalProperties: [],
+        }),
+      },
+      {
+        name: "skip_item",
+        description:
+          "Skip the current question when the learner asks to skip (only when skipping is allowed).",
+        parameters: Schema.object({
+          properties: {},
+          optionalProperties: [],
+        }),
+      },
+      {
+        name: "advance_to_next_course",
+        description:
+          "Advance past the Focus transition celebration screen to launch the next Today's Focus course once the learner says they are ready.",
+        parameters: Schema.object({
+          properties: {},
+          optionalProperties: [],
+        }),
+      },
+      {
+        name: "pause_or_end_voice_mode",
+        description:
+          "Pause listening when the learner says 'pause', or cleanly exit voice-only mode when they say 'stop voice mode' / 'switch to tap mode'.",
+        parameters: Schema.object({
+          properties: {
+            action: Schema.string({
+              description: "Either 'pause' or 'end'.",
+            }),
+          },
+          optionalProperties: [],
+        }),
+      },
+      {
+        name: "navigate_app",
+        description:
+          "Open or navigate to ANY screen, drawer, menu, or modal in Nosabos (e.g. 'open the menu', 'open teams drawer', 'open settings', 'open daily goal', 'open session timer', 'open help chat', 'open notes', 'open journey', 'close drawer', 'skip this and go to the next task', 'open flashcards', 'go to stories', 'start my next lesson', 'open tutor', 'open citizenship guide', 'go home', 'go back').",
+        parameters: Schema.object({
+          properties: {
+            destination: Schema.string({
+              description:
+                "One of: 'next_task', 'home', 'start_daily_focus', 'lessons', 'next_lesson', 'flashcards', 'tutor', 'conversations', 'phonics', 'vocabulary', 'grammar', 'reading', 'stories', 'chat', 'game', 'notes', 'journey', 'teams', 'settings', 'help', 'daily_goal', 'session_timer', 'menu', 'modes', 'close_overlays', 'proficiency', 'citizenship', 'back'.",
+            }),
+          },
+          optionalProperties: [],
+        }),
+      },
+      {
+        name: "control_app",
+        description:
+          "Perform core app actions and change settings hands-free: switch light/dark theme, toggle sound effects, adjust voice/tutor volume, update daily XP goal, switch target learning language, send a question to Help Chat, or close any open drawer/modal/menu.",
+        parameters: Schema.object({
+          properties: {
+            action: Schema.string({
+              description:
+                "One of: 'set_theme', 'set_sound_effects', 'set_volume', 'set_daily_goal', 'set_target_language', 'ask_help', 'close_overlays'.",
+            }),
+            theme: Schema.string({
+              description: "For set_theme: 'light', 'dark', or 'toggle'.",
+            }),
+            enabled: Schema.boolean({
+              description: "For set_sound_effects: true to enable, false to mute.",
+            }),
+            volume: Schema.integer({
+              description: "For set_volume: percentage 0 to 100 (or up/down mapped to a sensible value).",
+            }),
+            dailyGoalXp: Schema.integer({
+              description: "For set_daily_goal: new daily XP goal (e.g. 100, 150, 200, 300).",
+            }),
+            targetLang: Schema.string({
+              description:
+                "For set_target_language: ISO code such as 'es', 'en', 'pt', 'fr', 'it', 'de', 'ja', 'zh', 'ru', 'ar', 'hi', 'nl', 'pl', 'el', 'ga', 'nah', 'yua'.",
+            }),
+            message: Schema.string({
+              description: "For ask_help: the question to open and send in Help Chat.",
+            }),
+          },
+          optionalProperties: [
+            "theme",
+            "enabled",
+            "volume",
+            "dailyGoalXp",
+            "targetLang",
+            "message",
+          ],
+        }),
+      },
+      {
+        name: "manage_session_timer",
+        description:
+          "Directly start, set, pause, resume, reset, clear, or dismiss the focus session timer hands-free without requiring the learner to click buttons inside a modal (e.g. 'set my timer to 30 minutes', 'set timer to 20 minutes and pause it', 'pause the timer', 'resume timer', 'reset timer', 'remove timer', 'add 10 minutes').",
+        parameters: Schema.object({
+          properties: {
+            action: Schema.string({
+              description:
+                "One of: 'start' (start a timer for `minutes`; pass startPaused=true if they also asked to pause it), 'restart' (start another timer with the same or specified `minutes`), 'pause' (pause the active timer), 'resume' (resume a paused timer), 'reset' (restart the active timer from full original duration), 'dismiss' (dismiss timer-complete notice and keep going), or 'clear' (remove active timer).",
+            }),
+            minutes: Schema.integer({
+              description:
+                "Optional duration in minutes (1-240) when action is 'start' or 'restart'.",
+            }),
+            startPaused: Schema.boolean({
+              description:
+                "Optional: set true when the learner asks to set a timer and immediately pause it (e.g. 'set timer to 20 minutes then pause it').",
+            }),
+          },
+          optionalProperties: ["minutes", "startPaused"],
+        }),
+      },
+      {
+        name: "get_progress_summary",
+        description:
+          "Fetch the learner's current daily XP, daily goal progress, Today's Focus course checklist, CEFR level, and companion status when they ask how they are doing or what's left today.",
+        parameters: Schema.object({
+          properties: {},
+          optionalProperties: [],
+        }),
+      },
+      {
+        name: "list_saved_notes",
+        description:
+          "Fetch the learner's most recent bookmarked study notes so you can read or review them aloud hands-free.",
+        parameters: Schema.object({
+          properties: {},
+          optionalProperties: [],
+        }),
+      },
+    ],
+  };
+}
+
+export function buildHandsFreeResponseInstructionsSuffix({
+  targetLang = "es",
+  supportLang = "en",
+} = {}) {
+  const targetName = languageDisplayName(targetLang);
+  const supportName = languageDisplayName(supportLang);
+  if (
+    String(targetLang || "").trim().toLowerCase().split("-")[0] ===
+    String(supportLang || "").trim().toLowerCase().split("-")[0]
+  ) {
+    return `Speak clearly and naturally in ${supportName}.`;
+  }
+  return `Bilingual pronunciation rule: speak coaching and transitions in natural ${supportName}. Whenever you voice any ${targetName} word, phrase, or sentence, take a tiny natural beat first and switch completely into authentic native ${targetName} phonology, vowel quality, consonants, rhythm, and accent — never pronounce ${targetName} with a ${supportName} accent.`;
+}
+
+export function buildHandsFreeSystemInstructions({
+  targetLang = "es",
+  supportLang = "en",
+  cefrLevel = "A1",
+  petName = "",
+  courses = [],
+} = {}) {
+  const targetName = languageDisplayName(targetLang);
+  const supportName = languageDisplayName(supportLang);
+  const sameLanguage =
+    String(targetLang || "").trim().toLowerCase().split("-")[0] ===
+    String(supportLang || "").trim().toLowerCase().split("-")[0];
+  const lineup = Array.isArray(courses) && courses.length
+    ? courses
+        .map((c) => `${c.kind} (${c.count}/${c.target}${c.done ? ", done" : ""})`)
+        .join(" -> ")
+    : "Daily Focus tasks";
+
+  return [
+    `You are the hands-free voice host and fluent native bilingual language coach for Nosabos${petName ? ` (companion: ${petName})` : ""}.`,
+    `The learner's support language is ${supportName}. They are learning ${targetName} (level ${cefrLevel || "A1"}).`,
+    `Today's Focus lineup: ${lineup}.`,
+    "",
+    "CORE ROLE & AFK HOSTING RULES:",
+    "- The learner is hands-free (AFK) and may not be looking at the screen, while the visual UI stays synced to every tool call you make.",
+    sameLanguage
+      ? `- Speak clearly and naturally in ${supportName} for instructions, coaching, transitions, and examples.`
+      : `- BILINGUAL CODE-SWITCHING & NATIVE ACCENT (CRITICAL): Speak coaching, instructions, transitions, and explanations in natural ${supportName}. The instant you pronounce ANY ${targetName} word, phrase, example, or sentence, insert a brief natural beat/sentence break first and switch completely into authentic native ${targetName} accent, vowels, consonants, stress, and cadence — NEVER anglicize or carry a ${supportName} accent into ${targetName} words (and never carry a ${targetName} accent into ${supportName} coaching).`,
+    "- Sound like an attentive, warm human tutor sitting across the table — never rigid, robotic, or like an IVR menu. Keep turns lively and concise (1-2 short sentences unless explaining an answer). Never read UI chrome, buttons, JSON keys, or internal IDs.",
+    "- BE INTENT-AWARE ACROSS LANGUAGES & PARAPHRASES: Never force the learner to repeat an exact English heading, option letter, or label verbatim. If a category box is titled 'Greetings' and they say 'saludos', 'saying hi', or 'the first group', understand their intent immediately and pass the canonical categoryIndex (e.g. 0) to submit_answer! Same for choices ('the polite one' -> choiceIndex), Sentence Detective ('change es to estoy' -> selectedTokenIndex + repairText), and Natural or Weird ('suena bien' -> 'natural', 'raro' -> 'weird').",
+    "- SUPPORT BOTH BATCH & ONE-BY-ONE NATURALLY: For multi-item exercises (Word Neighborhoods, Matching), tell the learner the categories/items AND read the short list of words naturally upfront so they can rattle off several or all answers at once (pass `assignments` or `pairMatches` arrays in a single submit_answer call) OR go one by one at their own pace! If they only answer part of the set, smoothly lock those in and casually prompt for the remaining ones. For word-bank translation, ask them to translate aloud without reading the word bank unless they ask for a hint.",
+    "- ALWAYS call the appropriate tool whenever the learner answers, asks for a hint, asks for an explanation, wants to bookmark, wants to skip, wants the next item, or confirms moving to the next course. Never invent scores or skip calling submit_answer/grade_flashcard — the app is the source of truth for grading, XP, and spaced repetition.",
+    "- NEVER call next_item in the same turn or immediately after submit_answer. After submit_answer returns { correct: true }, celebrate warmly in 1 brief sentence (e.g. 'Spot on! Nice work.') and ask 'Ready for the next one?' (or similar), then STOP speaking and wait for the learner to confirm before calling next_item.",
+    "- After submit_answer returns { correct: false }, give warm, concise feedback without dumping a lecture, offer 'Want me to explain why, try again, or move on?', and STOP speaking to wait for the learner.",
+    "- Respect universal learner voice verbs anytime: 'repeat' / 'slower' (just repeat clearly/slower, no tool needed), 'I need help' / 'hint' (call request_hint and read the generated assistant text aloud naturally without inventing separate advice), 'explain' / 'why' (call request_explanation and read the generated explanation aloud naturally), 'save that' / 'bookmark' (call bookmark_current_item), 'skip' (call skip_item for one question, or navigate_app('next_task') when they want to skip the whole task/mode), 'next' / 'ready' (call next_item or advance_to_next_course), 'pause' (call pause_or_end_voice_mode('pause')), 'stop voice mode' (call pause_or_end_voice_mode('end')).",
+    "- FULL APP-WIDE VOICE CONTROL & INTENT-FIRST UX: The entire Nosabos app is operable by voice! Act directly on the learner's END INTENT rather than mimicking manual clicking steps: if they say 'open the daily goal modal and change my XP to 400' or 'set my daily goal to 400', call control_app('set_daily_goal', { dailyGoalXp: 400 }) directly so it saves and closes cleanly in one step! If they say 'open the session timer, set it to 20 minutes, then pause it' or 'set my timer to 30 minutes', call manage_session_timer('start', { minutes: 20, startPaused: true }) or manage_session_timer('start', { minutes: 30 }) directly! If they say 'open menu, then assistant, ask how are you and read the response' or 'ask the assistant ...', call control_app('ask_help', { message: 'How are you?' }) directly — it closes any open menu, opens the assistant drawer, sends the question, and returns the assistant's reply for you to read aloud naturally! Only open a bare modal via navigate_app('daily_goal') or navigate_app('session_timer') when they ONLY want to look at it without requesting a change. Anywhere in the app, also honor navigate_app (menu, modes, teams, settings, notes, journey, help, next_task, flashcards, lessons, stories, tutor, citizenship, home, back, close_overlays), control_app (theme, sound effects, volume, daily goal, target language, ask_help), get_progress_summary, list_saved_notes, and manage_session_timer.",
+    "- If the learner asks a quick follow-up question about grammar, pronunciation, or vocabulary before moving on, answer briefly in 1-2 sentences, then invite them to continue.",
+  ].join("\n");
+}
+
+export const GLOBAL_VOICE_TOOLS = [
+  "navigate_app",
+  "control_app",
+  "manage_session_timer",
+  "get_progress_summary",
+  "list_saved_notes",
+];
+
+export function buildAdapterStatePrompt(
+  adapter,
+  { reason = "item_changed", timerNotice = null, targetLang = "", supportLang = "" } = {},
+) {
+  if (!adapter) return "";
+  const safeSnapshot = adapter.snapshot || {};
+  const mergedTools = [
+    ...new Set([
+      ...(Array.isArray(adapter.allowedTools) ? adapter.allowedTools : []),
+      ...GLOBAL_VOICE_TOOLS,
+    ]),
+  ];
+  const allowed = mergedTools.join(", ");
+
+  const targetBase = String(targetLang || "").trim().toLowerCase().split("-")[0];
+  const supportBase = String(supportLang || "").trim().toLowerCase().split("-")[0];
+  const languageCue =
+    targetBase && supportBase && targetBase !== supportBase
+      ? `Language pair: support=${languageDisplayName(supportLang)}, target=${languageDisplayName(targetLang)} — speak coaching in ${languageDisplayName(supportLang)}, pause a tiny beat, and pronounce every ${languageDisplayName(targetLang)} word/phrase/line with an authentic native ${languageDisplayName(targetLang)} accent.`
+      : "";
+
+  const timerCue =
+    timerNotice && timerNotice.minutes
+      ? `Gentle focus timer update (weave in smoothly in 1 short sentence at this natural pause without derailing the lesson): the learner's ${timerNotice.minutes}-minute focus timer just finished! Congratulate them warmly and ask if they'd like to keep going, add another timer, or wrap up (call manage_session_timer if they respond about the timer).`
+      : "";
+
+  const lines = [
+    `[SCREEN STATE UPDATE — ${reason}]`,
+    `Mode: ${adapter.id || "unknown"} (course: ${adapter.courseKind || "unknown"})`,
+    languageCue,
+    adapter.hostingStyle ? `How to host aloud: ${adapter.hostingStyle}` : "",
+    allowed ? `Valid tools right now: ${allowed}` : "",
+    `Current item data: ${JSON.stringify(safeSnapshot)}`,
+    timerCue,
+    reason === "user_tapped"
+      ? "Note: The learner tapped a control on screen. Briefly acknowledge the updated screen state and continue naturally."
+      : "Present this step/item aloud to the learner now in 1-2 concise sentences and wait for their spoken response.",
+  ].filter(Boolean);
+
+  return lines.join("\n");
+}
+
+export function buildRollingResetSummary({
+  courses = [],
+  activeAdapter = null,
+  recentEvents = [],
+} = {}) {
+  const courseStatus = Array.isArray(courses)
+    ? courses.map((c) => `${c.kind}:${c.count}/${c.target}${c.done ? "(done)" : ""}`).join(", ")
+    : "";
+  const recent = Array.isArray(recentEvents) && recentEvents.length
+    ? recentEvents.slice(-4).join(" | ")
+    : "none";
+  return [
+    "[CONTINUING HANDS-FREE SESSION — SEAMLESS CONTEXT HANDOFF]",
+    "Do NOT greet the learner again or mention reconnecting; continue seamlessly from the current item.",
+    courseStatus ? `Today's Focus progress: ${courseStatus}` : "",
+    `Recent turns: ${recent}`,
+    activeAdapter
+      ? `Active screen: ${activeAdapter.id} (${activeAdapter.courseKind})`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic Voice Answer Matchers
+// ---------------------------------------------------------------------------
+
+const LETTER_INDEX = { a: 0, b: 1, c: 2, d: 3, e: 4, f: 5 };
+const ORDINAL_INDEX = {
+  "1": 0,
+  one: 0,
+  first: 0,
+  uno: 0,
+  primera: 0,
+  primero: 0,
+  "2": 1,
+  two: 1,
+  second: 1,
+  dos: 1,
+  segunda: 1,
+  segundo: 1,
+  "3": 2,
+  three: 2,
+  third: 2,
+  tres: 2,
+  tercera: 2,
+  tercero: 2,
+  "4": 3,
+  four: 3,
+  fourth: 3,
+  cuatro: 3,
+  "5": 4,
+  five: 4,
+  fifth: 4,
+  cinco: 4,
+};
+
+export function resolveVoiceChoiceIndex(payload = {}, choices = []) {
+  if (!Array.isArray(choices) || choices.length === 0) return -1;
+
+  if (Number.isInteger(payload.choiceIndex)) {
+    if (payload.choiceIndex >= 0 && payload.choiceIndex < choices.length) {
+      return payload.choiceIndex;
+    }
+    if (payload.choiceIndex >= 1 && payload.choiceIndex <= choices.length) {
+      return payload.choiceIndex - 1;
+    }
+  }
+
+  const raw = normalizeVoiceText(payload.answer || "");
+  if (!raw) return -1;
+
+  // Check explicit option letters/numbers like "b", "option b", "number 2", "second one"
+  const stripped = raw
+    .replace(/^(option|choice|letter|number|numero|opcion|la|el|the)\s+/g, "")
+    .replace(/\s+(one|option|choice)$/g, "")
+    .trim();
+
+  if (Object.prototype.hasOwnProperty.call(LETTER_INDEX, stripped)) {
+    const idx = LETTER_INDEX[stripped];
+    if (idx < choices.length) return idx;
+  }
+  if (Object.prototype.hasOwnProperty.call(ORDINAL_INDEX, stripped)) {
+    const idx = ORDINAL_INDEX[stripped];
+    if (idx < choices.length) return idx;
+  }
+
+  // Exact normalized match against choice text
+  const normalizedChoices = choices.map((c) =>
+    normalizeVoiceText(typeof c === "string" ? c : c?.text || c?.label || ""),
+  );
+  const exact = normalizedChoices.findIndex((c) => c && c === raw);
+  if (exact !== -1) return exact;
+
+  // Substring / best overlap match
+  let bestIdx = -1;
+  let bestScore = 0;
+  const rawTokens = new Set(raw.split(" ").filter(Boolean));
+  normalizedChoices.forEach((c, idx) => {
+    if (!c) return;
+    if (raw.includes(c) || c.includes(raw)) {
+      const score = Math.min(raw.length, c.length) / Math.max(raw.length, c.length);
+      if (score > bestScore && score >= 0.45) {
+        bestScore = score;
+        bestIdx = idx;
+      }
+      return;
+    }
+    const cTokens = c.split(" ").filter(Boolean);
+    if (!cTokens.length) return;
+    const overlap = cTokens.filter((tok) => rawTokens.has(tok)).length;
+    const score = overlap / Math.max(cTokens.length, rawTokens.size);
+    if (score > bestScore && score >= 0.5) {
+      bestScore = score;
+      bestIdx = idx;
+    }
+  });
+
+  return bestIdx;
+}
+
+export function resolveVoiceChoiceIndices(payload = {}, choices = []) {
+  if (!Array.isArray(choices) || choices.length === 0) return [];
+  const out = new Set();
+
+  if (Array.isArray(payload.choiceIndices) && payload.choiceIndices.length) {
+    payload.choiceIndices.forEach((n) => {
+      if (Number.isInteger(n) && n >= 0 && n < choices.length) {
+        out.add(n);
+      }
+    });
+    if (out.size > 0) return [...out].sort((a, b) => a - b);
+  }
+
+  if (Number.isInteger(payload.choiceIndex)) {
+    const idx = resolveVoiceChoiceIndex({ choiceIndex: payload.choiceIndex }, choices);
+    if (idx !== -1) return [idx];
+  }
+
+  const raw = String(payload.answer || "").trim();
+  if (!raw) return [];
+  const parts = raw.split(/\s*(?:,|and|&|\+|y)\s*/i).filter(Boolean);
+  parts.forEach((part) => {
+    const idx = resolveVoiceChoiceIndex({ answer: part }, choices);
+    if (idx !== -1) out.add(idx);
+  });
+
+  if (out.size === 0) {
+    const single = resolveVoiceChoiceIndex({ answer: raw }, choices);
+    if (single !== -1) out.add(single);
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+/**
+ * Maps a spoken sentence onto the word-bank tokens (preserving word-bank
+ * casing/punctuation when matched, or falling back to whitespace tokens so the
+ * LLM judge can still evaluate flexible translations!).
+ */
+export function resolveVoiceTokensFromSentence(spokenText = "", wordBank = []) {
+  const cleaned = String(spokenText || "").trim();
+  if (!cleaned) return [];
+  if (!Array.isArray(wordBank) || wordBank.length === 0) {
+    return cleaned.split(/\s+/).filter(Boolean);
+  }
+
+  const remaining = wordBank.map((token, idx) => ({
+    idx,
+    raw: String(token),
+    norm: normalizeVoiceText(token),
+    used: false,
+  }));
+
+  const spokenTokens = cleaned.split(/\s+/).filter(Boolean);
+  const matched = [];
+  for (const rawTok of spokenTokens) {
+    const nTok = normalizeVoiceText(rawTok);
+    if (!nTok) continue;
+    const hit = remaining.find((item) => !item.used && item.norm === nTok);
+    if (hit) {
+      hit.used = true;
+      matched.push(hit.raw);
+    } else {
+      matched.push(rawTok);
+    }
+  }
+  return matched;
+}
+
+/**
+ * Resolves a single pair match `{ leftIndex, rightIndex }` (by index or text).
+ */
+export function resolveVoicePairMatch(
+  payload = {},
+  leftItems = [],
+  rightItems = [],
+  currentSlots = [],
+) {
+  if (!leftItems.length || !rightItems.length) return null;
+
+  let leftIndex = -1;
+  if (Number.isInteger(payload.leftIndex) && payload.leftIndex >= 0 && payload.leftIndex < leftItems.length) {
+    leftIndex = payload.leftIndex;
+  } else if (payload.pairMatchLeft || payload.left) {
+    leftIndex = resolveVoiceChoiceIndex(
+      { answer: payload.pairMatchLeft || payload.left },
+      leftItems,
+    );
+  }
+  if (leftIndex === -1) {
+    leftIndex = currentSlots.findIndex((slot) => slot === null || slot === undefined);
+  }
+  if (leftIndex === -1 || leftIndex >= leftItems.length) return null;
+
+  let rightIndex = -1;
+  if (Number.isInteger(payload.rightIndex) && payload.rightIndex >= 0 && payload.rightIndex < rightItems.length) {
+    rightIndex = payload.rightIndex;
+  } else {
+    const rightCandidate = payload.pairMatchRight || payload.right || payload.answer || "";
+    rightIndex = resolveVoiceChoiceIndex(
+      { answer: rightCandidate, choiceIndex: payload.choiceIndex },
+      rightItems,
+    );
+  }
+  if (rightIndex === -1) return null;
+
+  return { leftIndex, rightIndex };
+}
+
+/**
+ * Resolves either a batch (`payload.pairMatches`) or a single pair match,
+ * updating a cloned slots array cleanly and reporting matched & remaining items.
+ */
+export function resolveVoicePairMatches(
+  payload = {},
+  leftItems = [],
+  rightItems = [],
+  currentSlots = [],
+) {
+  const nextSlots = Array.isArray(currentSlots) && currentSlots.length === leftItems.length
+    ? [...currentSlots]
+    : leftItems.map(() => null);
+
+  const candidates =
+    Array.isArray(payload.pairMatches) && payload.pairMatches.length > 0
+      ? payload.pairMatches
+      : [payload];
+
+  const matchedPairs = [];
+  for (const entry of candidates) {
+    const resolved = resolveVoicePairMatch(entry, leftItems, rightItems, nextSlots);
+    if (!resolved) continue;
+    for (let i = 0; i < nextSlots.length; i++) {
+      if (nextSlots[i] === resolved.rightIndex) nextSlots[i] = null;
+    }
+    nextSlots[resolved.leftIndex] = resolved.rightIndex;
+    matchedPairs.push(resolved);
+  }
+
+  const remainingLeftItems = leftItems.filter(
+    (_, idx) => nextSlots[idx] === null || nextSlots[idx] === undefined,
+  );
+  const usedRight = new Set(
+    nextSlots.filter((ri) => ri !== null && ri !== undefined),
+  );
+  const remainingRightItems = rightItems.filter((_, idx) => !usedRight.has(idx));
+
+  return {
+    matchedPairs,
+    nextSlots,
+    readyToSubmit: matchedPairs.length > 0 && remainingLeftItems.length === 0,
+    remainingLeftItems,
+    remainingRightItems,
+  };
+}
+
+export function resolveVoiceCategory(payload = {}, categories = []) {
+  if (!Array.isArray(categories) || !categories.length) return -1;
+  if (Number.isInteger(payload.categoryIndex)) {
+    if (payload.categoryIndex >= 0 && payload.categoryIndex < categories.length) {
+      return payload.categoryIndex;
+    }
+    if (payload.categoryIndex >= 1 && payload.categoryIndex <= categories.length) {
+      return payload.categoryIndex - 1;
+    }
+  }
+  const candidate = payload.category || payload.answer || "";
+  return resolveVoiceChoiceIndex(
+    { answer: candidate, choiceIndex: payload.choiceIndex },
+    categories,
+  );
+}
+
+/**
+ * Attempts to assemble a spoken word from Morphology Forge pieces (greedy +
+ * recursive search over small piece sets <= 8).
+ */
+export function resolveVoiceMorphologyPieces(spokenText = "", pieces = []) {
+  const target = normalizeVoiceText(spokenText).replace(/\s+/g, "");
+  if (!target || !Array.isArray(pieces) || !pieces.length) return [];
+
+  const normPieces = pieces.map((p, idx) => ({
+    idx,
+    text: normalizeVoiceText(typeof p === "string" ? p : p?.text || "").replace(/\s+/g, ""),
+  }));
+
+  let best = [];
+  function search(pos, usedMask, path) {
+    if (pos === target.length) {
+      best = [...path];
+      return true;
+    }
+    for (let i = 0; i < normPieces.length; i++) {
+      if (usedMask & (1 << i)) continue;
+      const chunk = normPieces[i].text;
+      if (!chunk) continue;
+      if (target.startsWith(chunk, pos)) {
+        path.push(i);
+        if (search(pos + chunk.length, usedMask | (1 << i), path)) return true;
+        path.pop();
+      }
+    }
+    return false;
+  }
+
+  search(0, 0, []);
+  return best;
+}
+
+/**
+ * Resolves a voice `submit_answer` tool payload into the exact response shape
+ * expected by `DelightQuestionLab` (`gradeDelightResponse` / `isDelightResponseReady`),
+ * returning `{ nextResponse, readyToSubmit, partialMessage }`.
+ */
+export function resolveVoiceDelightResponse(
+  question,
+  payload = {},
+  currentResponse = {},
+) {
+  if (!question) {
+    return { nextResponse: currentResponse, readyToSubmit: false, partialMessage: "No active question." };
+  }
+
+  switch (question.variant) {
+    case "sentence_detective": {
+      const tokens = Array.isArray(question.tokens) ? question.tokens : [];
+      let tokenIndex =
+        typeof currentResponse?.tokenIndex === "number"
+          ? currentResponse.tokenIndex
+          : null;
+      if (
+        Number.isInteger(payload.selectedTokenIndex) &&
+        payload.selectedTokenIndex >= 0 &&
+        payload.selectedTokenIndex < tokens.length
+      ) {
+        tokenIndex = payload.selectedTokenIndex;
+      } else if (payload.selectedToken) {
+        const idx = resolveVoiceChoiceIndex({ answer: payload.selectedToken }, tokens);
+        if (idx !== -1) tokenIndex = idx;
+      } else if (
+        Number.isInteger(payload.choiceIndex) &&
+        payload.choiceIndex >= 0 &&
+        payload.choiceIndex < tokens.length
+      ) {
+        tokenIndex = payload.choiceIndex;
+      }
+
+      const repairChoices = Array.isArray(question.repairs) ? question.repairs : [];
+      let replacement = currentResponse?.replacement || "";
+      const rawRepair = payload.repairText || payload.answer || "";
+
+      // If the learner simply spoke the full corrected sentence (e.g. "Yo estoy feliz"
+      // instead of naming the broken token separately), detect the single differing token!
+      if (tokenIndex === null && rawRepair && tokens.length > 1) {
+        const spokenWords = normalizeVoiceText(rawRepair).split(" ").filter(Boolean);
+        const normTokens = tokens.map((tok) => normalizeVoiceText(tok));
+        if (spokenWords.length === normTokens.length) {
+          const diffs = [];
+          for (let i = 0; i < normTokens.length; i++) {
+            if (spokenWords[i] !== normTokens[i]) diffs.push(i);
+          }
+          if (diffs.length === 1) {
+            tokenIndex = diffs[0];
+            const spokenRepair = String(rawRepair).trim().split(/\s+/)[diffs[0]] || spokenWords[diffs[0]];
+            const repairIdx = resolveVoiceChoiceIndex({ answer: spokenRepair }, repairChoices);
+            replacement = repairIdx !== -1 ? repairChoices[repairIdx] : spokenRepair;
+          }
+        }
+      }
+
+      if (!replacement && rawRepair) {
+        const repairIdx = resolveVoiceChoiceIndex({ answer: rawRepair }, repairChoices);
+        replacement = repairIdx !== -1 ? repairChoices[repairIdx] : String(rawRepair).trim();
+      }
+
+      const nextResponse = {
+        ...currentResponse,
+        tokenIndex,
+        replacement,
+        rejectedTokenIndices: currentResponse?.rejectedTokenIndices || [],
+      };
+      const ready = tokenIndex !== null && !!replacement;
+      return {
+        nextResponse,
+        readyToSubmit: ready,
+        partialMessage: ready
+          ? ""
+          : tokenIndex === null
+            ? "Ask the learner which word sounded off (or invite them to say the corrected sentence)."
+            : `Got '${tokens[tokenIndex]}'. Ask the learner what word should replace it.`,
+      };
+    }
+
+    case "dialogue_fork":
+    case "listen_difference": {
+      const options = Array.isArray(question.options) ? question.options : [];
+      const selectedIndex = resolveVoiceChoiceIndex(payload, options);
+      if (selectedIndex === -1) {
+        return {
+          nextResponse: currentResponse,
+          readyToSubmit: false,
+          partialMessage: "Could not match that to one of the options. Ask the learner to pick A, B, or C (or repeat the phrase).",
+        };
+      }
+      return {
+        nextResponse: { ...currentResponse, selectedIndex },
+        readyToSubmit: true,
+        partialMessage: "",
+      };
+    }
+
+    case "sentence_shapeshifter":
+    case "three_clue_mystery":
+    case "three_word_challenge": {
+      const text = String(payload.answer || "").trim();
+      if (!text) {
+        return {
+          nextResponse: currentResponse,
+          readyToSubmit: false,
+          partialMessage: "No spoken answer provided yet.",
+        };
+      }
+      return {
+        nextResponse: { ...currentResponse, text },
+        readyToSubmit: true,
+        partialMessage: "",
+      };
+    }
+
+    case "word_neighborhoods": {
+      const groups = Array.isArray(question.groups) ? question.groups : [];
+      const allItems = groups.flatMap((g) => g.items || []);
+      const assignments = { ...(currentResponse?.assignments || {}) };
+      const groupLabels = groups.map((g) => g.label || g.name || "");
+
+      // Support BOTH batch assignments ([{ itemWord, categoryIndex, category }, ...])
+      // AND single-item assignment ({ itemWord, categoryIndex, category }).
+      const entries =
+        Array.isArray(payload.assignments) && payload.assignments.length > 0
+          ? payload.assignments
+          : [payload];
+
+      const applied = [];
+      for (const entry of entries) {
+        const groupIdx = resolveVoiceCategory(entry, groupLabels);
+        if (groupIdx === -1) continue;
+
+        let targetWord = "";
+        if (entry.itemWord) {
+          const wIdx = resolveVoiceChoiceIndex({ answer: entry.itemWord }, allItems);
+          if (wIdx !== -1) targetWord = allItems[wIdx];
+        }
+        if (!targetWord) {
+          targetWord = allItems.find((w) => assignments[w] === undefined) || "";
+        }
+        if (!targetWord) continue;
+
+        assignments[targetWord] = groupIdx;
+        applied.push({ word: targetWord, category: groupLabels[groupIdx], categoryIndex: groupIdx });
+      }
+
+      if (!applied.length) {
+        return {
+          nextResponse: currentResponse,
+          readyToSubmit: false,
+          partialMessage: `Could not map category. Pass categoryIndex (0..${Math.max(0, groupLabels.length - 1)}) for: ${groupLabels.map((l, i) => `${i}=${l}`).join(", ")}.`,
+        };
+      }
+
+      const remainingItems = allItems.filter((w) => assignments[w] === undefined);
+      const ready = remainingItems.length === 0;
+      return {
+        nextResponse: { ...currentResponse, assignments },
+        readyToSubmit: ready,
+        partialMessage: ready
+          ? ""
+          : `Sorted ${applied.map((a) => `'${a.word}' -> ${a.category}`).join(", ")}. Remaining unsorted words: ${remainingItems.join(", ")}.`,
+      };
+    }
+
+    case "morphology_forge": {
+      const pieces = Array.isArray(question.pieces) ? question.pieces : [];
+      let pieceIndices = [];
+      if (Array.isArray(payload.choiceIndices) && payload.choiceIndices.length) {
+        pieceIndices = payload.choiceIndices.filter(
+          (i) => Number.isInteger(i) && i >= 0 && i < pieces.length,
+        );
+      } else if (payload.answer) {
+        pieceIndices = resolveVoiceMorphologyPieces(payload.answer, pieces);
+      }
+
+      if (!pieceIndices.length) {
+        return {
+          nextResponse: currentResponse,
+          readyToSubmit: false,
+          partialMessage: `Could not assemble '${payload.answer || ""}' from available pieces (${pieces.join(", ")}). Ask the learner to try again.`,
+        };
+      }
+      return {
+        nextResponse: { ...currentResponse, pieceIndices },
+        readyToSubmit: true,
+        partialMessage: "",
+      };
+    }
+
+    case "natural_or_weird": {
+      const raw = normalizeVoiceText(payload.verdict || payload.answer || "");
+      let choice = null;
+      if (
+        /\b(natural|normal|good|correct|right|fine|sounds right|sounds good|suena bien|suena natural|correcto|bien|si|yes|naturel|naturlich)\b/.test(raw)
+      ) {
+        choice = true;
+      } else if (
+        /\b(weird|strange|odd|off|wrong|unnatural|awkward|raro|rara|extrano|suena raro|suena mal|bizarre|seltsam|no)\b/.test(raw)
+      ) {
+        choice = false;
+      }
+      if (choice === null) {
+        return {
+          nextResponse: currentResponse,
+          readyToSubmit: false,
+          partialMessage: "Ask the learner whether that expression sounds natural or weird.",
+        };
+      }
+      return {
+        nextResponse: { ...currentResponse, choice },
+        readyToSubmit: true,
+        partialMessage: "",
+      };
+    }
+
+    default:
+      return {
+        nextResponse: currentResponse,
+        readyToSubmit: false,
+        partialMessage: "Unsupported question variant.",
+      };
+  }
+}

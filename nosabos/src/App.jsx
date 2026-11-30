@@ -87,11 +87,6 @@ import {
   MenuOptionGroup,
   Portal,
   Badge,
-  Accordion,
-  AccordionButton,
-  AccordionIcon,
-  AccordionItem,
-  AccordionPanel,
   Tooltip,
   useDisclosure,
   useBreakpointValue,
@@ -136,7 +131,7 @@ import {
   PiSealQuestionDuotone,
   PiDotsNineBold,
 } from "react-icons/pi";
-import { FiClock, FiCompass, FiPause, FiPlay, FiTarget } from "react-icons/fi";
+import { FiClock, FiCompass, FiHeadphones, FiPause, FiPlay, FiTarget, FiX } from "react-icons/fi";
 import { FaCalendarAlt, FaCalendarCheck } from "react-icons/fa";
 import { TbHeartHandshake } from "react-icons/tb";
 
@@ -198,6 +193,7 @@ import JourneyMilestoneGate from "./components/JourneyMilestoneGate";
 import useVoiceJourney from "./hooks/useVoiceJourney";
 import { loadGlobalTeamFeed } from "./utils/globalTeamFeedCache";
 import { WaveBar } from "./components/WaveBar";
+import TopBarVoiceWaveIcon from "./components/TopBarVoiceWaveIcon";
 import useDailyImmersionTasks from "./hooks/useDailyImmersionTasks";
 import {
   hasImmersionPlacement,
@@ -205,22 +201,17 @@ import {
 } from "./utils/dailyImmersion";
 import useNotesStore from "./hooks/useNotesStore";
 import useRepairFocusStore from "./hooks/useRepairFocusStore";
+import useHandsFreeVoiceStore, {
+  useHandsFreeVoiceAdapter,
+} from "./hooks/useHandsFreeVoiceStore";
+import { handsFreeCopy } from "./utils/handsFreeVoice";
 import { subscribeToTeamInvites } from "./utils/teamInvites";
 import { GAME_LOADING_MESSAGES } from "./utils/gameLoadingMessages";
 import DailyPlateHome from "./components/DailyPlateHome";
-import {
-  PLATE_BONUS_TOAST_COPY,
-  PLATE_CLEARED_COPY,
-  PLATE_CLOSE_COPY,
-  PLATE_CONTINUE_COPY,
-  PLATE_COURSE_META,
-  PLATE_EXERCISE_COMPLETE_COPY,
-  PLATE_PRACTICE_DETAILS_COPY,
-  PLATE_NEXT_COPY,
-  PLATE_VIEW_NOTES_COPY,
-  PLATE_TITLE_COPY,
-  plateUiCopy,
-} from "./utils/dailyPlateCopy";
+import FocusFlowBar from "./components/FocusFlowBar";
+import FocusTransitionOverlay from "./components/FocusTransitionOverlay";
+import VoiceMenuOrbTrigger from "./components/VoiceMenuOrbTrigger";
+import { PLATE_TITLE_COPY } from "./utils/dailyPlateCopy";
 import {
   DAILY_PLATE_BONUS_XP,
   DAILY_PLATE_COURSE_ORDER,
@@ -267,6 +258,7 @@ import {
   shouldRunDailyBatch,
 } from "./utils/companionMemory";
 import {
+  hasLegacyRootData,
   migrateUserToSchemaV2,
   USER_SCHEMA_VERSION,
 } from "./utils/userDataSchema";
@@ -287,7 +279,9 @@ import {
   getLocalDayKey,
 } from "./utils/flashcardReview";
 import { RiArrowLeftLine } from "react-icons/ri";
-import SessionTimerBadge from "./components/SessionTimerBadge";
+import SessionTimerBadge, {
+  DailyGoalRingBadge,
+} from "./components/SessionTimerBadge";
 import {
   getRemainingSeconds,
   setRemainingSeconds,
@@ -414,55 +408,6 @@ import {
   isOpenAITutorProvider,
   normalizeTutorVoice,
 } from "./utils/tutorRealtime";
-
-function PracticeCompletionDetails({ details, appLanguage }) {
-  if (!details?.what && !details?.why) return null;
-  return (
-    <Accordion allowToggle width="100%">
-      <AccordionItem
-        border="1px solid rgba(255, 255, 255, 0.35)"
-        borderRadius="xl"
-        overflow="hidden"
-        bg="rgba(255, 255, 255, 0.14)"
-      >
-        <AccordionButton py={3} px={4} _hover={{ bg: "rgba(255,255,255,0.1)" }}>
-          <Box flex="1" textAlign="left" fontWeight="bold">
-            {plateUiCopy(appLanguage, PLATE_PRACTICE_DETAILS_COPY.title)}
-          </Box>
-          <AccordionIcon />
-        </AccordionButton>
-        <AccordionPanel pb={4} px={4} textAlign="left">
-          {details.what ? (
-            <Box mb={details.why ? 3 : 0}>
-              <Text
-                fontSize="xs"
-                fontWeight="bold"
-                opacity={0.78}
-                textTransform="uppercase"
-              >
-                {plateUiCopy(appLanguage, PLATE_PRACTICE_DETAILS_COPY.what)}
-              </Text>
-              <Text mt={1}>{details.what}</Text>
-            </Box>
-          ) : null}
-          {details.why ? (
-            <Box>
-              <Text
-                fontSize="xs"
-                fontWeight="bold"
-                opacity={0.78}
-                textTransform="uppercase"
-              >
-                {plateUiCopy(appLanguage, PLATE_PRACTICE_DETAILS_COPY.why)}
-              </Text>
-              <Text mt={1}>{details.why}</Text>
-            </Box>
-          ) : null}
-        </AccordionPanel>
-      </AccordionItem>
-    </Accordion>
-  );
-}
 
 // The game client is resolved ahead of the view flip instead of going through
 // React.lazy: handleStartLesson awaits this and stores the component in state
@@ -1389,7 +1334,15 @@ function TopBar({
   openSubscriptionTab = false,
   onSubscriptionSurfaceOpen,
   onOpenProficiencyModal,
+  onStartVoiceMode,
 }) {
+  const voiceActive = useHandsFreeVoiceStore((s) => s.active);
+  const voiceStatus = useHandsFreeVoiceStore((s) => s.status);
+  const toggleVoicePause = useHandsFreeVoiceStore((s) => s.togglePause);
+  const stopVoiceSession = useHandsFreeVoiceStore((s) => s.stopSession);
+  const reclaimVoiceOrchestrator = useHandsFreeVoiceStore(
+    (s) => s.reclaimFromNativeVoiceSurface,
+  );
   const playSliderTick = useSoundSettings((s) => s.playSliderTick);
   const toast = useToast();
   const navigate = useNavigate();
@@ -1729,14 +1682,17 @@ function TopBar({
     const data = user;
     const ref = doc(database, "users", activeNpub);
 
+    // Only check genuinely root-only legacy fields here. dailyQuest* and
+    // companionMemory are hydrated into useUserStore from subcollections on V2
+    // accounts, so checking them on the in-memory store falsely re-triggered
+    // migration on every XP update. Raw root-doc legacy fields are checked in
+    // useAccountSnapshot below.
     if (
       Number(data?.schemaVersion || 1) < USER_SCHEMA_VERSION ||
-      data?.dailyQuestBlueprint ||
-      data?.dailyQuestRepair ||
-      data?.dailyQuestExplanations ||
       data?.dailyXpHistory ||
       data?.completedGoalDates ||
-      data?.companionMemory
+      data?.lessonGoalCounts ||
+      Object.hasOwn(data, "progress.lastActiveAt")
     ) {
       void migrateUserToSchemaV2(database, activeNpub).catch((error) => {
         console.warn("Deferred user data cleanup failed:", error);
@@ -1825,10 +1781,7 @@ function TopBar({
     user?.createdAt,
     user?.progress?.dailyGoalXp,
     user?.stats?.dailyGoalXp,
-    user?.dailyQuestBlueprint,
-    user?.dailyQuestRepair,
-    user?.dailyQuestExplanations,
-    user?.companionMemory,
+    user?.lessonGoalCounts,
   ]);
 
   // Sync local dailyXp/dailyGoalXp from the user prop so XP awarded via
@@ -2025,106 +1978,71 @@ function TopBar({
           ) : (
             <HStack
               w="100%"
-              px={{ base: 2, md: 3 }}
+              px={{ base: 2.5, md: 3.5 }}
               pt="calc(env(safe-area-inset-top, 0px) + 0.5rem)"
               pb={2}
               color="gray.100"
-              wrap="wrap"
               spacing={{ base: 2, md: 3 }}
+              justify="space-between"
+              align="center"
             >
-              {/* LEFT: Daily Goal button + Daily XP status */}
-              <HStack
-                spacing={{ base: 1, md: 1.5 }}
-                minW={0}
-                flex="1 1 auto"
-                align="center"
-              >
-                <IconButton
-                  {...topBarControlProps}
-                  variant="outline"
-                  colorScheme="teal"
-                  icon={dailyDone ? <FaCalendarCheck /> : <FaCalendarAlt />}
-                  aria-label={uiCopy(appLanguage, {
-                    en: "Open daily goal",
-                    es: "Abrir meta diaria",
-                    it: "Apri obiettivo giornaliero",
-                    ja: "デイリー目標を開く",
-                    zh: "打开每日目标",
-                  })}
-                  borderColor="teal.600"
-                  _active={{ transform: "none" }}
-                  {...getTopBarPressProps("daily-goal", onOpenDailyGoalModal)}
-                />
-                <HStack
-                  spacing={{ base: 0.5, md: 0.5 }}
-                  h="34px"
-                  minW={0}
-                  px={0}
-                  align="center"
-                  color={dailyGoalHudColor}
+              {/* LEFT: Daily Goal ring + Session Timer ring */}
+              <HStack spacing={2.5} minW={0} align="center">
+                <Box
+                  position="relative"
+                  w="46px"
+                  h="46px"
+                  display="flex"
+                  alignItems="center"
+                  justifyContent="center"
+                  flexShrink={0}
                   title={`${dailyGoalLabel}: ${dailyRawPct}%`}
                 >
-                  <Box
-                    as={MdShowChart}
-                    boxSize={{ base: 4, md: 4.5 }}
-                    flexShrink={0}
+                  <DailyGoalRingBadge
+                    progressPct={dailyRawPct}
+                    isDone={dailyDone}
                   />
-                  <Text
-                    fontSize={{ base: "xs", md: "xs" }}
-                    fontWeight="bold"
-                    color={dailyGoalHudTextColor}
-                    lineHeight="1.2"
-                    whiteSpace="nowrap"
-                    maxW={{ base: "92px", sm: "140px", md: "none" }}
-                    overflow="hidden"
-                    textOverflow="ellipsis"
-                  >
-                    {dailyGoalLabel}
-                  </Text>
-                  <Box
-                    w={{ base: "72px", sm: "96px", md: "120px" }}
-                    flexShrink={0}
-                    role="progressbar"
-                    aria-label={dailyGoalLabel}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={Math.min(100, dailyRawPct)}
-                  >
-                    <WaveBar
-                      value={dailyRawPct}
-                      height={12}
-                      bg={
-                        themeMode === "light"
-                          ? "rgba(255, 255, 255, 0.58)"
-                          : "rgba(255,255,255,0.22)"
-                      }
-                      border={
-                        themeMode === "light"
-                          ? "rgba(91, 75, 58, 0.10)"
-                          : "rgba(255,255,255,0.14)"
-                      }
-                    />
-                  </Box>
-                </HStack>
-              </HStack>
+                  <IconButton
+                    {...topBarControlProps}
+                    variant={dailyDone ? "solid" : "outline"}
+                    colorScheme="teal"
+                    icon={dailyDone ? <FaCalendarCheck /> : <FaCalendarAlt />}
+                    boxShadow={dailyDone ? "none" : undefined}
+                    aria-label={uiCopy(appLanguage, {
+                      en: "Open daily goal",
+                      es: "Abrir meta diaria",
+                      it: "Apri obiettivo giornaliero",
+                      ja: "デイリー目標を開く",
+                      zh: "打开每日目标",
+                    })}
+                    borderColor="transparent"
+                    _hover={dailyDone ? { boxShadow: "none" } : undefined}
+                    _active={{ boxShadow: "none", transform: "none" }}
+                    {...getTopBarPressProps("daily-goal", onOpenDailyGoalModal)}
+                  />
+                </Box>
 
-              <Spacer display={{ base: "none", md: "block" }} />
-
-              {/* RIGHT: controls */}
-              <HStack spacing={3} flexShrink={0} ml="auto" align="center">
-                <Box position="relative" flexShrink={0}>
-                  {hasTimer && (
-                    <SessionTimerBadge
-                      durationSeconds={timerDurationSeconds}
-                      isRunning={isTimerRunning}
-                    />
-                  )}
+                <Box
+                  position="relative"
+                  w="46px"
+                  h="46px"
+                  display="flex"
+                  alignItems="center"
+                  justifyContent="center"
+                  flexShrink={0}
+                >
+                  <SessionTimerBadge
+                    durationSeconds={timerDurationSeconds}
+                    isRunning={isTimerRunning}
+                    hasTimer={hasTimer}
+                  />
                   <IconButton
                     {...topBarControlProps}
                     colorScheme="teal"
                     variant={isTimerRunning ? "solid" : "outline"}
                     icon={<FiClock />}
                     boxShadow={isTimerRunning ? "none" : undefined}
+                    borderColor="transparent"
                     aria-label={uiCopy(appLanguage, {
                       en: "Open timer",
                       es: "Abrir temporizador",
@@ -2137,33 +2055,165 @@ function TopBar({
                     {...getTopBarPressProps("session-timer", onOpenTimerModal)}
                   />
                 </Box>
-                {hasTimer && (
+              </HStack>
+
+              <Spacer />
+
+              {/* RIGHT: Global Voice Orchestrator controls (expandable zone) */}
+              <HStack spacing={2} flexShrink={0} align="center">
+                {voiceActive ? (
+                  voiceStatus === "yielding" ? (
+                    <>
+                      <IconButton
+                        {...topBarControlProps}
+                        w="36px"
+                        h="36px"
+                        minW="36px"
+                        borderRadius="14px"
+                        colorScheme="teal"
+                        variant="solid"
+                        icon={
+                          <TopBarVoiceWaveIcon
+                            voiceActive={voiceActive}
+                            voiceStatus={voiceStatus}
+                            size={16}
+                          />
+                        }
+                        boxShadow="none"
+                        aria-label={handsFreeCopy(appLanguage, "takeOverAria")}
+                        title={handsFreeCopy(appLanguage, "takeOverAria")}
+                        _hover={{ opacity: 0.92, boxShadow: "none" }}
+                        _active={{ boxShadow: "none", transform: "scale(0.96)" }}
+                        onClick={() => {
+                          playSound?.(selectSound);
+                          void reclaimVoiceOrchestrator();
+                        }}
+                      />
+                      <IconButton
+                        {...topBarControlProps}
+                        w="36px"
+                        h="36px"
+                        minW="36px"
+                        borderRadius="14px"
+                        colorScheme="teal"
+                        variant="outline"
+                        icon={<FiX size={15} />}
+                        boxShadow="none"
+                        aria-label={handsFreeCopy(appLanguage, "exitAria")}
+                        title={handsFreeCopy(appLanguage, "exitAria")}
+                        _hover={{ boxShadow: "none" }}
+                        _active={{ boxShadow: "none", transform: "scale(0.96)" }}
+                        onClick={() => {
+                          playSound?.(selectSound);
+                          void stopVoiceSession();
+                        }}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <IconButton
+                        {...topBarControlProps}
+                        w="36px"
+                        h="36px"
+                        minW="36px"
+                        borderRadius="14px"
+                        colorScheme="teal"
+                        variant={voiceStatus === "paused" ? "solid" : "outline"}
+                        icon={
+                          voiceStatus === "paused" ? (
+                            <FiPlay size={15} />
+                          ) : (
+                            <FiPause size={15} />
+                          )
+                        }
+                        boxShadow="none"
+                        aria-label={handsFreeCopy(
+                          appLanguage,
+                          voiceStatus === "paused" ? "resumeAria" : "pauseAria",
+                        )}
+                        title={handsFreeCopy(
+                          appLanguage,
+                          voiceStatus === "paused" ? "resumeAria" : "pauseAria",
+                        )}
+                        _hover={{ boxShadow: "none" }}
+                        _active={{ boxShadow: "none", transform: "scale(0.96)" }}
+                        onClick={() => {
+                          playSound?.(selectSound);
+                          toggleVoicePause();
+                        }}
+                      />
+                      <Button
+                        size="sm"
+                        h="36px"
+                        minW="36px"
+                        px={2.5}
+                        borderRadius="14px"
+                        style={{ cornerShape: "superellipse(1.6)" }}
+                        colorScheme="teal"
+                        variant="solid"
+                        boxShadow="none"
+                        _hover={{ opacity: 0.92, boxShadow: "none" }}
+                        _active={{ transform: "scale(0.96)", boxShadow: "none" }}
+                        aria-label={handsFreeCopy(appLanguage, "exitAria")}
+                        title={handsFreeCopy(appLanguage, "exitAria")}
+                        onClick={() => {
+                          playSound?.(selectSound);
+                          void stopVoiceSession();
+                        }}
+                      >
+                        <HStack spacing={1.5} align="center">
+                          <TopBarVoiceWaveIcon
+                            voiceActive={voiceActive}
+                            voiceStatus={voiceStatus}
+                            size={15}
+                          />
+                          <FiX size={14} />
+                        </HStack>
+                      </Button>
+                    </>
+                  )
+                ) : (
                   <IconButton
                     {...topBarControlProps}
+                    w="36px"
+                    h="36px"
+                    minW="36px"
+                    borderRadius="14px"
+                    variant="outline"
                     colorScheme="teal"
-                    variant={timerPaused ? "outline" : "ghost"}
-                    icon={timerPaused ? <FiPlay /> : <FiPause />}
-                    aria-label={
-                      timerPaused
-                        ? uiCopy(appLanguage, {
-                            en: "Resume timer",
-                            es: "Reanudar temporizador",
-                            it: "Riprendi timer",
-                            ja: "タイマーを再開",
-                            zh: "继续计时器",
-                          })
-                        : uiCopy(appLanguage, {
-                            en: "Pause timer",
-                            es: "Pausar temporizador",
-                            it: "Metti in pausa il timer",
-                            ja: "タイマーを一時停止",
-                            zh: "暂停计时器",
-                          })
+                    icon={
+                      <TopBarVoiceWaveIcon
+                        voiceActive={voiceActive}
+                        voiceStatus={voiceStatus}
+                        size={16}
+                      />
                     }
-                    {...getTopBarPressProps(
-                      "session-timer-toggle",
-                      onTogglePauseTimer,
-                    )}
+                    color={themeMode === "light" ? "teal.700" : "teal.200"}
+                    borderColor={
+                      themeMode === "light"
+                        ? "rgba(13, 148, 136, 0.36)"
+                        : "rgba(45, 212, 191, 0.36)"
+                    }
+                    bg={
+                      themeMode === "light"
+                        ? "rgba(255, 255, 255, 0.55)"
+                        : "rgba(255, 255, 255, 0.05)"
+                    }
+                    boxShadow="none"
+                    _hover={{
+                      bg:
+                        themeMode === "light"
+                          ? "rgba(20, 184, 166, 0.10)"
+                          : "rgba(45, 212, 191, 0.14)",
+                      boxShadow: "none",
+                    }}
+                    _active={{ transform: "scale(0.96)", boxShadow: "none" }}
+                    aria-label={handsFreeCopy(appLanguage, "globalStartAria")}
+                    title={handsFreeCopy(appLanguage, "globalStartAria")}
+                    onClick={() => {
+                      playSound?.(selectSound);
+                      void onStartVoiceMode?.();
+                    }}
                   />
                 )}
               </HStack>
@@ -3084,13 +3134,18 @@ export default function App() {
   const helpChatDisclosure = useDisclosure();
   const helpChatRef = useRef(null);
   const pendingHelpChatPromptRef = useRef("");
+  const pendingHelpChatResolveRef = useRef(null);
   const [helpChatMounted, setHelpChatMounted] = useState(false);
   const attachHelpChatRef = useCallback((instance) => {
     helpChatRef.current = instance;
     if (instance && pendingHelpChatPromptRef.current) {
       const queued = pendingHelpChatPromptRef.current;
+      const resolver = pendingHelpChatResolveRef.current;
       pendingHelpChatPromptRef.current = "";
-      instance.openAndSend(queued);
+      pendingHelpChatResolveRef.current = null;
+      Promise.resolve(instance.openAndSend(queued))
+        .then((reply) => resolver?.(typeof reply === "string" ? reply : ""))
+        .catch(() => resolver?.(""));
     }
   }, []);
   useAppUpdate();
@@ -3101,19 +3156,31 @@ export default function App() {
   );
   const handleCloseHelpChat = useCallback(() => {
     pendingHelpChatPromptRef.current = "";
+    if (pendingHelpChatResolveRef.current) {
+      pendingHelpChatResolveRef.current("");
+      pendingHelpChatResolveRef.current = null;
+    }
     helpChatDisclosure.onClose();
   }, [helpChatDisclosure]);
   const handleSendToHelpChat = useCallback(
-    (text) => {
+    async (text) => {
       const payload = (text || "").trim();
-      if (!payload) return;
+      if (!payload) return "";
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("nosabos:activity-menu", { detail: { action: "close" } }),
+        );
+      }
       setHelpChatMounted(true);
       helpChatDisclosure.onOpen();
       if (helpChatRef.current) {
-        helpChatRef.current.openAndSend(payload);
-      } else {
-        pendingHelpChatPromptRef.current = payload;
+        const reply = await helpChatRef.current.openAndSend(payload);
+        return typeof reply === "string" ? reply : "";
       }
+      return new Promise((resolve) => {
+        pendingHelpChatPromptRef.current = payload;
+        pendingHelpChatResolveRef.current = resolve;
+      });
     },
     [helpChatDisclosure],
   );
@@ -4594,6 +4661,9 @@ export default function App() {
 
   const pendingLessonCompletionRef = useRef(null);
   const lessonCompletionSequenceActiveRef = useRef(false);
+  const plateSessionActiveRef = useRef(false);
+  const plateSnapshotRef = useRef(null);
+  const lastPlateCourseRewardRef = useRef(null);
   // Tutor completions commit BEFORE their modal can mount (the Tutor waits
   // for speech to go idle first, up to ~45s) — this timestamp holds the plate
   // and companion-unlock celebrations through that gap. Set by the Tutor's
@@ -5188,11 +5258,14 @@ export default function App() {
   const [timerEndsAt, setTimerEndsAt] = useState(null);
   const [timerModalImmediateBody, setTimerModalImmediateBody] = useState(false);
   const [timeUpOpen, setTimeUpOpen] = useState(false);
+  const [pendingTimeUp, setPendingTimeUp] = useState(null);
   const [hasTimer, setHasTimer] = useState(false);
   const timerOwnerRef = useRef(null);
   const timerSessionIdRef = useRef(null);
+  const timerAwardedSessionIdRef = useRef(null);
   const timerIntervalRef = useRef(null);
   const timerHydratedRef = useRef(false);
+  const isInActiveStudyRef = useRef(false);
   const sessionTimerStorageKey = useMemo(
     () => `${SESSION_TIMER_STORAGE_KEY}:${activeNpub || "anonymous"}`,
     [activeNpub],
@@ -5203,11 +5276,29 @@ export default function App() {
   const appOnboardingChainOpen =
     paperPencilOpen || gettingStartedOpen || proficiencyTestOpen;
 
+  isInActiveStudyRef.current = Boolean(
+    viewMode === "lesson" ||
+      (viewMode === "skillTree" &&
+        (pathMode === "tutor" || pathMode === "conversations")) ||
+      proficiencyTestOpen ||
+      useModalStore.getState().flashcardPracticeOpen ||
+      ["speaking", "thinking"].includes(
+        useHandsFreeVoiceStore.getState().status,
+      ),
+  );
+
   useEffect(() => {
-    if (timeUpOpen && timerOwnerRef.current === activeNpub && timerSessionIdRef.current && timerDurationSeconds > 0) {
+    if (
+      (timeUpOpen || pendingTimeUp) &&
+      timerOwnerRef.current === activeNpub &&
+      timerSessionIdRef.current &&
+      timerAwardedSessionIdRef.current !== timerSessionIdRef.current &&
+      (timerDurationSeconds > 0 || pendingTimeUp?.durationMinutes > 0)
+    ) {
+      timerAwardedSessionIdRef.current = timerSessionIdRef.current;
       void awardProgressionAchievements({ npub: activeNpub, source: "nosabos", events: [{ metric: "session_timers", id: timerSessionIdRef.current }] }).catch(error => console.warn("Timer achievement:", error));
     }
-  }, [timeUpOpen, timerDurationSeconds, activeNpub]);
+  }, [timeUpOpen, pendingTimeUp, timerDurationSeconds, activeNpub]);
 
   useEffect(() => {
     if (timeUpOpen) {
@@ -5382,7 +5473,9 @@ export default function App() {
     setTimerDurationSeconds(null);
     setTimerEndsAt(null);
     setTimeUpOpen(false);
+    setPendingTimeUp(null);
     setHasTimer(false);
+    useHandsFreeVoiceStore.getState().clearPendingTimerNotice();
   }, []);
 
   const handleStartTimer = useCallback(
@@ -5423,22 +5516,26 @@ export default function App() {
   const handleCloseTimeUp = useCallback(() => {
     playSound(selectSound);
     setTimeUpOpen(false);
+    setPendingTimeUp(null);
     setRemainingSeconds(null);
     setTimerDurationSeconds(null);
     setTimerActive(false);
     setTimerPaused(false);
     setTimerEndsAt(null);
     setHasTimer(false);
+    useHandsFreeVoiceStore.getState().clearPendingTimerNotice();
   }, [playSound]);
 
   const clearTimeUpState = useCallback(() => {
     setTimeUpOpen(false);
+    setPendingTimeUp(null);
     setRemainingSeconds(null);
     setTimerDurationSeconds(null);
     setTimerActive(false);
     setTimerPaused(false);
     setTimerEndsAt(null);
     setHasTimer(false);
+    useHandsFreeVoiceStore.getState().clearPendingTimerNotice();
   }, []);
 
   const handleTimeUpButtonClose = useCallback(() => {
@@ -5450,7 +5547,7 @@ export default function App() {
     playSound(submitActionSound);
     clearTimeUpState();
     setTimerModalOpen(true);
-  }, [clearTimeUpState, playSound]);
+  }, [clearTimeUpState, playSound, setTimerModalOpen]);
 
   useEffect(() => {
     if (!timerActive || timerPaused || !Number.isFinite(timerEndsAt)) return;
@@ -5472,7 +5569,21 @@ export default function App() {
         setTimerActive(false);
         setTimerPaused(false);
         setTimerEndsAt(null);
-        setTimeUpOpen(true);
+        const completedMinutes = Math.max(
+          1,
+          Math.round(
+            (Number(timerDurationSeconds) || Number(timerMinutes) * 60 || 600) /
+              60,
+          ),
+        );
+        if (isInActiveStudyRef.current) {
+          setPendingTimeUp({ durationMinutes: completedMinutes });
+          useHandsFreeVoiceStore
+            .getState()
+            .setPendingTimerNotice({ minutes: completedMinutes });
+        } else {
+          setTimeUpOpen(true);
+        }
       }
     };
 
@@ -5486,7 +5597,7 @@ export default function App() {
       clearInterval(id);
       timerIntervalRef.current = null;
     };
-  }, [timerActive, timerPaused, timerEndsAt]);
+  }, [timerActive, timerPaused, timerEndsAt, timerDurationSeconds, timerMinutes]);
 
   const handleTogglePauseTimer = useCallback(() => {
     const remaining = getRemainingSeconds();
@@ -5506,6 +5617,27 @@ export default function App() {
     setTimerEndsAt(null);
     setTimerPaused(true);
   }, [timerActive, timerPaused]);
+
+  const handleRestartOriginalTimer = useCallback(() => {
+    const duration = Number(timerDurationSeconds);
+    if (!Number.isFinite(duration) || duration <= 0) return;
+
+    if (timerIntervalRef.current) {
+      clearInterval(timerIntervalRef.current);
+      timerIntervalRef.current = null;
+    }
+
+    timerOwnerRef.current = activeNpub;
+    timerSessionIdRef.current = globalThis.crypto.randomUUID();
+    setRemainingSeconds(duration);
+    setTimerEndsAt(Date.now() + duration * 1000);
+    setTimerActive(true);
+    setTimerPaused(false);
+    setTimeUpOpen(false);
+    setPendingTimeUp(null);
+    setHasTimer(true);
+    useHandsFreeVoiceStore.getState().clearPendingTimerNotice();
+  }, [activeNpub, timerDurationSeconds]);
 
   // Celebration listener (fired by awardXp when goal is reached)
   useEffect(() => {
@@ -6503,11 +6635,10 @@ export default function App() {
                 targetLang: activityLanguageKey,
                 cardId: card.id,
                 ...(flashcardLevel ? { cefrLevel: flashcardLevel } : {}),
-                // Generated cards (repair decks) aren't in the predefined
-                // library, so the first answer stores the card's definition
-                // alongside its progress — that's what adds it to the main
-                // deck (FlashcardSkillTree merges these into the queues).
-                ...(card.isRepair &&
+                // Generated cards (repair or memory-seeded SRS cards) aren't in
+                // the predefined library, so their definition rides alongside
+                // progress (FlashcardSkillTree merges these into the queues).
+                ...((card.isRepair || card.isMemoryCard) &&
                 card.concept &&
                 typeof card.concept === "object"
                   ? {
@@ -6515,9 +6646,12 @@ export default function App() {
                         id: card.id,
                         concept: card.concept,
                         cefrLevel: card.cefrLevel || "A1",
-                        category: card.category || "repair",
+                        category:
+                          card.category ||
+                          (card.isMemoryCard ? "memory" : "repair"),
                         type: card.type || "phrase",
-                        isRepair: true,
+                        ...(card.isRepair ? { isRepair: true } : {}),
+                        ...(card.isMemoryCard ? { isMemoryCard: true } : {}),
                       },
                     }
                   : {}),
@@ -6764,6 +6898,27 @@ export default function App() {
           },
         });
 
+        const deferToFocusFlow =
+          Boolean(plateSessionActiveRef.current) &&
+          !(activeLesson.isTutorial && !user?.tutorialBitcoinModalShown) &&
+          Boolean(plateSnapshotRef.current?.byKind?.learn) &&
+          !plateSnapshotRef.current.byKind.learn.done;
+
+        if (deferToFocusFlow) {
+          const localizedLessonTitle =
+            typeof activeLesson.title === "string"
+              ? activeLesson.title
+              : activeLesson.title?.[appLanguage] ||
+                activeLesson.title?.en ||
+                "";
+          lastPlateCourseRewardRef.current = {
+            kind: "learn",
+            title: localizedLessonTitle,
+            xpEarned: earnedXp,
+          };
+          lessonCompletionSequenceActiveRef.current = false;
+        }
+
         deferDailyGoalCelebrationRef.current = true;
         const xpAward = await awardXp(npub, earnedXp, lessonLang, "lesson");
 
@@ -6773,6 +6928,14 @@ export default function App() {
             lessonLang,
             resolvedSupportLang,
           );
+        }
+
+        // In a Today's Focus guided session, skip the standalone lesson
+        // completion modal and the bounce back to the Skill Tree map — the
+        // unified FocusTransitionOverlay celebrates this lesson + XP and
+        // flows straight into the next task on a single tap.
+        if (deferToFocusFlow) {
+          return;
         }
 
         const lessonData = {
@@ -6817,6 +6980,7 @@ export default function App() {
     },
     [
       activeLesson,
+      appLanguage,
       handleReturnToSkillTree,
       pathMode,
       patchUser,
@@ -7797,13 +7961,30 @@ export default function App() {
   ]);
 
   // Keep one listener per account; use current UI state for XP side effects.
+  const rootMigrationInFlightRef = useRef("");
   useEffect(() => {
     prevXpRef.current = null;
+    rootMigrationInFlightRef.current = "";
   }, [activeNpub]);
   useAccountSnapshot(
     activeNpub,
     (snap) => {
       const data = snap.exists() ? snap.data() : {};
+      if (
+        snap.exists() &&
+        rootMigrationInFlightRef.current !== activeNpub &&
+        (Number(data?.schemaVersion || 1) < USER_SCHEMA_VERSION ||
+          hasLegacyRootData(data))
+      ) {
+        rootMigrationInFlightRef.current = activeNpub;
+        void migrateUserToSchemaV2(database, activeNpub, data)
+          .catch((error) => {
+            if (rootMigrationInFlightRef.current === activeNpub) {
+              rootMigrationInFlightRef.current = "";
+            }
+            console.warn("Deferred root user cleanup failed:", error);
+          });
+      }
       const newXp = Number(data?.xp || 0);
       const latestUser = useUserStore.getState()?.user || {};
       const existingProgress = latestUser?.progress || {};
@@ -7881,10 +8062,14 @@ export default function App() {
       patch.completedGoalDates = Array.isArray(data?.completedGoalDates)
         ? data.completedGoalDates
         : undefined;
-      patch.dailyQuestBlueprint = data?.dailyQuestBlueprint;
-      patch.dailyQuestRepair = data?.dailyQuestRepair;
-      patch.dailyQuestExplanations = data?.dailyQuestExplanations;
-      patch.companionMemory = data?.companionMemory;
+      if (data?.dailyQuestBlueprint !== undefined)
+        patch.dailyQuestBlueprint = data.dailyQuestBlueprint;
+      if (data?.dailyQuestRepair !== undefined)
+        patch.dailyQuestRepair = data.dailyQuestRepair;
+      if (data?.dailyQuestExplanations !== undefined)
+        patch.dailyQuestExplanations = data.dailyQuestExplanations;
+      if (data?.companionMemory !== undefined)
+        patch.companionMemory = data.companionMemory;
       if (data?.dailyResetAt !== undefined)
         patch.dailyResetAt = data.dailyResetAt;
       if (typeof data?.schemaVersion === "number")
@@ -7915,6 +8100,29 @@ export default function App() {
 
       const patchHasChanges = Object.entries(patch).some(([key, value]) => {
         const current = latestUser?.[key];
+        if (key === "progress" && value && typeof value === "object") {
+          // Subcollection maps are preserved by reference from existingProgress;
+          // skip serializing them on every root-document snapshot.
+          const stripSubcollections = (obj) => {
+            if (!obj || typeof obj !== "object") return obj;
+            const {
+              languageLessons: _ll,
+              tutorLanguageLessons: _tll,
+              languageFlashcards: _lf,
+              courseProgress: _cp,
+              ...rest
+            } = obj;
+            return rest;
+          };
+          try {
+            return (
+              JSON.stringify(stripSubcollections(current)) !==
+              JSON.stringify(stripSubcollections(value))
+            );
+          } catch {
+            return true;
+          }
+        }
         if (value && typeof value === "object") {
           try {
             return JSON.stringify(current) !== JSON.stringify(value);
@@ -9851,6 +10059,8 @@ export default function App() {
   const [repairModalOpen, setRepairModalOpen] = useState(false);
 
   const [plateSessionActive, setPlateSessionActive] = useState(false);
+  plateSessionActiveRef.current = plateSessionActive;
+  plateSnapshotRef.current = plateSnapshot;
   const storedPlateSessionActive = isPlateSessionFor(
     readPlateSession(activeNpub),
     plateSnapshot.langKey,
@@ -9858,10 +10068,75 @@ export default function App() {
   );
   const [isLaunchingPlateCourse, setIsLaunchingPlateCourse] = useState(false);
 
+  // Capture earned XP + lesson title dispatched by Tutor right before a Focus
+  // course flips to done, so the unified FocusTransitionOverlay celebrates it
+  // immediately without double modals.
+  useEffect(() => {
+    const handleCourseReward = (event) => {
+      const detail = event?.detail;
+      if (!detail?.kind) return;
+      lastPlateCourseRewardRef.current = {
+        kind: detail.kind,
+        title: typeof detail.title === "string" ? detail.title : "",
+        xpEarned: Number(detail.xpEarned) || 0,
+      };
+    };
+    window.addEventListener("plate:courseReward", handleCourseReward);
+    return () =>
+      window.removeEventListener("plate:courseReward", handleCourseReward);
+  }, []);
+
+  // Pre-resolved next unlocked lesson for direct-to-moment launch in Today's
+  // Focus and for the concrete "Up Next" preview on FocusTransitionOverlay.
+  const nextUnlockedFocusLesson = useMemo(() => {
+    const units = skillTreeInitialUnits.units;
+    if (!Array.isArray(units) || units.length === 0) return null;
+    return getLatestUnlockedLesson(
+      units,
+      userProgress?.lessons || {},
+      hasCompletedSkillTreeTutorial,
+      user?.proficiencyPlacements?.[resolvedTargetLang],
+    );
+  }, [
+    skillTreeInitialUnits.units,
+    userProgress?.lessons,
+    hasCompletedSkillTreeTutorial,
+    user?.proficiencyPlacements,
+    resolvedTargetLang,
+  ]);
+
+  const nextUnlockedFocusLessonTitle = useMemo(() => {
+    const raw = nextUnlockedFocusLesson?.lesson?.title;
+    if (!raw) return "";
+    if (typeof raw === "string") return raw;
+    return raw[appLanguage] || raw.en || "";
+  }, [nextUnlockedFocusLesson, appLanguage]);
+
   const endPlateSession = useCallback(() => {
     clearPlateSession(activeNpub);
     setPlateSessionActive(false);
   }, [activeNpub]);
+
+  // Keep the persistent hands-free VoiceSessionConductor synced with the
+  // latest Today's Focus course progress, target/support languages, and pet.
+  useEffect(() => {
+    useHandsFreeVoiceStore.getState().updateSessionContext({
+      targetLang: resolvedTargetLang,
+      supportLang: appLanguage,
+      cefrLevel: repairLessonCefrLevel,
+      petName: user?.dailyGoalPetName || "",
+      voice: user?.progress?.voicePersona || user?.progress?.voice,
+      courses: plateSnapshot.courses,
+    });
+  }, [
+    resolvedTargetLang,
+    appLanguage,
+    repairLessonCefrLevel,
+    user?.dailyGoalPetName,
+    user?.progress?.voicePersona,
+    user?.progress?.voice,
+    plateSnapshot.courses,
+  ]);
 
   // Restore an in-flight session on boot; drop stale ones (new day/language).
   useEffect(() => {
@@ -9901,6 +10176,11 @@ export default function App() {
     else useRepairFocusStore.getState().setFocus({ ...focus, surface: "tutor" });
     goToSkillTreeMode("tutor");
   }, [goToSkillTreeMode]);
+
+  // Preloaded first-lesson preparation session warmed while FocusTransitionOverlay
+  // is showing with next === "learn", so entering Lessons starts immediately
+  // without waiting for first-question generation.
+  const platePreloadedLessonRef = useRef(null);
 
   // Route a course to its surface — that's it. The user engages each surface
   // themselves (press connect in the Tutor, tap a lesson, start a card), so
@@ -10039,8 +10319,60 @@ export default function App() {
         goToSkillTreeMode("flashcards");
         return;
       }
-      // learn — show the skill tree, scrolled to the latest unlocked lesson
+      // learn — launch directly into the next unlocked lesson (skipping the
+      // Skill Tree map lobby). Falls back to the Skill Tree only when no
+      // unlocked lesson can be resolved.
       if (introTutorialLevel) handleLessonLevelChange(introTutorialLevel);
+      try {
+        let units = skillTreeInitialUnits.units;
+        if (!Array.isArray(units) || units.length === 0) {
+          units = await loadMultiLevelLearningPath(
+            resolvedTargetLang,
+            relevantLevels,
+            { introTutorialLevel },
+          );
+          if (Array.isArray(units) && units.length > 0) {
+            setSkillTreeInitialUnits({
+              key: skillTreeInitialUnitsKey,
+              units,
+            });
+          }
+        }
+        const latestUnlocked = getLatestUnlockedLesson(
+          units,
+          userProgress?.lessons || {},
+          hasCompletedSkillTreeTutorial,
+          user?.proficiencyPlacements?.[resolvedTargetLang],
+        );
+        if (latestUnlocked?.lesson) {
+          const preloaded = platePreloadedLessonRef.current;
+          const matchingSession =
+            preloaded?.session &&
+            preloaded.lessonId === latestUnlocked.lesson.id
+              ? preloaded.session
+              : null;
+          const lessonToLaunch =
+            matchingSession && preloaded.enrichedLesson
+              ? preloaded.enrichedLesson
+              : latestUnlocked.lesson;
+          const started = await handleStartLessonRef.current?.(
+            lessonToLaunch,
+            null,
+            matchingSession,
+          );
+          if (started !== false) {
+            if (
+              matchingSession &&
+              platePreloadedLessonRef.current?.session === matchingSession
+            ) {
+              platePreloadedLessonRef.current = null;
+            }
+            return;
+          }
+        }
+      } catch (error) {
+        console.warn("Direct focus lesson launch fallback:", error);
+      }
       goToSkillTreeMode("path");
       setScrollToLatestTrigger((prev) => prev + 1);
     },
@@ -10056,11 +10388,18 @@ export default function App() {
       plateDayKey,
       introTutorialLevel,
       handleLessonLevelChange,
+      skillTreeInitialUnits.units,
+      skillTreeInitialUnitsKey,
+      relevantLevels,
+      userProgress?.lessons,
+      hasCompletedSkillTreeTutorial,
+      user?.proficiencyPlacements,
     ],
   );
 
-  const handleStartDailyPractice = async () => {
+  const handleStartDailyPractice = async (options = {}) => {
     if (isLaunchingPlateCourse) return;
+    const voiceOnlyRequested = Boolean(options?.voiceOnly);
     const next = getNextPlateCourse(plateSnapshot);
     if (!next) {
       // Plate already cleared — keep practicing with the tutor
@@ -10069,6 +10408,31 @@ export default function App() {
     }
     setIsLaunchingPlateCourse(true);
     try {
+      if (voiceOnlyRequested && !useHandsFreeVoiceStore.getState().active) {
+        const startsOnNativeVoice =
+          next === "speak" || next === "conversation";
+        const startedVoice = await useHandsFreeVoiceStore
+          .getState()
+          .startSession({
+            targetLang: resolvedTargetLang,
+            supportLang: appLanguage,
+            cefrLevel: repairLessonCefrLevel,
+            voice: user?.progress?.voicePersona || user?.progress?.voice,
+            petName: user?.dailyGoalPetName || "",
+            courses: plateSnapshot.courses,
+            deferBridgeOpen: startsOnNativeVoice,
+            initialYieldSurface:
+              next === "conversation" ? "conversations" : "tutor",
+          });
+        if (!startedVoice) {
+          toast({
+            title: handsFreeCopy(appLanguage, "fallbackTitle"),
+            description: handsFreeCopy(appLanguage, "fallbackDescription"),
+            status: "info",
+            duration: 4000,
+          });
+        }
+      }
       startPlateSession(
         activeNpub,
         plateSnapshot.langKey,
@@ -10080,6 +10444,567 @@ export default function App() {
       setIsLaunchingPlateCourse(false);
     }
   };
+
+  const handleStartGlobalVoiceMode = useCallback(async () => {
+    const store = useHandsFreeVoiceStore.getState();
+    if (store.active) return;
+    const onNativeVoiceSurface =
+      (viewMode === "skillTree" &&
+        (pathMode === "tutor" || pathMode === "conversations")) ||
+      (viewMode === "lesson" && currentTab === "realtime") ||
+      proficiencyTestOpen;
+    const initialYieldSurface = proficiencyTestOpen
+      ? "proficiency_test"
+      : viewMode === "lesson" && currentTab === "realtime"
+        ? "realtime_chat"
+        : pathMode === "conversations"
+          ? "conversations"
+          : "tutor";
+
+    const started = await store.startSession({
+      targetLang: resolvedTargetLang,
+      supportLang: appLanguage,
+      cefrLevel: repairLessonCefrLevel,
+      voice: user?.progress?.voicePersona || user?.progress?.voice,
+      petName: user?.dailyGoalPetName || "",
+      courses: plateSnapshot.courses,
+      deferBridgeOpen: onNativeVoiceSurface,
+      initialYieldSurface,
+    });
+    if (!started) {
+      toast({
+        title: handsFreeCopy(appLanguage, "fallbackTitle"),
+        description: handsFreeCopy(appLanguage, "fallbackDescription"),
+        status: "info",
+        duration: 4000,
+      });
+    }
+  }, [
+    appLanguage,
+    currentTab,
+    pathMode,
+    plateSnapshot.courses,
+    proficiencyTestOpen,
+    repairLessonCefrLevel,
+    resolvedTargetLang,
+    toast,
+    user?.dailyGoalPetName,
+    user?.progress?.voice,
+    user?.progress?.voicePersona,
+    viewMode,
+  ]);
+
+  // Register app-wide Phase 2 voice tools (navigate_app, control_app,
+  // manage_session_timer, get_progress_summary, list_saved_notes) so learners
+  // can operate the entire app hands-free.
+  const closeAllVoiceOverlays = () => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("nosabos:activity-menu", { detail: { action: "close" } }),
+      );
+    }
+    setTeamsOpen(false);
+    setNotesOpen(false);
+    setSettingsOpen(false);
+    helpChatDisclosure.onClose();
+    setDailyGoalOpen(false);
+    setTimerModalOpen(false);
+    setProficiencyTestOpen(false);
+    setTimeUpOpen(false);
+  };
+
+  const globalVoiceNavRef = useRef({});
+  globalVoiceNavRef.current = {
+    navigateApp: async (destination) => {
+      if (destination !== "menu" && destination !== "modes" && typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("nosabos:activity-menu", { detail: { action: "close" } }),
+        );
+      }
+      if (
+        destination !== "menu" &&
+        destination !== "modes" &&
+        destination !== "teams" &&
+        destination !== "settings" &&
+        destination !== "notes" &&
+        destination !== "journey" &&
+        destination !== "help" &&
+        destination !== "daily_goal" &&
+        destination !== "session_timer" &&
+        destination !== "close_overlays"
+      ) {
+        useModalStore.getState().closeFlashcardPractice?.();
+      }
+      switch (destination) {
+        case "next_task": {
+          const courses = Array.isArray(plateSnapshot.courses)
+            ? plateSnapshot.courses
+            : [];
+          const currentCourseKind =
+            viewMode === "lesson"
+              ? "learn"
+              : pathMode === "tutor"
+                ? "speak"
+                : pathMode === "conversations"
+                  ? "conversation"
+                  : pathMode === "flashcards"
+                    ? "review"
+                    : pathMode === "path"
+                      ? "learn"
+                      : null;
+          const currentIdx = currentCourseKind
+            ? courses.findIndex((c) => c.kind === currentCourseKind)
+            : -1;
+          // Prefer the next incomplete course AFTER the current one (wrapping around)
+          let nextCourse = null;
+          if (courses.length) {
+            for (let step = 1; step <= courses.length; step += 1) {
+              const candidate =
+                courses[(currentIdx + step + courses.length) % courses.length];
+              if (candidate && !candidate.done && candidate.kind !== currentCourseKind) {
+                nextCourse = candidate.kind;
+                break;
+              }
+            }
+            if (!nextCourse) {
+              for (let step = 1; step <= courses.length; step += 1) {
+                const candidate =
+                  courses[(currentIdx + step + courses.length) % courses.length];
+                if (candidate && candidate.kind !== currentCourseKind) {
+                  nextCourse = candidate.kind;
+                  break;
+                }
+              }
+            }
+          }
+          if (nextCourse) {
+            await navigateToPlateCourse(nextCourse);
+            return { ok: true, destination: nextCourse };
+          }
+          setFocusPreviewDoneKinds([]);
+          goToSkillTreeMode("plate");
+          return { ok: true, destination: "home" };
+        }
+        case "home":
+          setFocusPreviewDoneKinds([]);
+          goToSkillTreeMode("plate");
+          return { ok: true, destination: "home" };
+        case "start_daily_focus":
+          await handleStartDailyPractice({ voiceOnly: true });
+          return { ok: true, destination: "start_daily_focus" };
+        case "lessons":
+          goToSkillTreeMode("path");
+          return { ok: true, destination: "lessons" };
+        case "next_lesson":
+          await navigateToPlateCourse("learn");
+          return { ok: true, destination: "next_lesson" };
+        case "flashcards":
+          goToSkillTreeMode("flashcards");
+          return { ok: true, destination: "flashcards" };
+        case "tutor":
+          goToSkillTreeMode("tutor");
+          return { ok: true, destination: "tutor" };
+        case "conversations":
+          goToSkillTreeMode("conversations");
+          return { ok: true, destination: "conversations" };
+        case "phonics":
+          goToSkillTreeMode("alphabet");
+          return { ok: true, destination: "phonics" };
+        case "vocabulary":
+        case "grammar":
+        case "reading":
+        case "stories":
+        case "chat":
+        case "game": {
+          const targetTab = destination === "chat" ? "realtime" : destination;
+          if (viewMode === "lesson" && activeTabs.includes(targetTab)) {
+            setCurrentTab(targetTab);
+            return { ok: true, destination: targetTab };
+          }
+          await navigateToPlateCourse("learn");
+          setTimeout(() => setCurrentTab(targetTab), 250);
+          return { ok: true, destination: targetTab };
+        }
+        case "notes":
+          setMemoryInitialTab("repairs");
+          setNotesOpen(true);
+          return { ok: true, destination: "notes", message: "Opened your Notes drawer." };
+        case "journey":
+          setMemoryInitialTab("journey");
+          setNotesOpen(true);
+          return { ok: true, destination: "journey", message: "Opened your Voice Journey." };
+        case "teams":
+          setTeamsOpen(true);
+          return { ok: true, destination: "teams", message: "Opened the Teams drawer." };
+        case "settings":
+          setSettingsOpen(true);
+          return { ok: true, destination: "settings", message: "Opened Settings." };
+        case "help":
+          helpChatDisclosure.onOpen();
+          return { ok: true, destination: "help", message: "Opened Help Chat." };
+        case "daily_goal":
+          setDailyGoalOpen(true, true);
+          return { ok: true, destination: "daily_goal", message: "Opened Goal Manager." };
+        case "session_timer":
+          setTimerModalImmediateBody(false);
+          setTimerModalOpen(true);
+          return { ok: true, destination: "session_timer", message: "Opened Session Timer." };
+        case "menu":
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent("nosabos:activity-menu", {
+                detail: { action: "open", view: "actions" },
+              }),
+            );
+          }
+          return { ok: true, destination: "menu", message: "Opened the bottom menu." };
+        case "modes":
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent("nosabos:activity-menu", {
+                detail: { action: "open", view: "modes" },
+              }),
+            );
+          }
+          return { ok: true, destination: "modes", message: "Opened the Modes menu." };
+        case "close_overlays":
+          closeAllVoiceOverlays();
+          return { ok: true, destination: "close_overlays", message: "Closed the open panel." };
+        case "proficiency":
+          setProficiencyModalDismissible(true);
+          setProficiencyTestOpen(true);
+          return { ok: true, destination: "proficiency" };
+        case "citizenship":
+          navigate("/citizenship");
+          return { ok: true, destination: "citizenship" };
+        case "back":
+          if (
+            teamsOpen ||
+            notesOpen ||
+            settingsOpen ||
+            helpChatDisclosure.isOpen ||
+            useModalStore.getState().dailyGoalOpen ||
+            useModalStore.getState().timerModalOpen
+          ) {
+            closeAllVoiceOverlays();
+            return { ok: true, destination: "close_overlays", message: "Closed the open panel." };
+          }
+          if (viewMode === "lesson") {
+            handleReturnToSkillTree();
+          } else {
+            goToSkillTreeMode("plate");
+          }
+          return { ok: true, destination: "back" };
+        default:
+          return { ok: false, error: `Cannot navigate to '${destination}'.` };
+      }
+    },
+    controlApp: async (args = {}) => {
+      const action = String(args.action || "").toLowerCase();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("nosabos:activity-menu", { detail: { action: "close" } }),
+        );
+      }
+      switch (action) {
+        case "set_theme": {
+          const requested = String(args.theme || "toggle").toLowerCase();
+          const nextMode =
+            requested === "light" || requested === "dark"
+              ? requested
+              : themeMode === "light"
+                ? "dark"
+                : "light";
+          useThemeStore.getState().syncThemeMode(nextMode);
+          return {
+            ok: true,
+            action: "set_theme",
+            theme: nextMode,
+            message: `Switched to ${nextMode} mode.`,
+          };
+        }
+        case "set_sound_effects": {
+          const nextEnabled =
+            typeof args.enabled === "boolean" ? args.enabled : !soundEnabled;
+          handleSoundEnabledChange(nextEnabled);
+          return {
+            ok: true,
+            action: "set_sound_effects",
+            enabled: nextEnabled,
+            message: nextEnabled
+              ? "Sound effects turned on."
+              : "Sound effects muted.",
+          };
+        }
+        case "set_volume": {
+          const pct = Math.max(
+            0,
+            Math.min(100, Math.round(Number(args.volume) || 70)),
+          );
+          const nextTutorVol = Math.max(0, Math.min(4, (pct / 100) * 2));
+          handleVolumeChange(pct);
+          handleVolumeSave(pct);
+          handleTutorVolumeChange(nextTutorVol);
+          handleTutorVolumeSave(nextTutorVol);
+          return {
+            ok: true,
+            action: "set_volume",
+            volume: pct,
+            message: `Set volume to ${pct}%.`,
+          };
+        }
+        case "set_daily_goal": {
+          const xp = Math.max(
+            10,
+            Math.min(1000, Math.round(Number(args.dailyGoalXp) || 100)),
+          );
+          handleDailyGoalSave(xp);
+          return {
+            ok: true,
+            action: "set_daily_goal",
+            dailyGoalXp: xp,
+            message: `Saved your daily goal as ${xp} XP.`,
+          };
+        }
+        case "set_target_language": {
+          const code = String(args.targetLang || "")
+            .trim()
+            .toLowerCase();
+          if (!code) {
+            return { ok: false, error: "Specify a target language code." };
+          }
+          await saveGlobalSettings({ targetLang: code });
+          return {
+            ok: true,
+            action: "set_target_language",
+            targetLang: code,
+            message: `Switched your learning language to ${code}.`,
+          };
+        }
+        case "ask_help": {
+          const msg = String(args.message || "").trim();
+          setTeamsOpen(false);
+          setNotesOpen(false);
+          setSettingsOpen(false);
+          setDailyGoalOpen(false);
+          setTimerModalOpen(false);
+          if (msg) {
+            const reply = await handleSendToHelpChat(msg);
+            return {
+              ok: true,
+              action: "ask_help",
+              reply,
+              instruction: reply
+                ? "Read the assistant's `reply` aloud naturally and concisely (skip markdown symbols like asterisks or bullet dashes)."
+                : "Tell the learner you opened the assistant and sent their question.",
+            };
+          }
+          helpChatDisclosure.onOpen();
+          return {
+            ok: true,
+            action: "ask_help",
+            message: "Opened the Assistant drawer.",
+          };
+        }
+        case "close_overlays": {
+          closeAllVoiceOverlays();
+          return {
+            ok: true,
+            action: "close_overlays",
+            message: "Closed the open panel.",
+          };
+        }
+        default:
+          return { ok: false, error: `Unknown app control action '${action}'.` };
+      }
+    },
+    getProgressSummary: () => ({
+      dailyXp: dailyXpToday,
+      dailyGoalXp: dailyGoalTarget,
+      level: resolvedLevel,
+      targetLang: resolvedTargetLang,
+      petName: user?.dailyGoalPetName || "",
+      focusCleared: Boolean(plateSnapshot.isCleared),
+      focusCourses: (plateSnapshot.courses || []).map((c) => ({
+        kind: c.kind,
+        count: c.count,
+        target: c.target,
+        done: c.done,
+      })),
+    }),
+    listSavedNotes: () => {
+      const notes = useNotesStore.getState().notes || [];
+      return notes
+        .filter((n) => !n.targetLang || n.targetLang === resolvedTargetLang)
+        .slice(0, 8)
+        .map((n) => ({
+          title:
+            typeof n.lessonTitle === "string"
+              ? n.lessonTitle
+              : n.lessonTitle?.[appLanguage] || n.lessonTitle?.en || "",
+          example: n.example || "",
+          summary: n.summary || "",
+        }));
+    },
+    manageSessionTimer: (args = {}) => {
+      const action = String(args.action || "dismiss").toLowerCase();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("nosabos:activity-menu", { detail: { action: "close" } }),
+        );
+      }
+      setTimerModalOpen(false);
+      setTimerModalImmediateBody(false);
+
+      if (action === "pause") {
+        if (!timerActive || !hasTimer) {
+          return { ok: false, error: "There is no active session timer to pause." };
+        }
+        if (!timerPaused) {
+          handleTogglePauseTimer();
+        }
+        return {
+          ok: true,
+          action: "paused",
+          message: "Paused your session timer.",
+        };
+      }
+
+      if (action === "resume") {
+        if (!timerActive || !hasTimer) {
+          return { ok: false, error: "There is no paused session timer to resume." };
+        }
+        if (timerPaused) {
+          handleTogglePauseTimer();
+        }
+        return {
+          ok: true,
+          action: "resumed",
+          message: "Resumed your session timer.",
+        };
+      }
+
+      if (action === "reset") {
+        if (!timerDurationSeconds) {
+          return { ok: false, error: "There is no active session timer to reset." };
+        }
+        handleRestartOriginalTimer();
+        return {
+          ok: true,
+          action: "reset",
+          message: "Reset your session timer back to the full duration.",
+        };
+      }
+
+      if (action === "restart" || action === "start") {
+        const requestedMinutes = Number(args.minutes);
+        const fallbackMinutes =
+          pendingTimeUp?.durationMinutes ||
+          (timerDurationSeconds
+            ? Math.round(timerDurationSeconds / 60)
+            : Number(timerMinutes) || 10);
+        const nextMinutes = Math.max(
+          1,
+          Math.min(
+            240,
+            Math.round(
+              Number.isFinite(requestedMinutes) && requestedMinutes > 0
+                ? requestedMinutes
+                : fallbackMinutes,
+            ),
+          ),
+        );
+        const seconds = nextMinutes * 60;
+        if (timerIntervalRef.current) {
+          clearInterval(timerIntervalRef.current);
+          timerIntervalRef.current = null;
+        }
+        timerOwnerRef.current = activeNpub;
+        timerSessionIdRef.current = globalThis.crypto.randomUUID();
+        setTimerMinutes(String(nextMinutes));
+        setTimerDurationSeconds(seconds);
+        setRemainingSeconds(seconds);
+        setTimeUpOpen(false);
+        setPendingTimeUp(null);
+        setHasTimer(true);
+        useHandsFreeVoiceStore.getState().clearPendingTimerNotice();
+        if (args.startPaused) {
+          setTimerEndsAt(null);
+          setTimerActive(true);
+          setTimerPaused(true);
+          return {
+            ok: true,
+            action: "started_paused",
+            minutes: nextMinutes,
+            paused: true,
+            message: `Set your session timer to ${nextMinutes} minutes and paused it.`,
+          };
+        }
+        setTimerEndsAt(Date.now() + seconds * 1000);
+        setTimerActive(true);
+        setTimerPaused(false);
+        return {
+          ok: true,
+          action: "started",
+          minutes: nextMinutes,
+          paused: false,
+          message: `Started a ${nextMinutes}-minute focus timer.`,
+        };
+      }
+      clearTimeUpState();
+      return {
+        ok: true,
+        action: "dismissed",
+        message: "Focus timer cleared.",
+      };
+    },
+  };
+
+  useHandsFreeVoiceAdapter(
+    timeUpOpen
+      ? {
+          id: "session-timer-complete",
+          courseKind: "timer",
+          priority: 120,
+          itemKey: `timer-complete:${timerDurationSeconds || pendingTimeUp?.durationMinutes || 0}`,
+          hostingStyle:
+            "Warmly congratulate the learner on finishing their focus timer in 1 brief sentence, then ask if they'd like to keep going, add another timer (e.g. 'add 10 minutes' or 'restart'), or head home. Call manage_session_timer('dismiss') or next_item to keep going, or manage_session_timer('restart'/'start', minutes) to start a new timer.",
+          snapshot: {
+            completedMinutes: Math.max(
+              1,
+              Math.round(
+                (Number(timerDurationSeconds) || Number(timerMinutes) * 60 || 600) /
+                  60,
+              ),
+            ),
+          },
+          allowedTools: [
+            "manage_session_timer",
+            "next_item",
+            "navigate_app",
+            "pause_or_end_voice_mode",
+          ],
+          handlers: {
+            nextItem: async () => {
+              clearTimeUpState();
+              return { ok: true, message: "Dismissed timer celebration." };
+            },
+          },
+        }
+      : null,
+  );
+
+  useEffect(() => {
+    useHandsFreeVoiceStore.getState().registerGlobalHandlers({
+      navigateApp: (dest) => globalVoiceNavRef.current?.navigateApp?.(dest),
+      controlApp: (args) => globalVoiceNavRef.current?.controlApp?.(args),
+      getProgressSummary: () =>
+        globalVoiceNavRef.current?.getProgressSummary?.(),
+      listSavedNotes: () => globalVoiceNavRef.current?.listSavedNotes?.(),
+      manageSessionTimer: (args) =>
+        globalVoiceNavRef.current?.manageSessionTimer?.(args),
+    });
+  }, []);
 
   // Celebration modals for the guided session: "Exercise Complete" with a
   // Continue button after each course, and a final "plate cleared" modal.
@@ -10387,26 +11312,271 @@ export default function App() {
       );
   }, [navigateToPlateCourse, plateSnapshot.dayKey, resolvedTargetLang]);
 
-  // Dismissing a celebration: a course modal moves into the next course; the
-  // cleared modal (when finishing a guided session) returns home — but only
-  // now, on close, not the instant the plate clears, so the modal isn't
-  // yanked away underneath the user. Used by every celebration button and the
-  // modal's own onClose.
-  const handlePlateCelebrationContinue = () => {
+  // Quietly pre-warm the upcoming lesson's learning-path units AND first
+  // question while the transition overlay is visible so advancing to Lessons
+  // (by tap or voice) opens straight into the ready exercise with no pause.
+  useEffect(() => {
+    if (plateCelebration?.next !== "learn") {
+      const existing = platePreloadedLessonRef.current;
+      if (existing?.session && !existing.session.started) {
+        existing.session.dispose();
+        platePreloadedLessonRef.current = null;
+      }
+      return undefined;
+    }
+
+    let cancelled = false;
+
+    const preloadNextLesson = async () => {
+      try {
+        let units = skillTreeInitialUnits.units;
+        if (!Array.isArray(units) || units.length === 0) {
+          units = await loadMultiLevelLearningPath(
+            resolvedTargetLang,
+            relevantLevels,
+            { introTutorialLevel },
+          );
+          if (cancelled || !Array.isArray(units) || units.length === 0) return;
+          setSkillTreeInitialUnits({
+            key: skillTreeInitialUnitsKey,
+            units,
+          });
+        }
+
+        const latestUnlocked = getLatestUnlockedLesson(
+          units,
+          userProgress?.lessons || {},
+          hasCompletedSkillTreeTutorial,
+          user?.proficiencyPlacements?.[resolvedTargetLang],
+        );
+        if (
+          cancelled ||
+          !latestUnlocked?.lesson ||
+          latestUnlocked.lesson.isGame
+        ) {
+          return;
+        }
+
+        const inferredLevel =
+          latestUnlocked.lesson?.content?.game?.cefrLevel ||
+          inferCefrLevelFromLessonId(latestUnlocked.lesson.id) ||
+          resolvedLevel ||
+          "Pre-A1";
+        const reviewContext = buildGameReviewContext({
+          lesson: latestUnlocked.lesson,
+          unit: latestUnlocked.unit || null,
+          fallbackLevel: inferredLevel,
+          targetLang: resolvedTargetLang,
+        });
+        const enrichedLesson = reviewContext
+          ? { ...latestUnlocked.lesson, gameReviewContext: reviewContext }
+          : latestUnlocked.lesson;
+        const prepContext = preparationContext({
+          lesson: enrichedLesson,
+          account: activeNpub,
+          targetLang: resolvedTargetLang,
+          supportLang: resolvedSupportLang,
+          user: useUserStore.getState().user,
+        });
+
+        if (platePreloadedLessonRef.current?.session?.matches?.(prepContext)) {
+          return;
+        }
+        if (
+          platePreloadedLessonRef.current?.session &&
+          !platePreloadedLessonRef.current.session.started
+        ) {
+          platePreloadedLessonRef.current.session.dispose();
+        }
+        const session = prepareSkillTreeLesson(prepContext);
+        if (cancelled) {
+          session.dispose();
+          return;
+        }
+        platePreloadedLessonRef.current = {
+          lessonId: enrichedLesson.id,
+          enrichedLesson,
+          session,
+        };
+      } catch {
+        // Non-fatal: navigateToPlateCourse falls back to live generation.
+      }
+    };
+
+    void preloadNextLesson();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    plateCelebration?.next,
+    skillTreeInitialUnits.units,
+    skillTreeInitialUnitsKey,
+    resolvedTargetLang,
+    resolvedSupportLang,
+    resolvedLevel,
+    relevantLevels,
+    introTutorialLevel,
+    activeNpub,
+    userProgress?.lessons,
+    hasCompletedSkillTreeTutorial,
+    user?.proficiencyPlacements,
+  ]);
+
+  useEffect(
+    () => () => {
+      if (
+        platePreloadedLessonRef.current?.session &&
+        !platePreloadedLessonRef.current.session.started
+      ) {
+        platePreloadedLessonRef.current.session.dispose();
+        platePreloadedLessonRef.current = null;
+      }
+    },
+    [],
+  );
+
+  // Local-only preview state for testing the Today's Focus transition flow
+  // end-to-end without spending API calls or writing fake progress to Firestore.
+  const [focusPreviewDoneKinds, setFocusPreviewDoneKinds] = useState([]);
+
+  const focusDisplaySnapshot = useMemo(() => {
+    if (!focusPreviewDoneKinds.length) return plateSnapshot;
+    const previewSet = new Set(focusPreviewDoneKinds);
+    const courses = (plateSnapshot.courses || []).map((course) =>
+      previewSet.has(course.kind)
+        ? {
+            ...course,
+            count: Math.max(course.count, course.target),
+            done: true,
+            percent: 100,
+          }
+        : course,
+    );
+    const doneCount = courses.filter((c) => c.done).length;
+    return {
+      ...plateSnapshot,
+      courses,
+      byKind: Object.fromEntries(courses.map((c) => [c.kind, c])),
+      doneCount,
+      isCleared: courses.length > 0 && doneCount === courses.length,
+    };
+  }, [plateSnapshot, focusPreviewDoneKinds]);
+
+  const handleTestFocusTransition = useCallback(() => {
+    const courses = focusDisplaySnapshot.courses || [];
+    if (!courses.length) return;
+    const currentCourse =
+      courses.find((c) => !c.done) || courses[0];
+    const nextPreviewDone = Array.from(
+      new Set([...focusPreviewDoneKinds, currentCourse.kind]),
+    );
+    const nextCourse =
+      courses.find(
+        (c) => !c.done && !nextPreviewDone.includes(c.kind),
+      )?.kind || null;
+
+    setFocusPreviewDoneKinds(nextPreviewDone);
+    setPlateSessionActive(true);
+    useModalStore.getState().closeFlashcardPractice?.();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("plate:courseComplete", {
+          detail: { kind: currentCourse.kind },
+        }),
+      );
+    }
+
+    if (!nextCourse) {
+      playSound("questCleared");
+      setPlateCelebration({
+        type: "cleared",
+        navigateHome: viewMode === "lesson" || pathMode !== "plate",
+        isPreview: true,
+      });
+      return;
+    }
+
+    const sampleXp =
+      currentCourse.kind === "learn"
+        ? 25
+        : currentCourse.kind === "speak"
+          ? 20
+          : currentCourse.kind === "review"
+            ? 15
+            : 20;
+
+    playSound("questComplete");
+    setPlateCelebration({
+      type: "course",
+      completed: currentCourse.kind,
+      next: nextCourse,
+      isPreview: true,
+      reward: {
+        kind: currentCourse.kind,
+        title:
+          currentCourse.kind === "learn" && activeLesson?.title
+            ? typeof activeLesson.title === "string"
+              ? activeLesson.title
+              : activeLesson.title?.[appLanguage] ||
+                activeLesson.title?.en ||
+                ""
+            : "",
+        xpEarned: sampleXp,
+      },
+    });
+  }, [
+    focusDisplaySnapshot.courses,
+    focusPreviewDoneKinds,
+    playSound,
+    viewMode,
+    pathMode,
+    activeLesson?.title,
+    appLanguage,
+  ]);
+
+  const handleTestFocusFinale = useCallback(() => {
+    const allKinds = (plateSnapshot.courses || []).map((c) => c.kind);
+    setFocusPreviewDoneKinds(allKinds);
+    playSound("questCleared");
+    setPlateCelebration({
+      type: "cleared",
+      navigateHome: viewMode === "lesson" || pathMode !== "plate",
+      isPreview: true,
+    });
+  }, [plateSnapshot.courses, playSound, viewMode, pathMode]);
+
+  // Dismissing a celebration: a course transition glides directly into the
+  // next course while holding the overlay's sleek loading state until the new
+  // live moment is mounted underneath (zero blank flash). The cleared finale
+  // returns cleanly to Today's Focus home.
+  const handlePlateCelebrationContinue = async () => {
     const celebration = plateCelebration;
+    if (!celebration || isLaunchingPlateCourse) return;
+
+    const finishedInlineLesson = viewMode === "lesson";
+
+    if (celebration.type === "course" && celebration.next) {
+      setIsLaunchingPlateCourse(true);
+      try {
+        await navigateToPlateCourse(celebration.next);
+      } finally {
+        setIsLaunchingPlateCourse(false);
+        setPlateCelebration(null);
+      }
+      return;
+    }
+
     setPlateCelebration(null);
-    // A finished ephemeral repair lesson stays on screen behind the
-    // celebration (its completion deliberately doesn't navigate) — so when
-    // there's no next course to move to, Continue must still leave the spent
-    // lesson rather than strand the learner on it.
-    const finishedRepairLesson =
-      viewMode === "lesson" &&
-      Boolean(activeLesson?.isRepair || activeLesson?.isGoal);
-    if (celebration?.type === "course" && celebration.next) {
-      navigateToPlateCourse(celebration.next);
-    } else if (
-      (celebration?.type === "cleared" && celebration.navigateHome) ||
-      finishedRepairLesson
+    if (celebration.isPreview) {
+      setFocusPreviewDoneKinds([]);
+      if (celebration.type === "cleared") {
+        setPlateSessionActive(false);
+      }
+    }
+    if (
+      (celebration.type === "cleared" && celebration.navigateHome) ||
+      finishedInlineLesson
     ) {
       goToSkillTreeMode("plate");
     }
@@ -10516,15 +11686,26 @@ export default function App() {
         : justDone === "repair"
           ? getRepairCompletionDetails(plateSnapshot.byKind?.repair?.count)
           : null;
-    // Only ordinary lesson/Tutor courses render their own completion modal.
-    // Goal and Repair modalities are silent until their entire bundle is done.
-    const expectsModal = justDone === "learn" || justDone === "speak";
+    const rawReward = lastPlateCourseRewardRef.current;
+    const reward =
+      rawReward && rawReward.kind === justDone ? rawReward : null;
+    if (reward) {
+      lastPlateCourseRewardRef.current = null;
+    }
+    // Inside Today's Focus, Lessons and Tutor defer directly to the unified
+    // FocusTransitionOverlay (passing their reward payload), so there is no
+    // standalone completion modal to poll/wait behind. Outside Focus (or for
+    // starter/tutorial onboarding flows), wait for the surface's modal chain.
+    const expectsModal = plateSessionActive
+      ? (justDone === "learn" && Boolean(pendingLessonCompletionRef.current)) ||
+        (justDone === "speak" && !reward)
+      : justDone === "learn" || justDone === "speak";
 
     // Live voice surfaces are keep-alive across mode switches, so finishing
-    // the Conversation course would otherwise leave the session talking under
-    // the task-complete modal and even after Continue navigates onward. In a
-    // guided session, tell the surface its course is done so it can hang up
-    // before the celebration lands.
+    // the Conversation or Tutor course would otherwise leave the session talking
+    // under the transition overlay and even after Continue navigates onward. In
+    // a guided session, tell the surface its course is done so it can hang up
+    // before the transition lands.
     if (plateSessionActive && typeof window !== "undefined") {
       window.dispatchEvent(
         new CustomEvent("plate:courseComplete", {
@@ -10546,6 +11727,7 @@ export default function App() {
           next: null,
           expectsModal,
           details,
+          reward,
         });
       }
       return;
@@ -10553,25 +11735,26 @@ export default function App() {
 
     if (!next) {
       endPlateSession();
-      // Don't navigate yet — show the cleared modal where the user is, then
+      // Don't navigate yet — show the cleared finale where the user is, then
       // return home when they dismiss it (navigateHome handled on close).
       requestPlateCelebration({
         type: "cleared",
         navigateHome: true,
         expectsModal,
         details,
+        reward,
       });
       return;
     }
-    // Queued: renders after the surface's own completion-modal chain
-    // (lesson celebration, Tutor agenda modals, daily-goal celebration).
-    // Navigation to the next course happens on its Continue button.
+    // Render the rewarding single-tap transition overlay. Tapping Continue
+    // glides straight into the next live moment.
     requestPlateCelebration({
       type: "course",
       completed: justDone,
       next,
       expectsModal,
       details,
+      reward,
     });
   }, [
     plateSnapshot,
@@ -10943,6 +12126,7 @@ export default function App() {
             setProficiencyModalDismissible(true);
             setProficiencyTestOpen(true);
           }}
+          onStartVoiceMode={handleStartGlobalVoiceMode}
         />
       )}
 
@@ -10978,6 +12162,12 @@ export default function App() {
         onMinutesChange={setTimerMinutes}
         onStart={handleStartTimer}
         isRunning={isTimerRunning}
+        hasTimer={hasTimer}
+        isPaused={timerPaused}
+        durationSeconds={timerDurationSeconds}
+        onTogglePause={handleTogglePauseTimer}
+        onReset={handleRestartOriginalTimer}
+        onClear={handleResetTimer}
         helper={null}
         t={t}
         lang={appLanguage}
@@ -11103,6 +12293,35 @@ export default function App() {
         />
       )}
 
+      {/* Persistent Today's Focus continuity rail — connects modes into one
+          continuous experience while keeping the bottom navigation bar visible */}
+      {(() => {
+        const isFocusFlowBarVisible = Boolean(
+          plateSessionActive &&
+            !isGameFullScreen &&
+            (!focusDisplaySnapshot.isCleared ||
+              focusPreviewDoneKinds.length > 0) &&
+            (viewMode === "lesson" ||
+              (viewMode === "skillTree" && pathMode !== "plate")),
+        );
+        return isFocusFlowBarVisible ? (
+          <FocusFlowBar
+            courses={focusDisplaySnapshot.courses}
+            doneCount={focusDisplaySnapshot.doneCount}
+            appLanguage={appLanguage}
+            viewMode={viewMode}
+            pathMode={pathMode}
+            activeLesson={activeLesson}
+            nextCourse={getNextPlateCourse(focusDisplaySnapshot)}
+            onReturnHome={() => {
+              setFocusPreviewDoneKinds([]);
+              goToSkillTreeMode("plate");
+            }}
+            onTestNextStep={handleTestFocusTransition}
+          />
+        ) : null;
+      })()}
+
       {/* Skill Tree Scene - Full Screen */}
       {viewMode === "skillTree" && (
         <Box pb={skillTreeSceneBottomPadding} w="100%">
@@ -11127,6 +12346,8 @@ export default function App() {
               isStartingPractice={isLaunchingPlateCourse}
               onStartPractice={handleStartDailyPractice}
               onResetPlate={handleResetQuestPlate}
+              onTestTransition={handleTestFocusTransition}
+              onTestFinale={handleTestFocusFinale}
               questKinds={questKinds}
               onCompanionContinue={handleCompanionContinue}
               petHealth={dailyGoalPetHealth}
@@ -11182,6 +12403,7 @@ export default function App() {
                     supportLang={resolvedSupportLang}
                     userProgress={userProgress}
                     dailyPlateSnapshot={plateSnapshot}
+                    plateSessionActive={plateSessionActive}
                     onStartLesson={handleStartLesson}
                     onCompleteFlashcard={handleCompleteFlashcard}
                     onRandomPracticeFlashcard={handleRandomPracticeFlashcard}
@@ -11275,10 +12497,21 @@ export default function App() {
 
       {viewMode === "lesson" && !isGameFullScreen && (
         <Box
+          key={`lesson-stage-${activeLesson?.id || "active"}`}
           px={[2, 3, 4]}
           pt={{ base: 2, md: 3 }}
           pb={{ base: 32, md: 24 }}
           w="100%"
+          sx={{
+            animation: "focusStageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+            "@keyframes focusStageEnter": {
+              from: { opacity: 0, transform: "translateY(8px)" },
+              to: { opacity: 1, transform: "translateY(0)" },
+            },
+            "@media (prefers-reduced-motion: reduce)": {
+              animation: "none",
+            },
+          }}
         >
           {/* Tutorial Stepper - shows progress through tutorial modules */}
           {isTutorialMode && activeLesson?.isTutorial && (
@@ -11594,6 +12827,97 @@ export default function App() {
             />
           </Suspense>
         </FeatureErrorBoundary>
+      )}
+
+      {pendingTimeUp && !timeUpOpen && (
+        <Box
+          position="fixed"
+          top="calc(env(safe-area-inset-top, 0px) + 64px)"
+          left="50%"
+          transform="translateX(-50%)"
+          zIndex={90}
+          pointerEvents="none"
+          maxW="calc(100vw - 24px)"
+        >
+          <HStack
+            pointerEvents="auto"
+            spacing={2.5}
+            px={3.5}
+            py={2}
+            borderRadius="full"
+            bg={
+              themeMode === "light"
+                ? "rgba(255, 252, 247, 0.94)"
+                : "rgba(15, 23, 42, 0.92)"
+            }
+            border="1px solid"
+            borderColor={
+              themeMode === "light"
+                ? "rgba(63, 159, 155, 0.45)"
+                : "rgba(45, 212, 191, 0.45)"
+            }
+            boxShadow="0 8px 24px rgba(0, 0, 0, 0.16)"
+            backdropFilter="blur(12px)"
+            align="center"
+          >
+            <Box
+              as={FiClock}
+              color={themeMode === "light" ? "teal.600" : "teal.300"}
+              flexShrink={0}
+            />
+            <Text
+              fontSize="xs"
+              fontWeight="bold"
+              color={themeMode === "light" ? "gray.800" : "white"}
+              whiteSpace="nowrap"
+            >
+              {uiCopy(appLanguage, {
+                en: `${pendingTimeUp.durationMinutes}m focus done`,
+                es: `${pendingTimeUp.durationMinutes}m completados`,
+                pt: `${pendingTimeUp.durationMinutes}m concluídos`,
+                fr: `${pendingTimeUp.durationMinutes} min terminées`,
+                it: `${pendingTimeUp.durationMinutes}m completati`,
+                de: `${pendingTimeUp.durationMinutes} Min. fertig`,
+                ja: `${pendingTimeUp.durationMinutes}分完了`,
+                zh: `已完成 ${pendingTimeUp.durationMinutes} 分钟`,
+              })}
+            </Text>
+            <Button
+              size="xs"
+              h="24px"
+              px={2.5}
+              borderRadius="full"
+              colorScheme="teal"
+              variant="solid"
+              boxShadow="none"
+              _hover={{ opacity: 0.92, boxShadow: "none" }}
+              _active={{ transform: "scale(0.96)", boxShadow: "none" }}
+              onClick={() => {
+                playSound(selectSound);
+                clearTimeUpState();
+                setTimerMinutes("10");
+                handleStartTimer("10");
+              }}
+            >
+              +10m
+            </Button>
+            <IconButton
+              size="xs"
+              w="22px"
+              h="22px"
+              minW="22px"
+              borderRadius="full"
+              variant="ghost"
+              icon={<FiX size={13} />}
+              color={themeMode === "light" ? "gray.600" : "gray.300"}
+              aria-label={t.timer_times_up_close || "Close"}
+              onClick={() => {
+                playSound(selectSound);
+                clearTimeUpState();
+              }}
+            />
+          </HStack>
+        </Box>
       )}
 
       <Modal
@@ -12162,231 +13486,20 @@ export default function App() {
         </ModalContent>
       </Modal>
 
-      {/* Daily Plate celebration modal: exercise complete / plate cleared */}
-      <Modal
-        isOpen={!!plateCelebration}
-        onClose={handlePlateCelebrationContinue}
-        returnFocusOnClose={false}
-        isCentered
-        size="lg"
-        motionPreset="none"
-        closeOnOverlayClick={false}
-      >
-        <ModalOverlay
-          motionProps={nativeOverlayMotionProps}
-          bg="var(--app-overlay)"
-        />
-        <ModalContent
-          motionProps={nativeModalMotionProps}
-          bg={
-            plateCelebration?.type === "cleared"
-              ? "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)"
-              : "linear-gradient(135deg, #10b981 0%, #0d9488 100%)"
-          }
-          color="white"
-          borderRadius="2xl"
-          boxShadow="2xl"
-          maxW={{ base: "90%", sm: "md" }}
-        >
-          <ModalBody py={12} px={8}>
-            {plateCelebration?.type === "cleared" ? (
-              <VStack spacing={6} textAlign="center">
-                <SparkleFrame>
-                  <Box
-                    bg="rgba(255, 255, 255, 0.2)"
-                    borderRadius="full"
-                    p={4}
-                    border="2px solid"
-                    borderColor="rgba(255, 255, 255, 0.3)"
-                    boxShadow="0 20px 40px rgba(0, 0, 0, 0.18)"
-                  >
-                    <RandomCharacter
-                      key={`plate-cleared-${plateCelebration ? "open" : "closed"}`}
-                      width="96px"
-                      notSoRandomCharacter={"29"}
-                    />
-                  </Box>
-                </SparkleFrame>
-                <VStack spacing={2}>
-                  <Text fontSize="3xl" fontWeight="bold">
-                    {plateUiCopy(appLanguage, PLATE_CLEARED_COPY)}
-                  </Text>
-                  <Text fontSize="md" opacity={0.9}>
-                    {plateUiCopy(appLanguage, PLATE_BONUS_TOAST_COPY)}
-                  </Text>
-                </VStack>
-                <PracticeCompletionDetails
-                  details={plateCelebration.details}
-                  appLanguage={appLanguage}
-                />
-                <Box
-                  bg="rgba(255, 255, 255, 0.2)"
-                  borderRadius="xl"
-                  py={6}
-                  px={8}
-                  width="100%"
-                  border="2px solid"
-                  borderColor="rgba(255, 255, 255, 0.4)"
-                >
-                  <VStack spacing={1}>
-                    <Text fontSize="5xl" fontWeight="bold" color="yellow.200">
-                      +{DAILY_PLATE_BONUS_XP}
-                    </Text>
-                    <Text
-                      fontSize="sm"
-                      opacity={0.85}
-                      textTransform="uppercase"
-                      letterSpacing="wide"
-                    >
-                      XP
-                    </Text>
-                  </VStack>
-                </Box>
-                <Button
-                  size="lg"
-                  width="100%"
-                  bg="white"
-                  color="orange.600"
-                  boxShadow="0 4px 0 rgba(154, 52, 18, 0.6)"
-                  _hover={{ bg: "rgba(255, 255, 255, 0.92)" }}
-                  _active={{
-                    bg: "rgba(255, 255, 255, 0.82)",
-                    boxShadow: "0 2px 0 rgba(154, 52, 18, 0.6)",
-                    transform: "translateY(2px)",
-                  }}
-                  _focus={{ boxShadow: "0 4px 0 rgba(154, 52, 18, 0.6)" }}
-                  _focusVisible={{
-                    boxShadow: "0 4px 0 rgba(154, 52, 18, 0.6)",
-                  }}
-                  onClick={handlePlateCelebrationContinue}
-                  fontWeight="bold"
-                  fontSize="lg"
-                  py={6}
-                >
-                  {plateUiCopy(appLanguage, PLATE_CLOSE_COPY)}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="md"
-                  width="100%"
-                  mt={-2}
-                  color="white"
-                  fontWeight="semibold"
-                  _hover={{ bg: "rgba(255, 255, 255, 0.14)" }}
-                  _active={{ bg: "rgba(255, 255, 255, 0.22)" }}
-                  onClick={() => {
-                    // Close the celebration through the normal path (returns
-                    // home when navigateHome is set), with the Memory drawer
-                    // opening on top of wherever that lands.
-                    handlePlateCelebrationContinue();
-                    setNotesOpen(true);
-                  }}
-                >
-                  {plateUiCopy(appLanguage, PLATE_VIEW_NOTES_COPY)}
-                </Button>
-              </VStack>
-            ) : plateCelebration ? (
-              <VStack spacing={6} textAlign="center">
-                <SparkleFrame>
-                  <Box
-                    bg="rgba(255, 255, 255, 0.2)"
-                    borderRadius="full"
-                    p={4}
-                    border="2px solid"
-                    borderColor="rgba(255, 255, 255, 0.3)"
-                    boxShadow="0 20px 40px rgba(0, 0, 0, 0.18)"
-                  >
-                    <RandomCharacter
-                      key={`quest-complete-${plateCelebration?.completed || "course"}`}
-                      width="96px"
-                      notSoRandomCharacter={"25"}
-                    />
-                  </Box>
-                </SparkleFrame>
-                <VStack spacing={2}>
-                  <Text fontSize="3xl" fontWeight="bold">
-                    {plateUiCopy(appLanguage, PLATE_EXERCISE_COMPLETE_COPY)}
-                  </Text>
-                  <Text fontSize="lg" opacity={0.9}>
-                    {plateUiCopy(
-                      appLanguage,
-                      PLATE_COURSE_META[plateCelebration.completed]?.label || {
-                        en: "",
-                      },
-                    )}
-                    {plateCelebration.progress
-                      ? ` ${plateCelebration.progress.count}/${plateCelebration.progress.target}`
-                      : ""}{" "}
-                    ✓
-                  </Text>
-                </VStack>
-                <PracticeCompletionDetails
-                  details={plateCelebration.details}
-                  appLanguage={appLanguage}
-                />
-                {plateCelebration.next ? (
-                  <Box
-                    bg="rgba(255, 255, 255, 0.18)"
-                    borderRadius="xl"
-                    py={4}
-                    px={6}
-                    width="100%"
-                    border="2px solid"
-                    borderColor="rgba(255, 255, 255, 0.35)"
-                  >
-                    <HStack justify="center" spacing={3}>
-                      <Text
-                        fontSize="sm"
-                        opacity={0.85}
-                        textTransform="uppercase"
-                        letterSpacing="wide"
-                      >
-                        {plateUiCopy(appLanguage, PLATE_NEXT_COPY)}
-                      </Text>
-                      {(() => {
-                        const NextIcon =
-                          PLATE_COURSE_META[plateCelebration.next]?.icon;
-                        return NextIcon ? <NextIcon size={18} /> : null;
-                      })()}
-                      <Text fontSize="md" fontWeight="bold">
-                        {plateUiCopy(
-                          appLanguage,
-                          PLATE_COURSE_META[plateCelebration.next]?.label || {
-                            en: "",
-                          },
-                        )}
-                      </Text>
-                    </HStack>
-                  </Box>
-                ) : null}
-                <Button
-                  size="lg"
-                  width="100%"
-                  bg="white"
-                  color="teal.600"
-                  boxShadow="0 4px 0 rgba(44, 122, 123, 0.55)"
-                  _hover={{ bg: "rgba(255, 255, 255, 0.92)" }}
-                  _active={{
-                    bg: "rgba(255, 255, 255, 0.82)",
-                    boxShadow: "0 2px 0 rgba(44, 122, 123, 0.55)",
-                    transform: "translateY(2px)",
-                  }}
-                  _focus={{ boxShadow: "0 4px 0 rgba(44, 122, 123, 0.55)" }}
-                  _focusVisible={{
-                    boxShadow: "0 4px 0 rgba(44, 122, 123, 0.55)",
-                  }}
-                  onClick={handlePlateCelebrationContinue}
-                  fontWeight="bold"
-                  fontSize="lg"
-                  py={6}
-                >
-                  {plateUiCopy(appLanguage, PLATE_CONTINUE_COPY)}
-                </Button>
-              </VStack>
-            ) : null}
-          </ModalBody>
-        </ModalContent>
-      </Modal>
+      {/* Today's Focus single-tap luminous transition & finale overlay */}
+      <FocusTransitionOverlay
+        celebration={plateCelebration}
+        snapshot={focusDisplaySnapshot}
+        petType={dailyGoalPetType}
+        appLanguage={appLanguage}
+        nextLessonTitle={nextUnlockedFocusLessonTitle}
+        isLaunchingNext={isLaunchingPlateCourse}
+        onContinue={handlePlateCelebrationContinue}
+        onViewNotes={() => {
+          void handlePlateCelebrationContinue();
+          setNotesOpen(true);
+        }}
+      />
 
       {/* Proficiency Level Completion Celebration Modal */}
       <Modal
@@ -13136,12 +14249,149 @@ function BottomActionBar({
   const isRTL = appLanguage === "ar";
 
   const questionMenuSlot = useQuestionActionStore((state) => state.menuSlot);
+  const voiceActive = useHandsFreeVoiceStore((s) => s.active);
+  const voiceStatus = useHandsFreeVoiceStore((s) => s.status);
+  const toggleVoicePause = useHandsFreeVoiceStore((s) => s.togglePause);
+  const stopVoiceSession = useHandsFreeVoiceStore((s) => s.stopSession);
+  const reclaimVoiceOrchestrator = useHandsFreeVoiceStore(
+    (s) => s.reclaimFromNativeVoiceSurface,
+  );
   const showFullNavigation = isFullNavigationSkillTreeMode(viewMode, pathMode);
   const activityMenu = Boolean(questionMenuSlot);
+  const showVoiceOrbInMenu = voiceActive && !activityMenu;
+
+  const voiceStatusLabelKey =
+    voiceStatus === "connecting"
+      ? "statusConnecting"
+      : voiceStatus === "speaking"
+        ? "statusSpeaking"
+        : voiceStatus === "thinking"
+          ? "statusThinking"
+          : voiceStatus === "paused"
+            ? "statusPaused"
+            : voiceStatus === "yielding"
+              ? "statusYielding"
+              : "statusListening";
+  const voiceDotColor =
+    voiceStatus === "paused"
+      ? "gray.400"
+      : voiceStatus === "speaking"
+        ? isLightTheme
+          ? "blue.400"
+          : "teal.300"
+        : voiceStatus === "thinking" || voiceStatus === "connecting"
+          ? "purple.400"
+          : isLightTheme
+            ? "teal.500"
+            : "blue.400";
+
+  const voiceHeaderSlot = voiceActive
+    ? ({ onClose }) => (
+        <HStack
+          justify="space-between"
+          align="center"
+          px={3.5}
+          py={2}
+          borderRadius="18px"
+          bg={
+            isLightTheme
+              ? "rgba(235, 226, 214, 0.55)"
+              : "rgba(255, 255, 255, 0.06)"
+          }
+          border="1px solid"
+          borderColor={
+            isLightTheme
+              ? "rgba(18, 172, 146, 0.3)"
+              : "rgba(86, 176, 255, 0.32)"
+          }
+          spacing={2}
+        >
+          <HStack spacing={2} minW={0}>
+            <Box
+              w="8px"
+              h="8px"
+              borderRadius="full"
+              bg={voiceDotColor}
+              flexShrink={0}
+            />
+            <HStack
+              spacing={1.5}
+              color={isLightTheme ? "teal.700" : "teal.200"}
+            >
+              <FiHeadphones size={14} />
+              <Text fontSize="xs" fontWeight="bold" whiteSpace="nowrap">
+                {handsFreeCopy(appLanguage, voiceStatusLabelKey)}
+              </Text>
+            </HStack>
+          </HStack>
+          <HStack spacing={1} flexShrink={0}>
+            {voiceStatus === "yielding" ? (
+              <IconButton
+                size="xs"
+                variant="solid"
+                colorScheme="teal"
+                borderRadius="full"
+                icon={
+                  <TopBarVoiceWaveIcon
+                    voiceActive={voiceActive}
+                    voiceStatus={voiceStatus}
+                    size={13}
+                  />
+                }
+                aria-label={handsFreeCopy(appLanguage, "takeOverAria")}
+                title={handsFreeCopy(appLanguage, "takeOverAria")}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  playSound?.(selectSound);
+                  onClose?.();
+                  void reclaimVoiceOrchestrator();
+                }}
+              />
+            ) : (
+              <IconButton
+                size="xs"
+                variant="ghost"
+                borderRadius="full"
+                icon={
+                  voiceStatus === "paused" ? (
+                    <FiPlay size={13} />
+                  ) : (
+                    <FiPause size={13} />
+                  )
+                }
+                aria-label={handsFreeCopy(
+                  appLanguage,
+                  voiceStatus === "paused" ? "resumeAria" : "pauseAria",
+                )}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  playSound?.(selectSound);
+                  toggleVoicePause();
+                }}
+              />
+            )}
+            <IconButton
+              size="xs"
+              variant="ghost"
+              borderRadius="full"
+              icon={<FiX size={14} />}
+              aria-label={handsFreeCopy(appLanguage, "exitAria")}
+              onClick={(e) => {
+                e.stopPropagation();
+                playSound?.(selectSound);
+                onClose?.();
+                void stopVoiceSession();
+              }}
+            />
+          </HStack>
+        </HStack>
+      )
+    : null;
 
   const renderActivityMenu = (placement = "top-start") => (
     <ActivityMenu
       placement={placement}
+      headerSlot={voiceHeaderSlot}
       label={currentMode.label || modeMenuLabel}
       modesLabel={currentMode.label || modeMenuLabel}
       modesIcon={<CurrentModeIcon size={20} />}
@@ -13216,36 +14466,45 @@ function BottomActionBar({
       onOpen={() => playSound?.(selectSound)}
       decoration={notesIsDone ? <NoteCaptureCrystalShards /> : null}
       triggerIcon={
-        <Box position="relative" display="inline-flex" overflow="visible">
-          {notesIsDone ? (
-            <RiBookmarkFill
-              size={20}
-              color="var(--chakra-colors-yellow-400, #D69E2E)"
-            />
-          ) : (
-            <PiDotsNineBold
-              size={22}
-              color={isLightTheme ? "#1f1912" : "var(--app-text-primary)"}
-            />
-          )}
-          {hasPendingTeamInvite && (
-            <Box
-              position="absolute"
-              top="-3px"
-              right="-4px"
-              w="9px"
-              h="9px"
-              borderRadius="full"
-              bg="red.500"
-              border="2px solid"
-              borderColor={isLightTheme ? "var(--app-page-bg)" : "gray.900"}
-              aria-hidden="true"
-            />
-          )}
-        </Box>
+        showVoiceOrbInMenu ? (
+          <VoiceMenuOrbTrigger
+            status={voiceStatus}
+            hasPendingTeamInvite={hasPendingTeamInvite}
+            showBorderGlow={false}
+          />
+        ) : (
+          <Box position="relative" display="inline-flex" overflow="visible">
+            {notesIsDone ? (
+              <RiBookmarkFill
+                size={20}
+                color="var(--chakra-colors-yellow-400, #D69E2E)"
+              />
+            ) : (
+              <PiDotsNineBold
+                size={22}
+                color={isLightTheme ? "#1f1912" : "var(--app-text-primary)"}
+              />
+            )}
+            {hasPendingTeamInvite && (
+              <Box
+                position="absolute"
+                top="-3px"
+                right="-4px"
+                w="9px"
+                h="9px"
+                borderRadius="full"
+                bg="red.500"
+                border="2px solid"
+                borderColor={isLightTheme ? "var(--app-page-bg)" : "gray.900"}
+                aria-hidden="true"
+              />
+            )}
+          </Box>
+        )
       }
       triggerProps={{
         "aria-label": currentMode.label || modeMenuLabel,
+        overflow: showVoiceOrbInMenu ? "visible" : undefined,
         color: notesIsDone
           ? "var(--chakra-colors-yellow-400, #D69E2E)"
           : isLightTheme
@@ -13274,7 +14533,7 @@ function BottomActionBar({
     return createPortal(renderActivityMenu("top-start"), questionMenuSlot);
   }
 
-  if (!showFullNavigation) {
+  if (!showFullNavigation && !(voiceActive && voiceStatus !== "yielding")) {
     return null;
   }
 

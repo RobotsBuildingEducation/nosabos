@@ -94,3 +94,29 @@ test("failed writes and replaced goals cannot gain preparation progress", async 
   await awardXp("learner", 5, "en", options);
   assert.equal(records["users/learner"].learningIntelligence.en.dailyGoal.preparationXp, undefined);
 });
+
+test("awardXp replaces pruned maps via update so old keys are removed from Firestore", async () => {
+  reset();
+  const todayKey = schema.getLocalCalendarDayKey(new Date());
+  const oldDayKey = schema.shiftDayKey(todayKey, -30);
+  const receipts = Object.fromEntries(
+    Array.from({ length: 105 }, (_, i) => [
+      `receipt-${String(i).padStart(3, "0")}`,
+      `2026-01-01T00:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}.000Z`,
+    ]),
+  );
+  records["users/learner"].dailyXpRecent = { [oldDayKey]: 50, [todayKey]: 10 };
+  records["users/learner"].xpAwardReceipts = receipts;
+  records["users/learner"].progress.lessonDailyActivity = { en: { [oldDayKey]: 3, [todayKey]: 1 } };
+
+  await awardXp("learner", 10, "en", { source: "lesson", idempotencyKey: "receipt-new" });
+
+  const persisted = records["users/learner"];
+  assert.equal(persisted.dailyXpRecent[oldDayKey], undefined);
+  assert.equal(persisted.dailyXpRecent[todayKey], 10);
+  assert.equal(persisted.progress.lessonDailyActivity.en[oldDayKey], undefined);
+  assert.equal(persisted.progress.lessonDailyActivity.en[todayKey], 2);
+  assert.equal(Object.keys(persisted.xpAwardReceipts).length, 100);
+  assert.ok(persisted.xpAwardReceipts["receipt-new"]);
+  assert.equal(persisted.xpAwardReceipts["receipt-000"], undefined);
+});

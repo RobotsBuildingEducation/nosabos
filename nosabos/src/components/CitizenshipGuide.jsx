@@ -7,6 +7,11 @@ import React, {
 } from "react";
 import ReactMarkdown from "react-markdown";
 import PrivacyPolicyFooter, { PrivacyPolicyModal } from "./PrivacyPolicy";
+import GlobalVoiceControlBar from "./GlobalVoiceControlBar";
+import useHandsFreeVoiceStore, {
+  useHandsFreeVoiceAdapter,
+} from "../hooks/useHandsFreeVoiceStore";
+import { resolveVoiceChoiceIndex } from "../utils/handsFreeVoice";
 import remarkGfm from "remark-gfm";
 import { FaAddressCard, FaInstagram } from "react-icons/fa";
 import { HiOutlineDocumentCheck } from "react-icons/hi2";
@@ -12949,6 +12954,135 @@ export default function CitizenshipGuide() {
     linksPageTranslations[pageLanguage] || linksPageTranslations.en;
   const feedbackCopy = getCitizenshipFeedbackCopy(pageLanguage);
 
+  const citizenshipOptions = Array.isArray(localizedCurrentQuestion?.options)
+    ? localizedCurrentQuestion.options
+    : [];
+  const citizenshipStage = showIntro
+    ? "intro"
+    : showPrimer
+      ? "primer"
+      : showCheckpoint
+        ? "checkpoint"
+        : showResults
+          ? "results"
+          : "question";
+
+  const pendingVoiceAdvanceIdRef = useRef(null);
+  const goNextVoiceRef = useRef(goNext);
+  goNextVoiceRef.current = goNext;
+
+  useEffect(() => {
+    if (
+      pendingVoiceAdvanceIdRef.current &&
+      pendingVoiceAdvanceIdRef.current === currentQuestion?.id &&
+      canContinue &&
+      citizenshipStage === "question"
+    ) {
+      pendingVoiceAdvanceIdRef.current = null;
+      const timer = window.setTimeout(() => {
+        goNextVoiceRef.current?.();
+      }, 120);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [answers, canContinue, citizenshipStage, currentQuestion?.id]);
+
+  useHandsFreeVoiceAdapter({
+    id: "citizenship-guide",
+    courseKind: "citizenship",
+    priority: 45,
+    itemKey: `citizenship:${citizenshipStage}:${currentQuestion?.id || ""}`,
+    hostingStyle:
+      citizenshipStage === "intro"
+        ? "Welcome the learner to the Citizenship Guide in 1 short sentence and ask if they are ready to start the guided questionnaire (call next_item when confirmed)."
+        : citizenshipStage === "primer"
+          ? "Briefly explain this quick overview screen and ask if they are ready to start the questions (call next_item when confirmed)."
+          : citizenshipStage === "checkpoint"
+            ? "Let the learner know they finished the core eligibility questions and ask if they want to view their personalized results (call next_item) or answer optional checklist questions."
+            : citizenshipStage === "results"
+              ? "Summarize the learner's citizenship assessment status briefly and invite any follow-up questions."
+              : "Read the citizenship questionnaire question and options conversationally (map any bilingual/paraphrased answer to choiceIndex or answer in submit_answer). Once answered, smoothly advance to the next question!",
+    snapshot: {
+      stage: citizenshipStage,
+      section: localizedCurrentQuestion?.section || "",
+      question:
+        localizedCurrentQuestion?.prompt ||
+        localizedCurrentQuestion?.title ||
+        "",
+      helper: localizedCurrentQuestion?.helper || "",
+      options: citizenshipOptions.map((opt, index) => ({
+        index,
+        label: opt.label || String(opt.value || ""),
+        value: opt.value,
+      })),
+      optional: Boolean(currentQuestion?.optional),
+      assessmentStatus: assessment?.status || "",
+      completionPercent,
+    },
+    allowedTools: [
+      ...(citizenshipStage === "question" ? ["submit_answer"] : []),
+      "next_item",
+      ...(citizenshipStage === "question" && currentQuestion?.optional
+        ? ["skip_item"]
+        : []),
+      "pause_or_end_voice_mode",
+    ],
+    handlers: {
+      submitAnswer: async (payload = {}) => {
+        if (citizenshipStage !== "question" || !currentQuestion) {
+          return { ok: false, error: "Not currently on a question." };
+        }
+        if (citizenshipOptions.length > 0) {
+          const idx = resolveVoiceChoiceIndex(
+            payload,
+            citizenshipOptions.map((o) => o.label || String(o.value || "")),
+          );
+          if (idx === -1) {
+            return {
+              ok: false,
+              error: "Could not match that to one of the choices. Ask the learner to clarify.",
+            };
+          }
+          const chosen = citizenshipOptions[idx];
+          pendingVoiceAdvanceIdRef.current = currentQuestion.id;
+          setAnswer(currentQuestion.id, chosen.value);
+          return { ok: true, selected: chosen.label || chosen.value };
+        }
+        const spoken = String(payload.answer || "").trim();
+        if (!spoken) return { ok: false, error: "No answer provided." };
+        pendingVoiceAdvanceIdRef.current = currentQuestion.id;
+        setAnswer(currentQuestion.id, spoken);
+        return { ok: true, answer: spoken };
+      },
+      nextItem: async () => {
+        if (showIntro) {
+          await goToPrimer();
+          return { ok: true };
+        }
+        if (showPrimer) {
+          await startQuestions();
+          return { ok: true };
+        }
+        if (showCheckpoint) {
+          viewFinalResults();
+          return { ok: true };
+        }
+        if (canContinue) {
+          goNext();
+          return { ok: true };
+        }
+        return { ok: false, error: "This question needs an answer before continuing." };
+      },
+      skipItem: () => {
+        if (currentQuestion?.optional) {
+          goNext();
+          return { ok: true };
+        }
+        return { ok: false, error: "This question is required and cannot be skipped." };
+      },
+    },
+  });
+
   return (
     <Box
       minH="100vh"
@@ -12956,6 +13090,19 @@ export default function CitizenshipGuide() {
       color="var(--app-text-primary)"
       dir={pageDirection}
     >
+      <GlobalVoiceControlBar
+        appLanguage={pageLanguage}
+        focusFlowBarVisible={false}
+        showQuickStart={true}
+        showActiveBar={true}
+        onStartVoiceMode={() => {
+          void useHandsFreeVoiceStore.getState().startSession({
+            targetLang: pageLanguage === "es" ? "es" : "en",
+            supportLang: pageLanguage,
+            cefrLevel: "B1",
+          });
+        }}
+      />
       <Box
         borderBottom="1px solid"
         borderColor="var(--app-border)"

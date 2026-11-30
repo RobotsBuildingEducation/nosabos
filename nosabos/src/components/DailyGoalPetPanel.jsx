@@ -9,6 +9,7 @@ import {
   useDisclosure,
 } from "@chakra-ui/react";
 import { FiHeart, FiTrendingDown, FiTrendingUp } from "react-icons/fi";
+import { MdShowChart } from "react-icons/md";
 import { TbEdit } from "react-icons/tb";
 import {
   WaveBar,
@@ -42,6 +43,19 @@ const APP_SURFACE_MUTED = "var(--app-surface-muted)";
 const APP_BORDER = "var(--app-border)";
 const APP_TEXT_PRIMARY = "var(--app-text-primary)";
 const APP_TEXT_SECONDARY = "var(--app-text-secondary)";
+const DAILY_XP_LABELS = {
+  ar: "XP اليومية",
+  de: "Tages-XP",
+  en: "Daily XP",
+  es: "XP diario",
+  fr: "XP du jour",
+  hi: "दैनिक XP",
+  it: "XP giornalieri",
+  ja: "デイリーXP",
+  pt: "XP diário",
+  zh: "每日 XP",
+};
+
 const COMPANION_LEVEL_LABELS = {
   ar: "المستوى",
   de: "Level",
@@ -1926,6 +1940,8 @@ export default function DailyGoalPetPanel({
   petName = "",
   petType = "ghost",
   companionLevel = 1,
+  dailyXp = null,
+  dailyGoalXp = null,
   // When provided, a pencil button by the title opens the customize modal.
   onCustomizePet = null,
 }) {
@@ -2141,6 +2157,60 @@ export default function DailyGoalPetPanel({
                 />
               </Box>
             </VStack>
+
+            {Number(dailyGoalXp) > 0 && dailyXp !== null ? (() => {
+              const goal = Math.max(1, Number(dailyGoalXp) || 0);
+              const earned = Math.max(0, Number(dailyXp) || 0);
+              const rawPercent = Math.round((earned / goal) * 100);
+              const pct = Math.min(100, rawPercent);
+              return (
+                <VStack align="stretch" spacing={{ base: 1.5, md: 2 }}>
+                  <HStack justify="space-between" align="center">
+                    <HStack spacing={2}>
+                      <Box
+                        as={MdShowChart}
+                        color={isLightTheme ? "#b7791f" : "yellow.200"}
+                        boxSize={{ base: 3.5, md: 4 }}
+                      />
+                      <Text
+                        fontSize={{ base: "xs", md: "sm" }}
+                        fontWeight="semibold"
+                        color={panelSecondaryTextColor}
+                      >
+                        {DAILY_XP_LABELS[resolvedLang] || DAILY_XP_LABELS.en}
+                      </Text>
+                    </HStack>
+                    <Text
+                      fontSize={{ base: "sm", md: "md" }}
+                      fontWeight="bold"
+                      lineHeight="1"
+                      color={panelTextColor}
+                    >
+                      {rawPercent}%
+                    </Text>
+                  </HStack>
+
+                  <Box w="100%">
+                    <WaveBar
+                      value={pct}
+                      height={14}
+                      start="#fbbf24"
+                      end="#f59e0b"
+                      bg={
+                        isLightTheme
+                          ? "rgba(255, 255, 255, 0.58)"
+                          : "rgba(255,255,255,0.22)"
+                      }
+                      border={
+                        isLightTheme
+                          ? "rgba(91, 75, 58, 0.10)"
+                          : "rgba(255,255,255,0.14)"
+                      }
+                    />
+                  </Box>
+                </VStack>
+              );
+            })() : null}
           </VStack>
         </HStack>
 
@@ -2182,14 +2252,25 @@ export default function DailyGoalPetPanel({
                   {copy.reward}
                 </Text>
               </HStack>
-              <Text
-                fontSize={{ base: "2xl", md: "lg" }}
-                fontWeight="bold"
-                color={rewardColor}
-                lineHeight="1"
-              >
-                +{DAILY_GOAL_PET_HEALTH_GAIN}%
-              </Text>
+              <HStack spacing={1.5} align="baseline" justify="center">
+                <Text
+                  fontSize={{ base: "2xl", md: "lg" }}
+                  fontWeight="bold"
+                  color={rewardColor}
+                  lineHeight="1"
+                >
+                  +{DAILY_GOAL_PET_HEALTH_GAIN}%
+                </Text>
+                <Text
+                  fontSize="xs"
+                  fontWeight="medium"
+                  color={isLightTheme ? APP_TEXT_SECONDARY : "whiteAlpha.700"}
+                  lineHeight="1"
+                  textTransform="lowercase"
+                >
+                  {copy.health}
+                </Text>
+              </HStack>
             </Box>
 
             <Box
@@ -2222,14 +2303,25 @@ export default function DailyGoalPetPanel({
                   {copy.penalty}
                 </Text>
               </HStack>
-              <Text
-                fontSize={{ base: "2xl", md: "lg" }}
-                fontWeight="bold"
-                color={penaltyColor}
-                lineHeight="1"
-              >
-                -{DAILY_GOAL_PET_HEALTH_LOSS}%
-              </Text>
+              <HStack spacing={1.5} align="baseline" justify="center">
+                <Text
+                  fontSize={{ base: "2xl", md: "lg" }}
+                  fontWeight="bold"
+                  color={penaltyColor}
+                  lineHeight="1"
+                >
+                  -{DAILY_GOAL_PET_HEALTH_LOSS}%
+                </Text>
+                <Text
+                  fontSize="xs"
+                  fontWeight="medium"
+                  color={isLightTheme ? APP_TEXT_SECONDARY : "whiteAlpha.700"}
+                  lineHeight="1"
+                  textTransform="lowercase"
+                >
+                  {copy.health}
+                </Text>
+              </HStack>
             </Box>
           </HStack>
         ) : null}

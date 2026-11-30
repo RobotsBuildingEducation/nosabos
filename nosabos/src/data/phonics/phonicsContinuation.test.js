@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { staleSupplementalRecordIds } from '../../utils/supplementalPhonics.js';
 
 // Exercise the production UI handler with controlled network/save responses.
 const source = fs.readFileSync(new URL('../../components/AlphabetBootcamp.jsx', import.meta.url), 'utf8');
@@ -17,8 +18,10 @@ function harness({ generate, save } = {}) {
     playSound:()=>{},selectSound:'select', setIsGeneratingDeck:value=>{state.loading=value;},
     targetLang:'de',uiLang:'hi',activeLevel:'C2',curriculumCards:alphabet,generatedCards:[],npub:'account',accountScope:'account:de',
     generateSupplementalPhonicsDeck:generate || (async options=>{state.options=options;return newCards;}),
-    saveSupplementalPhonicsDeck:save || (async (npub,cards)=>{state.saved.push({npub,cards});}),
+    saveSupplementalPhonicsDeck:save || (async (npub,cards,staleIds)=>{state.saved.push({npub,cards,staleIds});}),
     generatedRecordsRef:{current:{scope:null,records:[]}},supplementalPhonicsRecord:card=>({letterId:card.id}),
+    staleSupplementalRecordIds,
+    setCollectedLetters:updater=>{state.collectedLetters=typeof updater==='function'?updater(state.collectedLetters):updater;},
     setGeneratedState:value=>{state.generated=value;},setDeck:value=>{state.deck=value;},
     toast:value=>state.errors.push(value),uiText:()=> 'Generation failed',console:{warn:()=>{}},
   };

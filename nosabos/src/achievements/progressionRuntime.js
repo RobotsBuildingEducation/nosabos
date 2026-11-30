@@ -6,6 +6,32 @@ const completionMetrics = new Set(Object.values(ACHIEVEMENTS).flatMap(({ require
   requirement.metric, ...(requirement.metrics || []),
 ]).filter(Boolean));
 
+// Pure distinct-counter / level-counter metrics never need more stored event
+// IDs than their highest achievement target. Derive caps dynamically from the
+// catalog so adding a higher tier raises the cap automatically, while
+// complete_set / chapter / curriculum metrics remain uncapped.
+const counterMetricCaps = (() => {
+  const requirementsByMetric = new Map();
+  for (const { requirement } of Object.values(ACHIEVEMENTS)) {
+    if (!requirement) continue;
+    const names = [requirement.metric, ...(requirement.metrics || [])].filter(Boolean);
+    for (const name of names) {
+      if (!requirementsByMetric.has(name)) requirementsByMetric.set(name, []);
+      requirementsByMetric.get(name).push(requirement);
+    }
+  }
+  const caps = new Map();
+  for (const [metric, list] of requirementsByMetric) {
+    const pureCounter = list.every(
+      req => (req.type === "counter" && req.distinct === true) || req.type === "level_counter",
+    );
+    if (!pureCounter) continue;
+    const maxTarget = Math.max(...list.map(req => Number(req.target) || 0));
+    if (Number.isSafeInteger(maxTarget) && maxTarget > 0) caps.set(metric, maxTarget);
+  }
+  return caps;
+})();
+
 const keyFor = (npub, source) => `learning_achievement_progress_v4:${npub}:${source}`;
 const listeners = new Set(), revisions = new Map();
 export function subscribeProgress(listener) { listeners.add(listener); return () => listeners.delete(listener); }
@@ -54,8 +80,33 @@ export async function restoreProgressJournal(npub, source) {
 }
 export function recordProgressEvents(npub, source, events) {
   if (!npub) return {};
-  // Retired usage hooks can still fire; never grow achievement history for them.
-  const completions = events.filter(event => completionMetrics.has(String(event?.metric || "").split(":")[0]));
+  const current = readProgressLedger(npub, source);
+  const countsByMetric = new Map(
+    Object.entries(current).map(([metric, entries]) => [metric, Object.keys(entries || {}).length]),
+  );
+  const seenByMetric = new Map(
+    Object.entries(current).map(([metric, entries]) => [metric, new Set(Object.keys(entries || {}))]),
+  );
+  // Retired usage hooks can still fire; never grow achievement history for them,
+  // and stop minting new event docs once a pure counter metric has already
+  // satisfied its highest catalog milestone.
+  const completions = [];
+  for (const event of events) {
+    const metric = String(event?.metric || "");
+    const baseMetric = metric.split(":")[0];
+    const id = typeof event?.id === "string" ? event.id.trim() : "";
+    if (!id || !completionMetrics.has(baseMetric)) continue;
+    const seen = seenByMetric.get(metric) || new Set();
+    if (seen.has(id)) continue;
+    const cap = counterMetricCaps.get(baseMetric);
+    const count = countsByMetric.get(metric) || 0;
+    if (cap !== undefined && count >= cap) continue;
+    seen.add(id);
+    seenByMetric.set(metric, seen);
+    countsByMetric.set(metric, count + 1);
+    completions.push(event);
+  }
+  if (!completions.length) return ledgerCounters(current);
   const ledger = mergeStoredProgress(npub, source, addProgressEvents({}, completions));
   return ledgerCounters(ledger);
 }

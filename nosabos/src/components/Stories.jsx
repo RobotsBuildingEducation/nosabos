@@ -72,9 +72,12 @@ import {
 import { extractCEFRLevel } from "../utils/cefrUtils";
 import { eloForUser, practiceLevelForElo, generationPerformanceContextFor, questionWorthForUser } from "../utils/performanceEloModel";
 import { getUserProficiencyLevel } from "../utils/cefrProgress";
-import { speechReasonTips } from "../utils/speechEvaluation";
+import { evaluateAttemptStrict, speechReasonTips } from "../utils/speechEvaluation";
 import { SpeakSuccessCard } from "./SpeakSuccessCard";
 import { useSpeechPractice } from "../hooks/useSpeechPractice";
+import useHandsFreeVoiceStore, {
+  useHandsFreeVoiceAdapter,
+} from "../hooks/useHandsFreeVoiceStore";
 import VoiceWaveIcon from "./VoiceWaveIcon";
 import StoryLoadingScreen from "../features/stories/StoryLoadingScreen";
 import RandomCharacter from "./RandomCharacter";
@@ -1150,9 +1153,23 @@ function SpeakingStoryMode({
       setSynthesizing,
       voice = null,
       personality = null,
+      waitForEnd = false,
     } = {},
   ) => {
     const request = audioRequestRef.current;
+    let resolveEnded = null;
+    const endedPromise = waitForEnd
+      ? new Promise((resolve) => {
+          resolveEnded = resolve;
+        })
+      : null;
+    const safetyTimer = waitForEnd
+      ? setTimeout(() => resolveEnded?.(), 20000)
+      : null;
+    const finishWait = () => {
+      if (safetyTimer) clearTimeout(safetyTimer);
+      resolveEnded?.();
+    };
     try {
       if (currentAudioRef.current) {
         currentAudioRef.current.pause();
@@ -1178,6 +1195,7 @@ function SpeakingStoryMode({
       if (request !== audioRequestRef.current) {
         player.ready?.catch(() => {});
         player.cleanup?.();
+        finishWait();
         return;
       }
       currentAudioUrlRef.current = player.audioUrl;
@@ -1193,6 +1211,17 @@ function SpeakingStoryMode({
       currentAudioRef.current = audio;
 
       let stopHighlighter = null;
+      let ended = false;
+      const finishPlayback = () => {
+        if (ended) return;
+        ended = true;
+        stopHighlighter?.();
+        onEnd?.();
+        setSynthesizing?.(false);
+        currentAudioRef.current = null;
+        player.cleanup?.();
+        finishWait();
+      };
       audio.onloadedmetadata = () => {
         if (alignToText && tokenMap) {
           stopHighlighter = startAudioAlignedHighlight(
@@ -1203,24 +1232,18 @@ function SpeakingStoryMode({
         }
       };
       audio.onplaying = () => onStart?.();
-      audio.onended = () => {
-        stopHighlighter?.();
-        onEnd?.();
-        setSynthesizing?.(false);
-        currentAudioRef.current = null;
-        player.cleanup?.();
-      };
+      audio.onended = finishPlayback;
       audio.onerror = (e) => {
-        stopHighlighter?.();
         console.error("Audio playback error", e);
-        onEnd?.();
-        setSynthesizing?.(false);
-        currentAudioRef.current = null;
-        player.cleanup?.();
+        finishPlayback();
       };
 
       await player.ready;
-      if (request !== audioRequestRef.current) { player.cleanup?.(); return; }
+      if (request !== audioRequestRef.current) {
+        player.cleanup?.();
+        finishWait();
+        return;
+      }
       setSynthesizing?.(false);
       const playAttempt = Promise.resolve(audio.play());
       // Realtime/WebRTC audio does not consistently settle play() or fire the
@@ -1235,10 +1258,17 @@ function SpeakingStoryMode({
       } else {
         await playAttempt;
       }
+      if (endedPromise) {
+        await endedPromise;
+      }
     } catch (e) {
-      if (request !== audioRequestRef.current) return;
+      if (request !== audioRequestRef.current) {
+        finishWait();
+        return;
+      }
       setSynthesizing?.(false);
       onEnd?.();
+      finishWait();
       throw e;
     }
   };
@@ -1264,8 +1294,20 @@ function SpeakingStoryMode({
     }
   };
 
-  const playTargetTTS = async (text, voice = null, personality = null) => {
+  const playTargetTTS = async (
+    text,
+    voice = null,
+    personality = null,
+    { waitForEnd = false } = {},
+  ) => {
     if (!text) return;
+    if (!waitForEnd && useHandsFreeVoiceStore.getState().active) {
+      return useHandsFreeVoiceStore
+        .getState()
+        .runWithMicMuted(() =>
+          playTargetTTS(text, voice, personality, { waitForEnd: true }),
+        );
+    }
     primeTTSAudio();
     stopAllAudio();
     setIsPlayingTarget(true);
@@ -1276,6 +1318,7 @@ function SpeakingStoryMode({
         setSynthesizing: setIsSynthesizingTarget,
         voice,
         personality,
+        waitForEnd,
       });
     } catch (error) {
       console.warn("[Stories] Practice audio playback failed", error);
@@ -1352,20 +1395,12 @@ function SpeakingStoryMode({
     (storyData?.storyType === "conversation" || storyType === "conversation") &&
     storyData?.sentences?.some((s) => s.character);
 
-  const autoplaySentenceRef = useRef(null);
-  autoplaySentenceRef.current = () => {
-    const name = isCharacterStory ? currentSentence?.character || "Sheilfer" : "Sheilfer";
-    playTargetTTS(
-      currentSentence?.tgt,
-      isCharacterStory ? getStoryCharacterVoice(name, user) : STORY_NARRATOR_VOICE,
-      getStoryCharacterPersonality(name),
-    );
-  };
+  // Stop any playing audio when advancing lines or unmounting. TTS playback
+  // is strictly user-triggered (tap speaker or say "play audio" in voice mode)
+  // so it never auto-plays over the live voice tutor.
   useEffect(() => {
-    if (isLoading || !currentSentence?.tgt) return;
-    autoplaySentenceRef.current();
     return stopAllAudio;
-  }, [currentSentenceIndex, currentSentence?.tgt, isLoading, stopAllAudio]);
+  }, [currentSentenceIndex, currentSentence?.tgt, stopAllAudio]);
 
   const storyCharacterPortraits = useMemo(() => {
     const map = {};
@@ -1405,35 +1440,22 @@ function SpeakingStoryMode({
         }
       : null;
 
-  const rawStoryName =
-    resolveStoryTitleText(storyData?.title, uiLang, supportLang, targetLang) ||
-    resolveStoryTitleText(lessonContent?.title, uiLang, supportLang, targetLang) ||
-    resolveStoryTitleText(lesson?.title, uiLang, supportLang, targetLang) ||
-    resolveStoryTitleText(lessonContent?.scenario, uiLang, supportLang, targetLang) ||
-    resolveStoryTitleText(lessonContent?.topic, uiLang, supportLang, targetLang) ||
-    t(effectiveLang, "story_title") ||
-    copy.story ||
-    "Story";
+  const repeatEachLineSubtitle =
+    supportStoryText(effectiveLang, {
+      en: "repeat each line",
+      es: "repite cada línea",
+      pt: "repita cada linha",
+      fr: "répète chaque ligne",
+      it: "ripeti ogni riga",
+      de: "Sprich jede Zeile nach",
+      ja: "各行をリピートしよう",
+      zh: "跟读每一句",
+      ru: "повторяй каждую строку",
+      ar: "كرّر كل سطر",
+      hi: "हर पंक्ति दोहराएँ",
+    }) || "repeat each line";
   const practicePrefix = copy.practice || "Practice";
-  const escapedPrefixes = [
-    "sentence practice",
-    "practice",
-    "call",
-    "story",
-    copy.call,
-    copy.practice,
-    copy.story,
-    copy.speaking,
-  ]
-    .filter(Boolean)
-    .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join("|");
-  const cleanSpeakingTitle = rawStoryName
-    .replace(new RegExp(`^(?:${escapedPrefixes}):\\s*`, "i"), "")
-    .trim();
-  const displaySpeakingTitle = cleanSpeakingTitle
-    ? `${practicePrefix}: ${cleanSpeakingTitle}`
-    : practicePrefix;
+  const displaySpeakingTitle = `${practicePrefix}: ${repeatEachLineSubtitle}`;
 
   const nextSentenceLabel =
     t(effectiveLang, "stories_next_sentence") ||
@@ -1806,6 +1828,95 @@ function SpeakingStoryMode({
   const prefersReducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  useHandsFreeVoiceAdapter(
+    !isLoading && !generationError && currentSentence?.tgt
+      ? {
+          id: "lesson-stories",
+          courseKind: "learn",
+          priority: 45,
+          itemKey: `story:${storyData?.title || ""}:line-${currentSentenceIndex}:${currentSentence.tgt}`,
+          hostingStyle:
+            "Host this story line-by-line as a repeat-after-me coach using the characters' own native voices! On line 1, briefly tell the learner in their support language to listen to the character and repeat each line, then IMMEDIATELY call play_reference_audio so the character voices the line in their own personality and native accent. On later lines, immediately call play_reference_audio (or add a 2-3 word cue like 'Next line:' before calling it) — do NOT read lineToRepeat aloud yourself unless play_reference_audio fails. After the character clip finishes, stay quiet (or say 'Your turn.' on line 1) and wait for the learner to repeat the line, then call submit_answer with what they said. Once it passes, celebrate briefly and ask if they're ready for the next line before calling next_item.",
+          snapshot: {
+            lineNumber: currentSentenceIndex + 1,
+            totalLines: totalSentences || undefined,
+            character: isCharacterStory ? currentSentence.character || "" : "",
+            lineToRepeat: currentSentence.tgt,
+            translation: currentSentence.sup || "",
+            result: sentenceCompleted ? "correct" : "unanswered",
+            isLastLine: isLastSentence,
+          },
+          allowedTools: [
+            "submit_answer",
+            "play_reference_audio",
+            "next_item",
+            "skip_item",
+            "pause_or_end_voice_mode",
+          ],
+          handlers: {
+            submitAnswer: async (payload = {}) => {
+              const spoken = String(payload.answer || "").trim();
+              if (!spoken) {
+                return { ok: false, error: "No spoken line repeat received." };
+              }
+              const evaluation = evaluateAttemptStrict({
+                recognizedText: spoken,
+                confidence: 0.9,
+                targetSentence: currentSentence.tgt || "",
+                lang: targetLang,
+              });
+              await handleEvaluationResult({
+                evaluation,
+                recognizedText: spoken,
+                confidence: 0.9,
+                method: "gemini-live-hands-free",
+              });
+              return {
+                ok: true,
+                correct: Boolean(evaluation.pass),
+                score: evaluation.score,
+                lineToRepeat: currentSentence.tgt,
+              };
+            },
+            playReferenceClip: async () => {
+              const name = isCharacterStory
+                ? currentSentence?.character || "Sheilfer"
+                : "Sheilfer";
+              await playTargetTTS(
+                currentSentence.tgt,
+                isCharacterStory
+                  ? getStoryCharacterVoice(name, user)
+                  : STORY_NARRATOR_VOICE,
+                getStoryCharacterPersonality(name),
+                { waitForEnd: true },
+              );
+              return {
+                ok: true,
+                played: currentSentence.tgt,
+                character: name,
+                instruction:
+                  currentSentenceIndex === 0
+                    ? "The character just spoke line 1 aloud. Do NOT repeat the target line yourself — say at most 'Your turn.' (or stay silent) and wait for the learner to repeat it."
+                    : "The character just spoke the line aloud. Do NOT repeat the target line yourself — stay completely silent and wait for the learner to repeat it.",
+              };
+            },
+            nextItem: async () => {
+              await handleNextSentence();
+              return { ok: true };
+            },
+            skipItem: async () => {
+              if (onSkip) {
+                handleSkipModule();
+              } else {
+                await handleNextSentence();
+              }
+              return { ok: true };
+            },
+          },
+        }
+      : null,
+  );
 
   /* ----------------------------- Loading / Empty ----------------------------- */
   if (generationError && !storyData) {

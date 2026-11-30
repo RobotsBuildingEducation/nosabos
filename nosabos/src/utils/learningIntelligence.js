@@ -4,6 +4,7 @@ import useUserStore from "../hooks/useUserStore";
 import useGoalFocusStore from "../hooks/useGoalFocusStore";
 import { callResponses } from "./llm";
 import { getLocalDayKey } from "./flashcardReview";
+import { pruneDayEntries } from "./userDataSchema";
 import { isGoalLessonReady } from "./lessonProgress";
 import { applyGradedOutcome, generationPerformanceContextFor, initialEloLevelForUser, internalEloForUser, questionWorthForUser, SCORE_SCALE_VERSION } from "./performanceEloModel";
 import { assessGeneratedQuestionWorth } from "./questionDifficultyAssessment";
@@ -65,7 +66,13 @@ export async function saveLearningGoal({
     const replaced = previous.activeGoal?.id !== bucket.activeGoal?.id;
     const patch = { [`learningIntelligence.${lang}`]: bucket };
     const dayKey = getLocalDayKey(new Date());
-    if (replaced) patch[`progress.goalDailyActivity.${lang}.${dayKey}`] = 0;
+    const nextGoalActivity = replaced
+      ? {
+          ...pruneDayEntries(data.progress?.goalDailyActivity?.[lang] || {}, dayKey),
+          [dayKey]: 0,
+        }
+      : null;
+    if (replaced) patch[`progress.goalDailyActivity.${lang}`] = nextGoalActivity;
     tx.update(ref, patch);
     return {
       bucket,
@@ -73,10 +80,7 @@ export async function saveLearningGoal({
         ? {
             goalDailyActivity: {
               ...data.progress?.goalDailyActivity,
-              [lang]: {
-                ...data.progress?.goalDailyActivity?.[lang],
-                [dayKey]: 0,
-              },
+              [lang]: nextGoalActivity,
             },
           }
         : null,
@@ -411,15 +415,19 @@ export async function recordGoalModeProgress(
       },
     };
     const patch = { [`learningIntelligence.${targetLang}`]: next };
+    const nextGoalActivity = {
+      ...pruneDayEntries(
+        data.progress?.goalDailyActivity?.[targetLang] || {},
+        blueprint.dayKey,
+      ),
+      [blueprint.dayKey]: 1,
+    };
     const activity = {
       ...data.progress?.goalDailyActivity,
-      [targetLang]: {
-        ...data.progress?.goalDailyActivity?.[targetLang],
-        [blueprint.dayKey]: 1,
-      },
+      [targetLang]: nextGoalActivity,
     };
     if (goalCompleted)
-      patch[`progress.goalDailyActivity.${targetLang}.${blueprint.dayKey}`] = 1;
+      patch[`progress.goalDailyActivity.${targetLang}`] = nextGoalActivity;
     tx.update(ref, patch);
     return {
       next,

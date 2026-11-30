@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Let's Learn Nahuatl — Instagram Carousel Preview (1080×1440)</title>
+<style>
+  body { margin: 0; background: #0E0D0C; color: #F4EBDC; font-family: -apple-system, sans-serif; padding: 36px; }
+  h1 { font-weight: 500; font-size: 20px; letter-spacing: 0.14em; text-transform: uppercase; color: #E5AA42; margin: 0 0 8px; }
+  p { margin: 0 0 28px; color: rgba(244,235,220,0.65); font-size: 14px; }
+  .strip { display: flex; gap: 0; overflow-x: auto; padding-bottom: 24px; scroll-snap-type: x mandatory; }
+  .strip.spaced { gap: 20px; }
+  .slide-wrap { flex: 0 0 auto; scroll-snap-align: start; }
+  .slide-wrap img { display: block; height: 720px; width: 540px; border-radius: 0; box-shadow: 0 24px 60px rgba(0,0,0,0.6); }
+  .controls { margin-bottom: 20px; display: flex; gap: 12px; }
+  button { background: rgba(229,170,66,0.16); color: #F6D07C; border: 1px solid rgba(229,170,66,0.45); padding: 8px 16px; border-radius: 99px; cursor: pointer; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; }
+  button:hover { background: rgba(229,170,66,0.28); }
+</style>
+</head>
+<body>
+  <h1>Let’s Learn Nahuatl · Living Codex Carousel</h1>
+  <p>10 slides · 1080 × 1440 px · Toggle seamless mode to see the continuous golden horizon ribbon connect across every swipe.</p>
+  <div class="controls">
+    <button onclick="document.getElementById('strip').classList.toggle('spaced')">Toggle Seamless / Spaced View</button>
+  </div>
+  <div id="strip" class="strip">
+    <div class="slide-wrap"><img src="slides/01_cover.png" alt="01_cover"/></div><div class="slide-wrap"><img src="slides/02_omnipredicativity.png" alt="02_omnipredicativity"/></div><div class="slide-wrap"><img src="slides/03_polysynthesis.png" alt="03_polysynthesis"/></div><div class="slide-wrap"><img src="slides/04_argument_saturation.png" alt="04_argument_saturation"/></div><div class="slide-wrap"><img src="slides/05_noun_state.png" alt="05_noun_state"/></div><div class="slide-wrap"><img src="slides/06_spatial_orientation.png" alt="06_spatial_orientation"/></div><div class="slide-wrap"><img src="slides/07_aspect_stem_classes.png" alt="07_aspect_stem_classes"/></div><div class="slide-wrap"><img src="slides/08_incorporation_compounding.png" alt="08_incorporation_compounding"/></div><div class="slide-wrap"><img src="slides/09_clause_chaining.png" alt="09_clause_chaining"/></div><div class="slide-wrap"><img src="slides/10_reverential_system.png" alt="10_reverential_system"/></div>
+  </div>
+</body>
+</html>

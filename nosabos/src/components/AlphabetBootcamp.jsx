@@ -4,6 +4,9 @@ import { createPhonicsCompletionObserver } from "../achievements/phonicsProgress
 import { awardProgressionAchievements } from "../utils/achievements.js";
 import useGoalFocusStore from "../hooks/useGoalFocusStore";
 import useUserStore from "../hooks/useUserStore";
+import useHandsFreeVoiceStore, {
+  useHandsFreeVoiceAdapter,
+} from "../hooks/useHandsFreeVoiceStore";
 import { questionWorthForUser } from "../utils/performanceEloModel";
 import { assessGeneratedQuestionWorth } from "../utils/questionDifficultyAssessment";
 import { currentGoalFocus, recordGoalAttempt } from "../utils/learningIntelligence";
@@ -61,6 +64,10 @@ import { awardXp } from "../utils/utils";
 import { recordGradedOutcome } from "../utils/learningIntelligence";
 import { recordPlateActivity } from "../utils/dailyPlate";
 import {
+  loadEloAppropriateSrsWords,
+  prioritizePhonicsCardsBySrsWords,
+} from "../utils/srsMemoryBridge";
+import {
   captureCompanionMemory,
   completeRepairFocus,
 } from "../utils/companionMemory";
@@ -93,7 +100,13 @@ import CourseProgressHeader from "./CourseProgressHeader";
 import PhonicsCardStack from "./PhonicsCardStack";
 import { getPhonicsCourseProgress, canAccessPhonicsLevel, resolvePhonicsLevel } from "../utils/phonicsCourseProgress.js";
 import { generateSupplementalPhonicsDeck } from "../utils/phonicsDeckGeneration.js";
-import { restoreSupplementalPhonics, supplementalPhonicsRecord, supplementalPhonicsEvents, SUPPLEMENTAL_PHONICS_VERSION } from "../utils/supplementalPhonics.js";
+import {
+  restoreSupplementalPhonics,
+  staleSupplementalRecordIds,
+  supplementalPhonicsRecord,
+  supplementalPhonicsEvents,
+  SUPPLEMENTAL_PHONICS_VERSION,
+} from "../utils/supplementalPhonics.js";
 import { isMasterUnlockActive } from "../utils/masterUnlock";
 import RandomCharacter from "./RandomCharacter";
 import { useThemeStore } from "../useThemeStore";
@@ -722,7 +735,9 @@ async function saveAlphabetProgress(
       setDoc(
         userRef,
         {
-          "progress.lastActiveAt": serverTimestamp(),
+          progress: {
+            lastActiveAt: serverTimestamp(),
+          },
         },
         { merge: true },
       ),
@@ -760,14 +775,19 @@ async function saveAlphabetPracticeWord(
   }
 }
 
-async function saveSupplementalPhonicsDeck(npub, cards) {
-  if (!npub) return;
+async function saveSupplementalPhonicsDeck(npub, cards, staleLetterIds = []) {
+  if (!npub || !cards?.length) return;
+  const targetLang = cards[0].targetLang;
   const batch = writeBatch(database);
   for (const card of cards) batch.set(
     doc(database, "users", npub, "alphabetPractice", card.targetLang + "_" + card.id),
     { ...supplementalPhonicsRecord(card), createdAt: serverTimestamp(), updatedAt: serverTimestamp() },
     { merge: true },
   );
+  // Keep total operations safely below Firestore's 500-op writeBatch limit.
+  for (const letterId of staleLetterIds.slice(0, 400)) {
+    batch.delete(doc(database, "users", npub, "alphabetPractice", targetLang + "_" + letterId));
+  }
   await batch.commit();
 }
 
@@ -1024,7 +1044,7 @@ function LetterCard({
             else await completeRepairFocus({ success: true, support: "modeled", observation });
           }
         }
-        return;
+        return { ok: true, correct: isYes, xpEarned: isYes ? xp : 0 };
       }
 
       let nextPracticeWord = practiceWord;
@@ -1057,6 +1077,7 @@ function LetterCard({
         nextPracticeWord,
         nextPracticeMeaning,
       );
+      return { ok: true, correct: isYes, xpEarned: isYes ? xp : 0 };
     } catch (error) {
       console.error("AI grading error:", error);
       toast({
@@ -1065,6 +1086,7 @@ function LetterCard({
         status: "error",
         duration: 3000,
       });
+      return { ok: false, error: "Could not grade pronunciation right now." };
     } finally {
       setIsGrading(false);
     }
@@ -1155,8 +1177,14 @@ function LetterCard({
     setIsLoadingTts(false);
   }, []);
 
-  const handlePlayWord = async () => {
+  const handlePlayWord = async ({ waitForEnd = false } = {}) => {
     if (!practiceWord) return;
+
+    if (!waitForEnd && useHandsFreeVoiceStore.getState().active) {
+      return useHandsFreeVoiceStore
+        .getState()
+        .runWithMicMuted(() => handlePlayWord({ waitForEnd: true }));
+    }
 
     if (isPlayingWord || isLoadingTts) {
       stopWordPlayback();
@@ -1167,6 +1195,20 @@ function LetterCard({
     const requestId = wordPlaybackRequestRef.current;
     setIsLoadingTts(true);
 
+    let resolveEnded = null;
+    const endedPromise = waitForEnd
+      ? new Promise((resolve) => {
+          resolveEnded = resolve;
+        })
+      : null;
+    const safetyTimer = waitForEnd
+      ? setTimeout(() => resolveEnded?.(), 15000)
+      : null;
+    const finishWait = () => {
+      if (safetyTimer) clearTimeout(safetyTimer);
+      resolveEnded?.();
+    };
+
     try {
       const player = await getTTSPlayer({
         text: practiceWord,
@@ -1176,6 +1218,7 @@ function LetterCard({
 
       if (requestId !== wordPlaybackRequestRef.current) {
         player.cleanup?.();
+        finishWait();
         return;
       }
 
@@ -1185,13 +1228,17 @@ function LetterCard({
 
       if (requestId !== wordPlaybackRequestRef.current) {
         player.cleanup?.();
+        finishWait();
         return;
       }
 
       let didFinishPlayback = false;
       let detachCompletionWatcher = () => {};
       const finishPlayback = () => {
-        if (requestId !== wordPlaybackRequestRef.current) return;
+        if (requestId !== wordPlaybackRequestRef.current) {
+          finishWait();
+          return;
+        }
         if (didFinishPlayback) return;
         didFinishPlayback = true;
         detachCompletionWatcher();
@@ -1199,6 +1246,7 @@ function LetterCard({
         setIsLoadingTts(false);
         wordPlayerRef.current = null;
         player.cleanup?.();
+        finishWait();
       };
 
       detachCompletionWatcher = watchPhonicsPlaybackCompletion(
@@ -1209,10 +1257,17 @@ function LetterCard({
       setIsLoadingTts(false);
       setIsPlayingWord(true);
       await player.audio.play();
+      if (endedPromise) {
+        await endedPromise;
+      }
     } catch (err) {
-      if (requestId !== wordPlaybackRequestRef.current) return;
+      if (requestId !== wordPlaybackRequestRef.current) {
+        finishWait();
+        return;
+      }
       console.error("TTS error:", err);
       stopWordPlayback();
+      finishWait();
     }
   };
 
@@ -1279,6 +1334,73 @@ function LetterCard({
       stopWordPlayback();
     };
   }, [stopWordPlayback]);
+
+  useHandsFreeVoiceAdapter(
+    Boolean(onCardCollected && letter)
+      ? {
+          id: "phonics-active-card",
+          courseKind: letter?.isRepair
+            ? "repair"
+            : letter?.isGoal
+              ? "goal"
+              : "phonics",
+          priority: 50,
+          itemKey: `phonics:${letter?.id || ""}:${practiceWord || ""}`,
+          hostingStyle:
+            "Coach this phonics sound/letter card! Briefly explain the sound and say the practice word clearly yourself, then ask the learner to repeat it after you (only call play_reference_audio if the learner explicitly asks to hear the reference audio clip). When they attempt it, call submit_answer with what they said. Once correct, congratulate briefly and call next_item when ready.",
+          snapshot: {
+            letter: letter?.letter || "",
+            phoneme: letter?.phoneme || "",
+            practiceWord: practiceWord || "",
+            meaning:
+              typeof practiceWordMeaningData === "string"
+                ? practiceWordMeaningData
+                : practiceWordMeaningData?.[uiLang] ||
+                  practiceWordMeaningData?.en ||
+                  "",
+            showResult,
+            isCorrect: showResult ? isCorrect : undefined,
+          },
+          allowedTools: [
+            "submit_answer",
+            "play_reference_audio",
+            "next_item",
+            "skip_item",
+            "pause_or_end_voice_mode",
+          ],
+          handlers: {
+            submitAnswer: async (payload = {}) => {
+              const spoken = String(payload.answer || "").trim();
+              if (!spoken) {
+                return { ok: false, error: "No spoken pronunciation received." };
+              }
+              if (!isPracticeMode) {
+                setIsPracticeMode(true);
+                setIsFlipped(true);
+              }
+              return (
+                (await checkAnswerWithAI(spoken)) || {
+                  ok: false,
+                  error: "Could not grade pronunciation.",
+                }
+              );
+            },
+            playReferenceClip: async () => {
+              await handlePlayWord({ waitForEnd: true });
+              return { ok: true, played: practiceWord || "" };
+            },
+            nextItem: async () => {
+              await handleNext();
+              return { ok: true };
+            },
+            skipItem: async () => {
+              await handleNext();
+              return { ok: true };
+            },
+          },
+        }
+      : null,
+  );
 
   return (
     <Box
@@ -1820,11 +1942,27 @@ export default function AlphabetBootcamp({
         ])],
       });
       if (request !== generationRequestRef.current || generationScopeRef.current !== generationScope) return;
-      await saveSupplementalPhonicsDeck(npub, newCards);
+      const existingRecords = generatedRecordsRef.current.scope === accountScope ? generatedRecordsRef.current.records : [];
+      const nextRecords = [...existingRecords, ...newCards.map(supplementalPhonicsRecord)];
+      const staleIds = staleSupplementalRecordIds(nextRecords, {
+        target: targetLang,
+        support: uiLang,
+        level: activeLevel,
+      });
+      await saveSupplementalPhonicsDeck(npub, newCards, staleIds);
       if (request !== generationRequestRef.current || generationScopeRef.current !== generationScope) return;
-      const records = generatedRecordsRef.current.scope === accountScope ? generatedRecordsRef.current.records : [];
-      generatedRecordsRef.current = { scope: accountScope, records: [...records, ...newCards.map(supplementalPhonicsRecord)] };
-      setGeneratedState({ scope: generationScope, cards: [...generatedCards, ...newCards] });
+      const staleSet = new Set(staleIds.slice(0, 400));
+      generatedRecordsRef.current = {
+        scope: accountScope,
+        records: staleSet.size ? nextRecords.filter(record => !staleSet.has(record.letterId)) : nextRecords,
+      };
+      setGeneratedState({
+        scope: generationScope,
+        cards: [...(staleSet.size ? generatedCards.filter(card => !staleSet.has(card.id)) : generatedCards), ...newCards],
+      });
+      if (staleSet.size) {
+        setCollectedLetters(prev => prev.filter(card => !staleSet.has(card.id)));
+      }
       setDeck(newCards);
     } catch (error) {
       console.warn("New phonics deck unavailable:", error);
@@ -1988,7 +2126,7 @@ export default function AlphabetBootcamp({
     setCollectedLetters([]);
     setIsInitialized(false);
     let cancelled = false;
-    const apply = (cards, documents, initializeLevel = true) => {
+    const apply = (cards, documents, initializeLevel = true, srsWords = []) => {
       if (cancelled) return;
       const known = knownCountsRef.current.scope === accountScope ? knownCountsRef.current.counts : {};
       const optimistic = Object.entries({ ...known, ...localCompletionRef.current }).map(([letterId, correctCount]) => ({ letterId, correctCount, targetLang }));
@@ -2002,7 +2140,7 @@ export default function AlphabetBootcamp({
       rememberCourseCounts(progress.counts);
       const loadedCourse = getPhonicsCourseProgress({ cards: curriculumCards, counts: progress.counts, placementLevel, courseLevel: cefrLevel });
       if (initializeLevel) setLevelSelection(previous => previous?.scope === scope ? previous : { scope, level: loadedCourse.unlockedLevel });
-      setDeck(progress.remaining);
+      setDeck(prioritizePhonicsCardsBySrsWords(progress.remaining, srsWords));
       setCollectedLetters(progress.collected);
       setIsInitialized(true);
     };
@@ -2024,10 +2162,16 @@ export default function AlphabetBootcamp({
           setIsInitialized(true);
           return;
         }
-        if (!npub) { clearTimeout(fallback); apply(alphabet, []); return; }
+        const srsWords = await loadEloAppropriateSrsWords({
+          user: useUserStore.getState?.()?.user,
+          targetLang,
+          eloLevel: activeLevel,
+          limit: 5,
+        }).catch(() => []);
+        if (!npub) { clearTimeout(fallback); apply(alphabet, [], true, srsWords); return; }
         const snapshot = await getDocs(query(collection(database, "users", npub, "alphabetPractice"), where("targetLang", "==", targetLang)));
         clearTimeout(fallback);
-        apply(alphabet, snapshot.docs.map(item => item.data()));
+        apply(alphabet, snapshot.docs.map(item => item.data()), true, srsWords);
       } catch (error) {
         console.warn("Phonics progress unavailable:", error);
         clearTimeout(fallback);

@@ -68,6 +68,10 @@ import {
 } from "../utils/tts";
 import { getResponsesUrl } from "../utils/proxyEndpoints";
 import useSoundSettings from "../hooks/useSoundSettings";
+import useHandsFreeVoiceStore, {
+  useHandsFreeVoiceAdapter,
+} from "../hooks/useHandsFreeVoiceStore";
+import { resolveVoiceChoiceIndex } from "../utils/handsFreeVoice";
 import { submitActionSound, nextButtonSound, deliciousSound, clickSound, selectSound } from "../constants/sounds";
 import RandomCharacter from "./RandomCharacter";
 import VoiceOrb from "./VoiceOrbNext";
@@ -1655,11 +1659,45 @@ export default function History({
     setIsSynthesizingTarget(false);
   };
 
-  async function speak({ text, langTag, setReading, setSynthesizing, onDone }) {
-    stopSpeech();
+  async function speak({
+    text,
+    langTag,
+    setReading,
+    setSynthesizing,
+    onDone,
+    waitForEnd = false,
+  }) {
     if (!text) return;
+    if (!waitForEnd && useHandsFreeVoiceStore.getState().active) {
+      return useHandsFreeVoiceStore.getState().runWithMicMuted(() =>
+        speak({
+          text,
+          langTag,
+          setReading,
+          setSynthesizing,
+          onDone,
+          waitForEnd: true,
+        }),
+      );
+    }
+
+    stopSpeech();
     setReading(true);
     setSynthesizing?.(true);
+
+    let resolveEnded = null;
+    const endedPromise = waitForEnd
+      ? new Promise((resolve) => {
+          resolveEnded = resolve;
+        })
+      : null;
+    const safetyTimer = waitForEnd
+      ? setTimeout(() => resolveEnded?.(), 25000)
+      : null;
+    const finishWait = () => {
+      if (safetyTimer) clearTimeout(safetyTimer);
+      resolveEnded?.();
+    };
 
     try {
       const player = await getTTSPlayer({
@@ -1671,12 +1709,16 @@ export default function History({
 
       currentAudioRef.current = player.audio;
 
+      let cleaned = false;
       const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
         setReading(false);
         currentAudioRef.current = null;
         player.cleanup?.();
         player.finalize?.catch?.(() => {});
         onDone?.();
+        finishWait();
       };
 
       player.audio.onended = cleanup;
@@ -1685,11 +1727,15 @@ export default function History({
       await player.ready;
       setSynthesizing?.(false);
       await player.audio.play();
+      if (endedPromise) {
+        await endedPromise;
+      }
       return;
     } catch {
       setSynthesizing?.(false);
       setReading(false);
       onDone?.();
+      finishWait();
     }
   }
 
@@ -1793,15 +1839,17 @@ export default function History({
     }
   }
 
-  async function checkReviewAnswer() {
-    if (!reviewQuestion || isCheckingAnswer) return;
+  async function checkReviewAnswer(overrideAnswer) {
+    const submittedAnswer =
+      typeof overrideAnswer === "string" ? overrideAnswer : reviewAnswer;
+    if (!reviewQuestion || isCheckingAnswer || !submittedAnswer.trim()) return;
     playSound(submitActionSound);
 
     let isCorrect = false;
 
     // Multiple choice: exact match
     if (reviewQuestion.type === "mc") {
-      isCorrect = reviewAnswer === reviewQuestion.answer;
+      isCorrect = submittedAnswer === reviewQuestion.answer;
     } else {
       // Text / fill-in-the-blank: AI evaluation
       setIsCheckingAnswer(true);
@@ -1812,7 +1860,7 @@ export default function History({
           "",
           `Passage: ${viewLecture?.target || ""}`,
           `Question: ${reviewQuestion.question}`,
-          `Student's answer: ${reviewAnswer}`,
+          `Student's answer: ${submittedAnswer}`,
           "",
           `GRADING RULES (follow strictly):`,
           `- The student's answer is CORRECT if it is ANY truthful, reasonable answer to the question based on the passage.`,
@@ -1830,7 +1878,7 @@ export default function History({
       } catch {
         // Fallback to exact match on error
         isCorrect =
-          reviewAnswer.trim().toLowerCase() ===
+          submittedAnswer.trim().toLowerCase() ===
           reviewQuestion.answer.trim().toLowerCase();
       } finally {
         setIsCheckingAnswer(false);
@@ -1851,7 +1899,7 @@ export default function History({
         supportLang,
         sourceMode: "reading",
         concept: reviewQuestion.question || "",
-        userAnswer: reviewAnswer || "",
+        userAnswer: submittedAnswer || "",
         expectedAnswer: reviewQuestion.answer || "",
         cefrLevel: reviewQuestion.questionLevel || activeLecture?.questionLevel || cefrLevel,
         questionWorth: reviewQuestion.worth || activeLecture?.worth,
@@ -1876,11 +1924,19 @@ export default function History({
         ),
       );
     }
+
+    return {
+      ok: true,
+      correct: isCorrect,
+      xpEarned: isCorrect ? Number(activeLecture?.xpAward || 0) : 0,
+    };
   }
 
   async function explainReviewAnswer() {
-    if (!reviewQuestion || isLoadingExplanation || explanationText) return;
+    if (!reviewQuestion || isLoadingExplanation) return explanationText || "";
+    if (explanationText) return explanationText;
     setIsLoadingExplanation(true);
+    let resolved = "";
     try {
       const prompt = [
         `The student was asked this question about a ${LANG_NAME(targetLang)} text:`,
@@ -1892,16 +1948,23 @@ export default function History({
         `Keep it to 2-3 sentences.`,
       ].join("\n");
       const raw = await callResponses({ model: MODEL, input: prompt });
-      setExplanationText(raw || "Could not generate explanation.");
+      resolved = raw || "Could not generate explanation.";
+      setExplanationText(resolved);
     } catch {
-      setExplanationText("Could not generate explanation.");
+      resolved = "Could not generate explanation.";
+      setExplanationText(resolved);
     } finally {
       setIsLoadingExplanation(false);
     }
+    return resolved;
   }
 
-  async function gradeSpeechAttempt() {
-    if (!speechTranscript.trim() || isGradingSpeech) return;
+  async function gradeSpeechAttempt(overrideTranscript) {
+    const attemptText =
+      typeof overrideTranscript === "string"
+        ? overrideTranscript
+        : speechTranscript;
+    if (!attemptText.trim() || isGradingSpeech) return;
     playSound(submitActionSound);
     setIsGradingSpeech(true);
     cancelListening();
@@ -1916,7 +1979,7 @@ ORIGINAL PARAGRAPH:
 ${originalText}
 
 STUDENT'S ATTEMPT (transcription):
-${speechTranscript}
+${attemptText}
 
 Grade the student's reading attempt on these criteria (1-10 scale):
 
@@ -1935,6 +1998,7 @@ LANGUAGE REQUIREMENT: Write ALL text in ${supportName}. The summary AND every cr
 Return ONLY valid JSON:
 {"summary":"[2-3 sentence summary in ${supportName}]","scores":{"accuracy":{"score":5,"note":"[reason in ${supportName}]"},"completeness":{"score":5,"note":"[reason in ${supportName}]"},"pronunciation":{"score":5,"note":"[reason in ${supportName}]"},"fluency":{"score":5,"note":"[reason in ${supportName}]"},"confidence":{"score":5,"note":"[reason in ${supportName}]"},"comprehension":{"score":5,"note":"[reason in ${supportName}]"}}}`;
 
+    let parsedFeedback = null;
     try {
       const resp = await gradingModel.generateContent({
         contents: [{ role: "user", parts: [{ text: prompt }] }],
@@ -1950,6 +2014,7 @@ Return ONLY valid JSON:
       }
       const parsed = safeParseJSON(resultText);
       if (parsed) {
+        parsedFeedback = parsed;
         setSpeechFeedback(parsed);
       }
     } catch (e) {
@@ -1986,6 +2051,13 @@ Return ONLY valid JSON:
         ),
       );
     }
+
+    return {
+      ok: true,
+      correct: true,
+      summary: parsedFeedback?.summary || "Great job reading that aloud!",
+      xpEarned: Number(activeLecture?.xpAward || 0),
+    };
   }
 
   // Reset review state when lecture changes
@@ -2090,6 +2162,135 @@ Return ONLY valid JSON:
       onSkip();
     }
   }
+
+  const isReadingVoiceReady = Boolean(
+    !isGenerating &&
+      !draftLecture &&
+      viewLecture?.target &&
+      reviewFormat &&
+      (reviewFormat === "speech" || Boolean(reviewQuestion)),
+  );
+  const readingCompleted =
+    reviewFormat === "speech" ? Boolean(speechSubmitted) : Boolean(reviewSubmitted);
+
+  useHandsFreeVoiceAdapter(
+    isReadingVoiceReady
+      ? {
+          id: "lesson-reading",
+          courseKind: "learn",
+          priority: 45,
+          itemKey: `reading:${activeLecture?.id || ""}:${reviewFormat}:${reviewQuestion?.question || ""}`,
+          hostingStyle:
+            reviewFormat === "speech"
+              ? "This is a Reading repeat-after-me exercise! Briefly tell the learner you'll read a short passage aloud and they should repeat it after you (or read it aloud if looking at the screen). Read the passage clearly in the target language yourself (do NOT auto-call play_reference_audio), then listen for their spoken attempt and call submit_answer with what they said. Once graded, share brief encouragement and call next_item when they're ready."
+              : "This is a Reading comprehension exercise! Read the short passage clearly in the target language yourself (do NOT auto-call play_reference_audio), then ask the comprehension question (and options if multiple choice) in the support language. Accept answers in either language or paraphrased, map MC options to choiceIndex or open answers to answer in submit_answer, and once correct offer to move on (next_item).",
+          snapshot: {
+            modality: reviewFormat,
+            passage: viewLecture?.target || "",
+            translation: viewLecture?.support || "",
+            result: readingCompleted
+              ? "correct"
+              : reviewCorrect === false
+                ? "incorrect"
+                : "unanswered",
+            ...(reviewFormat === "question" && reviewQuestion
+              ? {
+                  questionType: reviewQuestion.type || "text",
+                  question: reviewQuestion.question || "",
+                  options: Array.isArray(reviewQuestion.options)
+                    ? reviewQuestion.options.map((text, index) => ({
+                        index,
+                        label: String.fromCharCode(65 + index),
+                        text,
+                      }))
+                    : [],
+                }
+              : {}),
+          },
+          allowedTools: [
+            "submit_answer",
+            "play_reference_audio",
+            ...(reviewFormat === "question" ? ["request_explanation"] : []),
+            "next_item",
+            "skip_item",
+            "pause_or_end_voice_mode",
+          ],
+          handlers: {
+            submitAnswer: async (payload = {}) => {
+              if (reviewFormat === "speech") {
+                const spoken = String(payload.answer || "").trim();
+                if (!spoken) {
+                  return { ok: false, error: "No spoken reading attempt received." };
+                }
+                setSpeechTranscript(spoken);
+                return (
+                  (await gradeSpeechAttempt(spoken)) || {
+                    ok: false,
+                    error: "Could not grade reading attempt.",
+                  }
+                );
+              }
+              if (!reviewQuestion) {
+                return { ok: false, error: "Reading question is still loading." };
+              }
+              let resolvedAnswer = String(payload.answer || "").trim();
+              if (
+                reviewQuestion.type === "mc" &&
+                Array.isArray(reviewQuestion.options) &&
+                reviewQuestion.options.length
+              ) {
+                const idx = resolveVoiceChoiceIndex(payload, reviewQuestion.options);
+                if (idx === -1) {
+                  return {
+                    ok: false,
+                    error: "Could not match that to one of the choices. Ask the learner to pick one of the options.",
+                  };
+                }
+                resolvedAnswer = reviewQuestion.options[idx];
+              }
+              if (!resolvedAnswer) {
+                return { ok: false, error: "No answer provided." };
+              }
+              setReviewAnswer(resolvedAnswer);
+              return (
+                (await checkReviewAnswer(resolvedAnswer)) || {
+                  ok: false,
+                  error: "Could not check reading answer.",
+                }
+              );
+            },
+            requestExplanation: async () => {
+              const text = await explainReviewAnswer();
+              return {
+                ok: true,
+                explanation:
+                  text ||
+                  "Explain concisely in 1-2 sentences why the answer matches the passage.",
+              };
+            },
+            playReferenceClip: async () => {
+              await speak({
+                text: viewLecture?.target,
+                langTag: (BCP47[targetLang] || BCP47.es).tts,
+                onDone: () => {},
+                setReading: setIsReadingTarget,
+                setSynthesizing: setIsSynthesizingTarget,
+                waitForEnd: true,
+              });
+              return { ok: true, message: "Reference reading audio finished." };
+            },
+            nextItem: async () => {
+              finishReadingAndNext();
+              return { ok: true };
+            },
+            skipItem: async () => {
+              handleSkip();
+              return { ok: true };
+            },
+          },
+        }
+      : null,
+  );
 
   return (
     <Box px={{ base: 0, md: 4, lg: 6 }} pt={{ base: 1.5, md: 4, lg: 6 }} pb={{ base: 2, md: 4, lg: 6 }}>

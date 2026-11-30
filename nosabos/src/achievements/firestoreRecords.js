@@ -38,6 +38,7 @@ export function preferAwardRecord(current, incoming) {
 export function createAchievementPersistence({ database, collection, doc, getDocs, runTransaction, onSnapshot, progressEvidence }) {
   const saved = new Map();
   const pending = new Map();
+  const watchedProgress = new Map();
   const rememberProgress = (npub, source, snapshot) => {
     for (const document of snapshot.docs) saved.set(`progress:${npub}:${source}:${document.id}`, true);
     return progressFromSnapshot(snapshot, source);
@@ -49,15 +50,32 @@ export function createAchievementPersistence({ database, collection, doc, getDoc
     ],
     async loadProgress(npub, source) {
       if (!isAchievementAccount(npub) || !PROGRESS_SOURCES.includes(source)) return {};
+      const watchKey = `${npub}:${source}`;
+      // When a live onSnapshot listener has already delivered an authoritative
+      // server snapshot, reuse it instead of issuing a redundant full-collection
+      // getDocsFromServer read on every progress event or tab focus.
+      if (watchedProgress.has(watchKey)) return watchedProgress.get(watchKey);
       const snapshot = await getDocs(collection(database, "users", npub, "achievementProgress", source, "events"));
       return rememberProgress(npub, source, snapshot);
     },
     watchProgress(npub, source, onProgress, onError) {
       if (!onSnapshot || !isAchievementAccount(npub) || !PROGRESS_SOURCES.includes(source)) return () => {};
-      return onSnapshot(collection(database, "users", npub, "achievementProgress", source, "events"),
+      const watchKey = `${npub}:${source}`;
+      const stop = onSnapshot(collection(database, "users", npub, "achievementProgress", source, "events"),
         { includeMetadataChanges: true }, snapshot => {
-          if (!snapshot.metadata?.hasPendingWrites && !snapshot.metadata?.fromCache) onProgress(rememberProgress(npub, source, snapshot));
-        }, onError);
+          if (!snapshot.metadata?.hasPendingWrites && !snapshot.metadata?.fromCache) {
+            const ledger = rememberProgress(npub, source, snapshot);
+            watchedProgress.set(watchKey, ledger);
+            onProgress(ledger);
+          }
+        }, error => {
+          watchedProgress.delete(watchKey);
+          onError?.(error);
+        });
+      return () => {
+        watchedProgress.delete(watchKey);
+        stop?.();
+      };
     },
     async saveProgress(npub, source, ledger) {
       if (!isAchievementAccount(npub) || !PROGRESS_SOURCES.includes(source)) return;

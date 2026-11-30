@@ -227,6 +227,8 @@ import {
 } from "../data/skillTree/index.js";
 import { createUnitRenderProgressSelector } from "../utils/skillTreeRenderProgress";
 import useSoundSettings from "../hooks/useSoundSettings";
+import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
+import { detectNativeVoiceEscapeIntent } from "../utils/handsFreeVoice";
 import { listeningCueSound, submitActionSound } from "../constants/sounds";
 import XpProgressHeader from "./XpProgressHeader";
 import { WaveBar } from "./WaveBar";
@@ -1173,6 +1175,28 @@ const TUTOR_LIVE_TOOLS = {
         optionalProperties: ["learnerSaid", "correction"],
       }),
     },
+  ],
+};
+
+const TUTOR_NAVIGATE_APP_TOOL = {
+  name: "navigate_app",
+  description:
+    "Call this IMMEDIATELY whenever the learner asks to skip this tutor task/lesson, move on to the next task/mode, switch to another app screen (lessons, flashcards, stories, conversations, home, settings, teams, notes), or exit/leave tutor. Do NOT treat skip or mode-switch requests as a wrong language attempt — call navigate_app right away.",
+  parameters: Schema.object({
+    properties: {
+      destination: Schema.string({
+        description:
+          "One of: 'next_task' (skip tutor and advance to the next Daily Focus task/mode), 'lessons', 'next_lesson', 'flashcards', 'conversations', 'stories', 'home', 'teams', 'settings', 'notes', 'back'.",
+      }),
+    },
+    optionalProperties: [],
+  }),
+};
+
+const TUTOR_HANDS_FREE_LIVE_TOOLS = {
+  functionDeclarations: [
+    ...TUTOR_LIVE_TOOLS.functionDeclarations,
+    TUTOR_NAVIGATE_APP_TOOL,
   ],
 };
 
@@ -3882,7 +3906,10 @@ export default function Tutor({
   onDailyGoalCelebration,
   onConnectionStatusChange,
   isActive = true,
+  plateSessionActive = false,
 }) {
+  const plateSessionActiveRef = useRef(plateSessionActive);
+  plateSessionActiveRef.current = plateSessionActive;
   const aliveRef = useRef(false);
   const autoStopTimerRef = useRef(null);
   const playSound = useSoundSettings((s) => s.playSound);
@@ -6561,6 +6588,12 @@ export default function Tutor({
     setUiState("idle");
     setMood("thoughtful");
     try {
+      if (useHandsFreeVoiceStore.getState().active) {
+        await useHandsFreeVoiceStore
+          .getState()
+          .yieldToNativeVoiceSurface("tutor", getHandsFreeYieldHandlers());
+        if (connectionEpoch !== connectionEpochRef.current) return;
+      }
       await ensureSelectedTutorLessonStarted();
       if (connectionEpoch !== connectionEpochRef.current) return;
       assistantInputLockedRef.current = resumeSpeech;
@@ -6660,6 +6693,7 @@ export default function Tutor({
           : await createGeminiLiveRealtimeBridge({
               audioElement: audioRef.current,
               inputAudioEnabled: !resumeMuted && !resumeSpeech,
+              allowBargeIn: useHandsFreeVoiceStore.getState().active,
               initialInstructions: buildLanguageInstructions(),
               responseInstructionsSuffix:
                 buildTutorResponseInstructionsSuffix(),
@@ -6667,7 +6701,15 @@ export default function Tutor({
               inputLanguageCodes: inputLanguageCodes.length
                 ? inputLanguageCodes
                 : null,
-              tools: TUTOR_TOOL_GRADING_ENABLED ? [TUTOR_LIVE_TOOLS] : undefined,
+              tools: TUTOR_TOOL_GRADING_ENABLED
+                ? [
+                    useHandsFreeVoiceStore.getState().active
+                      ? TUTOR_HANDS_FREE_LIVE_TOOLS
+                      : TUTOR_LIVE_TOOLS,
+                  ]
+                : useHandsFreeVoiceStore.getState().active
+                  ? [{ functionDeclarations: [TUTOR_NAVIGATE_APP_TOOL] }]
+                  : undefined,
               onEvent: (event) => {
                 if (connectionEpoch !== connectionEpochRef.current || isPausedRef.current) return;
                 return handleRealtimeEvent(event);
@@ -6711,6 +6753,50 @@ export default function Tutor({
       connectionTransitionRef.current = false;
     }
   }
+
+  const handsFreeVoiceActive = useHandsFreeVoiceStore((s) => s.active);
+  const handsFreeAutoStartedRef = useRef(false);
+  const handsFreeStopRef = useRef(null);
+  const handsFreeStartRef = useRef(null);
+  handsFreeStopRef.current = stop;
+  handsFreeStartRef.current = start;
+  function getHandsFreeYieldHandlers() {
+    return {
+      onReclaim: async () => {
+        if (aliveRef.current || connectionTransitionRef.current || dcRef.current) {
+          await handsFreeStopRef.current?.({ preservePause: true });
+        }
+      },
+      onResume: async () => {
+        if (!connectionTransitionRef.current && !aliveRef.current) {
+          await handsFreeStartRef.current?.({ resume: true });
+        }
+      },
+    };
+  }
+  useEffect(() => {
+    if (!handsFreeVoiceActive || !isActive) {
+      handsFreeAutoStartedRef.current = false;
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      await useHandsFreeVoiceStore
+        .getState()
+        .yieldToNativeVoiceSurface("tutor", getHandsFreeYieldHandlers());
+      if (cancelled || handsFreeAutoStartedRef.current) return;
+      handsFreeAutoStartedRef.current = true;
+      if (status === "disconnected" && !connectionTransitionRef.current) {
+        void start();
+      }
+    })();
+    return () => {
+      cancelled = true;
+      useHandsFreeVoiceStore.getState().resumeFromNativeVoiceSurface("tutor");
+    };
+    // Intentionally triggers when Tutor becomes active under Voice-Only Mode
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handsFreeVoiceActive, isActive]);
 
   async function stop({ preservePause = false } = {}) {
     const stopEpoch = ++connectionEpochRef.current;
@@ -6860,9 +6946,23 @@ export default function Tutor({
         stopRef.current?.();
       }
     };
+    const handlePlateCourseComplete = (event) => {
+      const kind = event?.detail?.kind;
+      if (
+        (kind === "speak" || kind === "goal" || kind === "repair") &&
+        aliveRef.current
+      ) {
+        void stopRef.current?.();
+      }
+    };
     document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("plate:courseComplete", handlePlateCourseComplete);
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener(
+        "plate:courseComplete",
+        handlePlateCourseComplete,
+      );
     };
   }, []);
 
@@ -8234,8 +8334,19 @@ export default function Tutor({
       : { type: "server_vad" };
   }
 
+  function isHandsFreeBargeInActive() {
+    return (
+      useHandsFreeVoiceStore.getState().active &&
+      realtimeProviderRef.current !== "openai"
+    );
+  }
+
   function buildTurnDetectionConfig() {
-    if (isMutedRef.current || isPausedRef.current || assistantInputLockedRef.current) {
+    if (
+      isMutedRef.current ||
+      isPausedRef.current ||
+      (assistantInputLockedRef.current && !isHandsFreeBargeInActive())
+    ) {
       return null;
     }
     return buildEnabledTurnDetectionConfig();
@@ -8246,7 +8357,7 @@ export default function Tutor({
       enabled,
       muted: isMutedRef.current,
       paused: isPausedRef.current,
-      locked: assistantInputLockedRef.current,
+      locked: assistantInputLockedRef.current && !isHandsFreeBargeInActive(),
     });
     // Route mic state through the Gemini bridge so "muted" also means no
     // billable input-audio stream.
@@ -8271,11 +8382,13 @@ export default function Tutor({
     }
   }
 
-  // Prevent background sounds from barging in while the assistant is speaking.
+  // Prevent background sounds from barging in while the assistant is speaking
+  // (unless Voice-Only Mode Smart Barge-In is active so learners can interrupt
+  // or skip tasks naturally).
   function setAssistantInputLocked(locked, opts = {}) {
     const { clearBuffer = false, updateSession = true } = opts;
     assistantInputLockedRef.current = locked;
-    if (locked) setLocalMicEnabled(false);
+    if (locked && !isHandsFreeBargeInActive()) setLocalMicEnabled(false);
     try {
       if (updateSession && dcRef.current?.readyState === "open") {
         if (locked && clearBuffer) {
@@ -8721,6 +8834,7 @@ export default function Tutor({
 
   /** Disable VAD and detach mic track so the user cannot interrupt AI speech. */
   function disableVAD() {
+    if (isHandsFreeBargeInActive()) return;
     setLocalMicEnabled(false);
     if (!dcRef.current || dcRef.current.readyState !== "open") return;
     try {
@@ -9271,6 +9385,23 @@ export default function Tutor({
           "tutor_lesson_final_turn_local",
         );
       });
+      // Daily plate: notify the Focus Flow conductor of earned XP + title right
+      // before flipping the speak counter so the unified Focus Transition card
+      // can celebrate immediately without stacking redundant Tutor modals.
+      const deferToFocusFlow =
+        Boolean(plateSessionActiveRef.current) &&
+        !isTutorStarterAgendaLesson(lesson);
+      if (deferToFocusFlow && typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("plate:courseReward", {
+            detail: {
+              kind: "speak",
+              title: getTutorDisplayText(lesson.title, uiLang),
+              xpEarned: xpRequired,
+            },
+          }),
+        );
+      }
       // Daily plate: a completed Tutor lesson fills the Tutor course.
       void recordPlateActivity(npub, "speak", targetLangRef.current);
       if (xpRequired > 0) {
@@ -9296,26 +9427,28 @@ export default function Tutor({
         );
         await syncTutorDailyGoalXpFromFirestore(npub);
       }
-      setCompletedTutorLessonData({
-        title: lesson.title,
-        xpEarned: xpRequired,
-        lessonId: lesson.id,
-        unitTitle: unit?.title,
-      });
-      if (isTutorStarterAgendaLesson(lesson)) {
-        pendingFirstLessonCompletionFlowRef.current = true;
-      }
-      setCompletedTutorAgendaData(
-        buildTutorCompletedAgendaData({
-          lesson,
-          unit,
-          targetLang: targetLangRef.current,
-          supportLang: resolvedSupportLang,
-          starterProgress: tutorStarterAgendaProgressRef.current,
+      if (!deferToFocusFlow) {
+        setCompletedTutorLessonData({
+          title: lesson.title,
           xpEarned: xpRequired,
-          forceComplete: true,
-        }),
-      );
+          lessonId: lesson.id,
+          unitTitle: unit?.title,
+        });
+        if (isTutorStarterAgendaLesson(lesson)) {
+          pendingFirstLessonCompletionFlowRef.current = true;
+        }
+        setCompletedTutorAgendaData(
+          buildTutorCompletedAgendaData({
+            lesson,
+            unit,
+            targetLang: targetLangRef.current,
+            supportLang: resolvedSupportLang,
+            starterProgress: tutorStarterAgendaProgressRef.current,
+            xpEarned: xpRequired,
+            forceComplete: true,
+          }),
+        );
+      }
       if (nextTutorLesson?.lesson) {
         const nextProgress = nextProgressLessons[nextTutorLesson.lesson.id];
         const nextEarned =
@@ -9362,7 +9495,13 @@ export default function Tutor({
       } else {
         writeStoredTutorLessonId(targetLangRef.current, lesson.id);
       }
-      setShowTutorLessonComplete(true);
+      if (deferToFocusFlow) {
+        if (aliveRef.current) {
+          void stopRef.current?.();
+        }
+      } else {
+        setShowTutorLessonComplete(true);
+      }
       logAnalyticsEvent("tutor_lesson_completed", {
         lessonId: lesson.id,
         xpRequired,
@@ -10326,6 +10465,12 @@ export default function Tutor({
               gradedOutcome: false,
             });
           }
+        } else if (fc?.name === "navigate_app") {
+          const args = getLiveToolCallArgs(fc);
+          const dest = String(args.destination || "next_task").trim() || "next_task";
+          await stop();
+          void useHandsFreeVoiceStore.getState().resumeAndNavigate(dest);
+          return;
         } else if (fc?.name) {
           // Unknown tool: still answer so the model is not left waiting.
           responses.push(
@@ -10369,6 +10514,16 @@ export default function Tutor({
           pendingGuardrailTextRef.current = "";
         }
       }
+      return;
+    }
+
+    if (t === "input_audio_buffer.barge_in") {
+      clearAssistantUnlockTimer();
+      assistantSpeakingRef.current = false;
+      assistantInputLockedRef.current = false;
+      clearAutoStopTimer();
+      setUiState("listening");
+      setMood("neutral");
       return;
     }
 
@@ -10475,6 +10630,22 @@ export default function Tutor({
     ) {
       pendingUserAudioCommitRef.current = false;
       const text = (data.transcript || "").trim();
+      if (text && useHandsFreeVoiceStore.getState().active) {
+        const escapeIntent = detectNativeVoiceEscapeIntent(text);
+        if (escapeIntent) {
+          await stop();
+          if (escapeIntent.action === "stop_voice") {
+            void useHandsFreeVoiceStore.getState().stopSession();
+          } else if (escapeIntent.action === "pause_voice") {
+            useHandsFreeVoiceStore.getState().setPaused(true);
+          } else if (escapeIntent.destination) {
+            void useHandsFreeVoiceStore
+              .getState()
+              .resumeAndNavigate(escapeIntent.destination);
+          }
+          return;
+        }
+      }
       if (
         text &&
         hasUnexpectedTutorTranscriptScript(

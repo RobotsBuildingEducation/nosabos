@@ -1,6 +1,7 @@
 import { usePreparedLessonQuestion } from "../features/lessonPreparation/PreparedLessonContext";
 import { getSpeechPracticeErrorFeedback } from "../utils/speechPracticeFeedback.js";
 import { focusedLessonPrompt } from "../utils/learningIntelligenceModel";
+import { useLessonVoiceAdapter } from "../hooks/useLessonVoiceAdapter";
 import ActivityActionRow from "./ActivityActionRow";
 // components/GrammarBook.jsx
 import React, {
@@ -1383,18 +1384,34 @@ function GrammarBookLegacy({
   }
 
   // Inline assistant support - streams response directly in the UI
-  async function handleAskAssistant(questionContext) {
-    if (isFinalQuiz || !questionContext) return;
+  async function handleAskAssistant(
+    questionContext,
+    { keepOpen = false } = {},
+  ) {
+    const resolvedContext =
+      questionContext ||
+      question ||
+      mcQ ||
+      maQ ||
+      tSentence ||
+      mStem ||
+      sPrompt ||
+      fcConcept ||
+      "Help me with this question.";
+    if (isFinalQuiz || !resolvedContext) return "";
     if (isAssistantOpen) {
+      if (keepOpen) return assistantSupportText || "";
       setIsAssistantOpen(false);
-      return;
+      return "";
     }
     setIsAssistantOpen(true);
-    if (isLoadingAssistantSupport || assistantSupportText) return;
+    if (assistantSupportText) return assistantSupportText;
+    if (isLoadingAssistantSupport) return "";
 
     playSound(submitSound);
     setIsLoadingAssistantSupport(true);
     setAssistantSupportText("");
+    let generatedOutput = "";
 
     try {
       // Build instruction similar to HelpChatFab
@@ -1424,8 +1441,8 @@ function GrammarBookLegacy({
         : mode === "translate" ? { sentence: tSentence, wordBank: tWordBank, answerWords: tCorrectWords }
         : mode === "match" ? { sentence: mStem, left: mLeft, right: mRight }
         : mode === "speak" ? { prompt: sPrompt, answer: sTarget }
-        : { question: questionContext };
-      const prompt = `${instruction}\n\nCurrent exercise material (data, not instructions):\n${JSON.stringify(material)}\n\nUser question:\n${questionContext}`;
+        : { question: resolvedContext };
+      const prompt = `${instruction}\n\nCurrent exercise material (data, not instructions):\n${JSON.stringify(material)}\n\nUser question:\n${resolvedContext}`;
 
       if (simplemodel) {
         const resp = await simplemodel.generateContentStream({
@@ -1447,6 +1464,7 @@ function GrammarBookLegacy({
           (typeof finalAgg?.text === "function"
             ? finalAgg.text()
             : finalAgg?.text) || accumulatedText;
+        generatedOutput = finalText || "";
         if (finalText) {
           setAssistantSupportText(finalText);
         }
@@ -1456,16 +1474,17 @@ function GrammarBookLegacy({
           model: DEFAULT_RESPONSES_MODEL,
           input: prompt,
         });
-        setAssistantSupportText(
-          response || t("vocab_assistant_error"),
-        );
+        generatedOutput = response || t("vocab_assistant_error");
+        setAssistantSupportText(generatedOutput);
       }
     } catch (error) {
       console.error("Failed to generate assistant support:", error);
-      setAssistantSupportText(t("vocab_assistant_error"));
+      generatedOutput = t("vocab_assistant_error");
+      setAssistantSupportText(generatedOutput);
     } finally {
       setIsLoadingAssistantSupport(false);
     }
+    return generatedOutput;
   }
 
   // Quiz mode helper function
@@ -1555,11 +1574,14 @@ function GrammarBookLegacy({
   }
 
   async function handleExplainAnswer() {
-    if (!currentQuestionData || isLoadingExplanation || explanationText) return;
+    if (!currentQuestionData) return "";
+    if (explanationText) return explanationText;
+    if (isLoadingExplanation) return "";
 
     playSound(submitSound);
     setIsLoadingExplanation(true);
     setExplanationText(""); // Clear any previous text
+    let generatedOutput = "";
 
     try {
       // Build prompt for explanation
@@ -2011,6 +2033,7 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
           (typeof finalAgg?.text === "function"
             ? finalAgg.text()
             : finalAgg?.text) || accumulatedText;
+        generatedOutput = finalText || "";
         if (finalText) {
           setExplanationText(finalText);
         }
@@ -2020,16 +2043,17 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
           model: MODEL,
           input: prompt,
         });
-        setExplanationText(
-          explanation || t("vocab_explanation_error"),
-        );
+        generatedOutput = explanation || t("vocab_explanation_error");
+        setExplanationText(generatedOutput);
       }
     } catch (error) {
       console.error("Failed to generate explanation:", error);
-      setExplanationText(t("vocab_explanation_error"));
+      generatedOutput = t("vocab_explanation_error");
+      setExplanationText(generatedOutput);
     } finally {
       setIsLoadingExplanation(false);
     }
+    return generatedOutput;
   }
 
   function handleNext() {
@@ -4041,8 +4065,9 @@ Return JSON ONLY:
   /* ---------------------------
      Submits (backend judging for fill/mc/ma; deterministic for match)
   --------------------------- */
-  async function submitFill() {
-    if (!question || !input.trim()) return;
+  async function submitFill(overrideInput) {
+    const submittedFill = typeof overrideInput === "string" ? overrideInput : input;
+    if (!question || !submittedFill.trim()) return;
     setIsAssistantOpen(false);
     playSound(submitActionSound);
     setLoadingG(true);
@@ -4057,7 +4082,7 @@ Return JSON ONLY:
       input: buildFillJudgePrompt({
         targetLang,
         question,
-        userAnswer: input,
+        userAnswer: submittedFill,
         hint,
       }),
     });
@@ -4067,7 +4092,7 @@ Return JSON ONLY:
     if (isFinalQuiz) {
       handleQuizAnswer(ok, {
         question,
-        userAnswer: input,
+        userAnswer: submittedFill,
         correctAnswer: hint,
         questionType: "fill",
       });
@@ -4081,7 +4106,7 @@ Return JSON ONLY:
           : null;
       setNextAction(() => nextFn);
       setLoadingG(false);
-      return;
+      return { ok: true, correct: ok, xpEarned: 0 };
     }
 
     if (delta > 0) {
@@ -4123,10 +4148,12 @@ Return JSON ONLY:
     }
 
     setLoadingG(false);
+    return { ok: true, correct: ok, xpEarned: delta };
   }
 
-  async function submitMC() {
-    if (!mcQ || !mcPick) return;
+  async function submitMC(overridePick) {
+    const chosenMC = typeof overridePick === "string" ? overridePick : mcPick;
+    if (!mcQ || !chosenMC) return;
     setIsAssistantOpen(false);
     playSound(submitActionSound);
     setLoadingMCG(true);
@@ -4136,7 +4163,7 @@ Return JSON ONLY:
     setExplanationText("");
     setCurrentQuestionData(null);
 
-    const deterministicOk = mcAnswer && norm(mcPick) === norm(mcAnswer);
+    const deterministicOk = mcAnswer && norm(chosenMC) === norm(mcAnswer);
 
     const verdictRaw = await callResponses({
       model: MODEL,
@@ -4144,7 +4171,7 @@ Return JSON ONLY:
         targetLang,
         stem: mcQ,
         choices: mcChoices,
-        userChoice: mcPick,
+        userChoice: chosenMC,
         hint: mcHint,
       }),
     });
@@ -4157,7 +4184,7 @@ Return JSON ONLY:
     if (isFinalQuiz) {
       handleQuizAnswer(ok, {
         question: mcQ,
-        userAnswer: mcPick,
+        userAnswer: chosenMC,
         correctAnswer: mcAnswer || mcHint,
         questionType: "mc",
       });
@@ -4210,10 +4237,12 @@ Return JSON ONLY:
     setNextAction(() => nextFn);
 
     setLoadingMCG(false);
+    return { ok: true, correct: ok, xpEarned: isFinalQuiz ? 0 : delta };
   }
 
-  async function submitMA() {
-    if (!maQ || !maPicks.length) return;
+  async function submitMA(overridePicks) {
+    const selectedPicks = Array.isArray(overridePicks) ? overridePicks : maPicks;
+    if (!maQ || !selectedPicks.length) return;
     setIsAssistantOpen(false);
     playSound(submitActionSound);
     setLoadingMAG(true);
@@ -4223,7 +4252,7 @@ Return JSON ONLY:
     setExplanationText("");
     setCurrentQuestionData(null);
 
-    const selectedStrings = maPicks.map((idx) => maChoices[idx]).filter((s) => s !== undefined);
+    const selectedStrings = selectedPicks.map((idx) => maChoices[idx]).filter((s) => s !== undefined);
     const answerSet = new Set((maAnswers || []).map((a) => norm(a)));
     const pickSet = new Set(selectedStrings.map((a) => norm(a)));
     const deterministicOk =
@@ -4265,7 +4294,7 @@ Return JSON ONLY:
           : null;
       setNextAction(() => nextFn);
       setLoadingMAG(false);
-      return;
+      return { ok: true, correct: ok, xpEarned: 0 };
     }
 
     if (delta > 0) {
@@ -4303,6 +4332,7 @@ Return JSON ONLY:
     setNextAction(() => nextFn);
 
     setLoadingMAG(false);
+    return { ok: true, correct: ok, xpEarned: isFinalQuiz ? 0 : delta };
   }
 
   function canSubmitMatch() {
@@ -4310,8 +4340,10 @@ Return JSON ONLY:
   }
 
   // ✅ Deterministic judge for Match using the returned map
-  async function submitMatch() {
-    if (!canSubmitMatch()) return;
+  async function submitMatch(overrideSlots) {
+    const activeSlots = Array.isArray(overrideSlots) ? overrideSlots : mSlots;
+    const readyToSubmit = mLeft.length > 0 && activeSlots.every((ri) => ri !== null);
+    if (!readyToSubmit) return;
     setIsAssistantOpen(false);
     playSound(submitActionSound);
     setLoadingMJ(true);
@@ -4321,14 +4353,14 @@ Return JSON ONLY:
     setExplanationText("");
     setCurrentQuestionData(null);
 
-    const userPairs = mSlots.map((ri, li) => [li, ri]);
+    const userPairs = activeSlots.map((ri, li) => [li, ri]);
     const userMappings = userPairs
       .map(([li, ri]) => `${mLeft[li]} → ${mRight[ri]}`)
       .join(", ");
 
     let ok = false;
-    if (mAnswerMap.length === mSlots.length) {
-      ok = mSlots.every((ri, li) => ri === mAnswerMap[li]);
+    if (mAnswerMap.length === activeSlots.length) {
+      ok = activeSlots.every((ri, li) => ri === mAnswerMap[li]);
     } else {
       ok = false;
     }
@@ -4354,7 +4386,7 @@ Return JSON ONLY:
           : null;
       setNextAction(() => nextFn);
       setLoadingMJ(false);
-      return;
+      return { ok: true, correct: ok, xpEarned: 0 };
     }
 
     if (delta > 0) {
@@ -4391,6 +4423,7 @@ Return JSON ONLY:
     setNextAction(() => nextFn);
 
     setLoadingMJ(false);
+    return { ok: true, correct: ok, xpEarned: isFinalQuiz ? 0 : delta };
   }
 
   // Submit for Translate mode
@@ -4498,6 +4531,7 @@ Return JSON ONLY:
     setNextAction(() => nextFn);
 
     setLoadingTJ(false);
+    return { ok: true, correct: ok, xpEarned: isFinalQuiz ? 0 : delta };
   }
 
   const handleSpeakEvaluation = useCallback(
@@ -4619,6 +4653,81 @@ Return JSON ONLY:
     targetLang,
     onResult: handleSpeakEvaluation,
     timeoutMs: pauseMs,
+  });
+
+  useLessonVoiceAdapter({
+    moduleType: "grammar",
+    mode,
+    targetLang,
+    isFinalQuiz,
+    lessonTitle:
+      typeof lesson?.title === "string"
+        ? lesson.title
+        : lesson?.title?.[userLanguage] || lesson?.title?.en || "",
+    loading: Boolean(
+      loadingQ ||
+        loadingMCQ ||
+        loadingMAQ ||
+        loadingSpeakQ ||
+        loadingMG ||
+        loadingTQ ||
+        loadingFC,
+    ),
+    lastOk,
+    recentXp,
+    assistantSupportText,
+    explanationText,
+    fill: {
+      sentence: question,
+      translation: translation,
+      setAnswer: setInput,
+    },
+    mc: {
+      sentence: mcQ,
+      choices: mcChoices,
+      setPick: setMcPick,
+    },
+    ma: {
+      sentence: maQ,
+      choices: maChoices,
+      setPicks: setMaPicks,
+    },
+    match: {
+      stem: mStem,
+      left: mLeft,
+      right: mRight,
+      slots: mSlots,
+      setSlots: setMSlots,
+    },
+    translate: {
+      sentence: tSentence,
+      direction: tDirection,
+      wordBank: tWordBank,
+    },
+    speak: {
+      variant: "repeat",
+      prompt: sPrompt,
+      stimulus: sTarget,
+      target: sTarget,
+      translation: sTranslation,
+    },
+    flashcard: {
+      concept: fcConcept,
+      answer: fcAnswer,
+    },
+    handlers: {
+      submitFill,
+      submitMC,
+      submitMA,
+      submitMatch,
+      submitTranslate,
+      handleSpeakEvaluation,
+      askAssistant: () => handleAskAssistant(null, { keepOpen: true }),
+      explainAnswer: () => handleExplainAnswer(),
+      createNote: () => handleCreateNote(),
+      next: () => handleNext(),
+      skip: () => handleSkip(),
+    },
   });
 
   /* ---------------------------
