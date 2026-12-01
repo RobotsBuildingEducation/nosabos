@@ -235,7 +235,6 @@ import {
 import { subscribeToTeamInvites } from "./utils/teamInvites";
 import { GAME_LOADING_MESSAGES } from "./utils/gameLoadingMessages";
 import DailyPlateHome from "./components/DailyPlateHome";
-import FocusFlowBar from "./components/FocusFlowBar";
 import FocusTransitionOverlay from "./components/FocusTransitionOverlay";
 import { PLATE_TITLE_COPY } from "./utils/dailyPlateCopy";
 import {
@@ -2149,8 +2148,13 @@ function TopBar({
 
               <Spacer />
 
-              {/* RIGHT: Global Voice Orchestrator controls (expandable zone) */}
-              <HStack spacing={2} flexShrink={0} align="center">
+              {/* RIGHT: Global Voice Orchestrator controls — hidden on live/production;
+                  kept available on localhost for testing before shipping. */}
+              {typeof window !== "undefined" &&
+                (window.location.hostname === "localhost" ||
+                  window.location.hostname === "127.0.0.1" ||
+                  window.location.hostname === "::1") && (
+                <HStack spacing={2} flexShrink={0} align="center">
                 {voiceActive ? (
                   voiceStatus === "yielding" ? (
                     <>
@@ -2303,7 +2307,8 @@ function TopBar({
                     }}
                   />
                 )}
-              </HStack>
+                </HStack>
+              )}
             </HStack>
           )}
         </GlassContainer>
@@ -13519,30 +13524,6 @@ export default function App() {
           currentTab={currentTab}
         />
       )}
-
-      {/* Persistent Today's Focus continuity rail — connects modes into one
-          continuous experience while keeping the bottom navigation bar visible */}
-      {(() => {
-        const isFocusFlowBarVisible = Boolean(
-          plateSessionActive &&
-            !isGameFullScreen &&
-            !plateSnapshot.isCleared &&
-            (viewMode === "lesson" ||
-              (viewMode === "skillTree" && pathMode !== "plate")),
-        );
-        return isFocusFlowBarVisible ? (
-          <FocusFlowBar
-            courses={plateSnapshot.courses}
-            doneCount={plateSnapshot.doneCount}
-            appLanguage={appLanguage}
-            viewMode={viewMode}
-            pathMode={pathMode}
-            activeLesson={activeLesson}
-            nextCourse={getNextPlateCourse(plateSnapshot)}
-            onReturnHome={() => goToSkillTreeMode("plate")}
-          />
-        ) : null;
-      })()}
 
       {/* Skill Tree Scene - Full Screen */}
       {viewMode === "skillTree" && (

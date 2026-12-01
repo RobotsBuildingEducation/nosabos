@@ -80,6 +80,26 @@ function hashSeed(value) {
   );
 }
 
+// Units' candidate lists are affinity-ranked, and the old "always take #1"
+// rule sent ~half of all game lessons to the same episode. Spread each
+// lesson evenly across its top candidates (all affinity-matched), stable per
+// lesson so its prepared story cache keeps working.
+function pickEpisodeId(game, lessonId) {
+  const candidates = (game.episodeCandidates || []).filter(Boolean).slice(0, 4);
+  if (!candidates.length) return "marketRush";
+  return candidates[hashSeed(`${lessonId || "harness"}:episode-pick`) % candidates.length];
+}
+
+// The map's look (layout variant, palette, outdoor dressing) varies between
+// sessions but stays fixed within one, whichever code path builds it.
+const sessionWorldNonces = new Map();
+function sessionWorldSeed(key) {
+  if (!sessionWorldNonces.has(key)) {
+    sessionWorldNonces.set(key, Math.floor(Math.random() * 2147483647));
+  }
+  return hashSeed(`${key}:${sessionWorldNonces.get(key)}`);
+}
+
 function makeRng(seed) {
   let state = seed || 1;
   return () => {
@@ -373,15 +393,17 @@ export function buildLegacyEpisodeScenario({
   const episodeId =
     forcedEpisodeId ||
     game.episodeOverride ||
-    game.episodeCandidates?.[0] ||
-    "marketRush";
+    pickEpisodeId(game, lesson?.id);
   const manifest = getEpisodeManifest(episodeId);
   const level =
     lesson?.gameReviewContext?.cefrLevel || game.cefrLevel || "A1";
   const seed =
     requestedSeed ?? hashSeed(`${lesson?.id || "harness"}:${episodeId}:${targetLang}`);
   const rng = makeRng(seed);
-  const world = buildEpisodeWorld(manifest, seed);
+  const world = buildEpisodeWorld(
+    manifest,
+    requestedSeed ?? sessionWorldSeed(`${lesson?.id || "harness"}:${episodeId}`),
+  );
   const run = dealRun({
     manifest,
     targetLang,

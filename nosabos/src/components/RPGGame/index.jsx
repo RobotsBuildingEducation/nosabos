@@ -55,9 +55,18 @@ import {
   createSpriteTexture,
   createNPCIndicatorTexture,
   createGroundDecalTexture,
-  NPC_PRESETS,
+  createWallUpperTexture,
+  createWindowLightTexture,
+  planBackWall,
+  GRID_SPRITE_TYPES,
+  gridSpriteTiles,
   PLAYER_COLORS,
 } from "./pixelArt";
+import {
+  drawRpgNpcFrame,
+  RPG_NPC_SPRITE,
+  rpgNpcIndicatorLift,
+} from "./npcSprites";
 import useSoundSettings from "../../hooks/useSoundSettings";
 import {
   createWarmTTSAudio,
@@ -89,13 +98,8 @@ import HelpChatFab from "../HelpChatFab";
 import VoiceOrb from "../VoiceOrbNext";
 const LoadingMiniGame = React.lazy(() => import("../LoadingMiniGame"));
 import playerSpriteSheetUrl from "../../sprites/sprite_sheet_6.webp";
-import npcSpriteSheetUrl from "../../sprites/NPC_sprites.webp";
-import yachiruSpriteUrl from "../../sprites/tutor/main_character_tutor_transparent.webp";
 import RandomCharacter from "../RandomCharacter";
-import {
-  drawRpgCompanionFrame,
-  RPG_COMPANION_SPRITE,
-} from "../rpgCompanionSprites";
+import { drawGridPetFrame, GRID_PET_SPRITE } from "./gridPetSprites";
 import { getCustomizeModalCopy } from "../companionCustomizeCopy";
 import {
   DEFAULT_PET_TYPE,
@@ -2260,31 +2264,31 @@ GAME_LOADING_MESSAGES.de = [
 ];
 
 const SCENARIO_OBJECT_VISUALS = {
-  tree: { width: 1.3, height: 1.6, yOffset: 0.6, z: 2 },
-  house: { width: 1.9, height: 2.6, yOffset: 0.68, z: 2.2 },
+  tree: { width: 2, height: 2, yOffset: 0.6, z: 2 },
+  house: { width: 3, height: 3, yOffset: 0.68, z: 2.2 },
   building: { width: 1.95, height: 2.7, yOffset: 0.68, z: 2.2 },
   pavilion: { width: 1.75, height: 2.0, yOffset: 0.62, z: 2.05 },
   greenhouse: { width: 1.8, height: 2.2, yOffset: 0.64, z: 2.1 },
   doorway: { width: 1.35, height: 1.95, yOffset: 0.66, z: 2.08 },
-  bookshelf: { width: 1.0, height: 1.3, yOffset: 0.55, z: 1.9 },
-  shelf: { width: 1.0, height: 1.15, yOffset: 0.52, z: 1.8 },
-  counter: { width: 1.65, height: 1.05, yOffset: 0.47, z: 1.82 },
-  register: { width: 0.85, height: 0.9, yOffset: 0.44, z: 1.86 },
-  stove: { width: 1.05, height: 1.2, yOffset: 0.52, z: 1.84 },
-  fridge: { width: 1.0, height: 1.55, yOffset: 0.62, z: 1.94 },
-  freezer: { width: 1.35, height: 0.95, yOffset: 0.46, z: 1.8 },
-  bench: { width: 1.45, height: 0.9, yOffset: 0.43, z: 1.76 },
-  tv: { width: 1.0, height: 0.95, yOffset: 0.45, z: 1.7 },
-  sofa: { width: 1.2, height: 0.95, yOffset: 0.45, z: 1.7 },
-  plant: { width: 0.9, height: 1.1, yOffset: 0.5, z: 1.8 },
-  table: { width: 1.1, height: 0.95, yOffset: 0.45, z: 1.7 },
-  lamp: { width: 0.75, height: 1.15, yOffset: 0.55, z: 1.8 },
-  sign: { width: 0.95, height: 1.15, yOffset: 0.55, z: 1.8 },
-  gate: { width: 1.0, height: 1.15, yOffset: 0.55, z: 1.8 },
-  speaker: { width: 0.95, height: 1.0, yOffset: 0.5, z: 1.8 },
-  balloons: { width: 0.95, height: 1.15, yOffset: 0.6, z: 1.9 },
-  desk: { width: 1.1, height: 0.95, yOffset: 0.45, z: 1.7 },
-  suitcaseStack: { width: 0.95, height: 1.0, yOffset: 0.48, z: 1.8 },
+  bookshelf: { width: 1.125, height: 1.75, yOffset: 0.55, z: 1.9 },
+  shelf: { width: 1.125, height: 1.625, yOffset: 0.52, z: 1.8 },
+  counter: { width: 1.75, height: 1.375, yOffset: 0.47, z: 1.82 },
+  register: { width: 0.875, height: 1, yOffset: 0.44, z: 1.86 },
+  stove: { width: 1, height: 1.375, yOffset: 0.52, z: 1.84 },
+  fridge: { width: 1, height: 1.875, yOffset: 0.62, z: 1.94 },
+  freezer: { width: 1.5, height: 1, yOffset: 0.46, z: 1.8 },
+  bench: { width: 1.625, height: 0.875, yOffset: 0.43, z: 1.76 },
+  tv: { width: 1.25, height: 1.25, yOffset: 0.45, z: 1.7 },
+  sofa: { width: 1.75, height: 1.125, yOffset: 0.45, z: 1.7 },
+  plant: { width: 0.875, height: 1.375, yOffset: 0.5, z: 1.8 },
+  table: { width: 1.375, height: 1, yOffset: 0.45, z: 1.7 },
+  lamp: { width: 0.75, height: 1.625, yOffset: 0.55, z: 1.8 },
+  sign: { width: 1, height: 1.375, yOffset: 0.55, z: 1.8 },
+  gate: { width: 1.25, height: 1.375, yOffset: 0.55, z: 1.8 },
+  speaker: { width: 0.875, height: 1.375, yOffset: 0.5, z: 1.8 },
+  balloons: { width: 1.125, height: 1.875, yOffset: 0.6, z: 1.9 },
+  desk: { width: 1.5, height: 1.125, yOffset: 0.45, z: 1.7 },
+  suitcaseStack: { width: 1, height: 1.25, yOffset: 0.48, z: 1.8 },
   default: { width: 1.0, height: 1.0, yOffset: 0.5, z: 1.7 },
 };
 
@@ -2297,20 +2301,26 @@ const RPG_COMPANION_OPTIONS = [
   ...PET_TYPES,
 ];
 const RPG_PLAYER_ASPECT = 0.9 / 1.2;
+// Companions are drawn on the world grid (16 texels per tile) as 1.5×1.5-tile
+// cells; the player plane is authored at 0.9×1.2 tiles, so pets scale it to
+// keep square pixels that match the floor, props and NPCs.
+const RPG_PET_PLANE_SCALE = {
+  x: GRID_PET_SPRITE.width / 16 / 0.9,
+  y: GRID_PET_SPRITE.height / 16 / 1.2,
+};
 // Pets whose loader art self-animates (float, hop, blink) even while idle;
 // dog and alien animate from the walk cycle only.
 const RPG_AMBIENT_PET_TYPES = new Set(["ghost", "robot", "slime", "axolotl"]);
 
 function createRpgPetTexture(petType, frame = 0, direction = "down") {
-  // Same directional drawers as the loading mini-map, so movement reads
-  // identically in both places. The 48×64 cell matches the player plane's
-  // aspect, so no extra mesh squash is needed.
+  // Same world-grid pet art as the loading mini-map (gridPetSprites.js), so
+  // movement reads identically in both places.
   const canvas = document.createElement("canvas");
-  canvas.width = RPG_COMPANION_SPRITE.width;
-  canvas.height = RPG_COMPANION_SPRITE.height;
+  canvas.width = GRID_PET_SPRITE.width;
+  canvas.height = GRID_PET_SPRITE.height;
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
-  drawRpgCompanionFrame(ctx, normalizePetType(petType), direction, frame);
+  drawGridPetFrame(ctx, normalizePetType(petType), direction, frame);
   const texture = new THREE.CanvasTexture(canvas);
   texture.magFilter = THREE.NearestFilter;
   texture.minFilter = THREE.NearestFilter;
@@ -2456,10 +2466,9 @@ function RpgCompanionPreview({ companion, size = 56, animate = true }) {
       if (canvasRef.current !== canvas) return;
       const bounds = findOpaqueBounds(source, sourceWidth, sourceHeight);
       if (!bounds) return;
-      const scale = Math.min(
-        DISPLAY / bounds.width,
-        DISPLAY / bounds.height,
-      );
+      const fit = Math.min(DISPLAY / bounds.width, DISPLAY / bounds.height);
+      // Whole-number upscales keep grid pixel art crisp.
+      const scale = fit >= 1 ? Math.floor(fit) : fit;
       const drawWidth = Math.max(1, Math.floor(bounds.width * scale));
       const drawHeight = Math.max(1, Math.floor(bounds.height * scale));
       ctx.clearRect(0, 0, DISPLAY, DISPLAY);
@@ -2489,16 +2498,11 @@ function RpgCompanionPreview({ companion, size = 56, animate = true }) {
     }
 
     const cell = document.createElement("canvas");
-    cell.width = RPG_COMPANION_SPRITE.width;
-    cell.height = RPG_COMPANION_SPRITE.height;
+    cell.width = GRID_PET_SPRITE.width;
+    cell.height = GRID_PET_SPRITE.height;
     const cellCtx = cell.getContext("2d");
     cellCtx.imageSmoothingEnabled = false;
-    drawRpgCompanionFrame(
-      cellCtx,
-      normalizePetType(companion),
-      "down",
-      frame,
-    );
+    drawGridPetFrame(cellCtx, normalizePetType(companion), "down", frame);
     paintContained(cell, cell.width, cell.height);
   }, [companion, frame]);
 
@@ -3183,6 +3187,11 @@ export default function RPGGame({
 
   // Game state
   const [dialogue, setDialogue] = useState(null);
+  // Which NPC is mid-conversation; the render loop animates its talking.
+  const activeDialogueNpcRef = useRef(null);
+  useEffect(() => {
+    activeDialogueNpcRef.current = dialogue?.npcIdx ?? null;
+  }, [dialogue]);
   const [completedSteps, setCompletedSteps] = useState(0);
   const [feedback, setFeedback] = useState(null);
   const [gameComplete, setGameComplete] = useState(false);
@@ -3326,8 +3335,8 @@ export default function RPGGame({
       playerSprite.scale.set(aspect / RPG_PLAYER_ASPECT, 1, 1);
       playerSprite.material.needsUpdate = true;
     } else {
-      // The pet cell shares the plane's aspect, so no squash is needed.
-      playerSprite.scale.set(1, 1, 1);
+      // Grid pets are 1.5×1.5 tiles; scale the 0.9×1.2 player plane to fit.
+      playerSprite.scale.set(RPG_PET_PLANE_SCALE.x, RPG_PET_PLANE_SCALE.y, 1);
       applyRpgPetFrame(
         gameStateRef.current?.playerDir || "down",
         RPG_AMBIENT_PET_TYPES.has(effectiveRpgCompanion)
@@ -4417,239 +4426,6 @@ export default function RPGGame({
     });
   }, []);
 
-  const createNPCTextureFromSheet = useCallback(
-    (image, rowIndex, modelIndex) => {
-      const width = image.width;
-      const height = image.height;
-
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, width, height);
-      ctx.drawImage(image, 0, 0);
-
-      const pixels = ctx.getImageData(0, 0, width, height).data;
-      const isOpaque = (x, y) => pixels[(y * width + x) * 4 + 3] > 10;
-
-      const visited = new Uint8Array(width * height);
-      const components = [];
-      const neighbors = [
-        [-1, 0],
-        [1, 0],
-        [0, -1],
-        [0, 1],
-      ];
-
-      for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-          const idx = y * width + x;
-          if (visited[idx] || !isOpaque(x, y)) continue;
-
-          const queue = [[x, y]];
-          visited[idx] = 1;
-
-          let minX = x;
-          let minY = y;
-          let maxX = x;
-          let maxY = y;
-          let size = 0;
-
-          while (queue.length > 0) {
-            const [cx, cy] = queue.pop();
-            size += 1;
-            minX = Math.min(minX, cx);
-            minY = Math.min(minY, cy);
-            maxX = Math.max(maxX, cx);
-            maxY = Math.max(maxY, cy);
-
-            neighbors.forEach(([dx, dy]) => {
-              const nx = cx + dx;
-              const ny = cy + dy;
-              if (nx < 0 || ny < 0 || nx >= width || ny >= height) return;
-              const nIdx = ny * width + nx;
-              if (visited[nIdx] || !isOpaque(nx, ny)) return;
-              visited[nIdx] = 1;
-              queue.push([nx, ny]);
-            });
-          }
-
-          // Ignore tiny sparkles/noise.
-          if (size >= 24) {
-            components.push({ minX, minY, maxX, maxY, size });
-          }
-        }
-      }
-
-      if (components.length === 0) return null;
-
-      const expectedCols = 4;
-      const expectedRows = 4;
-      const clampedModelIndex = Math.max(
-        0,
-        Math.min(expectedCols - 1, modelIndex),
-      );
-      const clampedRowIndex = Math.max(0, Math.min(expectedRows - 1, rowIndex));
-      const expectedCenterX =
-        ((clampedModelIndex + 0.5) * width) / expectedCols;
-      const expectedCenterY = ((clampedRowIndex + 0.5) * height) / expectedRows;
-
-      components.sort((a, b) => {
-        const aCenterX = (a.minX + a.maxX) / 2;
-        const bCenterX = (b.minX + b.maxX) / 2;
-        const aCenterY = (a.minY + a.maxY) / 2;
-        const bCenterY = (b.minY + b.maxY) / 2;
-        const aDist = Math.abs(aCenterX - expectedCenterX);
-        const bDist = Math.abs(bCenterX - expectedCenterX);
-        const aRowDist = Math.abs(aCenterY - expectedCenterY);
-        const bRowDist = Math.abs(bCenterY - expectedCenterY);
-
-        // Prioritize row match first, then model slot match, then size.
-        if (Math.abs(aRowDist - bRowDist) > 6) return aRowDist - bRowDist;
-
-        if (Math.abs(aDist - bDist) > 6) return aDist - bDist;
-        return b.size - a.size;
-      });
-
-      const chosen = components[0];
-      const pad = 2;
-      const minX = Math.max(0, chosen.minX - pad);
-      const minY = Math.max(0, chosen.minY - pad);
-      const maxX = Math.min(width - 1, chosen.maxX + pad);
-      const maxY = Math.min(height - 1, chosen.maxY + pad);
-
-      const trimmedWidth = maxX - minX + 1;
-      const trimmedHeight = maxY - minY + 1;
-      const trimmedCanvas = document.createElement("canvas");
-      trimmedCanvas.width = trimmedWidth;
-      trimmedCanvas.height = trimmedHeight;
-      const trimmedCtx = trimmedCanvas.getContext("2d");
-      trimmedCtx.imageSmoothingEnabled = false;
-      trimmedCtx.clearRect(0, 0, trimmedWidth, trimmedHeight);
-      trimmedCtx.drawImage(
-        canvas,
-        minX,
-        minY,
-        trimmedWidth,
-        trimmedHeight,
-        0,
-        0,
-        trimmedWidth,
-        trimmedHeight,
-      );
-
-      const texture = new THREE.CanvasTexture(trimmedCanvas);
-      texture.magFilter = THREE.NearestFilter;
-      texture.minFilter = THREE.NearestFilter;
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.generateMipmaps = false;
-      texture.needsUpdate = true;
-
-      return {
-        texture,
-        aspect: trimmedWidth / trimmedHeight,
-      };
-    },
-    [],
-  );
-
-  const createYachiruTextureFromSheet = useCallback(
-    (image, targetRow, targetCol) => {
-      const width = image.width;
-      const height = image.height;
-
-      // Rows allowed: 0, 1, 2, 4, 5 (row 3 is skipped entirely)
-      const allowedRows = [0, 1, 2, 4, 5];
-      const row = allowedRows.includes(targetRow)
-        ? targetRow
-        : allowedRows[Math.floor(Math.random() * allowedRows.length)];
-      const col =
-        typeof targetCol === "number" && targetCol >= 0 && targetCol < 6
-          ? targetCol
-          : Math.floor(Math.random() * 6);
-
-      // Boundaries separating the 6 rows and 6 columns in main_character_tutor_transparent.png
-      const rowBounds = [0, 223, 426, 617, 809, 989, 1254];
-      const colBounds = [0, 224, 428, 627, 817, 1015, 1254];
-
-      const scaleX = width / 1254;
-      const scaleY = height / 1254;
-
-      const cellX0 = Math.floor(colBounds[col] * scaleX);
-      const cellX1 = Math.min(width, Math.ceil(colBounds[col + 1] * scaleX));
-      const cellY0 = Math.floor(rowBounds[row] * scaleY);
-      const cellY1 = Math.min(height, Math.ceil(rowBounds[row + 1] * scaleY));
-
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, width, height);
-      ctx.drawImage(image, 0, 0);
-
-      const pixels = ctx.getImageData(0, 0, width, height).data;
-      let minX = width;
-      let minY = height;
-      let maxX = 0;
-      let maxY = 0;
-      let hasPixels = false;
-
-      for (let y = cellY0; y < cellY1; y++) {
-        for (let x = cellX0; x < cellX1; x++) {
-          if (pixels[(y * width + x) * 4 + 3] > 10) {
-            hasPixels = true;
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
-        }
-      }
-
-      if (!hasPixels) return null;
-
-      const pad = 2;
-      const trimMinX = Math.max(0, minX - pad);
-      const trimMinY = Math.max(0, minY - pad);
-      const trimMaxX = Math.min(width - 1, maxX + pad);
-      const trimMaxY = Math.min(height - 1, maxY + pad);
-
-      const trimmedWidth = trimMaxX - trimMinX + 1;
-      const trimmedHeight = trimMaxY - trimMinY + 1;
-      const trimmedCanvas = document.createElement("canvas");
-      trimmedCanvas.width = trimmedWidth;
-      trimmedCanvas.height = trimmedHeight;
-      const trimmedCtx = trimmedCanvas.getContext("2d");
-      trimmedCtx.imageSmoothingEnabled = false;
-      trimmedCtx.clearRect(0, 0, trimmedWidth, trimmedHeight);
-      trimmedCtx.drawImage(
-        canvas,
-        trimMinX,
-        trimMinY,
-        trimmedWidth,
-        trimmedHeight,
-        0,
-        0,
-        trimmedWidth,
-        trimmedHeight,
-      );
-
-      const texture = new THREE.CanvasTexture(trimmedCanvas);
-      texture.magFilter = THREE.NearestFilter;
-      texture.minFilter = THREE.NearestFilter;
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.generateMipmaps = false;
-      texture.needsUpdate = true;
-
-      return {
-        texture,
-        aspect: trimmedWidth / trimmedHeight,
-      };
-    },
-    [],
-  );
 
   const buildPlayerSheetFrames = useCallback((sourceImage) => {
     const expectedRows = 5;
@@ -5328,7 +5104,7 @@ export default function RPGGame({
     const anchorPoint = new THREE.Vector3(
       npcMesh.position.x,
       npcMesh.position.y +
-        (activeMap?.tileSize || scenario?.tileSize || 32) * 0.55,
+        (activeMap?.tileSize || scenario?.tileSize || 32) * 1.05,
       npcMesh.position.z,
     ).project(cameraRef.current);
 
@@ -5577,6 +5353,10 @@ export default function RPGGame({
 
     const seed = Date.now();
     const TILE = activeMap.tileSize || scenario.tileSize;
+    // One world texel: the art is authored at 16 texels per tile, and the
+    // whole scene renders on that grid (see "Pixel-perfect output").
+    const TEXEL = TILE / 16;
+    const snapTexel = (value) => Math.round(value / TEXEL) * TEXEL;
     const MAP_W = activeMap.mapWidth;
     const MAP_H = activeMap.mapHeight;
     const currentMapNpcs = activeMapNpcs;
@@ -5673,7 +5453,8 @@ export default function RPGGame({
     const height = canvasRef.current.clientHeight;
     const PLAYER_WIDTH_TILES = 0.9;
     const PLAYER_HEIGHT_TILES = 1.2;
-    const PLAYER_FOOT_MARGIN_TILES = 0.02;
+    // Keeps the 1.5-tile pet cell's edges on whole texels.
+    const PLAYER_FOOT_MARGIN_TILES = 0.025;
     const playerVerticalOffset =
       TILE * ((PLAYER_HEIGHT_TILES - 1) / 2 + PLAYER_FOOT_MARGIN_TILES);
 
@@ -5682,12 +5463,53 @@ export default function RPGGame({
       antialias: false,
       alpha: true,
     });
-    renderer.setSize(width, height);
     renderer.setPixelRatio(1);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setClearColor(activeMap.ambientColor || scenario.ambientColor, 0);
+    // Centered so the whole-number upscale overflows evenly (container clips).
+    Object.assign(renderer.domElement.style, {
+      position: "absolute",
+      left: "50%",
+      top: "50%",
+      transform: "translate(-50%, -50%)",
+      imageRendering: "pixelated",
+    });
     canvasRef.current.appendChild(renderer.domElement);
     rendererRef.current = renderer;
+
+    // ── Pixel-perfect output ──────────────────────────────────────────────
+    // The world renders into a low-res target at exactly one pixel per world
+    // texel, then blits to the canvas at a whole-number scale. Tiles, props,
+    // NPCs and the companion share one crisp pixel grid and move in whole-
+    // pixel steps — the classic console look, not smoothly scaled art.
+    const pixelTarget = new THREE.WebGLRenderTarget(2, 2, {
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+      type: THREE.HalfFloatType,
+      depthBuffer: true,
+    });
+    pixelTarget.texture.generateMipmaps = false;
+    const blitScene = new THREE.Scene();
+    const blitCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const blitGeometry = new THREE.PlaneGeometry(2, 2);
+    const blitMaterial = new THREE.MeshBasicMaterial({
+      map: pixelTarget.texture,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    blitScene.add(new THREE.Mesh(blitGeometry, blitMaterial));
+    // ~10.5 tiles tall; the scale is a whole number of screen px per texel.
+    const layoutPixelView = (cssW, cssH) => {
+      const scale = Math.max(1, Math.round(cssH / 168));
+      const targetW = Math.max(2, Math.ceil(cssW / scale / 2) * 2);
+      const targetH = Math.max(2, Math.ceil(cssH / scale / 2) * 2);
+      pixelTarget.setSize(targetW, targetH);
+      renderer.setSize(targetW * scale, targetH * scale);
+      return { viewW: targetW * TEXEL, viewH: targetH * TEXEL };
+    };
+    const initialView = layoutPixelView(width, height);
 
     // Scene
     const scene = new THREE.Scene();
@@ -5738,9 +5560,7 @@ export default function RPGGame({
     );
 
     // Camera
-    const aspect = width / height;
-    const viewH = 10 * TILE; // Show ~10 tiles vertically
-    const viewW = viewH * aspect;
+    const { viewW, viewH } = initialView;
     const camera = new THREE.OrthographicCamera(
       -viewW / 2,
       viewW / 2,
@@ -5757,6 +5577,9 @@ export default function RPGGame({
       100,
     );
     cameraRef.current = camera;
+    // Smoothed follow position; the camera itself snaps to whole texels.
+    let camSmoothX = camera.position.x;
+    let camSmoothY = camera.position.y;
 
     // ── Build tiles ─────────────────────────────────────────────────────
     const tileGroup = new THREE.Group();
@@ -5769,7 +5592,8 @@ export default function RPGGame({
     const animatedWorldProps = [];
     const animatedAmbientPatches = [];
     const groupedPropShadows = [];
-    const TILE_OVERDRAW = 0.35;
+    // Quads match their texels exactly on the pixel-perfect grid.
+    const TILE_OVERDRAW = 0;
     const WORLD_DEPTH_ORDER = 1000;
     const worldRenderOrder = (mapY, bias = 0) =>
       WORLD_DEPTH_ORDER + Number(mapY || 0) * 10 + bias;
@@ -5823,17 +5647,31 @@ export default function RPGGame({
       const def = currentMapTiles[getTile(tx, ty)];
       return !!def && !def.void;
     };
-    const tileEdges = (tx, ty, tileType) => ({
-      exposedUp: isOpenFloor(tx, ty - 1),
-      exposedDown: isOpenFloor(tx, ty + 1),
-      exposedLeft: isOpenFloor(tx - 1, ty),
-      exposedRight: isOpenFloor(tx + 1, ty),
-      faceDown: isInteriorCell(tx, ty + 1),
-      linkedUp: getTile(tx, ty - 1) === tileType,
-      linkedDown: getTile(tx, ty + 1) === tileType,
-      linkedLeft: getTile(tx - 1, ty) === tileType,
-      linkedRight: getTile(tx + 1, ty) === tileType,
-    });
+    const isWallTileDef = (def) =>
+      !!def && def.detail === "wall" && (def.solid || def.void);
+    // A wall shows its face only where something other than more of the
+    // same wall sits below it; stacked wall cells read as a top-down slab
+    // instead of a ladder of repeated cap strips.
+    const wallFacesDown = (tx, ty, tileType) =>
+      isInteriorCell(tx, ty + 1) && getTile(tx, ty + 1) !== tileType;
+    const tileEdges = (tx, ty, tileType) => {
+      const faceDown = wallFacesDown(tx, ty, tileType);
+      return {
+        exposedUp: isOpenFloor(tx, ty - 1),
+        exposedDown: isOpenFloor(tx, ty + 1),
+        exposedLeft: isOpenFloor(tx - 1, ty),
+        exposedRight: isOpenFloor(tx + 1, ty),
+        faceDown,
+        // The map's top-row back wall stands two tiles tall: this row is
+        // its paneled lower half, the upper half is painted above the map.
+        tall:
+          ty === 0 && faceDown && isWallTileDef(currentMapTiles[tileType]),
+        linkedUp: getTile(tx, ty - 1) === tileType,
+        linkedDown: getTile(tx, ty + 1) === tileType,
+        linkedLeft: getTile(tx - 1, ty) === tileType,
+        linkedRight: getTile(tx + 1, ty) === tileType,
+      };
+    };
     const touchesInterior = (tx, ty) => {
       for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
@@ -5859,6 +5697,66 @@ export default function RPGGame({
       tileGroup.add(mesh);
     };
 
+    // ── Upper back wall (row above the map) ─────────────────────────────
+    // Wallpaper, crown molding, windows and wall decor over every top-row
+    // wall face; the side walls' slabs continue up beside it. Windows also
+    // throw a stepped patch of sunlight onto the floor below them.
+    const backWallPlan = planBackWall(MAP_W, seed);
+    let windowLightTexture = null;
+    for (let x = 0; x < MAP_W; x++) {
+      const tileType = getTile(x, 0);
+      const tileDef = currentMapTiles[tileType];
+      if (!isWallTileDef(tileDef)) continue;
+      if (tileDef.void && !touchesInterior(x, 0)) continue;
+      const edges = tileEdges(x, 0, tileType);
+      const upperTex = edges.tall
+        ? createWallUpperTexture(tileDef, x, seed, backWallPlan[x], {
+            linkedLeft: wallFacesDown(x - 1, 0, getTile(x - 1, 0)),
+            linkedRight: wallFacesDown(x + 1, 0, getTile(x + 1, 0)),
+          })
+        : createTileTexture(tileDef, x, -1, seed, {
+            faceDown: false,
+            linkedUp: true,
+            linkedDown: true,
+            linkedLeft: getTile(x - 1, 0) === tileType,
+            linkedRight: getTile(x + 1, 0) === tileType,
+          });
+      const upperMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(TILE + TILE_OVERDRAW, TILE + TILE_OVERDRAW),
+        new THREE.MeshBasicMaterial({ map: upperTex, transparent: true }),
+      );
+      upperMesh.position.set(x * TILE + TILE / 2, MAP_H * TILE + TILE / 2, 0.5);
+      tileGroup.add(upperMesh);
+
+      const feature = backWallPlan[x];
+      if (
+        edges.tall &&
+        feature?.kind === "window" &&
+        feature.part === "left" &&
+        isOpenFloor(x, 1)
+      ) {
+        windowLightTexture = windowLightTexture || createWindowLightTexture();
+        const lightW = (TILE * 40) / 16;
+        const lightH = (TILE * 44) / 16;
+        const lightMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(lightW, lightH),
+          new THREE.MeshBasicMaterial({
+            map: windowLightTexture,
+            transparent: true,
+            depthTest: false,
+            depthWrite: false,
+          }),
+        );
+        lightMesh.position.set(
+          x * TILE + TILE / 16 + lightW / 2,
+          (MAP_H - 1) * TILE - lightH / 2,
+          0.85,
+        );
+        lightMesh.renderOrder = 60;
+        tileGroup.add(lightMesh);
+      }
+    }
+
     for (let y = 0; y < MAP_H; y++) {
       for (let x = 0; x < MAP_W; x++) {
         const tileType = getTile(x, y);
@@ -5881,7 +5779,8 @@ export default function RPGGame({
         if (
           !tileDef.sprite &&
           tileDef.solid &&
-          tileDef.name !== "prop footprint"
+          tileDef.name !== "prop footprint" &&
+          !tileDef.liquid
         ) {
           addSolidTileMesh(x, y, tileDef, tileEdges(x, y, tileType));
         }
@@ -5899,18 +5798,24 @@ export default function RPGGame({
               seed + x * 7 + y * 13,
             );
             if (spriteTex) {
-              const sGeo = new THREE.PlaneGeometry(TILE * 2.4, TILE * 3);
+              const sGeo = new THREE.PlaneGeometry(TILE * 3, TILE * 3);
               const sMat = new THREE.MeshBasicMaterial({
                 map: spriteTex,
                 transparent: true,
               });
               const sMesh = new THREE.Mesh(sGeo, sMat);
+              // 2×2 house clusters stand on their lower row; a single row of
+              // façades (outdoor plaza top edge) stands on that row itself.
+              const clusterBottomY =
+                currentMapTiles[getTile(x, y + 1)]?.sprite === "house"
+                  ? y + 1
+                  : y;
               sMesh.position.set(
                 x * TILE + TILE,
-                (MAP_H - 1 - y) * TILE + TILE * 0.5,
+                (MAP_H - 1 - clusterBottomY) * TILE + TILE * 1.5,
                 3,
               );
-              prepareDepthSortedSprite(sMesh, y + 1);
+              prepareDepthSortedSprite(sMesh, clusterBottomY);
               spriteGroup.add(sMesh);
             }
             continue;
@@ -5953,8 +5858,20 @@ export default function RPGGame({
           );
           if (spriteTex) {
             const isTree = tileDef.sprite === "tree";
-            const w = isTree ? TILE * 1.3 : TILE;
-            const h = isTree ? TILE * 1.6 : TILE;
+            const isColumn = tileDef.sprite === "column";
+            // World-grid sprites keep square pixels: 16 texels per tile.
+            const grid =
+              GRID_SPRITE_TYPES.has(tileDef.sprite) && spriteTex.image
+                ? gridSpriteTiles(spriteTex.image)
+                : null;
+            const w = grid ? TILE * grid.width : isTree ? TILE * 1.3 : TILE;
+            const h = grid
+              ? TILE * grid.height
+              : isTree
+                ? TILE * 1.6
+                : isColumn
+                  ? TILE * 1.75
+                  : TILE;
             const sGeo = new THREE.PlaneGeometry(w, h);
             const sMat = new THREE.MeshBasicMaterial({
               map: spriteTex,
@@ -5963,8 +5880,13 @@ export default function RPGGame({
             const sMesh = new THREE.Mesh(sGeo, sMat);
             sMesh.position.set(
               x * TILE + TILE / 2,
-              (MAP_H - 1 - y) * TILE + (isTree ? TILE * 0.6 : TILE / 2),
-              isTree ? 2 : 1.5,
+              (MAP_H - 1 - y) * TILE +
+                (grid
+                  ? h / 2 + (TILE * (isTree ? -1 : 1)) / 16
+                  : isTree
+                    ? TILE * 0.6
+                    : TILE / 2),
+              isTree || isColumn ? 2 : 1.5,
             );
             prepareDepthSortedSprite(sMesh, y);
             if (isTree) {
@@ -5988,7 +5910,7 @@ export default function RPGGame({
           ? 0.2
           : activeMap.environment?.area === "outdoor"
             ? 0.16
-            : 0.09;
+            : 0.035;
       const decorSeed = (seed + x * 73856093 + y * 19349663) >>> 0;
       if ((decorSeed % 1000) / 1000 > decorChance) return;
 
@@ -5998,19 +5920,20 @@ export default function RPGGame({
         decorKind,
         seed + x * 113 + y * 197,
       );
-      const decorGeo = new THREE.PlaneGeometry(TILE * 0.72, TILE * 0.72);
+      // One decal texel = one world texel (16 per tile), nudged by whole
+      // texels so specks stay on the shared pixel grid.
+      const decorGeo = new THREE.PlaneGeometry(TILE, TILE);
       const decorMat = new THREE.MeshBasicMaterial({
         map: decorTex,
         transparent: true,
       });
       const decorMesh = new THREE.Mesh(decorGeo, decorMat);
+      const texel = TILE / 16;
       decorMesh.position.set(
-        x * TILE +
-          TILE * 0.5 +
-          (((decorSeed >>> 8) % 100) / 100 - 0.5) * TILE * 0.2,
+        x * TILE + TILE * 0.5 + (((decorSeed >>> 8) % 5) - 2) * texel,
         (MAP_H - 1 - y) * TILE +
           TILE * 0.5 +
-          (((decorSeed >>> 16) % 100) / 100 - 0.5) * TILE * 0.15,
+          (((decorSeed >>> 16) % 5) - 2) * texel,
         0.8,
       );
       decalGroup.add(decorMesh);
@@ -6022,142 +5945,44 @@ export default function RPGGame({
       }
     }
 
-    const makeSoftDiscTexture = (innerColor, outerColor, squash = false) => {
+    // Hard pixel drop shadow: a flat ellipse at texel resolution (no
+    // gradient); darkness comes from mesh opacity.
+    const makePixelShadowTexture = () => {
       const canvas = document.createElement("canvas");
-      canvas.width = 64;
-      canvas.height = squash ? 24 : 64;
+      canvas.width = 16;
+      canvas.height = 6;
       const ctx = canvas.getContext("2d");
-      const gradient = ctx.createRadialGradient(
-        canvas.width / 2,
-        canvas.height / 2,
-        1,
-        canvas.width / 2,
-        canvas.height / 2,
-        canvas.width / 2,
+      ctx.fillStyle = "rgb(30, 20, 34)";
+      [[4, 11], [1, 14], [0, 15], [0, 15], [1, 14], [4, 11]].forEach(
+        ([x0, x1], y) => ctx.fillRect(x0, y, x1 - x0 + 1, 1),
       );
-      gradient.addColorStop(0, innerColor);
-      gradient.addColorStop(1, outerColor);
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
       const texture = new THREE.CanvasTexture(canvas);
-      texture.magFilter = THREE.LinearFilter;
-      texture.minFilter = THREE.LinearFilter;
+      texture.magFilter = THREE.NearestFilter;
+      texture.minFilter = THREE.NearestFilter;
       texture.generateMipmaps = false;
       return texture;
     };
-    const contactShadowTexture = makeSoftDiscTexture(
-      "rgba(45, 31, 18, 0.38)",
-      "rgba(45, 31, 18, 0)",
-      true,
-    );
-    const warmGlowTexture = makeSoftDiscTexture(
-      "rgba(255, 218, 126, 0.24)",
-      "rgba(255, 218, 126, 0)",
-    );
+    const contactShadowTexture = makePixelShadowTexture();
     const isOutdoorMap =
       activeMap.environment?.area === "outdoor" || activeMap.id === "park";
-    const environmentId =
-      activeMap.environment?.id || activeMap.environment?.blueprintId || "";
 
-    // A camera-locked grade gives the many tiny tile variations one shared
-    // atmosphere. The center stays clear while the feathered edges add depth
-    // without touching the surrounding React UI.
-    const gradeCanvas = document.createElement("canvas");
-    gradeCanvas.width = 256;
-    gradeCanvas.height = 256;
-    const gradeCtx = gradeCanvas.getContext("2d");
-    const gradeTint = ["home", "market", "library"].includes(environmentId)
-      ? "rgba(255, 221, 170, 0.045)"
-      : ["transit", "lab"].includes(environmentId)
-        ? "rgba(184, 224, 255, 0.026)"
-        : "rgba(255, 236, 188, 0.032)";
-    gradeCtx.fillStyle = gradeTint;
-    gradeCtx.fillRect(0, 0, gradeCanvas.width, gradeCanvas.height);
-    const sunWash = gradeCtx.createLinearGradient(0, 0, 210, 210);
-    sunWash.addColorStop(0, "rgba(255, 246, 207, 0.075)");
-    sunWash.addColorStop(0.38, "rgba(255, 239, 199, 0.018)");
-    sunWash.addColorStop(0.72, "rgba(70, 53, 40, 0)");
-    sunWash.addColorStop(1, "rgba(38, 28, 24, 0.055)");
-    gradeCtx.fillStyle = sunWash;
-    gradeCtx.fillRect(0, 0, gradeCanvas.width, gradeCanvas.height);
-    const vignette = gradeCtx.createRadialGradient(128, 116, 56, 128, 128, 178);
-    vignette.addColorStop(0, "rgba(31, 22, 18, 0)");
-    vignette.addColorStop(0.62, "rgba(31, 22, 18, 0.012)");
-    vignette.addColorStop(0.84, "rgba(31, 22, 18, 0.07)");
-    vignette.addColorStop(1, "rgba(24, 17, 15, 0.15)");
-    gradeCtx.fillStyle = vignette;
-    gradeCtx.fillRect(0, 0, gradeCanvas.width, gradeCanvas.height);
-    const gradeTexture = new THREE.CanvasTexture(gradeCanvas);
-    gradeTexture.magFilter = THREE.LinearFilter;
-    gradeTexture.minFilter = THREE.LinearFilter;
-    gradeTexture.generateMipmaps = false;
-    const gradeGeometry = new THREE.PlaneGeometry(viewW, viewH);
-    const gradeMaterial = new THREE.MeshBasicMaterial({
-      map: gradeTexture,
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    const gradeMesh = new THREE.Mesh(gradeGeometry, gradeMaterial);
-    gradeMesh.position.set(0, 0, -2);
-    gradeMesh.renderOrder = 20000;
-    gradeMesh.frustumCulled = false;
-    camera.add(gradeMesh);
-    scene.add(camera);
 
-    // Large pools cross several tiles at once, visually joining the floor into
-    // rooms and clearings rather than a uniform checkerboard.
-    const ambientPoolTexture = makeSoftDiscTexture(
-      isOutdoorMap
-        ? "rgba(35, 65, 30, 0.14)"
-        : "rgba(255, 232, 184, 0.13)",
-      isOutdoorMap ? "rgba(35, 65, 30, 0)" : "rgba(255, 232, 184, 0)",
-      true,
-    );
-    const ambientPoolCount = isOutdoorMap ? 6 : 4;
-    for (let i = 0; i < ambientPoolCount; i++) {
-      const poolWidth = TILE * (3.2 + ambientRandom() * 3.4);
-      const poolHeight = TILE * (1.8 + ambientRandom() * 1.8);
-      const poolGeometry = new THREE.PlaneGeometry(poolWidth, poolHeight);
-      const poolMaterial = new THREE.MeshBasicMaterial({
-        map: ambientPoolTexture,
-        transparent: true,
-        opacity: isOutdoorMap ? 0.5 : 0.42,
-        depthTest: false,
-        depthWrite: false,
-        blending: isOutdoorMap
-          ? THREE.NormalBlending
-          : THREE.AdditiveBlending,
-      });
-      const poolMesh = new THREE.Mesh(poolGeometry, poolMaterial);
-      poolMesh.position.set(
-        (1 + ambientRandom() * Math.max(1, MAP_W - 2)) * TILE,
-        (1 + ambientRandom() * Math.max(1, MAP_H - 2)) * TILE,
-        0.82,
-      );
-      poolMesh.rotation.z = (ambientRandom() - 0.5) * 0.38;
-      poolMesh.renderOrder = 55;
-      ambientLightGroup.add(poolMesh);
-    }
 
+    // Single-texel dust/firefly specks on the pixel grid.
     const moteCanvas = document.createElement("canvas");
-    moteCanvas.width = 12;
-    moteCanvas.height = 12;
+    moteCanvas.width = 1;
+    moteCanvas.height = 1;
     const moteCtx = moteCanvas.getContext("2d");
-    moteCtx.fillStyle = "rgba(255, 255, 255, 0.9)";
-    moteCtx.fillRect(5, 5, 2, 2);
-    moteCtx.fillStyle = "rgba(255, 255, 255, 0.35)";
-    moteCtx.fillRect(4, 5, 1, 2);
-    moteCtx.fillRect(7, 5, 1, 2);
+    moteCtx.fillStyle = "#ffffff";
+    moteCtx.fillRect(0, 0, 1, 1);
     const moteTexture = new THREE.CanvasTexture(moteCanvas);
     moteTexture.magFilter = THREE.NearestFilter;
     moteTexture.minFilter = THREE.NearestFilter;
     moteTexture.generateMipmaps = false;
-    const moteGeometry = new THREE.PlaneGeometry(TILE * 0.18, TILE * 0.18);
+    const moteGeometry = new THREE.PlaneGeometry(TEXEL, TEXEL);
     const moteCount = Math.min(
-      36,
-      Math.max(18, Math.round((MAP_W * MAP_H) / 28)),
+      18,
+      Math.max(8, Math.round((MAP_W * MAP_H) / 40)),
     );
     for (let i = 0; i < moteCount; i++) {
       const mapX = ambientRandom() * MAP_W;
@@ -6166,13 +5991,11 @@ export default function RPGGame({
         map: moteTexture,
         color: isOutdoorMap ? 0xffef9c : 0xfff1cf,
         transparent: true,
-        opacity: 0.12 + ambientRandom() * 0.28,
+        opacity: 0.25 + ambientRandom() * 0.3,
         depthTest: false,
         depthWrite: false,
       });
       const mesh = new THREE.Mesh(moteGeometry, material);
-      const size = 0.45 + ambientRandom() * 0.85;
-      mesh.scale.set(size, size, 1);
       mesh.position.set(
         mapX * TILE,
         (MAP_H - mapY) * TILE,
@@ -6246,7 +6069,7 @@ export default function RPGGame({
         const groupShadowMaterial = new THREE.MeshBasicMaterial({
           map: contactShadowTexture,
           transparent: true,
-          opacity: 0.7,
+          opacity: 0.22,
           depthTest: false,
           depthWrite: false,
         });
@@ -6281,50 +6104,43 @@ export default function RPGGame({
       );
       if (!spriteTex) return;
 
-      const visual =
+      const tableVisual =
         SCENARIO_OBJECT_VISUALS[object.type] || SCENARIO_OBJECT_VISUALS.default;
-      const shadowGeo = new THREE.PlaneGeometry(
-        TILE * Math.max(0.65, visual.width * 0.82),
-        TILE * 0.32,
+      // World-grid props: exact canvas size at 16 texels per tile (square
+      // pixels), standing on their tile slightly above its bottom edge.
+      const grid =
+        GRID_SPRITE_TYPES.has(object.type) && spriteTex.image
+          ? gridSpriteTiles(spriteTex.image)
+          : null;
+      const visual = grid
+        ? {
+            ...tableVisual,
+            width: grid.width,
+            height: grid.height,
+            yOffset: grid.height / 2 + (object.type === "tree" ? -1 : 1) / 16,
+          }
+        : tableVisual;
+      const shadowTexels = Math.max(
+        10,
+        Math.round((visual.width * 0.82 * 16) / 2) * 2,
       );
+      const shadowGeo = new THREE.PlaneGeometry(shadowTexels * TEXEL, 6 * TEXEL);
       const shadowMat = new THREE.MeshBasicMaterial({
         map: contactShadowTexture,
         transparent: true,
-        opacity: clusteredObjectIndices.has(idx) ? 0.42 : 0.82,
+        opacity: clusteredObjectIndices.has(idx) ? 0.12 : 0.24,
         depthTest: false,
         depthWrite: false,
       });
       const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
       shadowMesh.position.set(
         object.tx * TILE + TILE / 2,
-        (MAP_H - 1 - object.ty) * TILE + TILE * 0.34,
+        (MAP_H - 1 - object.ty) * TILE + 2 * TEXEL,
         1.08,
       );
       shadowMesh.renderOrder = 110;
       objectGroup.add(shadowMesh);
 
-      if (["lamp", "sign", "balloons"].includes(object.type)) {
-        const glowGeo = new THREE.PlaneGeometry(TILE * 1.8, TILE * 1.8);
-        const glowMat = new THREE.MeshBasicMaterial({
-          map: warmGlowTexture,
-          transparent: true,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        });
-        const glowMesh = new THREE.Mesh(glowGeo, glowMat);
-        glowMesh.position.set(
-          object.tx * TILE + TILE / 2,
-          (MAP_H - 1 - object.ty) * TILE + TILE * 0.72,
-          1.12,
-        );
-        glowMesh.renderOrder = 120;
-        animatedAmbientPatches.push({
-          mesh: glowMesh,
-          phase: ambientRandom() * Math.PI * 2,
-          baseOpacity: glowMat.opacity,
-        });
-        objectGroup.add(glowMesh);
-      }
       const sGeo = new THREE.PlaneGeometry(
         TILE * visual.width,
         TILE * visual.height,
@@ -6393,6 +6209,9 @@ export default function RPGGame({
       5,
     );
     playerSprite.renderOrder = worldRenderOrder(resolvedEntrySpawn.y, 4);
+    if (rpgCompanionRef.current !== RPG_GIRL_COMPANION) {
+      playerSprite.scale.set(RPG_PET_PLANE_SCALE.x, RPG_PET_PLANE_SCALE.y, 1);
+    }
     scene.add(playerSprite);
     playerSpriteRef.current = playerSprite;
 
@@ -6417,15 +6236,10 @@ export default function RPGGame({
         items: npcAssignments,
       };
     }
-    const selectedNPCVariants = Array.from(
-      new Map(
-        npcAssignments.map((assignment) => [assignment.id, assignment]),
-      ).values(),
-    );
-    const NPC_WIDTH_TILES = 0.9;
-    const NPC_HEIGHT_TILES = 1.2;
-    const NPC_BASE_SCALE = 0.92;
-    const NPC_FOOT_MARGIN_TILES = 0.02;
+    // NPCs are drawn on the world grid (16 texels per tile): 1.5×2.25 tiles.
+    const NPC_WIDTH_TILES = RPG_NPC_SPRITE.width / 16;
+    const NPC_HEIGHT_TILES = RPG_NPC_SPRITE.height / 16;
+    const NPC_FOOT_MARGIN_TILES = 1 / 16;
     const npcVerticalOffset =
       TILE * ((NPC_HEIGHT_TILES - 1) / 2 + NPC_FOOT_MARGIN_TILES);
 
@@ -6448,11 +6262,25 @@ export default function RPGGame({
     });
     setNpcNameMap(nameMapping);
     npcDialogueCharactersRef.current.clear();
+    // Animated procedural NPCs (npcSprites.js): each keeps one canvas +
+    // texture that the game loop redraws when its facing, mood or animation
+    // frame changes — no more one-frame sticker cut from a sheet.
+    const npcAnimators = Array(scenario.npcs.length).fill(null);
     activeMapNpcIndices.forEach((npcIdx) => {
       const npc = scenario.npcs[npcIdx];
-      const preset =
-        NPC_PRESETS[Math.floor(Math.random() * NPC_PRESETS.length)];
-      const npcTex = createCharacterTexture(preset, "down", 0);
+      const npcId =
+        npcAssignments[npcIdx % npcAssignments.length]?.id || "hamster";
+      const npcCanvas = document.createElement("canvas");
+      npcCanvas.width = RPG_NPC_SPRITE.width;
+      npcCanvas.height = RPG_NPC_SPRITE.height;
+      const npcCtx = npcCanvas.getContext("2d");
+      npcCtx.imageSmoothingEnabled = false;
+      drawRpgNpcFrame(npcCtx, npcId, { dir: "down", frame: npcIdx * 5 });
+      const npcTex = new THREE.CanvasTexture(npcCanvas);
+      npcTex.magFilter = THREE.NearestFilter;
+      npcTex.minFilter = THREE.NearestFilter;
+      npcTex.colorSpace = THREE.SRGBColorSpace;
+      npcTex.generateMipmaps = false;
       const npcGeo = new THREE.PlaneGeometry(
         TILE * NPC_WIDTH_TILES,
         TILE * NPC_HEIGHT_TILES,
@@ -6472,10 +6300,20 @@ export default function RPGGame({
       npcMesh.renderOrder = worldRenderOrder(npc.ty, 3);
       scene.add(npcMesh);
       npcSprites[npcIdx] = npcMesh;
+      npcAnimators[npcIdx] = {
+        id: npcId,
+        canvas: npcCanvas,
+        ctx: npcCtx,
+        texture: npcTex,
+        key: "",
+        wasNear: false,
+        waveUntil: 0,
+        phase: npcIdx * 5,
+      };
 
       // Indicator
       const indTex = createNPCIndicatorTexture();
-      const indGeo = new THREE.PlaneGeometry(TILE * 0.5, TILE * 0.6);
+      const indGeo = new THREE.PlaneGeometry(12 * TEXEL, 12 * TEXEL);
       const indMat = new THREE.MeshBasicMaterial({
         map: indTex,
         transparent: true,
@@ -6485,87 +6323,13 @@ export default function RPGGame({
       const indicator = new THREE.Mesh(indGeo, indMat);
       indicator.position.set(
         npc.tx * TILE + TILE / 2,
-        (MAP_H - 1 - npc.ty) * TILE + TILE * 1.15,
+        (MAP_H - 1 - npc.ty) * TILE + TILE * rpgNpcIndicatorLift(npcId),
         6,
       );
       indicator.renderOrder = 10000;
       scene.add(indicator);
       npcIndicators[npcIdx] = indicator;
     });
-
-    textureLoader.load(
-      npcSpriteSheetUrl,
-      (sheetTexture) => {
-        sheetTexture.colorSpace = THREE.SRGBColorSpace;
-        selectedNPCVariants.forEach((variant) => {
-          if (variant.rowIndex == null || variant.id === "yachiru") return;
-          const npcTexture = createNPCTextureFromSheet(
-            sheetTexture.image,
-            variant.rowIndex,
-            variant.modelIndex,
-          );
-          if (!npcTexture) return;
-
-          npcSheetFramesRef.current.set(variant.id, npcTexture.texture);
-
-          const fallbackNPCAspect = 1.05 / 1.45;
-          const widthScale = Math.max(
-            0.45,
-            Math.min(1.4, npcTexture.aspect / fallbackNPCAspect),
-          );
-
-          npcAssignments.forEach((assignment, index) => {
-            if (assignment.id !== variant.id) return;
-            const npcMesh = npcSprites[index];
-            if (!npcMesh?.material) return;
-            npcMesh.material.map = npcTexture.texture;
-            npcMesh.material.needsUpdate = true;
-            npcMesh.scale.set(widthScale * NPC_BASE_SCALE, NPC_BASE_SCALE, 1);
-          });
-        });
-      },
-      undefined,
-      () => {
-        // Keep generated fallback sprites for NPCs if loading fails.
-      },
-    );
-
-    const yachiruVariant = selectedNPCVariants.find((v) => v.id === "yachiru");
-    if (yachiruVariant) {
-      textureLoader.load(
-        yachiruSpriteUrl,
-        (yachiruTexture) => {
-          yachiruTexture.colorSpace = THREE.SRGBColorSpace;
-          const npcTexture = createYachiruTextureFromSheet(
-            yachiruTexture.image,
-            yachiruVariant.rowIndex,
-            yachiruVariant.modelIndex,
-          );
-          if (!npcTexture) return;
-
-          npcSheetFramesRef.current.set("yachiru", npcTexture.texture);
-
-          const fallbackNPCAspect = 1.05 / 1.45;
-          const widthScale = Math.max(
-            0.45,
-            Math.min(1.4, npcTexture.aspect / fallbackNPCAspect),
-          );
-
-          npcAssignments.forEach((assignment, index) => {
-            if (assignment.id !== "yachiru") return;
-            const npcMesh = npcSprites[index];
-            if (!npcMesh?.material) return;
-            npcMesh.material.map = npcTexture.texture;
-            npcMesh.material.needsUpdate = true;
-            npcMesh.scale.set(widthScale * NPC_BASE_SCALE, NPC_BASE_SCALE, 1);
-          });
-        },
-        undefined,
-        () => {
-          // Keep generated fallback sprites for NPCs if loading fails.
-        },
-      );
-    }
 
     npcSpritesRef.current = npcSprites;
     npcIndicatorsRef.current = npcIndicators;
@@ -6681,6 +6445,8 @@ export default function RPGGame({
 
     // ── Game loop ─────────────────────────────────────────────────────────
     let lastTime = 0;
+    let npcClock = 0;
+    let npcClockMs = 0;
     const MOVE_COOLDOWN = 140;
     const IDLE_DELAY_MS = 400;
 
@@ -6719,21 +6485,61 @@ export default function RPGGame({
         }
       }
 
-      // Keep NPCs anchored in place (no floating bob).
+      // NPC life: a shared 150ms clock (offset per NPC) drives breathing,
+      // blinks and glances. NPCs turn toward a nearby player, wave when the
+      // player first walks up, and talk while their dialogue is open.
       gs.npcBobPhase += delta * 0.003;
+      npcClockMs += delta;
+      if (npcClockMs >= 150) {
+        npcClockMs %= 150;
+        npcClock += 1;
+      }
+      const talkingNpcIdx = activeDialogueNpcRef.current;
       npcSprites.forEach((sprite, i) => {
         if (!sprite) return;
         const npc = scenario.npcs[i];
         sprite.position.y =
           (MAP_H - 1 - npc.ty) * TILE + TILE / 2 + npcVerticalOffset;
+        const anim = npcAnimators[i];
+        if (!anim) return;
+        const dx = gs.playerX - npc.tx;
+        const dy = gs.playerY - npc.ty;
+        const near = Math.abs(dx) + Math.abs(dy) <= 3;
+        if (near && !anim.wasNear) anim.waveUntil = time + 1800;
+        anim.wasNear = near;
+        const talking = talkingNpcIdx === i;
+        const dir =
+          talking || near
+            ? Math.abs(dx) > Math.abs(dy)
+              ? dx > 0
+                ? "right"
+                : "left"
+              : dy < 0
+                ? "up"
+                : "down"
+            : "down";
+        const mood = talking
+          ? "talk"
+          : time < anim.waveUntil
+            ? "wave"
+            : "idle";
+        const frame = npcClock + anim.phase;
+        const key = `${dir}:${mood}:${frame}`;
+        if (key === anim.key) return;
+        anim.key = key;
+        anim.ctx.clearRect(0, 0, anim.canvas.width, anim.canvas.height);
+        drawRpgNpcFrame(anim.ctx, anim.id, { dir, frame, mood });
+        anim.texture.needsUpdate = true;
       });
       npcIndicators.forEach((ind, i) => {
         if (!ind) return;
         const npc = scenario.npcs[i];
-        ind.position.y = (MAP_H - 1 - npc.ty) * TILE + TILE * 1.15;
-        // Pulse scale
-        const pulse = 1 + Math.sin(gs.npcBobPhase * 2 + i) * 0.08;
-        ind.scale.set(pulse, pulse, 1);
+        // Bob by one whole texel (no smooth scaling on the pixel grid).
+        ind.position.y =
+          snapTexel(
+            (MAP_H - 1 - npc.ty) * TILE +
+              TILE * rpgNpcIndicatorLift(npcAnimators[i]?.id),
+          ) + (Math.sin(gs.npcBobPhase * 2 + i) > 0 ? TEXEL : 0);
       });
 
       // Slow, low-amplitude environmental movement keeps the world alive
@@ -6874,8 +6680,10 @@ export default function RPGGame({
       gs.renderX += (gs.playerX - gs.renderX) * 0.35;
       gs.renderY += (gs.playerY - gs.renderY) * 0.35;
       playerSprite.position.set(
-        gs.renderX * TILE + TILE / 2,
-        (MAP_H - 1 - gs.renderY) * TILE + TILE / 2 + playerVerticalOffset,
+        snapTexel(gs.renderX * TILE + TILE / 2),
+        snapTexel(
+          (MAP_H - 1 - gs.renderY) * TILE + TILE / 2 + playerVerticalOffset,
+        ),
         5,
       );
       playerSprite.renderOrder = worldRenderOrder(gs.renderY, 4);
@@ -6916,10 +6724,16 @@ export default function RPGGame({
       const camTargetX = gs.renderX * TILE + TILE / 2;
       const camTargetY =
         (MAP_H - 1 - gs.renderY) * TILE + TILE / 2 + playerVerticalOffset;
-      camera.position.x += (camTargetX - camera.position.x) * 0.1;
-      camera.position.y += (camTargetY - camera.position.y) * 0.1;
+      camSmoothX += (camTargetX - camSmoothX) * 0.1;
+      camSmoothY += (camTargetY - camSmoothY) * 0.1;
+      camera.position.x = snapTexel(camSmoothX);
+      camera.position.y = snapTexel(camSmoothY);
 
+      renderer.setRenderTarget(pixelTarget);
+      renderer.clear();
       renderer.render(scene, camera);
+      renderer.setRenderTarget(null);
+      renderer.render(blitScene, blitCamera);
     }
 
     animFrameRef.current = requestAnimationFrame(gameLoop);
@@ -6944,16 +6758,12 @@ export default function RPGGame({
       const w = canvasRef.current?.clientWidth;
       const h = canvasRef.current?.clientHeight;
       if (!w || !h) return;
-      renderer.setSize(w, h);
-      const newAspect = w / h;
-      const newViewH = 10 * TILE;
-      const newViewW = newViewH * newAspect;
+      const { viewW: newViewW, viewH: newViewH } = layoutPixelView(w, h);
       camera.left = -newViewW / 2;
       camera.right = newViewW / 2;
       camera.top = newViewH / 2;
       camera.bottom = -newViewH / 2;
       camera.updateProjectionMatrix();
-      gradeMesh.scale.set(newViewW / viewW, newViewH / viewH, 1);
     };
     window.addEventListener("resize", handleResize);
 
@@ -6970,6 +6780,7 @@ export default function RPGGame({
       }
       npcSheetFramesRef.current.forEach((frameSet) => frameSet.dispose());
       npcSheetFramesRef.current.clear();
+      npcAnimators.forEach((anim) => anim?.texture?.dispose());
       gatherSpritesRef.current.forEach((item) => {
         item.mesh?.geometry?.dispose();
         item.mesh?.material?.map?.dispose();
@@ -6998,13 +6809,10 @@ export default function RPGGame({
       });
       moteGeometry.dispose();
       moteTexture.dispose();
-      ambientPoolTexture.dispose();
       contactShadowTexture.dispose();
-      warmGlowTexture.dispose();
-      camera.remove(gradeMesh);
-      gradeGeometry.dispose();
-      gradeMaterial.dispose();
-      gradeTexture.dispose();
+      pixelTarget.dispose();
+      blitGeometry.dispose();
+      blitMaterial.dispose();
       if (
         canvasRef.current &&
         renderer.domElement.parentNode === canvasRef.current
@@ -7015,8 +6823,6 @@ export default function RPGGame({
   }, [
     buildPlayerSheetFrames,
     chooseRandomNPCVariants,
-    createNPCTextureFromSheet,
-    createYachiruTextureFromSheet,
     flashBlockedTileHint,
     playGameSound,
     activeMap,
@@ -8840,6 +8646,7 @@ export default function RPGGame({
         left={0}
         w="100%"
         h="100%"
+        overflow="hidden"
       />
 
       {/* Top bar */}

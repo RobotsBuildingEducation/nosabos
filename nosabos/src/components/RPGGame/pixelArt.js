@@ -8,6 +8,11 @@ import {
   createCharacterCanvas,
   createSpriteCanvas,
   createNPCIndicatorCanvas,
+  createWallUpperCanvas,
+  createWindowLightCanvas,
+  planBackWall,
+  GRID_SPRITE_TYPES,
+  gridSpriteTiles,
   NPC_PRESETS,
   PLAYER_COLORS,
 } from "./pixelArtCanvas";
@@ -47,4 +52,18 @@ export function createNPCIndicatorTexture() {
   return makeTexture(createNPCIndicatorCanvas());
 }
 
-export { NPC_PRESETS, PLAYER_COLORS };
+export function createWallUpperTexture(tileDef, tileX, seed, feature, edges) {
+  return makeTexture(createWallUpperCanvas(tileDef, tileX, seed, feature, edges));
+}
+
+export function createWindowLightTexture() {
+  return makeTexture(createWindowLightCanvas());
+}
+
+export {
+  planBackWall,
+  GRID_SPRITE_TYPES,
+  gridSpriteTiles,
+  NPC_PRESETS,
+  PLAYER_COLORS,
+};

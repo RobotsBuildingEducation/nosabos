@@ -3,6 +3,8 @@
 // the exact in-game art without pulling three.js into their chunk.
 // pixelArt.js wraps these canvases as THREE textures for the game scene.
 
+import { createGridPropCanvas, GRID_PROP_PAINTERS } from "./propSprites";
+
 export function mulberry32(a) {
   return function () {
     a |= 0;
@@ -64,6 +66,28 @@ function rect(ctx, x, y, w, h, hex, s = 1) {
   ctx.fillRect(x * s, y * s, w * s, h * s);
 }
 
+// Sprites authored on the world grid (16 texels per tile). They render at
+// canvas.width/16 × canvas.height/16 tiles with square pixels, bottom-anchored
+// on their tile, so props, characters and terrain share one pixel size.
+export const WORLD_TEXELS_PER_TILE = 16;
+export const GRID_SPRITE_TYPES = new Set([
+  ...Object.keys(GRID_PROP_PAINTERS),
+  "column",
+  "chest",
+  "rock",
+  "bed",
+  "fireplace",
+  "tree",
+  "fountain",
+  "house",
+]);
+export function gridSpriteTiles(canvas) {
+  return {
+    width: canvas.width / WORLD_TEXELS_PER_TILE,
+    height: canvas.height / WORLD_TEXELS_PER_TILE,
+  };
+}
+
 function finishCanvas(canvas) {
   return canvas;
 }
@@ -87,7 +111,7 @@ export function isPropFootprint(def) {
 // "flower" accents whose palette isn't leafy green (festival yellow/pink/
 // sky) used to paint as flat colored squares that read as puddles. They
 // render as planted beds instead: leafy cover + blooms in the theme colors.
-const FLOWER_BED_LEAVES = [0x3b7a2b, 0x4c9135, 0x5fa640, 0x78bd52];
+const FLOWER_BED_LEAVES = [0x3f6a34, 0x4a7a3a, 0x568644, 0x64944e];
 const flowerBedCache = new WeakMap();
 function isFlowerBed(tileDef) {
   if (!tileDef || tileDef.detail !== "flower") return false;
@@ -174,8 +198,10 @@ function getMacroNoise(seed) {
   return sample;
 }
 
-function pixelGrain(wx, wy, seed) {
-  return hash2d(wx, wy, (seed | 0) ^ 0x9e3779b9) * 2 - 1;
+// Classic-era look: surfaces are flat color fields — no per-pixel grain.
+// (Kept as a function so every painter's call site stays uniform.)
+function pixelGrain() {
+  return 0;
 }
 
 function luminanceOf(hex) {
@@ -196,9 +222,6 @@ function sortedPalette(tileDef) {
   return palette;
 }
 
-function shiftLuminance(hex, amount) {
-  return amount >= 0 ? lighten(hex, amount) : darken(hex, -amount);
-}
 
 /**
  * Deterministic base color of a terrain at a world pixel. Cohesive man-made
@@ -208,16 +231,21 @@ function shiftLuminance(hex, amount) {
  */
 function terrainBaseColor(tileDef, seed, wx, wy) {
   const palette = sortedPalette(tileDef);
-  const macro = getMacroNoise(seed);
-  const t = macro(wx, wy);
-  const grain = pixelGrain(wx, wy, seed) * 0.05;
   if (COHESIVE_TILE_DETAILS.has(tileDef.detail)) {
-    const base = palette[Math.abs(Math.floor(seed)) % palette.length];
-    return shiftLuminance(base, (t - 0.5) * 0.13 + grain);
+    // Man-made floors: one flat color; their pattern lines do the work.
+    return palette[Math.abs(Math.floor(seed)) % palette.length];
   }
-  const shaped = Math.min(0.999, Math.max(0, t + grain));
-  const idx = Math.min(palette.length - 1, Math.floor(shaped * palette.length));
-  return shiftLuminance(palette[idx], (t - 0.5) * 0.06 + grain * 0.6);
+  // Organic ground: hard-edged patches of the theme's exact tones. A chunky
+  // 2×2 jitter on the threshold gives the jagged, clumpy borders of classic
+  // console grass instead of smooth gradients.
+  const t = getMacroNoise(seed)(wx, wy);
+  const jitter = (hash2d(wx >> 1, wy >> 1, (seed | 0) ^ 0x77) - 0.5) * 0.09;
+  const shaped = Math.min(0.999, Math.max(0, t + jitter));
+  if (tileDef.detail === "grass" && palette.length >= 2) {
+    // Lawns read as two crisp tones (shade + sunlit clearings), not blotches.
+    return shaped > 0.5 ? palette[palette.length - 1] : palette[Math.floor((palette.length - 1) / 2)];
+  }
+  return palette[Math.min(palette.length - 1, Math.floor(shaped * palette.length))];
 }
 
 // ─── Solid tile treatments (edge-aware) ──────────────────────────────────────
@@ -568,25 +596,20 @@ export function createWallUpperCanvas(tileDef, tileX, seed, feature, edges) {
 // band (light from the upper left) in a few hard alpha bands — no smooth
 // gradients, so it stays pixel art at any zoom. 40×44 px ≈ 2.5×2.75 tiles.
 export function createWindowLightCanvas() {
+  // One flat, slanted patch of light (light from the upper left) — a single
+  // tone, like sunlight drawn into a classic tileset, no gradient bands.
   const W = 40;
-  const H = 44;
+  const H = 40;
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = "rgba(255, 244, 210, 0.13)";
   for (let y = 0; y < H; y++) {
-    const shift = Math.floor(y * 0.32);
-    const fade = 1 - y / H;
-    const alpha = Math.round(fade * 4) * 0.035;
-    if (alpha <= 0) continue;
-    for (let x = 0; x < 26; x++) {
-      const gx = x + shift + 2;
-      if (gx >= W) continue;
-      const mullion = x === 12 || x === 13;
-      ctx.fillStyle = `rgba(255, 244, 210, ${mullion ? alpha * 0.4 : alpha})`;
-      ctx.fillRect(gx, y, 1, 1);
-    }
+    const shift = Math.floor(y / 3);
+    ctx.fillRect(2 + shift, y, 12, 1);
+    ctx.fillRect(16 + shift, y, 12, 1);
   }
   return canvas;
 }
@@ -1116,6 +1139,9 @@ export function createGroundLayerCanvas({
   const rawTerrainAt = (x, y) => {
     const def = defAt(x, y);
     if (!def || def.void) return -1;
+    // Liquids (ponds) are solid for collision but paint as a terrain overlay,
+    // so they get organic shorelines instead of boxy solid tiles.
+    if (def.liquid) return mapData[y * mapWidth + x];
     if (def.solid || def.sprite) return 0;
     return mapData[y * mapWidth + x];
   };
@@ -1152,7 +1178,7 @@ export function createGroundLayerCanvas({
   };
   const blockedAt = (x, y) => {
     const def = defAt(x, y);
-    if (isPropFootprint(def)) return false;
+    if (isPropFootprint(def) || def?.liquid) return false;
     return !def || def.void || def.solid;
   };
   const fieldColor = (wx, wy) => terrainBaseColor(groundDef, seed, wx, wy);
@@ -1259,20 +1285,14 @@ export function createGroundLayerCanvas({
             sy = oy + i;
             inX = -1;
           }
+          // One hard, opaque edge tone per style — no soft alpha lines.
           if (style === "fabric") {
-            // woven hem: crisp dark selvage + bright inner border
-            setPixel(sx, sy, seamDark, 0.55);
-            setPixel(sx + inX, sy + inY, lighten(overlayBase, 0.22), 0.5);
+            setPixel(sx, sy, darken(overlayBase, 0.28));
+            setPixel(sx + inX, sy + inY, lighten(overlayBase, 0.18));
           } else if (style === "organic") {
-            setPixel(sx, sy, seamDark, 0.5);
-            setPixel(sx + inX, sy + inY, seamDark, 0.16);
-            const lx = sx - inX;
-            const ly = sy - inY;
-            setPixel(lx, ly, lighten(fieldColor(lx, ly), 0.16), 0.4);
+            setPixel(sx, sy, darken(overlayBase, 0.18));
           } else {
-            setPixel(sx, sy, seamDark, 0.4);
-            if (side === "up")
-              setPixel(sx, sy + 1, lighten(overlayBase, 0.18), 0.35);
+            setPixel(sx, sy, darken(overlayBase, 0.15));
           }
         }
         if (style !== "organic") return;
@@ -1434,64 +1454,18 @@ export function createGroundLayerCanvas({
     }
   }
 
-  // Pass 4 — baked contact shadow: floors darken along solid neighbors, with
-  // the strong reading under walls above (top-down light), soft on the sides.
+  // Pass 4 — contact shadow as hard bands (classic top-down light): two
+  // flat rows under anything solid above, one flat column beside walls.
   for (let y = 0; y < mapHeight; y++) {
     for (let x = 0; x < mapWidth; x++) {
       if (terrainAt(x, y) < 0 || !walkableAt(x, y)) continue;
       const ox = x * SIZE;
       const oy = y * SIZE;
-      const upB = blockedAt(x, y - 1);
-      const downB = blockedAt(x, y + 1);
-      const leftB = blockedAt(x - 1, y);
-      const rightB = blockedAt(x + 1, y);
-      if (upB) {
-        for (let i = 0; i < 6; i++) {
-          const a = 0.26 * Math.pow(1 - i / 6, 1.5);
-          ctx.fillStyle = `rgba(26, 16, 8, ${a})`;
-          ctx.fillRect(ox, oy + i, SIZE, 1);
-        }
-      }
-      if (leftB) {
-        for (let i = 0; i < 4; i++) {
-          const a = 0.15 * (1 - i / 4);
-          ctx.fillStyle = `rgba(26, 16, 8, ${a})`;
-          ctx.fillRect(ox + i, oy, 1, SIZE);
-        }
-      }
-      if (rightB) {
-        for (let i = 0; i < 4; i++) {
-          const a = 0.15 * (1 - i / 4);
-          ctx.fillStyle = `rgba(26, 16, 8, ${a})`;
-          ctx.fillRect(ox + SIZE - 1 - i, oy, 1, SIZE);
-        }
-      }
-      if (downB) {
-        ctx.fillStyle = "rgba(26, 16, 8, 0.09)";
-        ctx.fillRect(ox, oy + SIZE - 1, SIZE, 1);
-        ctx.fillStyle = "rgba(26, 16, 8, 0.05)";
-        ctx.fillRect(ox, oy + SIZE - 2, SIZE, 1);
-      }
-      // soft corner pooling where only the diagonal is solid
-      const diagCorner = (dx, dy, blockedDiag) => {
-        if (!blockedDiag) return;
-        const startX = dx < 0 ? ox : ox + SIZE - 4;
-        const startY = dy < 0 ? oy : oy + SIZE - 4;
-        for (let cy = 0; cy < 4; cy++) {
-          for (let cx = 0; cx < 4; cx++) {
-            const distX = dx < 0 ? 3 - cx : cx;
-            const distY = dy < 0 ? 3 - cy : cy;
-            const a = 0.1 * Math.max(0, 1 - (distX + distY) / 6);
-            if (a <= 0.01) continue;
-            ctx.fillStyle = `rgba(26, 16, 8, ${a})`;
-            ctx.fillRect(startX + cx, startY + cy, 1, 1);
-          }
-        }
-      };
-      if (!upB && !leftB) diagCorner(-1, -1, blockedAt(x - 1, y - 1));
-      if (!upB && !rightB) diagCorner(1, -1, blockedAt(x + 1, y - 1));
-      if (!downB && !leftB) diagCorner(-1, 1, blockedAt(x - 1, y + 1));
-      if (!downB && !rightB) diagCorner(1, 1, blockedAt(x + 1, y + 1));
+      ctx.fillStyle = "rgba(26, 16, 30, 0.22)";
+      if (blockedAt(x, y - 1)) ctx.fillRect(ox, oy, SIZE, 2);
+      ctx.fillStyle = "rgba(26, 16, 30, 0.14)";
+      if (blockedAt(x - 1, y)) ctx.fillRect(ox, oy, 1, SIZE);
+      if (blockedAt(x + 1, y)) ctx.fillRect(ox + SIZE - 1, oy, 1, SIZE);
     }
   }
 
@@ -1818,6 +1792,7 @@ export function createCharacterCanvas(colors, direction = "down", frame = 0) {
 // ─── Sprite textures for map objects ─────────────────────────────────────────
 export function createSpriteCanvas(type, seed) {
   const rng = mulberry32(seed);
+  if (GRID_PROP_PAINTERS[type]) return createGridPropCanvas(type, rng);
 
   if (type === "tree") return createTreeSprite(rng);
   if (type === "house") return createHouseSprite();
@@ -1826,26 +1801,12 @@ export function createSpriteCanvas(type, seed) {
   if (type === "greenhouse") return createGreenhouseSprite();
   if (type === "doorway") return createDoorwaySprite();
   if (type === "fence") return createFenceSprite();
-  if (type === "counter") return createCounterSprite(rng);
-  if (type === "stove") return createStoveSprite();
-  if (type === "fridge") return createFridgeSprite();
-  if (type === "shelf") return createShelfSprite(rng);
-  if (type === "bookshelf") return createBookshelfSprite(rng);
-  if (type === "register") return createRegisterSprite();
-  if (type === "freezer") return createFreezerSprite();
-  if (type === "bench") return createBenchSprite();
-  if (type === "tv") return createTVSprite(rng);
-  if (type === "sofa") return createSofaSprite(rng);
-  if (type === "plant") return createPlantSprite(rng);
-  if (type === "table") return createTableSprite(rng);
-  if (type === "lamp") return createLampSprite(rng);
-  if (type === "sign") return createSignSprite(rng);
-  if (type === "gate") return createGateSprite();
-  if (type === "speaker") return createSpeakerSprite();
-  if (type === "balloons") return createBalloonsSprite(rng);
-  if (type === "desk") return createDeskSprite(rng);
-  if (type === "suitcaseStack") return createSuitcaseStackSprite(rng);
   if (type === "fountain") return createFountainSprite();
+  if (type === "column") return createColumnSprite();
+  if (type === "chest") return createChestSprite();
+  if (type === "rock") return createRockSprite(rng);
+  if (type === "bed") return createBedSprite(rng);
+  if (type === "fireplace") return createFireplaceSprite();
   return null;
 }
 
@@ -2252,586 +2213,24 @@ function createFenceSprite() {
   return finishCanvas(canvas);
 }
 
-function createCounterSprite(rng) {
-  const WIDTH = 32;
-  const HEIGHT = 20;
-  const canvas = document.createElement("canvas");
-  canvas.width = WIDTH;
-  canvas.height = HEIGHT;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
-  const top = 0x8b7355;
-  const front = darken(top, 0.2);
-  const edge = lighten(top, 0.15);
 
-  // Long continuous slab and recessed cabinet front read as a real fixture.
-  rect(ctx, 1, 4, 30, 5, darken(edge, 0.08));
-  rect(ctx, 0, 3, 32, 4, edge);
-  rect(ctx, 1, 4, 30, 3, top);
-  rect(ctx, 1, 3, 30, 1, lighten(edge, 0.12));
-  rect(ctx, 2, 8, 28, 9, front);
-  rect(ctx, 3, 9, 12, 7, darken(front, 0.05));
-  rect(ctx, 17, 9, 12, 7, darken(front, 0.05));
-  rect(ctx, 4, 10, 10, 5, front);
-  rect(ctx, 18, 10, 10, 5, front);
-  rect(ctx, 15, 8, 2, 9, darken(front, 0.18));
-  rect(ctx, 6, 11, 5, 1, lighten(front, 0.14));
-  rect(ctx, 21, 11, 5, 1, lighten(front, 0.14));
-  px(ctx, 13, 12, 0xd6b768);
-  px(ctx, 18, 12, 0xd6b768);
-  rect(ctx, 2, 17, 28, 1, darken(front, 0.28));
-  rect(ctx, 4, 18, 24, 1, 0x2c2119);
 
-  // Seeded countertop stories keep adjacent counters from being clones.
-  const variant = Math.floor(rng() * 3);
-  if (variant === 0) {
-    rect(ctx, 4, 1, 8, 3, 0x6f4c2f);
-    rect(ctx, 5, 2, 6, 2, 0xa96d3d);
-    for (const [x, c] of [[5, 0xe34b3f], [7, 0xf3a22f], [9, 0xd94336]]) {
-      rect(ctx, x, 0, 2, 2, c);
-      px(ctx, x + 1, 0, lighten(c, 0.2));
-    }
-    px(ctx, 6, 0, 0x397b42);
-  } else if (variant === 1) {
-    rect(ctx, 20, 0, 7, 4, 0xede4d2);
-    rect(ctx, 21, 1, 5, 3, 0xf8f3e8);
-    rect(ctx, 22, 2, 3, 1, 0x8b6e50);
-    rect(ctx, 7, 1, 5, 2, 0xd9a15d);
-    px(ctx, 8, 1, 0xf3d08f);
-  } else {
-    rect(ctx, 5, 1, 4, 3, 0xf8f1dc);
-    px(ctx, 6, 2, 0x6b7280);
-    rect(ctx, 22, 0, 4, 4, 0x3f7d33);
-    px(ctx, 21, 1, 0x68a752);
-    px(ctx, 26, 1, 0x68a752);
-  }
 
-  return finishCanvas(canvas);
-}
 
-function createStoveSprite() {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
 
-  const body = 0x4a4a4a;
-  const burner = 0x2a2a2a;
 
-  rect(ctx, 0, 0, 16, 16, body);
-  // Burners
-  rect(ctx, 2, 2, 4, 4, burner);
-  rect(ctx, 10, 2, 4, 4, burner);
-  // Burner rings
-  px(ctx, 3, 3, 0xff4444);
-  px(ctx, 4, 3, 0xff4444);
-  px(ctx, 11, 3, 0xff4444);
-  px(ctx, 12, 3, 0xff4444);
-  // Oven door
-  rect(ctx, 2, 8, 12, 6, darken(body, 0.2));
-  rect(ctx, 3, 9, 10, 4, 0x20252b);
-  rect(ctx, 4, 10, 8, 1, 0x39424c);
-  pxA(ctx, 4, 10, 0xffffff, 0.2);
-  // Handle
-  rect(ctx, 5, 8, 6, 1, 0xaaaaaa);
-  // Knobs
-  for (let i = 0; i < 4; i++) px(ctx, 3 + i * 3, 7, 0xdddddd);
-  rect(ctx, 1, 15, 14, 1, 0x202124);
 
-  return finishCanvas(canvas);
-}
 
-function createFridgeSprite() {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
 
-  rect(ctx, 1, 0, 14, 16, 0xd8d8d8);
-  rect(ctx, 2, 1, 12, 6, lighten(0xd8d8d8, 0.1));
-  rect(ctx, 2, 8, 12, 7, 0xd0d0d0);
-  // Door line
-  rect(ctx, 2, 7, 12, 1, darken(0xd8d8d8, 0.15));
-  // Handles
-  rect(ctx, 12, 3, 1, 3, 0x888888);
-  rect(ctx, 12, 10, 1, 3, 0x888888);
-  // Small magnets and a pinned note make it feel inhabited.
-  px(ctx, 4, 3, 0xef4444);
-  px(ctx, 6, 5, 0x3b82f6);
-  rect(ctx, 4, 10, 3, 3, 0xfff7d6);
-  pxA(ctx, 5, 11, 0x6b7280, 0.45);
-  // Outline
-  for (let y = 0; y < 16; y++) {
-    px(ctx, 0, y, 0x1a1a2e);
-    px(ctx, 15, y, 0x1a1a2e);
-  }
 
-  return finishCanvas(canvas);
-}
 
-function createShelfSprite(rng) {
-  const WIDTH = 24;
-  const HEIGHT = 28;
-  const canvas = document.createElement("canvas");
-  canvas.width = WIDTH;
-  canvas.height = HEIGHT;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
-  const wood = 0x8b6e50;
-  const woodDark = darken(wood, 0.28);
-  rect(ctx, 1, 1, 22, 26, woodDark);
-  rect(ctx, 3, 2, 18, 23, darken(wood, 0.08));
-  rect(ctx, 0, 0, 24, 2, lighten(wood, 0.12));
-  rect(ctx, 1, 25, 22, 2, woodDark);
-  rect(ctx, 0, 27, 24, 1, 0x241b15);
 
-  const shelfRows = [7, 14, 21];
-  shelfRows.forEach((y) => {
-    rect(ctx, 2, y, 20, 2, woodDark);
-    rect(ctx, 3, y, 18, 1, lighten(wood, 0.14));
-  });
 
-  // Each bay uses a different silhouette: bottles, jars, produce or sacks.
-  const itemColors = [0xc9493d, 0x3d78b8, 0xe2b541, 0x3f9659, 0x8f5cad];
-  for (let row = 0; row < 3; row++) {
-    const floorY = shelfRows[row] - 1;
-    const rowKind = (row + Math.floor(rng() * 4)) % 4;
-    for (let slot = 0; slot < 4; slot++) {
-      const x = 4 + slot * 4;
-      const c = itemColors[Math.floor(rng() * itemColors.length)];
-      if (rowKind === 0) {
-        rect(ctx, x, floorY - 4, 2, 4, c);
-        px(ctx, x, floorY - 5, lighten(c, 0.15));
-        px(ctx, x + 1, floorY - 3, 0xf8fafc);
-      } else if (rowKind === 1) {
-        rect(ctx, x, floorY - 3, 3, 3, c);
-        rect(ctx, x, floorY - 3, 3, 1, lighten(c, 0.2));
-        px(ctx, x + 1, floorY - 2, 0xf8f1dc);
-      } else if (rowKind === 2) {
-        rect(ctx, x, floorY - 2, 3, 2, c);
-        px(ctx, x + 1, floorY - 3, 0x3f7d33);
-        px(ctx, x, floorY - 2, lighten(c, 0.22));
-      } else {
-        rect(ctx, x, floorY - 4, 3, 4, 0xc99b63);
-        rect(ctx, x + 1, floorY - 5, 1, 1, 0xe4c28f);
-        px(ctx, x + 1, floorY - 2, c);
-      }
-    }
-  }
 
-  // Small chalk label and side highlights make the shelving read as furniture.
-  rect(ctx, 8, 22, 8, 3, 0x33443d);
-  rect(ctx, 9, 23, 6, 1, 0xf5e7b2);
-  rect(ctx, 1, 3, 1, 20, lighten(wood, 0.14));
-  rect(ctx, 22, 3, 1, 20, darken(wood, 0.18));
 
-  return finishCanvas(canvas);
-}
 
-function createBookshelfSprite(rng) {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-
-  const wood = 0x6b4d2f;
-  const woodL = lighten(wood, 0.15);
-  const woodD = darken(wood, 0.2);
-
-  rect(ctx, 0, 0, 16, 16, wood);
-  rect(ctx, 0, 0, 16, 1, woodL);
-  rect(ctx, 0, 15, 16, 1, woodD);
-  rect(ctx, 0, 5, 16, 1, woodD);
-  rect(ctx, 0, 10, 16, 1, woodD);
-
-  const bookColors = [0xb91c1c, 0x2563eb, 0x16a34a, 0xca8a04, 0x7c3aed];
-  for (let row = 0; row < 3; row++) {
-    const shelfY = row * 5 + 1;
-    for (let x = 1; x < 15; x += 3) {
-      const c = bookColors[Math.floor(rng() * bookColors.length)];
-      const bookH = 3 + Math.floor(rng() * 2);
-      rect(ctx, x, shelfY + 4 - bookH, 2, bookH, c);
-      px(ctx, x, shelfY + 4 - bookH, lighten(c, 0.18));
-      if (rng() > 0.65) px(ctx, x + 1, shelfY + 2, 0xf5d06f);
-      if (rng() > 0.5) rect(ctx, x + 2, shelfY + 1, 1, 3, 0xf8f1dc);
-    }
-  }
-
-  return finishCanvas(canvas);
-}
-
-function createRegisterSprite() {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-
-  // Counter
-  rect(ctx, 0, 6, 16, 10, 0x5a5a5a);
-  // Register body
-  rect(ctx, 3, 0, 10, 8, 0x3a3a3a);
-  // Screen
-  rect(ctx, 4, 1, 8, 4, 0x00aa44);
-  // Buttons
-  rect(ctx, 4, 6, 2, 1, 0xdddddd);
-  rect(ctx, 7, 6, 2, 1, 0xdddddd);
-  rect(ctx, 10, 6, 2, 1, 0xdddddd);
-  // Drawer
-  rect(ctx, 2, 10, 12, 4, darken(0x5a5a5a, 0.15));
-  rect(ctx, 6, 11, 4, 1, 0xaaaaaa);
-
-  return finishCanvas(canvas);
-}
-
-function createFreezerSprite() {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-
-  rect(ctx, 0, 0, 16, 16, 0xc0d8e8);
-  // Glass front
-  rect(ctx, 1, 1, 14, 14, 0xd8eaf5);
-  // Items inside
-  rect(ctx, 2, 3, 4, 3, 0x87ceeb);
-  rect(ctx, 7, 3, 4, 3, 0xa0d0f0);
-  rect(ctx, 2, 8, 4, 3, 0x90c8e8);
-  rect(ctx, 7, 8, 4, 3, 0xb0ddf5);
-  rect(ctx, 12, 2, 2, 11, 0xc7efff);
-  pxA(ctx, 13, 3, 0xffffff, 0.55);
-  pxA(ctx, 2, 2, 0xffffff, 0.45);
-  pxA(ctx, 3, 2, 0xffffff, 0.32);
-  // Frame
-  for (let i = 0; i < 16; i++) {
-    px(ctx, i, 0, darken(0xc0d8e8, 0.2));
-    px(ctx, i, 15, darken(0xc0d8e8, 0.2));
-    px(ctx, 0, i, darken(0xc0d8e8, 0.2));
-    px(ctx, 15, i, darken(0xc0d8e8, 0.2));
-  }
-
-  return finishCanvas(canvas);
-}
-
-function createBenchSprite() {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, SIZE, SIZE);
-
-  const wood = 0x8b6e50;
-  const woodD = darken(wood, 0.2);
-
-  // Seat
-  rect(ctx, 1, 6, 14, 3, wood);
-  rect(ctx, 1, 6, 14, 1, lighten(wood, 0.15));
-  // Back
-  rect(ctx, 2, 2, 12, 2, woodD);
-  rect(ctx, 2, 2, 12, 1, wood);
-  rect(ctx, 2, 5, 12, 1, woodD);
-  // Legs
-  rect(ctx, 2, 9, 2, 5, woodD);
-  rect(ctx, 12, 9, 2, 5, woodD);
-  // Arm rests
-  rect(ctx, 1, 4, 2, 5, wood);
-  rect(ctx, 13, 4, 2, 5, wood);
-  rect(ctx, 3, 13, 3, 1, 0x374151);
-  rect(ctx, 10, 13, 3, 1, 0x374151);
-
-  return finishCanvas(canvas);
-}
-
-function createTVSprite(rng) {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, SIZE, SIZE);
-
-  rect(ctx, 2, 2, 12, 8, 0x1f2937);
-  const screens = [0x0ea5e9, 0x7c3aed, 0x0f766e];
-  const screen = screens[Math.floor(rng() * screens.length)];
-  rect(ctx, 3, 3, 10, 6, screen);
-  rect(ctx, 4, 4, 8, 4, lighten(screen, 0.18));
-  // Tiny changing program silhouette and scanline.
-  rect(ctx, 7, 5, 2, 3, 0xfef3c7);
-  px(ctx, 6, 6, 0x334155);
-  px(ctx, 9, 6, 0x334155);
-  rect(ctx, 4, 7, 8, 1, darken(screen, 0.14));
-  rect(ctx, 6, 10, 4, 1, 0x6b7280);
-  rect(ctx, 5, 11, 6, 2, 0x4b5563);
-  rect(ctx, 4, 13, 8, 1, 0x8b6e50);
-
-  return finishCanvas(canvas);
-}
-
-function createSofaSprite(rng) {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-
-  const fabrics = [0xb45309, 0x326f78, 0x7c4a71, 0x6f7938];
-  const fabric = fabrics[Math.floor(rng() * fabrics.length)];
-  const fabricL = lighten(fabric, 0.14);
-  const fabricD = darken(fabric, 0.18);
-
-  rect(ctx, 2, 6, 12, 6, fabric);
-  rect(ctx, 3, 4, 10, 3, fabricL);
-  rect(ctx, 1, 6, 2, 5, fabricD);
-  rect(ctx, 13, 6, 2, 5, fabricD);
-  rect(ctx, 3, 11, 10, 2, fabricD);
-  rect(ctx, 4, 8, 3, 2, fabricL);
-  rect(ctx, 9, 8, 3, 2, fabricL);
-  pxA(ctx, 7, 7, 0xffffff, 0.13);
-  pxA(ctx, 8, 7, 0x000000, 0.12);
-  px(ctx, 5, 9, lighten(fabric, 0.28));
-  px(ctx, 10, 9, lighten(fabric, 0.28));
-  px(ctx, 3, 13, 0x4b2e16);
-  px(ctx, 12, 13, 0x4b2e16);
-
-  return finishCanvas(canvas);
-}
-
-function createPlantSprite(rng) {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-
-  rect(ctx, 5, 10, 6, 4, 0xa16207);
-  rect(ctx, 6, 11, 4, 2, 0xc2410c);
-  const leaf = rng() > 0.5 ? 0x3f8f46 : 0x65a30d;
-  const leafL = lighten(leaf, 0.18);
-  const leafD = darken(leaf, 0.18);
-  rect(ctx, 7, 6, 2, 5, leafD);
-  rect(ctx, 5, 4, 2, 4, leaf);
-  rect(ctx, 9, 4, 2, 4, leaf);
-  rect(ctx, 3, 5, 2, 3, leafD);
-  rect(ctx, 11, 5, 2, 3, leafD);
-  px(ctx, 8, 3, leafL);
-  px(ctx, 5, 3, leafL);
-  px(ctx, 10, 3, leafL);
-  pxA(ctx, 6, 11, 0xffffff, 0.18);
-  rect(ctx, 4, 14, 8, 1, 0x000000);
-
-  return finishCanvas(canvas);
-}
-
-function createTableSprite(rng) {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-
-  const wood = 0x8b6e50;
-  rect(ctx, 2, 4, 12, 4, wood);
-  rect(ctx, 2, 4, 12, 1, lighten(wood, 0.14));
-  rect(ctx, 3, 8, 2, 6, darken(wood, 0.18));
-  rect(ctx, 11, 8, 2, 6, darken(wood, 0.18));
-  // A table setting varies between a book, flowers and a warm drink.
-  const clutter = Math.floor(rng() * 3);
-  if (clutter === 0) {
-    rect(ctx, 5, 5, 5, 2, 0xf8f1dc);
-    px(ctx, 7, 5, 0x8b7355);
-  } else if (clutter === 1) {
-    rect(ctx, 7, 4, 2, 3, 0x3f7d33);
-    px(ctx, 6, 4, 0xff7aa2);
-    px(ctx, 9, 4, 0xffd166);
-  } else {
-    rect(ctx, 6, 5, 3, 2, 0xf8f1dc);
-    px(ctx, 7, 5, 0x6b4226);
-    px(ctx, 9, 6, 0xf8f1dc);
-  }
-  rect(ctx, 2, 14, 3, 1, 0x000000);
-  rect(ctx, 11, 14, 3, 1, 0x000000);
-
-  return finishCanvas(canvas);
-}
-
-function createLampSprite(rng) {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-
-  const shade = rng() > 0.55 ? 0xf59e6b : 0xfbbf24;
-  rect(ctx, 4, 2, 8, 4, darken(shade, 0.14));
-  rect(ctx, 5, 2, 6, 4, shade);
-  rect(ctx, 6, 3, 4, 2, lighten(shade, 0.38));
-  pxA(ctx, 3, 6, shade, 0.2);
-  pxA(ctx, 12, 6, shade, 0.2);
-  rect(ctx, 7, 6, 2, 5, 0x737373);
-  rect(ctx, 5, 11, 6, 2, 0xa3a3a3);
-  rect(ctx, 6, 13, 4, 1, 0x525252);
-
-  return finishCanvas(canvas);
-}
-
-function createSignSprite(rng) {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-
-  rect(ctx, 2, 2, 12, 6, 0x2563eb);
-  rect(ctx, 3, 3, 10, 4, 0xeff6ff);
-  if (rng() > 0.5) {
-    rect(ctx, 5, 4, 5, 1, 0x1d4ed8);
-    px(ctx, 10, 3, 0x1d4ed8);
-    px(ctx, 10, 5, 0x1d4ed8);
-    rect(ctx, 5, 6, 4, 1, 0x60a5fa);
-  } else {
-    rect(ctx, 5, 4, 6, 1, 0x1d4ed8);
-    rect(ctx, 5, 6, 6, 1, 0x60a5fa);
-  }
-  rect(ctx, 2, 8, 12, 1, 0x1e3a8a);
-  rect(ctx, 7, 8, 2, 6, 0x8b6e50);
-
-  return finishCanvas(canvas);
-}
-
-function createGateSprite() {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-
-  rect(ctx, 2, 2, 2, 12, 0x64748b);
-  rect(ctx, 12, 2, 2, 12, 0x64748b);
-  rect(ctx, 4, 2, 8, 2, 0x94a3b8);
-  rect(ctx, 4, 6, 8, 1, 0xe2e8f0);
-  rect(ctx, 5, 8, 6, 1, 0xf8fafc);
-  rect(ctx, 6, 10, 4, 2, 0xcbd5e1);
-
-  return finishCanvas(canvas);
-}
-
-function createSpeakerSprite() {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-
-  rect(ctx, 3, 1, 10, 14, 0x27272a);
-  rect(ctx, 5, 3, 6, 4, 0x52525b);
-  rect(ctx, 5, 9, 6, 4, 0x3f3f46);
-  rect(ctx, 6, 4, 4, 2, 0x18181b);
-  rect(ctx, 6, 10, 4, 2, 0x18181b);
-  px(ctx, 12, 4, 0xf59e0b);
-  px(ctx, 13, 5, 0xf59e0b);
-  px(ctx, 12, 11, 0xf59e0b);
-  px(ctx, 13, 10, 0xf59e0b);
-
-  return finishCanvas(canvas);
-}
-
-function createBalloonsSprite(rng) {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-
-  const colors = [0xff6b6b, 0xffd166, 0x4ecdc4, 0xc77dff];
-  const positions = [
-    [5, 3],
-    [9, 2],
-    [7, 5],
-  ];
-
-  positions.forEach(([x, y], idx) => {
-    const c = colors[(idx + Math.floor(rng() * colors.length)) % colors.length];
-    rect(ctx, x, y, 3, 4, c);
-    px(ctx, x + 1, y - 1, lighten(c, 0.18));
-    rect(ctx, x + 1, y + 4, 1, 5, 0x8b5e3c);
-  });
-  rect(ctx, 6, 12, 4, 1, 0x8b5e3c);
-
-  return finishCanvas(canvas);
-}
-
-function createDeskSprite(rng) {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-
-  const wood = 0x7c5a3c;
-  rect(ctx, 2, 4, 12, 4, wood);
-  rect(ctx, 2, 4, 12, 1, lighten(wood, 0.18));
-  rect(ctx, 2, 8, 4, 5, darken(wood, 0.16));
-  rect(ctx, 10, 8, 4, 5, darken(wood, 0.16));
-  rect(ctx, 7, 5, 4, 2, rng() > 0.5 ? 0x94a3b8 : 0x4b5563);
-  rect(ctx, 4, 5, 2, 2, 0xf8fafc);
-  rect(ctx, 11, 5, 1, 3, 0x1f2937);
-  px(ctx, 4, 5, 0xfacc15);
-  rect(ctx, 3, 9, 2, 1, 0xd6b768);
-  rect(ctx, 11, 9, 2, 1, 0xd6b768);
-  rect(ctx, 2, 13, 4, 1, 0x000000);
-  rect(ctx, 10, 13, 4, 1, 0x000000);
-
-  return finishCanvas(canvas);
-}
-
-function createSuitcaseStackSprite(rng) {
-  const SIZE = 16;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-
-  const bottom = rng() > 0.5 ? 0x9a3412 : 0x7c3f58;
-  const top = rng() > 0.5 ? 0x1d4ed8 : 0x16766f;
-  rect(ctx, 3, 8, 10, 5, darken(bottom, 0.15));
-  rect(ctx, 4, 9, 8, 3, bottom);
-  rect(ctx, 6, 7, 5, 2, darken(top, 0.12));
-  rect(ctx, 7, 6, 3, 1, lighten(top, 0.24));
-  rect(ctx, 6, 10, 2, 1, 0xf8fafc);
-  rect(ctx, 9, 9, 1, 2, 0xf8fafc);
-  px(ctx, 11, 10, 0xfacc15);
-  px(ctx, 4, 10, 0x60a5fa);
-  rect(ctx, 3, 13, 3, 1, 0x000000);
-  rect(ctx, 10, 13, 3, 1, 0x000000);
-
-  return finishCanvas(canvas);
-}
 
 function createFountainSprite() {
   const SIZE = 32;
@@ -2878,38 +2277,192 @@ function createFountainSprite() {
   return finishCanvas(canvas);
 }
 
+// Hall pillar: plinth, fluted shaft and capital, lit from the upper left.
+// 16×28 so it stands ~1.75 tiles tall over its collision cell.
+function createColumnSprite() {
+  const W = 16;
+  const H = 28;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  const stone = 0xe6dfd0;
+  const light = 0xf7f3ea;
+  const mid = 0xcfc5b0;
+  const dark = 0xa89a7f;
+  const outline = 0x6b604e;
+  // capital (abacus + echinus)
+  rect(ctx, 0, 0, 16, 1, outline);
+  rect(ctx, 0, 1, 16, 2, light);
+  rect(ctx, 0, 3, 16, 1, dark);
+  rect(ctx, 2, 4, 12, 2, stone);
+  rect(ctx, 2, 6, 12, 1, mid);
+  px(ctx, 0, 1, outline);
+  px(ctx, 15, 1, outline);
+  px(ctx, 0, 2, outline);
+  px(ctx, 15, 2, outline);
+  px(ctx, 1, 4, outline);
+  px(ctx, 14, 4, outline);
+  px(ctx, 1, 5, outline);
+  px(ctx, 14, 5, outline);
+  // fluted shaft
+  for (let y = 7; y < 22; y++) {
+    px(ctx, 2, y, outline);
+    px(ctx, 13, y, outline);
+    for (let x = 3; x <= 12; x++) {
+      let c = stone;
+      if (x <= 4) c = light;
+      else if (x >= 11) c = dark;
+      else if (x === 7 || x === 10) c = mid;
+      px(ctx, x, y, c);
+    }
+  }
+  for (let x = 3; x <= 12; x++) pxA(ctx, x, 7, 0x000000, 0.12);
+  // plinth
+  rect(ctx, 1, 22, 14, 1, light);
+  rect(ctx, 1, 23, 14, 2, stone);
+  rect(ctx, 0, 25, 16, 2, mid);
+  rect(ctx, 0, 27, 16, 1, outline);
+  for (let y = 22; y < 25; y++) {
+    px(ctx, 0, y, outline);
+    px(ctx, 15, y, outline);
+  }
+  for (let x = 1; x <= 14; x++) pxA(ctx, x, 26, 0x000000, 0.12);
+  pxA(ctx, 13, 23, 0x000000, 0.15);
+  pxA(ctx, 14, 23, 0x000000, 0.15);
+  return finishCanvas(canvas);
+}
+
+function newSpriteCanvas(w, h) {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  return { canvas, ctx };
+}
+
+// Treasure chest: banded wood, brass lock, lid seam. 16×14.
+function createChestSprite() {
+  const { canvas, ctx } = newSpriteCanvas(16, 14);
+  const wood = 0x9a5f2e;
+  const woodL = lighten(wood, 0.18);
+  const woodD = darken(wood, 0.3);
+  const band = 0xd9a72e;
+  const outline = 0x3b2414;
+  rect(ctx, 1, 1, 14, 12, outline);
+  rect(ctx, 2, 2, 12, 4, woodL);
+  rect(ctx, 2, 6, 12, 6, wood);
+  rect(ctx, 2, 6, 12, 1, woodD);
+  rect(ctx, 2, 11, 12, 1, woodD);
+  rect(ctx, 4, 2, 2, 10, band);
+  rect(ctx, 10, 2, 2, 10, band);
+  rect(ctx, 7, 5, 2, 3, 0xf2d06b);
+  px(ctx, 7, 7, outline);
+  px(ctx, 3, 2, 0xffffff);
+  rect(ctx, 2, 13, 12, 1, 0x000000);
+  return finishCanvas(canvas);
+}
+
+// Mossy boulder. 16×12.
+function createRockSprite(rng) {
+  const { canvas, ctx } = newSpriteCanvas(16, 12);
+  const stone = 0x8d929b;
+  const rows = [[5, 10], [3, 12], [2, 13], [1, 14], [1, 14], [1, 14], [2, 14], [2, 13], [3, 12]];
+  rows.forEach(([a, b], i) => {
+    const y = 2 + i;
+    px(ctx, a - 1, y, 0x3f434b);
+    px(ctx, b + 1, y, 0x3f434b);
+    for (let x = a; x <= b; x++) {
+      let c = stone;
+      if (i < 3 && x < 9) c = lighten(stone, 0.22);
+      if (i > 5 || x > 11) c = darken(stone, 0.22);
+      px(ctx, x, y, c);
+    }
+  });
+  rect(ctx, 5, 1, 6, 1, 0x3f434b);
+  rect(ctx, 3, 11, 10, 1, 0x3f434b);
+  if (rng() > 0.4) {
+    px(ctx, 4, 3, 0x6aa84f);
+    px(ctx, 5, 3, 0x6aa84f);
+    px(ctx, 6, 2, 0x86c06a);
+  }
+  px(ctx, 9, 6, darken(stone, 0.3));
+  px(ctx, 10, 7, darken(stone, 0.3));
+  return finishCanvas(canvas);
+}
+
+// Single bed seen from above: headboard, pillow, folded quilt. 16×22.
+function createBedSprite(rng) {
+  const { canvas, ctx } = newSpriteCanvas(16, 22);
+  const quilts = [0x4a7abc, 0xc75b45, 0x6a9a5b, 0xb5779f];
+  const quilt = quilts[Math.floor(rng() * quilts.length)];
+  const frame = 0x7a4a26;
+  rect(ctx, 1, 0, 14, 4, frame);
+  rect(ctx, 2, 1, 12, 1, lighten(frame, 0.2));
+  rect(ctx, 1, 4, 14, 17, darken(frame, 0.25));
+  rect(ctx, 2, 4, 12, 16, 0xf3ede0);
+  rect(ctx, 4, 5, 8, 4, 0xffffff);
+  rect(ctx, 4, 8, 8, 1, 0xd9d2c3);
+  rect(ctx, 2, 10, 12, 10, quilt);
+  rect(ctx, 2, 10, 12, 2, lighten(quilt, 0.25));
+  for (let y = 13; y < 20; y += 3) rect(ctx, 2, y, 12, 1, darken(quilt, 0.15));
+  rect(ctx, 1, 20, 14, 2, frame);
+  return finishCanvas(canvas);
+}
+
+// Stone hearth with mantel; the loader animates flames over the firebox
+// (firebox spans x 5..10, y 9..15). 16×20.
+function createFireplaceSprite() {
+  const { canvas, ctx } = newSpriteCanvas(16, 20);
+  const stone = 0x9a8f84;
+  rect(ctx, 0, 3, 16, 17, darken(stone, 0.35));
+  for (let y = 4; y < 19; y++) {
+    for (let x = 1; x < 15; x++) {
+      const brick = ((y >> 1) + (x >> 2)) % 2 === 0;
+      px(ctx, x, y, brick ? stone : darken(stone, 0.1));
+    }
+  }
+  rect(ctx, 0, 2, 16, 2, 0x6b4226);
+  rect(ctx, 0, 2, 16, 1, 0x8a5a33);
+  px(ctx, 3, 1, 0xd9a72e);
+  px(ctx, 12, 1, 0x6a9a5b);
+  px(ctx, 12, 0, 0x86c06a);
+  rect(ctx, 4, 8, 8, 9, 0x2a1f1a);
+  rect(ctx, 5, 9, 6, 7, 0x1a1210);
+  rect(ctx, 5, 15, 6, 1, 0x5a3a22);
+  rect(ctx, 0, 19, 16, 1, 0x000000);
+  return finishCanvas(canvas);
+}
+
 // ─── NPC indicator ───────────────────────────────────────────────────────────
 export function createNPCIndicatorCanvas() {
-  const SIZE = 16;
+  // 12×12 world-texel speech bubble with "!", drawn natively at texel size
+  // so it sits on the same pixel grid as everything else.
+  const SIZE = 12;
   const canvas = document.createElement("canvas");
   canvas.width = SIZE;
   canvas.height = SIZE;
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, SIZE, SIZE);
-
-  // Speech bubble background
-  for (let y = 1; y <= 11; y++) {
-    const halfW = y < 3 ? y + 3 : y > 9 ? 12 - y : 6;
-    for (let x = 8 - halfW; x <= 8 + halfW; x++) {
-      px(ctx, x, y, 0xffffff);
-    }
-  }
-  // Bubble tail
-  px(ctx, 7, 12, 0xffffff);
-  px(ctx, 6, 13, 0xffffff);
-
-  // Exclamation mark
-  rect(ctx, 7, 3, 2, 5, 0xffa500);
-  rect(ctx, 7, 9, 2, 2, 0xffa500);
-
-  // Outline
-  for (let y = 1; y <= 11; y++) {
-    const halfW = y < 3 ? y + 3 : y > 9 ? 12 - y : 6;
-    px(ctx, 8 - halfW - 1, y, 0x333333);
-    px(ctx, 8 + halfW + 1, y, 0x333333);
-  }
-
+  const outline = 0x241a2a;
+  const bubble = [[3, 8], [2, 9], [1, 10], [1, 10], [1, 10], [1, 10], [1, 10], [2, 9], [3, 8]];
+  bubble.forEach(([x0, x1], y) => {
+    px(ctx, x0 - 1, y + 1, outline);
+    px(ctx, x1 + 1, y + 1, outline);
+    rect(ctx, x0, y + 1, x1 - x0 + 1, 1, 0xffffff);
+  });
+  rect(ctx, 3, 0, 6, 1, outline);
+  rect(ctx, 3, 10, 2, 1, 0xffffff);
+  px(ctx, 2, 10, outline);
+  px(ctx, 5, 10, outline);
+  px(ctx, 3, 11, outline);
+  px(ctx, 4, 11, outline);
+  rect(ctx, 5, 10, 4, 1, outline);
+  rect(ctx, 5, 2, 2, 4, 0xf59e0b);
+  rect(ctx, 5, 7, 2, 2, 0xf59e0b);
+  px(ctx, 5, 2, 0xffc857);
   return finishCanvas(canvas);
 }
 
