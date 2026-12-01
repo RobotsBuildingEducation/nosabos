@@ -134,10 +134,14 @@ const CHARACTERS = {
 function motionFor(frame, mood) {
   const t = frame % 12;
   const talking = mood === "talk";
+  // "walk": quick alternating steps while an NPC wanders between tiles.
+  const walking = mood === "walk";
   return {
     t,
-    bob: talking ? (t % 4 < 2 ? 0 : 1) : t % 6 < 3 ? 0 : 1,
-    blink: !talking && (frame % 26 === 0 || frame % 61 === 30),
+    walking,
+    step: t % 2 ? 1 : -1,
+    bob: walking ? t % 2 : talking ? (t % 4 < 2 ? 0 : 1) : t % 6 < 3 ? 0 : 1,
+    blink: !talking && !walking && (frame % 26 === 0 || frame % 61 === 30),
     look: mood === "idle" ? (frame % 52 >= 20 && frame % 52 < 27 ? -1 : frame % 52 >= 34 && frame % 52 < 41 ? 1 : 0) : 0,
     mouthOpen: talking && t % 4 < 2,
     smile: mood === "wave",
@@ -202,7 +206,8 @@ function drawLegs(p, C, dir, m) {
   const shoes = C.shoes;
   const legs = C.legs || C.pants || C.overalls;
   if (dir === "left") {
-    const s = m.sway > 0 ? 1 : 0;
+    // walking: the far leg swings forward/back past the near one
+    const s = m.walking ? (m.step > 0 ? 1 : -2) : m.sway > 0 ? 1 : 0;
     p.block(legs, 10, 28, 2, 3, { top: false });
     p.block(legs, 12 + s, 28, 2, 3, { top: false });
     p.rows(shoes.base, 31, [[9, 11], [8, 11]]);
@@ -210,12 +215,15 @@ function drawLegs(p, C, dir, m) {
     p.R(shoes.hi, 9, 31, 2, 1);
     return;
   }
-  p.block(legs, 9, 28, 2, 3, { top: false });
-  p.block(legs, 13, 28, 2, 3, { top: false });
-  p.rows(shoes.base, 31, [[8, 10], [8, 11]]);
-  p.rows(shoes.base, 31, [[13, 15], [12, 15]]);
-  p.R(shoes.hi, 8, 31, 2, 1);
-  p.R(shoes.hi, 13, 31, 2, 1);
+  // walking: one foot lifts a texel each beat, alternating
+  const liftL = m.walking && m.step > 0 ? 1 : 0;
+  const liftR = m.walking && m.step < 0 ? 1 : 0;
+  p.block(legs, 9, 28, 2, 3 - liftL, { top: false });
+  p.block(legs, 13, 28, 2, 3 - liftR, { top: false });
+  p.rows(shoes.base, 31 - liftL, [[8, 10], [8, 11]]);
+  p.rows(shoes.base, 31 - liftR, [[13, 15], [12, 15]]);
+  p.R(shoes.hi, 8, 31 - liftL, 2, 1);
+  p.R(shoes.hi, 13, 31 - liftR, 2, 1);
 }
 
 function drawTorso(p, C, dir, m) {
@@ -425,7 +433,10 @@ function drawHamster(p, C, dir, m) {
   }
   // feet
   const feet = side ? [[4, 7], [12, 15]] : [[6, 9], [14, 17]];
-  feet.forEach(([x0, x1]) => p.block(C.paw, x0, 31, x1 - x0 + 1, 2, { left: false }));
+  feet.forEach(([x0, x1], i) => {
+    const lift = m.walking && (i === 0) === (m.step > 0) ? 1 : 0;
+    p.block(C.paw, x0, 31 - lift, x1 - x0 + 1, 2, { left: false });
+  });
   // body
   const body = breathe(HAMSTER_BODY, b, 8);
   mass(p, C.fur, y0, body);
@@ -478,7 +489,7 @@ function drawHamster(p, C, dir, m) {
 const FROG_BODY = blob(9, 13, { pTop: 2, pBottom: 4 });
 
 function drawFrog(p, C, dir, m) {
-  const hop = m.waving && m.waveUp ? 2 : 0;
+  const hop = (m.waving && m.waveUp) || (m.walking && m.t % 2) ? 2 : 0;
   const b = m.bob;
   const y0 = 19 + b - hop;
   const side = dir === "left";
@@ -602,10 +613,11 @@ function drawCat(p, C, dir, m) {
   // front legs + paws
   if (dir !== "up") {
     const legs = side ? [[7, 8]] : m.waving ? [[9, 10]] : [[9, 10], [13, 14]];
-    legs.forEach(([x0]) => {
-      p.R(C.fur.base, x0, 27, 2, 5);
-      p.R(C.fur.lo, x0 + 1, 27, 1, 5);
-      p.R(C.fur.hi, x0 - 1, 31, 3, 1);
+    legs.forEach(([x0], i) => {
+      const lift = m.walking && (i === 0) === (m.step > 0) ? 1 : 0;
+      p.R(C.fur.base, x0, 27, 2, 5 - lift);
+      p.R(C.fur.lo, x0 + 1, 27, 1, 5 - lift);
+      p.R(C.fur.hi, x0 - 1, 31 - lift, 3, 1);
     });
   }
   // head

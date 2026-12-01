@@ -100,6 +100,7 @@ const LoadingMiniGame = React.lazy(() => import("../LoadingMiniGame"));
 import playerSpriteSheetUrl from "../../sprites/sprite_sheet_6.webp";
 import RandomCharacter from "../RandomCharacter";
 import { drawGridPetFrame, GRID_PET_SPRITE } from "./gridPetSprites";
+import { createWorldItemCanvas, drawEpisodeItem } from "./episodes/itemArt";
 import { getCustomizeModalCopy } from "../companionCustomizeCopy";
 import {
   DEFAULT_PET_TYPE,
@@ -724,7 +725,25 @@ function drawDynamicGatherVisual(ctx, visual) {
   return true;
 }
 
+// Floor items belong to a quest step: only the active step's items show,
+// and only once its gather conversation has started.
+function isGatherItemActive(item, unlocked, currentStepIdx) {
+  return (
+    !!unlocked &&
+    !item.collected &&
+    (item.stepIdx == null || item.stepIdx === currentStepIdx)
+  );
+}
+
 function drawGatherItemSprite(ctx, itemOrSprite) {
+  // Episode fetch items use the shared item art (16-unit grid, scaled to the
+  // canvas: native world texels at 16px, crisp 2× in UI icons at 32px).
+  if (
+    itemOrSprite?.episodeItemId &&
+    drawEpisodeItem(ctx, itemOrSprite.episodeItemId, ctx.canvas?.width || 32)
+  ) {
+    return;
+  }
   if (
     itemOrSprite &&
     typeof itemOrSprite === "object" &&
@@ -4402,6 +4421,9 @@ export default function RPGGame({
     currentStepIdx: 0,
     currentNodeId: null,
   });
+  // Read by the render loop to show only the active step's floor items.
+  const questProgressRef = useRef(questProgress);
+  questProgressRef.current = questProgress;
 
   const chooseRandomNPCVariants = useCallback((npcCount) => {
     const shuffled = [...NPC_SPRITE_ROWS].sort(() => Math.random() - 0.5);
@@ -6300,6 +6322,12 @@ export default function RPGGame({
       npcMesh.renderOrder = worldRenderOrder(npc.ty, 3);
       scene.add(npcMesh);
       npcSprites[npcIdx] = npcMesh;
+      // Home tile anchors wandering; npc.tx/ty is the live logical tile
+      // (collision, talking and tap targets all read it).
+      if (npc.homeTx == null) {
+        npc.homeTx = npc.tx;
+        npc.homeTy = npc.ty;
+      }
       npcAnimators[npcIdx] = {
         id: npcId,
         canvas: npcCanvas,
@@ -6309,6 +6337,14 @@ export default function RPGGame({
         wasNear: false,
         waveUntil: 0,
         phase: npcIdx * 5,
+        fromX: npc.tx,
+        fromY: npc.ty,
+        renderX: npc.tx,
+        renderY: npc.ty,
+        stepProgress: 1,
+        walkDir: "down",
+        idleDir: "down",
+        nextWanderAt: performance.now() + 1500 + ambientRandom() * 3000,
       };
 
       // Indicator
@@ -6362,27 +6398,37 @@ export default function RPGGame({
 
       gatherSpritesRef.current.forEach((item) => {
         if ((item.mapId || activeMap.id) !== activeMap.id) return;
-        const canvas = document.createElement("canvas");
-        canvas.width = GATHER_SPRITE_SIZE;
-        canvas.height = GATHER_SPRITE_SIZE;
-        const ctx = canvas.getContext("2d");
-        drawGatherItemSprite(ctx, item);
+        // Episode items are drawn natively at 16 texels = one tile, on the
+        // shared pixel grid; older scenario items keep their 32px art.
+        const isEpisodeItem = !!item.episodeItemId;
+        let canvas;
+        if (isEpisodeItem) {
+          canvas = createWorldItemCanvas(item.episodeItemId);
+        } else {
+          canvas = document.createElement("canvas");
+          canvas.width = GATHER_SPRITE_SIZE;
+          canvas.height = GATHER_SPRITE_SIZE;
+          drawGatherItemSprite(canvas.getContext("2d"), item);
+        }
 
         const itemTex = new THREE.CanvasTexture(canvas);
         itemTex.magFilter = THREE.NearestFilter;
         itemTex.minFilter = THREE.NearestFilter;
-        const itemGeo = new THREE.PlaneGeometry(TILE * 0.85, TILE * 0.85);
+        const itemSize = isEpisodeItem ? TILE : TILE * 0.85;
+        const itemGeo = new THREE.PlaneGeometry(itemSize, itemSize);
         const itemMat = new THREE.MeshBasicMaterial({
           map: itemTex,
           transparent: true,
         });
         const itemMesh = new THREE.Mesh(itemGeo, itemMat);
-        itemMesh.position.set(
-          item.tx * TILE + TILE / 2,
-          (MAP_H - 1 - item.ty) * TILE + TILE / 2,
-          3,
+        const baseY = (MAP_H - 1 - item.ty) * TILE + TILE / 2;
+        itemMesh.position.set(item.tx * TILE + TILE / 2, baseY, 3);
+        itemMesh.userData.baseY = baseY;
+        itemMesh.visible = isGatherItemActive(
+          item,
+          gatherUnlockedRef.current,
+          questProgressRef.current.currentStepIdx,
         );
-        itemMesh.visible = gatherUnlockedRef.current && !item.collected;
         scene.add(itemMesh);
         item.mesh = itemMesh;
       });
@@ -6445,6 +6491,9 @@ export default function RPGGame({
 
     // ── Game loop ─────────────────────────────────────────────────────────
     let lastTime = 0;
+    // NPC wandering: max tiles from home (Chebyshev) and ms per step.
+    const NPC_WANDER_RADIUS = 2;
+    const NPC_STEP_MS = 420;
     let npcClock = 0;
     let npcClockMs = 0;
     const MOVE_COOLDOWN = 140;
@@ -6495,21 +6544,90 @@ export default function RPGGame({
         npcClock += 1;
       }
       const talkingNpcIdx = activeDialogueNpcRef.current;
+      // NPCs wander a little around their home tile: one step every few
+      // seconds onto free walkable tiles, never while the player is close or
+      // talking to them, so they stay easy to reach.
+      const npcCanStand = (x, y, selfIdx) =>
+        x >= 0 &&
+        y >= 0 &&
+        x < MAP_W &&
+        y < MAP_H &&
+        !isSolid(x, y) &&
+        !(gs.playerX === x && gs.playerY === y) &&
+        !currentMapPortals.some((portal) => portal.tx === x && portal.ty === y) &&
+        !scenario.npcs.some(
+          (other, j) => j !== selfIdx && other.tx === x && other.ty === y,
+        ) &&
+        !gatherSpritesRef.current.some(
+          (item) =>
+            !item.collected &&
+            item.tx === x &&
+            item.ty === y &&
+            (item.mapId || activeMap.id) === activeMap.id,
+        );
       npcSprites.forEach((sprite, i) => {
         if (!sprite) return;
         const npc = scenario.npcs[i];
-        sprite.position.y =
-          (MAP_H - 1 - npc.ty) * TILE + TILE / 2 + npcVerticalOffset;
         const anim = npcAnimators[i];
         if (!anim) return;
+        const talking = talkingNpcIdx === i;
+        const playerDistance =
+          Math.abs(gs.playerX - npc.tx) + Math.abs(gs.playerY - npc.ty);
+        if (
+          anim.stepProgress >= 1 &&
+          !talking &&
+          talkingNpcIdx == null &&
+          playerDistance > 2 &&
+          time >= anim.nextWanderAt
+        ) {
+          anim.nextWanderAt = time + 2000 + ambientRandom() * 2500;
+          const steps = [
+            [1, 0, "right"],
+            [-1, 0, "left"],
+            [0, 1, "down"],
+            [0, -1, "up"],
+          ].sort(() => ambientRandom() - 0.5);
+          for (const [sx, sy, stepDir] of steps) {
+            const nx = npc.tx + sx;
+            const ny = npc.ty + sy;
+            if (
+              Math.max(Math.abs(nx - npc.homeTx), Math.abs(ny - npc.homeTy)) >
+              NPC_WANDER_RADIUS
+            )
+              continue;
+            if (!npcCanStand(nx, ny, i)) continue;
+            anim.fromX = npc.tx;
+            anim.fromY = npc.ty;
+            npc.tx = nx;
+            npc.ty = ny;
+            anim.stepProgress = 0;
+            anim.walkDir = stepDir;
+            anim.idleDir = stepDir;
+            break;
+          }
+        }
+        const walking = anim.stepProgress < 1;
+        if (walking) {
+          anim.stepProgress = Math.min(1, anim.stepProgress + delta / NPC_STEP_MS);
+          anim.renderX = anim.fromX + (npc.tx - anim.fromX) * anim.stepProgress;
+          anim.renderY = anim.fromY + (npc.ty - anim.fromY) * anim.stepProgress;
+        } else {
+          anim.renderX = npc.tx;
+          anim.renderY = npc.ty;
+        }
+        sprite.position.x = snapTexel(anim.renderX * TILE + TILE / 2);
+        sprite.position.y = snapTexel(
+          (MAP_H - 1 - anim.renderY) * TILE + TILE / 2 + npcVerticalOffset,
+        );
+        sprite.renderOrder = worldRenderOrder(anim.renderY, 3);
         const dx = gs.playerX - npc.tx;
         const dy = gs.playerY - npc.ty;
         const near = Math.abs(dx) + Math.abs(dy) <= 3;
         if (near && !anim.wasNear) anim.waveUntil = time + 1800;
         anim.wasNear = near;
-        const talking = talkingNpcIdx === i;
-        const dir =
-          talking || near
+        const dir = walking
+          ? anim.walkDir
+          : talking || near
             ? Math.abs(dx) > Math.abs(dy)
               ? dx > 0
                 ? "right"
@@ -6517,13 +6635,17 @@ export default function RPGGame({
               : dy < 0
                 ? "up"
                 : "down"
-            : "down";
-        const mood = talking
-          ? "talk"
-          : time < anim.waveUntil
-            ? "wave"
-            : "idle";
-        const frame = npcClock + anim.phase;
+            : anim.idleDir;
+        const mood = walking
+          ? "walk"
+          : talking
+            ? "talk"
+            : time < anim.waveUntil
+              ? "wave"
+              : "idle";
+        const frame = walking
+          ? Math.floor(time / 110) + anim.phase
+          : npcClock + anim.phase;
         const key = `${dir}:${mood}:${frame}`;
         if (key === anim.key) return;
         anim.key = key;
@@ -6534,11 +6656,15 @@ export default function RPGGame({
       npcIndicators.forEach((ind, i) => {
         if (!ind) return;
         const npc = scenario.npcs[i];
-        // Bob by one whole texel (no smooth scaling on the pixel grid).
+        const anim = npcAnimators[i];
+        const rx = anim ? anim.renderX : npc.tx;
+        const ry = anim ? anim.renderY : npc.ty;
+        // Follows the NPC as it wanders; bobs by one whole texel.
+        ind.position.x = snapTexel(rx * TILE + TILE / 2);
         ind.position.y =
           snapTexel(
-            (MAP_H - 1 - npc.ty) * TILE +
-              TILE * rpgNpcIndicatorLift(npcAnimators[i]?.id),
+            (MAP_H - 1 - ry) * TILE +
+              TILE * rpgNpcIndicatorLift(anim?.id),
           ) + (Math.sin(gs.npcBobPhase * 2 + i) > 0 ? TEXEL : 0);
       });
 
@@ -6702,6 +6828,8 @@ export default function RPGGame({
               isCorrect: item.isCorrect,
               sprite: item.sprite || "default",
               visual: item.visual || null,
+              episodeItemId: item.episodeItemId || null,
+              stepIdx: item.stepIdx ?? null,
               supportName: item.supportName || "",
               supportHint: item.supportHint || "",
               transcription: item.transcription || "",
@@ -6712,12 +6840,14 @@ export default function RPGGame({
         }
       });
 
-      // Pulse visible gather items
+      // Visible gather items bob by one whole texel (pixel-grid friendly).
       gatherSpritesRef.current.forEach((item) => {
         if ((item.mapId || activeMap.id) !== activeMap.id) return;
         if (item.collected || !item.mesh?.visible) return;
-        const pulse = 1 + Math.sin(time * 0.004) * 0.15;
-        item.mesh.scale.set(pulse, pulse, 1);
+        const baseY = item.mesh.userData.baseY ?? item.mesh.position.y;
+        item.mesh.userData.baseY = baseY;
+        item.mesh.position.y =
+          baseY + (Math.sin(time * 0.005 + item.tx) > 0 ? TEXEL : 0);
       });
 
       // Camera follow (smooth)
@@ -7218,11 +7348,22 @@ export default function RPGGame({
   // ─── Show/hide gather items based on quest unlock ──────────────────
   useEffect(() => {
     gatherSpritesRef.current.forEach((item) => {
-      if (!item.collected && item.mesh) {
-        item.mesh.visible = gatherUnlocked;
+      if (item.mesh) {
+        item.mesh.visible = isGatherItemActive(
+          item,
+          gatherUnlocked,
+          questProgress.currentStepIdx,
+        );
       }
     });
-  }, [gatherUnlocked]);
+  }, [gatherUnlocked, questProgress.currentStepIdx]);
+
+  // A gather step's conversation reveals its items on the map, whichever
+  // path opened the dialogue (key press, tap, or voice).
+  const dialogueResponseMode = dialogue?.node?.responseMode;
+  useEffect(() => {
+    if (dialogueResponseMode === "gather") setGatherUnlocked(true);
+  }, [dialogueResponseMode]);
 
   const completeNPCChapter = useCallback(() => {
     // Stop any playing TTS and clear heard speech when completing a chapter
@@ -7603,12 +7744,14 @@ export default function RPGGame({
     sprite.ty = dropY;
     sprite.collected = false;
     if (sprite.mesh) {
-      sprite.mesh.position.set(
-        dropX * TILE + TILE / 2,
-        (MAP_H - 1 - dropY) * TILE + TILE / 2,
-        3,
+      const baseY = (MAP_H - 1 - dropY) * TILE + TILE / 2;
+      sprite.mesh.position.set(dropX * TILE + TILE / 2, baseY, 3);
+      sprite.mesh.userData.baseY = baseY;
+      sprite.mesh.visible = isGatherItemActive(
+        sprite,
+        gatherUnlocked,
+        questProgress.currentStepIdx,
       );
-      sprite.mesh.visible = gatherUnlocked;
     }
   };
 
@@ -7640,6 +7783,33 @@ export default function RPGGame({
     playGameSound("rpgDialogueSelect");
     const requiredItem = dialogue.node.gatherItem?.name;
     const isObjectSearchTurnIn = dialogue.node.responseMode === "objectSearch";
+
+    // Authored episodes score a hand-over like a choice: points by attempt,
+    // misses recorded for review, revealed and closed after three tries.
+    const authoredFetch = !!scenario?.authoredEpisode && !isObjectSearchTurnIn;
+    if (!submittedItem.isCorrect && authoredFetch) {
+      const nextAttempt = authoredAttempts + 1;
+      setAuthoredAttempts(nextAttempt);
+      setAuthoredMisses((prev) => {
+        const miss = {
+          beatId: questSteps[dialogue.stepIdx]?.id || dialogue.node.id,
+          concept: dialogue.node?.conceptLabel || requiredItem,
+          expectedAnswer: dialogue.node?.expectedAnswer || requiredItem,
+          userAnswer: submittedItem.name,
+          primitive: dialogue.node?.primitive || "fetch-serve",
+        };
+        const existing = prev.findIndex((entry) => entry.beatId === miss.beatId);
+        if (existing < 0) return [...prev, miss];
+        return prev.map((entry, index) => (index === existing ? miss : entry));
+      });
+      setFeedback("incorrect");
+      if (nextAttempt >= 3) {
+        setTimeout(() => {
+          setGatherUnlocked(false);
+          completeNPCChapter(dialogue.npcIdx);
+        }, 1200);
+      }
+    }
 
     if (!submittedItem.isCorrect) {
       const wrongText = fillNamedTemplate(
@@ -7682,6 +7852,30 @@ export default function RPGGame({
       setTimeout(() => {
         completeNPCChapter(dialogue.npcIdx);
       }, 450);
+      return;
+    }
+
+    if (authoredFetch) {
+      const weight = Number(dialogue.node?.weight) || 1;
+      setAuthoredScore(
+        (prev) =>
+          prev + (ATTEMPT_POINTS[Math.min(authoredAttempts, 2)] || 25) * weight,
+      );
+      setAuthoredAttempts(0);
+      setFeedback("correct");
+      setGatherUnlocked(false);
+      // leftover decoys from this errand leave the bag with it
+      if (submittedItem.stepIdx != null) {
+        setInventory((prev) =>
+          prev.filter((entry) => entry.stepIdx !== submittedItem.stepIdx),
+        );
+      }
+      const successText = dialogue.node.gatherSuccessText || "";
+      if (successText) {
+        setDialogue((prev) => ({ ...prev, npcReply: successText }));
+        speakNPCText(successText, { npcIdx: dialogue.npcIdx });
+      }
+      setTimeout(() => completeNPCChapter(dialogue.npcIdx), 900);
       return;
     }
 
