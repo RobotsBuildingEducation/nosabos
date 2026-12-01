@@ -231,7 +231,6 @@ import { GAME_LOADING_MESSAGES } from "./utils/gameLoadingMessages";
 import DailyPlateHome from "./components/DailyPlateHome";
 import FocusFlowBar from "./components/FocusFlowBar";
 import FocusTransitionOverlay from "./components/FocusTransitionOverlay";
-import VoiceMenuOrbTrigger from "./components/VoiceMenuOrbTrigger";
 import { PLATE_TITLE_COPY } from "./utils/dailyPlateCopy";
 import {
   DAILY_PLATE_BONUS_XP,
@@ -2197,6 +2196,7 @@ function TopBar({
                             voiceActive={voiceActive}
                             voiceStatus={voiceStatus}
                             size={15}
+                            listeningSize={24}
                           />
                           <FiX size={14} />
                         </HStack>
@@ -15522,7 +15522,6 @@ function BottomActionBar({
   );
   const showFullNavigation = isFullNavigationSkillTreeMode(viewMode, pathMode);
   const activityMenu = Boolean(questionMenuSlot);
-  const showVoiceOrbInMenu = voiceActive && !activityMenu;
 
   const voiceStatusKey = voiceStatusLabelKey(voiceStatus);
   const voiceDotColor =
@@ -15719,45 +15718,38 @@ function BottomActionBar({
       onOpen={() => playSound?.(selectSound)}
       decoration={notesIsDone ? <NoteCaptureCrystalShards /> : null}
       triggerIcon={
-        showVoiceOrbInMenu ? (
-          <VoiceMenuOrbTrigger
-            status={voiceStatus}
-            hasPendingTeamInvite={hasPendingTeamInvite}
-            showBorderGlow={false}
-          />
-        ) : (
-          <Box position="relative" display="inline-flex" overflow="visible">
-            {notesIsDone ? (
-              <RiBookmarkFill
-                size={20}
-                color="var(--chakra-colors-yellow-400, #D69E2E)"
-              />
-            ) : (
-              <PiDotsNineBold
-                size={22}
-                color={isLightTheme ? "#1f1912" : "var(--app-text-primary)"}
-              />
-            )}
-            {hasPendingTeamInvite && (
-              <Box
-                position="absolute"
-                top="-3px"
-                right="-4px"
-                w="9px"
-                h="9px"
-                borderRadius="full"
-                bg="red.500"
-                border="2px solid"
-                borderColor={isLightTheme ? "var(--app-page-bg)" : "gray.900"}
-                aria-hidden="true"
-              />
-            )}
-          </Box>
-        )
+        // The menu button stays the plain 9-dot icon in Voice-Only Mode too;
+        // voice status and controls live in the menu's header slot.
+        <Box position="relative" display="inline-flex" overflow="visible">
+          {notesIsDone ? (
+            <RiBookmarkFill
+              size={20}
+              color="var(--chakra-colors-yellow-400, #D69E2E)"
+            />
+          ) : (
+            <PiDotsNineBold
+              size={22}
+              color={isLightTheme ? "#1f1912" : "var(--app-text-primary)"}
+            />
+          )}
+          {hasPendingTeamInvite && (
+            <Box
+              position="absolute"
+              top="-3px"
+              right="-4px"
+              w="9px"
+              h="9px"
+              borderRadius="full"
+              bg="red.500"
+              border="2px solid"
+              borderColor={isLightTheme ? "var(--app-page-bg)" : "gray.900"}
+              aria-hidden="true"
+            />
+          )}
+        </Box>
       }
       triggerProps={{
         "aria-label": currentMode.label || modeMenuLabel,
-        overflow: showVoiceOrbInMenu ? "visible" : undefined,
         color: notesIsDone
           ? "var(--chakra-colors-yellow-400, #D69E2E)"
           : isLightTheme

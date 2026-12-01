@@ -10,11 +10,11 @@ import {
   waveformRms,
 } from "../utils/tutorVoiceEnvelope";
 import {
-  STATIC_LISTENING_SWIRL_FRAME,
-  SWIRL_CENTER,
-  SWIRL_VIEWBOX_SIZE,
-  computeListeningSwirlFrame,
-} from "../utils/listeningSwirlGeometry";
+  NEBULA_CENTER,
+  NEBULA_VIEWBOX_SIZE,
+  STATIC_LISTENING_NEBULA_FRAME,
+  computeListeningNebulaFrame,
+} from "../utils/listeningNebulaGeometry";
 
 // Classic 4-bar sound wave silhouette (short, tall, medium-tall, short)
 const RESTING_SCALES = [0.42, 0.92, 0.68, 0.38];
@@ -97,21 +97,28 @@ function sampleAnalyserBands(analyser, freqCacheRef) {
  * Compact, icon-sized top-bar voice glyph with state-specific animations:
  * - Speaking (orchestrator or live Tutor): 60fps speech-reactive 4-bar sound waves
  * - Thinking / loading action / connecting: animated 3-dot ellipsis
- * - Listening: smooth animated swirl that subtly responds to mic input
+ * - Listening: a soft nebula — translucent cloud layers drifting and morphing
+ *   around a breathing core, with faint ripples drawn inward; it swells and
+ *   ripples harder while the learner speaks
  * - Idle / disconnected / paused: crisp static 4-bar sound wave icon (zero rAF)
  */
 export default function TopBarVoiceWaveIcon({
   voiceActive = false,
   voiceStatus = "idle",
   size = 16,
+  // Optional larger size for the listening nebula. When set, every state
+  // reserves this square slot so the host button never changes width as the
+  // glyph switches between listening, thinking and speaking.
+  listeningSize,
   color = "currentColor",
 }) {
   const [tutorSpeaking, setTutorSpeaking] = useState(
     () => getLiveAssistantSpeechSnapshot().active,
   );
   const barRefs = useRef([]);
-  const swirlPathRefs = useRef([]);
-  const swirlCoreRef = useRef(null);
+  const nebulaLayerRefs = useRef([]);
+  const nebulaRingRefs = useRef([]);
+  const nebulaCoreRef = useRef(null);
   const smoothRef = useRef([...RESTING_SCALES]);
   const freqCacheRef = useRef(null);
 
@@ -235,20 +242,26 @@ export default function TopBarVoiceWaveIcon({
     };
   }, [visualMode, voiceActive]);
 
-  // 60fps fluid inward-flowing swirl driver for listening state (zero React re-renders)
+  // 60fps nebula driver for the listening state (zero React re-renders)
   useEffect(() => {
     const applyFrame = (frame) => {
-      for (let i = 0; i < frame.ribbons.length; i += 1) {
-        const pathEl = swirlPathRefs.current[i];
-        if (!pathEl) continue;
-        const ribbon = frame.ribbons[i];
-        pathEl.setAttribute("d", ribbon.d);
-        pathEl.setAttribute("fill-opacity", ribbon.opacity.toFixed(3));
-      }
-      const coreEl = swirlCoreRef.current;
+      frame.layers.forEach((layer, i) => {
+        const el = nebulaLayerRefs.current[i];
+        if (!el) return;
+        el.setAttribute("d", layer.d);
+        el.setAttribute("fill-opacity", String(layer.opacity));
+      });
+      frame.rings.forEach((ring, i) => {
+        const el = nebulaRingRefs.current[i];
+        if (!el) return;
+        el.setAttribute("d", ring.d);
+        el.setAttribute("stroke-opacity", String(ring.opacity));
+        el.setAttribute("stroke-width", String(ring.strokeWidth));
+      });
+      const coreEl = nebulaCoreRef.current;
       if (coreEl) {
-        coreEl.setAttribute("r", frame.core.r.toFixed(2));
-        coreEl.setAttribute("fill-opacity", frame.core.opacity.toFixed(3));
+        coreEl.setAttribute("r", String(frame.core.r));
+        coreEl.setAttribute("fill-opacity", String(frame.core.opacity));
       }
     };
 
@@ -261,21 +274,19 @@ export default function TopBarVoiceWaveIcon({
       window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
 
     if (reduceMotion) {
-      applyFrame(STATIC_LISTENING_SWIRL_FRAME);
+      applyFrame(STATIC_LISTENING_NEBULA_FRAME);
       return undefined;
     }
 
     const micEnvelope = createTutorVoiceEnvelope({ microphone: true });
     let rafId = 0;
     let prevNow = null;
-    let flow = 0.24;
-    let drift = -0.35;
+    let flowTime = 0.9;
     let smoothMic = 0;
 
     const tick = (now) => {
       const dt = prevNow == null ? 16 : Math.min(50, now - prevNow);
       prevNow = now;
-      const dtSec = dt / 1000;
 
       const graph = getHandsFreeAudioGraph();
       const rawMic = graph
@@ -286,12 +297,11 @@ export default function TopBarVoiceWaveIcon({
         : micEnvelope(0, dt);
       smoothMic += (rawMic - smoothMic) * (rawMic > smoothMic ? 0.3 : 0.12);
 
-      // Ribbons glide continuously inward along curving vortex channels,
-      // accelerating softly and plumping when the learner speaks.
-      flow += (0.44 + smoothMic * 0.52) * dtSec;
-      drift = (drift + (0.42 + smoothMic * 0.55) * dtSec) % (Math.PI * 2);
+      // The whole cloud drifts at a calm pace and quickens while the learner
+      // speaks, so the inward ripples arrive faster as it "takes in" sound.
+      flowTime += (dt / 1000) * (1 + smoothMic * 1.6);
 
-      applyFrame(computeListeningSwirlFrame({ flow, drift, mic: smoothMic }));
+      applyFrame(computeListeningNebulaFrame({ time: flowTime, mic: smoothMic }));
       rafId = requestAnimationFrame(tick);
     };
 
@@ -302,10 +312,28 @@ export default function TopBarVoiceWaveIcon({
   }, [visualMode]);
 
   const numSize = typeof size === "number" ? size : parseInt(size, 10) || 16;
+  const nebulaSize = Number.isFinite(Number(listeningSize))
+    ? Math.max(numSize, Number(listeningSize))
+    : numSize;
+  const reserveSlot = (content) =>
+    nebulaSize > numSize ? (
+      <Box
+        w={`${nebulaSize}px`}
+        h={`${nebulaSize}px`}
+        display="inline-flex"
+        alignItems="center"
+        justifyContent="center"
+        flexShrink={0}
+      >
+        {content}
+      </Box>
+    ) : (
+      content
+    );
 
   if (visualMode === "thinking") {
     const dotSize = Math.max(3, Math.round(numSize * 0.2));
-    return (
+    return reserveSlot(
       <HStack
         spacing="2.5px"
         h={`${numSize}px`}
@@ -341,15 +369,15 @@ export default function TopBarVoiceWaveIcon({
             }}
           />
         ))}
-      </HStack>
+      </HStack>,
     );
   }
 
   if (visualMode === "listening") {
     return (
       <Box
-        w={`${numSize}px`}
-        h={`${numSize}px`}
+        w={`${nebulaSize}px`}
+        h={`${nebulaSize}px`}
         display="inline-flex"
         alignItems="center"
         justifyContent="center"
@@ -357,29 +385,44 @@ export default function TopBarVoiceWaveIcon({
         aria-hidden="true"
       >
         <svg
-          width={numSize}
-          height={numSize}
-          viewBox={`0 0 ${SWIRL_VIEWBOX_SIZE} ${SWIRL_VIEWBOX_SIZE}`}
-          fill="currentColor"
+          width={nebulaSize}
+          height={nebulaSize}
+          viewBox={`0 0 ${NEBULA_VIEWBOX_SIZE} ${NEBULA_VIEWBOX_SIZE}`}
+          fill="none"
           xmlns="http://www.w3.org/2000/svg"
           style={{ display: "block", overflow: "visible" }}
         >
-          {STATIC_LISTENING_SWIRL_FRAME.ribbons.map((ribbon, i) => (
+          {STATIC_LISTENING_NEBULA_FRAME.layers.map((layer, i) => (
             <path
-              key={i}
+              key={`layer-${i}`}
               ref={(el) => {
-                swirlPathRefs.current[i] = el;
+                nebulaLayerRefs.current[i] = el;
               }}
-              d={ribbon.d}
-              fillOpacity={ribbon.opacity.toFixed(3)}
+              d={layer.d}
+              fill="currentColor"
+              fillOpacity={layer.opacity}
+            />
+          ))}
+          {STATIC_LISTENING_NEBULA_FRAME.rings.map((ring, i) => (
+            <path
+              key={`ring-${i}`}
+              ref={(el) => {
+                nebulaRingRefs.current[i] = el;
+              }}
+              d={ring.d}
+              stroke="currentColor"
+              strokeOpacity={ring.opacity}
+              strokeWidth={ring.strokeWidth}
+              strokeLinejoin="round"
             />
           ))}
           <circle
-            ref={swirlCoreRef}
-            cx={SWIRL_CENTER}
-            cy={SWIRL_CENTER}
-            r={STATIC_LISTENING_SWIRL_FRAME.core.r.toFixed(2)}
-            fillOpacity={STATIC_LISTENING_SWIRL_FRAME.core.opacity.toFixed(3)}
+            ref={nebulaCoreRef}
+            cx={NEBULA_CENTER}
+            cy={NEBULA_CENTER}
+            r={STATIC_LISTENING_NEBULA_FRAME.core.r}
+            fill="currentColor"
+            fillOpacity={STATIC_LISTENING_NEBULA_FRAME.core.opacity}
           />
         </svg>
       </Box>
@@ -390,7 +433,7 @@ export default function TopBarVoiceWaveIcon({
   const barWidth = Math.max(2, Math.round(numSize * 0.13));
   const spacing = Math.max(2, Math.round(numSize * 0.12));
 
-  return (
+  return reserveSlot(
     <HStack
       spacing={`${spacing}px`}
       h={`${numSize}px`}

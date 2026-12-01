@@ -435,7 +435,9 @@ async function connectLiveSession({
         ...(Array.isArray(tools) && tools.length ? { tools } : {}),
       });
       let session = null;
+      let triedRealtimeInputConfig = false;
       if (realtimeInputConfig && !realtimeInputConfigUnsupported) {
+        triedRealtimeInputConfig = true;
         try {
           session = await connectWithRealtimeInputConfig(
             liveModel,
@@ -443,15 +445,21 @@ async function connectLiveSession({
           );
         } catch (error) {
           signal?.throwIfAborted();
-          realtimeInputConfigUnsupported = true;
           console.warn(
-            "[gemini-live] longer end-of-turn pause unavailable; using default turn detection:",
+            "[gemini-live] longer end-of-turn pause unavailable; retrying with default turn detection:",
             error,
           );
           session = null;
         }
       }
-      if (!session) session = await liveModel.connect();
+      if (!session) {
+        session = await liveModel.connect();
+        // Only latch unsupported when the exact same config succeeds without
+        // realtimeInputConfig (not on transient network/config errors).
+        if (triedRealtimeInputConfig) {
+          realtimeInputConfigUnsupported = true;
+        }
+      }
       if (signal?.aborted) {
         await session.close();
         signal.throwIfAborted();

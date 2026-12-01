@@ -327,16 +327,20 @@ export function isExplicitVoiceConsent(transcript = "") {
   const norm = normalizeVoiceText(transcript);
   if (!norm) return false;
   if (isExplicitVoiceRefusal(norm)) return false;
-  return /^(?:(?:yes|yeah|yep|yup|sure|ok|okay|alright|si|claro|vale|dale|oui|sim|ja|hai|da|haan)\b.*|(?:do it|go ahead|confirm|confirmed|delete it|please do|that s right|thats right|correct|hazlo|adelante|confirmo|confirmar|borralo|eliminalo|d accord|vas y|fais le|pode|pode sim|faz isso|mach das|bitte|onegai|好的|是的|はい|好|是)\b.*)$/.test(
-    norm,
+  return (
+    /^(?:(?:yes|yeah|yep|yup|sure|ok|okay|alright|si|claro|vale|dale|oui|sim|ja|hai|da|haan)\b.*|(?:do it|go ahead|confirm|confirmed|delete it|please do|that s right|thats right|correct|hazlo|adelante|confirmo|confirmar|borralo|eliminalo|d accord|vas y|fais le|pode|pode sim|faz isso|mach das|bitte|onegai)\b.*)$/.test(
+      norm,
+    ) || /^(?:好的|是的|はい|好|是)/.test(norm)
   );
 }
 
 export function isExplicitVoiceRefusal(transcript = "") {
   const norm = normalizeVoiceText(transcript);
   if (!norm) return false;
-  return /\b(no|nope|nah|not|don t|dont|do not|cancel|never mind|nevermind|wait|stop|keep it|leave it|no gracias|mejor no|cancela|cancelar|espera|non|annule|nao|nein|abbrechen|iie|いいえ|不要|不是|算了)\b/.test(
-    norm,
+  return (
+    /\b(no|nope|nah|not|don t|dont|do not|cancel|never mind|nevermind|wait|stop|keep it|leave it|no gracias|mejor no|cancela|cancelar|espera|non|annule|nao|nein|abbrechen|iie)\b/.test(
+      norm,
+    ) || /(いいえ|不要|不是|算了|不好|やめて|キャンセル)/.test(norm)
   );
 }
 
@@ -730,9 +734,14 @@ export function detectVoiceNavigationIntent(
   // Must contain a clear navigation / task-switch verb phrase so ordinary
   // target-language sentences ("I like stories", "I practice reading every day") never match.
   // While an answer is expected, the verb must open the utterance.
+  const strippedLead = norm.slice(0, norm.length - commandBody.length);
+  const hasLetsLead = /\b(?:let s|lets)\s+$/.test(strippedLead);
   const verbHit = langs.some((lang) => {
     const verbs = NAV_COMMANDS[lang].verbs;
     if (expectingAnswer) {
+      if (lang === "en" && hasLetsLead && /^(?:do|start|practice)\b/.test(commandBody)) {
+        return true;
+      }
       const match = verbs.exec(commandBody);
       return Boolean(match) && match.index === 0;
     }
@@ -799,21 +808,26 @@ export function detectNativeVoiceEscapeIntent(
   if (has("stop")) return { action: "stop_voice" };
   if (has("pause")) return { action: "pause_voice" };
 
-  const namedDestination = () => {
+  const namedDestination = ({ excludeNativeSurfaces = false } = {}) => {
     for (const [canonical, regex] of EXPLICIT_NAV_DEST_PATTERNS) {
-      if (canonical === "tutor" || canonical === "conversations") continue;
+      if (
+        excludeNativeSurfaces &&
+        (canonical === "tutor" || canonical === "conversations")
+      ) {
+        continue;
+      }
       if (regex.test(body)) return canonical;
     }
     return "";
   };
 
   if (has("exitSurface")) {
-    const destination = namedDestination();
+    const destination = namedDestination({ excludeNativeSurfaces: true });
     return { action: "navigate", destination: destination || "home" };
   }
 
   if (has("skip")) {
-    const destination = namedDestination();
+    const destination = namedDestination({ excludeNativeSurfaces: true });
     return { action: "navigate", destination: destination || "next_task" };
   }
 

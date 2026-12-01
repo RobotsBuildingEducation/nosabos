@@ -281,6 +281,51 @@ export function getCompanionNotes(user = {}, targetLang = "es") {
 const MEMORY_STATS_DAYS = 14;
 const MEMORY_STAT_KEYS = ["repaired", "lockedIn", "reopened"];
 
+function pruneStatsByDay(byDay = {}, referenceDayKey = "") {
+  const next = {};
+  const oldestKept = referenceDayKey
+    ? shiftDayKey(referenceDayKey, -(MEMORY_STATS_DAYS - 1))
+    : "";
+  for (const [dayKey, counts] of Object.entries(byDay || {})) {
+    if (!dayKey || !counts || typeof counts !== "object") continue;
+    if (oldestKept && dayKey < oldestKept) continue;
+    const clean = {};
+    let hasCount = false;
+    for (const key of MEMORY_STAT_KEYS) {
+      const value = Math.max(0, Number(counts[key]) || 0);
+      if (value > 0) {
+        clean[key] = value;
+        hasCount = true;
+      }
+    }
+    if (hasCount) next[dayKey] = clean;
+  }
+  return next;
+}
+
+function mergeMemoryStats(base = {}, incoming = {}, referenceDayKey = "") {
+  const byDay = {};
+  for (const source of [base?.byDay, incoming?.byDay]) {
+    if (!source || typeof source !== "object") continue;
+    for (const [dayKey, counts] of Object.entries(source)) {
+      if (!dayKey || !counts || typeof counts !== "object") continue;
+      const merged = { ...(byDay[dayKey] || {}) };
+      for (const key of MEMORY_STAT_KEYS) {
+        const value = Math.max(
+          Math.max(0, Number(merged[key]) || 0),
+          Math.max(0, Number(counts[key]) || 0),
+        );
+        if (value > 0) merged[key] = value;
+      }
+      if (Object.keys(merged).length) byDay[dayKey] = merged;
+    }
+  }
+  const effectiveRef =
+    referenceDayKey || Object.keys(byDay).sort().at(-1) || "";
+  const pruned = pruneStatsByDay(byDay, effectiveRef);
+  return Object.keys(pruned).length ? { byDay: pruned } : {};
+}
+
 function bumpMemoryStats(stats = {}, dayKey, delta = {}) {
   if (!dayKey) return stats || {};
   const byDay = { ...(stats?.byDay || {}) };
@@ -294,11 +339,7 @@ function bumpMemoryStats(stats = {}, dayKey, delta = {}) {
   }
   if (!changed) return stats || {};
   byDay[dayKey] = today;
-  const oldestKept = shiftDayKey(dayKey, -(MEMORY_STATS_DAYS - 1));
-  for (const key of Object.keys(byDay)) {
-    if (oldestKept && key < oldestKept) delete byDay[key];
-  }
-  return { ...(stats || {}), byDay };
+  return { ...(stats || {}), byDay: pruneStatsByDay(byDay, dayKey) };
 }
 
 /**
@@ -571,8 +612,12 @@ export async function hydrateCompanionBucket({ npub: rawNpub, targetLang }) {
       ? {
           notes: Array.isArray(snap.data()?.notes) ? snap.data().notes : [],
           lastPrunedDayKey: String(snap.data()?.lastPrunedDayKey || ""),
+          stats:
+            snap.data()?.stats && typeof snap.data().stats === "object"
+              ? snap.data().stats
+              : {},
         }
-      : { notes: [], lastPrunedDayKey: "" };
+      : { notes: [], lastPrunedDayKey: "", stats: {} };
     const store = useUserStore.getState?.();
     if (store?.patchUser) {
       const currentBucket = readBucket(store.user || {}, langKey);
@@ -582,6 +627,7 @@ export async function hydrateCompanionBucket({ npub: rawNpub, targetLang }) {
           currentBucket.lastPrunedDayKey,
           remoteBucket.lastPrunedDayKey,
         ].sort().at(-1) || "",
+        stats: mergeMemoryStats(remoteBucket.stats, currentBucket.stats),
       };
       store.patchUser({
         companionMemory: {
@@ -637,6 +683,7 @@ async function persistBucket(rawNpub, langKey, bucket) {
               .filter(Boolean)
               .sort()
               .at(-1) || "",
+          stats: mergeMemoryStats(remote.stats, bucket?.stats),
         };
       }
     } catch (error) {

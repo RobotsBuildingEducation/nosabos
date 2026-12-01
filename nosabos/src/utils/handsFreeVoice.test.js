@@ -680,18 +680,73 @@ test("practice speech in the target language never navigates, skips, or escapes"
 
   assert.equal(adapterExpectsSpokenAnswer({ allowedTools: ["submit_answer"] }), true);
   assert.equal(adapterExpectsSpokenAnswer({ allowedTools: ["start_daily_focus"] }), false);
+
+  // "let's do / practice / start <destination>" still works while expecting an answer,
+  // unless English is the practiced target language.
+  assert.equal(detectVoiceNavigationIntent("let's do flashcards", lesson), "flashcards");
+  assert.equal(detectVoiceNavigationIntent("okay let's practice stories", lesson), "stories");
+  assert.equal(detectVoiceNavigationIntent("let's start stories", lesson), "stories");
+  assert.equal(
+    detectVoiceNavigationIntent("let's do flashcards", { targetLang: "en", expectingAnswer: true }),
+    "",
+  );
+
+  // Explicit switches TO tutor/conversations work from native speech surfaces,
+  // while exiting or skipping them still routes home / next_task.
+  assert.deepEqual(
+    detectNativeVoiceEscapeIntent("switch to tutor", { targetLang: "es" }),
+    { action: "navigate", destination: "tutor" },
+  );
+  assert.deepEqual(
+    detectNativeVoiceEscapeIntent("go to conversations", { targetLang: "es" }),
+    { action: "navigate", destination: "conversations" },
+  );
+  assert.deepEqual(
+    detectNativeVoiceEscapeIntent("exit tutor", { targetLang: "es" }),
+    { action: "navigate", destination: "home" },
+  );
+  assert.deepEqual(
+    detectNativeVoiceEscapeIntent("skip tutor", { targetLang: "es" }),
+    { action: "navigate", destination: "next_task" },
+  );
 });
 
 test("destructive voice actions need explicit spoken consent", () => {
-  for (const yes of ["yes", "yes please delete it", "sí, bórralo", "sure", "do it", "claro que sí"]) {
+  for (const yes of [
+    "yes",
+    "yes please delete it",
+    "sí, bórralo",
+    "sure",
+    "do it",
+    "claro que sí",
+    "好的",
+    "是的",
+    "はい",
+    "はいお願いします",
+  ]) {
     assert.equal(isExplicitVoiceConsent(yes), true, yes);
   }
-  // "Ready to go" words are not consent to delete something.
-  for (const notYes of ["next", "go", "start", "let's go", "no", "no wait", "cancel", "hmm which one"]) {
+  // "Ready to go" words and CJK refusals are not consent to delete something.
+  for (const notYes of [
+    "next",
+    "go",
+    "start",
+    "let's go",
+    "no",
+    "no wait",
+    "cancel",
+    "hmm which one",
+    "いいえ",
+    "不要",
+    "不是",
+    "算了",
+    "不好",
+  ]) {
     assert.equal(isExplicitVoiceConsent(notYes), false, notYes);
   }
-  assert.equal(isExplicitVoiceRefusal("no, keep it"), true);
-  assert.equal(isExplicitVoiceRefusal("cancela"), true);
+  for (const no of ["no, keep it", "cancela", "いいえ", "不要", "不是", "算了", "やめて"]) {
+    assert.equal(isExplicitVoiceRefusal(no), true, no);
+  }
   assert.ok(CONFIRM_REQUIRED_CONTROL_ACTIONS.includes("delete_note"));
   assert.ok(!CONFIRM_REQUIRED_CONTROL_ACTIONS.includes("set_theme"));
   assert.match(

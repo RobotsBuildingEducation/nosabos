@@ -12,6 +12,7 @@ const getLocalDayKey = (value = new Date()) => {
 };
 
 let localUser = {};
+let remoteDoc = null;
 let goalFocus = null;
 let srsCalls = [];
 let evidenceCalls = [];
@@ -32,6 +33,7 @@ globalThis.__companionMemTest = {
   shiftDayKey,
   getLocalDayKey,
   userStore,
+  getRemoteDoc: () => remoteDoc,
   getGoalFocus: () => goalFocus,
   recordSrsSlip: async (args) => {
     srsCalls.push(args);
@@ -58,7 +60,10 @@ const imports = {
   `,
   "firebase/firestore": `
     const doc = (...args) => args;
-    const getDoc = async () => ({ exists: () => false, data: () => ({}) });
+    const getDoc = async () => {
+      const data = globalThis.__companionMemTest.getRemoteDoc();
+      return data ? { exists: () => true, data: () => data } : { exists: () => false, data: () => ({}) };
+    };
     const setDoc = async () => {};
     const deleteDoc = async () => {};
   `,
@@ -116,6 +121,7 @@ function resetState() {
     companionBucketsLoaded: { es: true },
     companionMemory: { es: { notes: [], lastPrunedDayKey: "" } },
   };
+  remoteDoc = null;
   goalFocus = null;
   srsCalls = [];
   evidenceCalls = [];
@@ -333,4 +339,58 @@ test("daysUntilVerification counts calendar days to the follow-up check", () => 
   assert.equal(mem.daysUntilVerification({ verifyAfterDayKey: "2026-10-12" }, "2026-10-09"), 3);
   assert.equal(mem.daysUntilVerification({ verifyAfterDayKey: "2026-10-09" }, "2026-10-10"), 0);
   assert.equal(mem.daysUntilVerification({}, "2026-10-10"), null);
+});
+
+test("hydrateCompanionBucket preserves and merges weekly recap stats across reloads", async () => {
+  resetState();
+  remoteDoc = {
+    notes: [],
+    lastPrunedDayKey: "2026-10-05",
+    stats: {
+      byDay: {
+        "2026-10-03": { repaired: 2 },
+        "2026-10-05": { repaired: 1, lockedIn: 1 },
+      },
+    },
+  };
+  // Simulate a cold reload where local store has no stats yet.
+  localUser = {
+    id: "npub-test",
+    companionBucketsLoaded: {},
+    companionMemory: { es: { notes: [], lastPrunedDayKey: "" } },
+  };
+  await mem.hydrateCompanionBucket({ npub: "npub-test", targetLang: "es" });
+  assert.deepEqual(
+    mem.getMemoryWeeklyStats(localUser, "es", new Date("2026-10-05T12:00:00")),
+    { repaired: 3, lockedIn: 1, reopened: 0 },
+  );
+
+  // Pre-hydration persistBucket must also merge remote stats rather than wiping prior days.
+  localUser = {
+    id: "npub-test",
+    companionBucketsLoaded: {},
+    companionMemory: {
+      es: {
+        notes: [
+          {
+            id: "n1",
+            concept: "the bill",
+            createdDayKey: "2026-10-01",
+            status: mem.MEMORY_STATUS.captured,
+          },
+        ],
+        lastPrunedDayKey: "",
+      },
+    },
+  };
+  await mem.markMemoryReinforced({
+    npub: "npub-test",
+    targetLang: "es",
+    memoryIds: ["n1"],
+    now: new Date("2026-10-05T12:00:00"),
+  });
+  assert.deepEqual(
+    mem.getMemoryWeeklyStats(localUser, "es", new Date("2026-10-05T12:00:00")),
+    { repaired: 3, lockedIn: 1, reopened: 0 },
+  );
 });

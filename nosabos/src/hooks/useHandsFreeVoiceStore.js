@@ -285,7 +285,14 @@ async function enterDoze() {
   runtime.epoch += 1; // late events from the closing session are ignored
   const epoch = runtime.epoch;
   await closeLiveBridge();
-  if (epoch !== runtime.epoch || !useHandsFreeVoiceStore.getState().active) return;
+  if (
+    epoch !== runtime.epoch ||
+    !useHandsFreeVoiceStore.getState().active ||
+    runtime.paused ||
+    runtime.yieldingSurface
+  ) {
+    return;
+  }
   playSoftSleepChime();
   useHandsFreeVoiceStore.setState({ status: "dozing", lastCaption: "" });
   try {
@@ -301,6 +308,11 @@ async function enterDoze() {
       stream.getTracks().forEach((track) => track.stop());
       return;
     }
+    if (runtime.micMutedDepth > 0) {
+      stream.getTracks().forEach((track) => {
+        track.enabled = false;
+      });
+    }
     const source = ctx.createMediaStreamSource(stream);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 1024;
@@ -309,6 +321,10 @@ async function enterDoze() {
     let speechMs = 0;
     const timer = setInterval(() => {
       if (!isDozing()) return;
+      if (runtime.micMutedDepth > 0) {
+        speechMs = 0;
+        return;
+      }
       analyser.getFloatTimeDomainData(buffer);
       let sum = 0;
       for (let i = 0; i < buffer.length; i += 1) sum += buffer[i] * buffer[i];
@@ -655,6 +671,12 @@ async function releaseWakeLock() {
 }
 
 function applyMicGate() {
+  if (runtime.doze?.stream) {
+    const allowDozeMic = !runtime.paused && !runtime.yieldingSurface && runtime.micMutedDepth === 0;
+    runtime.doze.stream.getTracks?.().forEach((track) => {
+      track.enabled = allowDozeMic;
+    });
+  }
   const bridge = runtime.bridge;
   if (!bridge || bridge.closed) return;
   const shouldListen =
@@ -750,7 +772,7 @@ function scheduleAdapterPrompt(reason = "item_changed", delayMs = 110) {
   runtime.pendingPromptTimer = setTimeout(async () => {
     runtime.pendingPromptTimer = null;
     const state = useHandsFreeVoiceStore.getState();
-    if (!state.active || runtime.paused || runtime.yieldingSurface) return;
+    if (!state.active || runtime.paused || runtime.yieldingSurface || isDozing()) return;
     if (runtime.transitionWaiter) return;
     if (runtime.toolCallInFlight) {
       runtime.needsPromptAfterTool = true;
@@ -771,6 +793,7 @@ function scheduleAdapterPrompt(reason = "item_changed", delayMs = 110) {
       !latestAdapter ||
       runtime.paused ||
       runtime.yieldingSurface ||
+      isDozing() ||
       runtime.transitionWaiter ||
       isTransientDuringTransition(latestAdapter)
     ) {
@@ -1491,11 +1514,12 @@ async function handleBridgeEvent(epoch, rawEvent) {
       useHandsFreeVoiceStore.setState({ status: "thinking" });
 
       // A destructive action is waiting on the learner's answer: the APP acts
-      // on an explicit yes/no; anything else drops the pending request.
+      // on an explicit yes/no. Clarifying questions ("which note?", "what?")
+      // keep the confirmation armed until TTL expires or they answer/navigate.
       const pendingConfirm = getFreshPendingConfirmation();
       if (pendingConfirm) {
-        runtime.pendingConfirmation = null;
         if (isExplicitVoiceConsent(transcript)) {
+          runtime.pendingConfirmation = null;
           cancelActiveSpeech();
           let result;
           try {
@@ -1512,6 +1536,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
           return;
         }
         if (isExplicitVoiceRefusal(transcript)) {
+          runtime.pendingConfirmation = null;
           cancelActiveSpeech();
           pushRecentEvent(`Declined: ${pendingConfirm.args.action}`);
           sendPromptToBridge(
@@ -1532,6 +1557,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
         expectingAnswer: adapterExpectsSpokenAnswer(adapter),
       });
       if (navDest && typeof runtime.globalHandlers?.navigateApp === "function") {
+        runtime.pendingConfirmation = null;
         pushRecentEvent(`Voice nav -> ${navDest}: "${transcript}"`);
         if (
           runtime.bridge &&
@@ -1602,6 +1628,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
           targetLang: runtime.sessionConfig?.targetLang,
         })
       ) {
+        runtime.pendingConfirmation = null;
         pushRecentEvent(`Skipped (${adapter.id}): "${transcript}"`);
         if (runtime.bridge && !runtime.bridge.closed && runtime.bridge.readyState === "open") {
           try {
@@ -2181,7 +2208,11 @@ const useHandsFreeVoiceStore = create((set, get) => ({
 
   setPaused: (paused) => {
     if (!get().active) return;
-    if (paused) stopDozeListener();
+    if (!paused && isDozing()) {
+      void wakeFromDoze("tap");
+      return;
+    }
+    stopDozeListener();
     runtime.paused = Boolean(paused);
     if (runtime.paused && runtime.bridge && !runtime.bridge.closed) {
       try {
@@ -2522,7 +2553,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
   },
 
   notifyUserManualAction: (adapterId, note = "") => {
-    if (!get().active || runtime.paused || runtime.yieldingSurface) return;
+    if (!get().active || runtime.paused || runtime.yieldingSurface || isDozing()) return;
     scheduleSilenceDisconnect(SILENCE_AUTO_DISCONNECT_MS);
     if (note) pushRecentEvent(`User tapped: ${note}`);
     const top = getTopAdapter();

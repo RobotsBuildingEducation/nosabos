@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React from "react";
 import { createPortal } from "react-dom";
 import { Box } from "@chakra-ui/react";
 import { motion, useReducedMotion } from "framer-motion";
@@ -7,8 +7,6 @@ import { useThemeStore } from "../useThemeStore";
 import useActionBarDimensions from "../hooks/useActionBarDimensions";
 import GlassContainer from "./GlassContainer";
 import useQuestionActionStore from "../hooks/useQuestionActionStore";
-import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
-import useVoiceBorderGlow from "../hooks/useVoiceBorderGlow";
 
 const MotionBox = motion.create(Box);
 
@@ -16,16 +14,6 @@ export default function CompactActionBar({ children, dir = "ltr" }) {
   const isLightTheme = useThemeStore((s) => s.themeMode === "light");
   const reduceMotion = useReducedMotion();
   const activityOwnsBar = useQuestionActionStore((state) => state.ownerId !== null);
-  const voiceActive = useHandsFreeVoiceStore((s) => s.active);
-  const voiceStatus = useHandsFreeVoiceStore((s) => s.status);
-  const borderGlowRef = useRef(null);
-
-  useVoiceBorderGlow(borderGlowRef, {
-    active: voiceActive && !activityOwnsBar,
-    status: voiceStatus,
-    isLightTheme,
-    reduceMotion,
-  });
 
   // The compact bar can stay mounted beneath a temporary feedback rail. Take
   // back the shared dimensions when that rail releases ownership.
@@ -112,17 +100,6 @@ export default function CompactActionBar({ children, dir = "ltr" }) {
                 {children}
               </Box>
             </GlassContainer>
-            {voiceActive ? (
-              <Box
-                ref={borderGlowRef}
-                position="absolute"
-                inset={0}
-                borderRadius={APP_ACTION_BAR_RADIUS}
-                style={{ cornerShape: APP_SQUIRCLE_SHAPE }}
-                pointerEvents="none"
-                zIndex={82}
-              />
-            ) : null}
           </MotionBox>
         </Box>,
         document.body,
