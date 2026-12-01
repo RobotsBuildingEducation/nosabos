@@ -5,7 +5,6 @@ import {
   createTileCanvas,
   createGroundLayerCanvas,
   createGroundDecalCanvas,
-  createCharacterCanvas,
   createSpriteCanvas,
   createNPCIndicatorCanvas,
   createWallUpperCanvas,
@@ -13,8 +12,6 @@ import {
   planBackWall,
   GRID_SPRITE_TYPES,
   gridSpriteTiles,
-  NPC_PRESETS,
-  PLAYER_COLORS,
 } from "./pixelArtCanvas";
 
 function makeTexture(canvas) {
@@ -40,10 +37,6 @@ export function createGroundDecalTexture(kind, seed) {
   return makeTexture(createGroundDecalCanvas(kind, seed));
 }
 
-export function createCharacterTexture(colors, direction = "down", frame = 0) {
-  return makeTexture(createCharacterCanvas(colors, direction, frame));
-}
-
 export function createSpriteTexture(type, seed) {
   return makeTexture(createSpriteCanvas(type, seed));
 }
@@ -64,6 +57,4 @@ export {
   planBackWall,
   GRID_SPRITE_TYPES,
   gridSpriteTiles,
-  NPC_PRESETS,
-  PLAYER_COLORS,
 };

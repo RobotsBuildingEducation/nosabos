@@ -51,7 +51,6 @@ import {
 import {
   createTileTexture,
   createGroundLayerTexture,
-  createCharacterTexture,
   createSpriteTexture,
   createNPCIndicatorTexture,
   createGroundDecalTexture,
@@ -60,7 +59,6 @@ import {
   planBackWall,
   GRID_SPRITE_TYPES,
   gridSpriteTiles,
-  PLAYER_COLORS,
 } from "./pixelArt";
 import {
   drawRpgNpcFrame,
@@ -97,7 +95,6 @@ import { useUserStore } from "../../hooks/useUserStore";
 import HelpChatFab from "../HelpChatFab";
 import VoiceOrb from "../VoiceOrbNext";
 const LoadingMiniGame = React.lazy(() => import("../LoadingMiniGame"));
-import playerSpriteSheetUrl from "../../sprites/sprite_sheet_6.webp";
 import RandomCharacter from "../RandomCharacter";
 import { drawGridPetFrame, GRID_PET_SPRITE } from "./gridPetSprites";
 import { createWorldItemCanvas, drawEpisodeItem } from "./episodes/itemArt";
@@ -2313,13 +2310,8 @@ const SCENARIO_OBJECT_VISUALS = {
 
 const RPG_COMPANION_STORAGE_KEY = "nosabos:rpg-companion:v2";
 const RPG_LEGACY_COMPANION_STORAGE_KEY = "nosabos:rpg-companion:v1";
-const RPG_GIRL_COMPANION = "girl";
 const RPG_DEFAULT_COMPANION = DEFAULT_PET_TYPE;
-const RPG_COMPANION_OPTIONS = [
-  // RPG_GIRL_COMPANION, // Commented out to prevent side effects outside of the game (e.g. stories defaulting)
-  ...PET_TYPES,
-];
-const RPG_PLAYER_ASPECT = 0.9 / 1.2;
+const RPG_COMPANION_OPTIONS = [...PET_TYPES];
 // Companions are drawn on the world grid (16 texels per tile) as 1.5×1.5-tile
 // cells; the player plane is authored at 0.9×1.2 tiles, so pets scale it to
 // keep square pixels that match the floor, props and NPCs.
@@ -2372,82 +2364,6 @@ function findOpaqueBounds(source, width, height) {
   }
   if (maxX < 0) return null;
   return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
-}
-
-function cropGirlSpawnFrame(image, frameIndex = 0) {
-  // The girl sheet is irregular (frames found by alpha runs, not a fixed
-  // grid). Mirror buildPlayerSheetFrames' detection for just the spawn frame:
-  // first occupied row band, first occupied column band within it.
-  const probe = document.createElement("canvas");
-  probe.width = image.width;
-  probe.height = image.height;
-  const ctx = probe.getContext("2d", { willReadFrequently: true });
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(image, 0, 0);
-  const data = ctx.getImageData(0, 0, image.width, image.height).data;
-  const alphaAt = (x, y) => data[(y * image.width + x) * 4 + 3] > 10;
-
-  let rowStart = -1;
-  let rowEnd = -1;
-  for (let y = 0; y < image.height; y++) {
-    let occupied = false;
-    for (let x = 0; x < image.width; x++) {
-      if (alphaAt(x, y)) {
-        occupied = true;
-        break;
-      }
-    }
-    if (occupied && rowStart === -1) rowStart = y;
-    if (!occupied && rowStart !== -1) {
-      rowEnd = y - 1;
-      break;
-    }
-  }
-  if (rowStart === -1) return null;
-  if (rowEnd === -1) rowEnd = image.height - 1;
-
-  const colRuns = [];
-  let colStart = -1;
-  for (let x = 0; x < image.width; x++) {
-    let occupied = false;
-    for (let y = rowStart; y <= rowEnd; y++) {
-      if (alphaAt(x, y)) {
-        occupied = true;
-        break;
-      }
-    }
-    if (occupied && colStart === -1) colStart = x;
-    if (!occupied && colStart !== -1) {
-      colRuns.push({ start: colStart, end: x - 1 });
-      colStart = -1;
-    }
-  }
-  if (colStart !== -1) {
-    colRuns.push({ start: colStart, end: image.width - 1 });
-  }
-  if (!colRuns.length) return null;
-
-  const selected = colRuns[frameIndex % colRuns.length];
-  const colEnd = selected.end;
-  colStart = selected.start;
-
-  const frame = document.createElement("canvas");
-  frame.width = colEnd - colStart + 1;
-  frame.height = rowEnd - rowStart + 1;
-  const frameCtx = frame.getContext("2d");
-  frameCtx.imageSmoothingEnabled = false;
-  frameCtx.drawImage(
-    image,
-    colStart,
-    rowStart,
-    frame.width,
-    frame.height,
-    0,
-    0,
-    frame.width,
-    frame.height,
-  );
-  return frame;
 }
 
 function RpgCompanionPreview({ companion, size = 56, animate = true }) {
@@ -2503,18 +2419,6 @@ function RpgCompanionPreview({ companion, size = 56, animate = true }) {
         drawHeight,
       );
     };
-
-    if (companion === RPG_GIRL_COMPANION) {
-      const image = new window.Image();
-      image.onload = () => {
-        const girlFrame = cropGirlSpawnFrame(image, frame);
-        if (girlFrame) {
-          paintContained(girlFrame, girlFrame.width, girlFrame.height);
-        }
-      };
-      image.src = playerSpriteSheetUrl;
-      return undefined;
-    }
 
     const cell = document.createElement("canvas");
     cell.width = GRID_PET_SPRITE.width;
@@ -3237,12 +3141,7 @@ export default function RPGGame({
     const legacySaved = window.localStorage.getItem(
       RPG_LEGACY_COMPANION_STORAGE_KEY,
     );
-    if (
-      legacySaved !== RPG_GIRL_COMPANION &&
-      RPG_COMPANION_OPTIONS.includes(legacySaved)
-    ) {
-      return legacySaved;
-    }
+    if (RPG_COMPANION_OPTIONS.includes(legacySaved)) return legacySaved;
 
     const userPet = normalizePetType(
       useUserStore.getState()?.user?.dailyGoalPetType,
@@ -3255,7 +3154,6 @@ export default function RPGGame({
   });
   const effectiveRpgCompanion = useMemo(
     () =>
-      rpgCompanion === RPG_GIRL_COMPANION ||
       isPetTypeUnlocked(rpgCompanion, rpgCompanionLevel)
         ? rpgCompanion
         : RPG_DEFAULT_COMPANION,
@@ -3302,7 +3200,6 @@ export default function RPGGame({
   // ambient ticks never rebuild identical textures.
   const applyRpgPetFrame = useCallback((dir, frame) => {
     const type = rpgCompanionRef.current;
-    if (type === RPG_GIRL_COMPANION) return;
     const sprite = playerSpriteRef.current;
     if (!sprite?.material) return;
     const key = `${type}:${dir}:${frame}`;
@@ -3343,26 +3240,14 @@ export default function RPGGame({
     }
     rpgPetFrameKeyRef.current = "";
 
-    if (effectiveRpgCompanion === RPG_GIRL_COMPANION) {
-      const frames = playerSheetFramesRef.current;
-      playerSprite.material.map = frames
-        ? frames.getFrame(gameStateRef.current?.playerDir || "down", 0)
-        : createCharacterTexture(PLAYER_COLORS, "down", 0);
-      const aspect = frames
-        ? frames.frameWidth / frames.frameHeight
-        : RPG_PLAYER_ASPECT;
-      playerSprite.scale.set(aspect / RPG_PLAYER_ASPECT, 1, 1);
-      playerSprite.material.needsUpdate = true;
-    } else {
-      // Grid pets are 1.5×1.5 tiles; scale the 0.9×1.2 player plane to fit.
-      playerSprite.scale.set(RPG_PET_PLANE_SCALE.x, RPG_PET_PLANE_SCALE.y, 1);
-      applyRpgPetFrame(
-        gameStateRef.current?.playerDir || "down",
-        RPG_AMBIENT_PET_TYPES.has(effectiveRpgCompanion)
-          ? rpgPetClockRef.current
-          : 0,
-      );
-    }
+    // Grid pets are 1.5×1.5 tiles; scale the 0.9×1.2 player plane to fit.
+    playerSprite.scale.set(RPG_PET_PLANE_SCALE.x, RPG_PET_PLANE_SCALE.y, 1);
+    applyRpgPetFrame(
+      gameStateRef.current?.playerDir || "down",
+      RPG_AMBIENT_PET_TYPES.has(effectiveRpgCompanion)
+        ? rpgPetClockRef.current
+        : 0,
+    );
   }, [applyRpgPetFrame, effectiveRpgCompanion, rpgCompanion]);
   const rpgPanelBg = isLightTheme
     ? "rgba(255, 250, 241, 0.98)"
@@ -4410,7 +4295,6 @@ export default function RPGGame({
   const mapDataRef = useRef(null);
   const walkFrameRef = useRef(0);
   const walkTimerRef = useRef(0);
-  const playerSheetFramesRef = useRef(null);
   const npcVariantAssignmentsRef = useRef([]);
   const npcCharacterNamesRef = useRef([]);
   const npcDialogueCharactersRef = useRef(new Map());
@@ -4448,146 +4332,6 @@ export default function RPGGame({
     });
   }, []);
 
-
-  const buildPlayerSheetFrames = useCallback((sourceImage) => {
-    const expectedRows = 5;
-    const directionRows = {
-      down: 0,
-      up: 3,
-      left: 2,
-      right: 1,
-      idle: 4,
-    };
-
-    const sample = document.createElement("canvas");
-    sample.width = sourceImage.width;
-    sample.height = sourceImage.height;
-    const sampleCtx = sample.getContext("2d", { willReadFrequently: true });
-    sampleCtx.imageSmoothingEnabled = false;
-    sampleCtx.drawImage(sourceImage, 0, 0);
-    const pixels = sampleCtx.getImageData(
-      0,
-      0,
-      sample.width,
-      sample.height,
-    ).data;
-
-    const alphaAt = (x, y) => pixels[(y * sample.width + x) * 4 + 3] > 10;
-    const toRuns = (occupied) => {
-      const runs = [];
-      let start = -1;
-      for (let i = 0; i < occupied.length; i++) {
-        if (occupied[i] && start === -1) start = i;
-        if ((!occupied[i] || i === occupied.length - 1) && start !== -1) {
-          const end = occupied[i] ? i : i - 1;
-          if (end - start + 1 >= 2) runs.push({ start, end });
-          start = -1;
-        }
-      }
-      return runs;
-    };
-
-    const occupiedRows = Array.from({ length: sample.height }, (_, y) => {
-      for (let x = 0; x < sample.width; x++) {
-        if (alphaAt(x, y)) return true;
-      }
-      return false;
-    });
-
-    let rowRuns = toRuns(occupiedRows);
-    if (rowRuns.length >= expectedRows) {
-      rowRuns = rowRuns
-        .sort((a, b) => b.end - b.start - (a.end - a.start))
-        .slice(0, expectedRows)
-        .sort((a, b) => a.start - b.start);
-    }
-
-    if (rowRuns.length < expectedRows) {
-      const fallbackRowHeight = Math.floor(sourceImage.height / expectedRows);
-      rowRuns = Array.from({ length: expectedRows }, (_, rowIdx) => {
-        const start = rowIdx * fallbackRowHeight;
-        const end =
-          rowIdx === expectedRows - 1
-            ? sourceImage.height - 1
-            : start + fallbackRowHeight - 1;
-        return { start, end };
-      });
-    }
-
-    const rowFrames = rowRuns.map((row) => {
-      const occupiedCols = Array.from({ length: sample.width }, (_, x) => {
-        for (let y = row.start; y <= row.end; y++) {
-          if (alphaAt(x, y)) return true;
-        }
-        return false;
-      });
-      const colRuns = toRuns(occupiedCols);
-      return colRuns.length > 0
-        ? colRuns
-        : [{ start: 0, end: sample.width - 1 }];
-    });
-
-    const frameHeight = Math.max(...rowRuns.map((r) => r.end - r.start + 1));
-    const frameWidth = Math.max(
-      ...rowFrames.flat().map((r) => r.end - r.start + 1),
-    );
-
-    const createFrameTexture = (sx, sy, sw, sh) => {
-      const canvas = document.createElement("canvas");
-      canvas.width = frameWidth;
-      canvas.height = frameHeight;
-      const ctx = canvas.getContext("2d");
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, frameWidth, frameHeight);
-      const dx = Math.floor((frameWidth - sw) / 2);
-      const dy = Math.floor((frameHeight - sh) / 2);
-      ctx.drawImage(sourceImage, sx, sy, sw, sh, dx, dy, sw, sh);
-      const texture = new THREE.CanvasTexture(canvas);
-      texture.magFilter = THREE.NearestFilter;
-      texture.minFilter = THREE.NearestFilter;
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.generateMipmaps = false;
-      texture.needsUpdate = true;
-      return texture;
-    };
-
-    const makeAnimationsForRow = (rowIdx) => {
-      const row = rowRuns[rowIdx] || rowRuns[0];
-      const cols = rowFrames[rowIdx] || rowFrames[0];
-      return cols.map((col) =>
-        createFrameTexture(
-          col.start,
-          row.start,
-          col.end - col.start + 1,
-          row.end - row.start + 1,
-        ),
-      );
-    };
-
-    const animations = {
-      idle: makeAnimationsForRow(directionRows.idle),
-      right: makeAnimationsForRow(directionRows.right),
-      left: makeAnimationsForRow(directionRows.left),
-      up: makeAnimationsForRow(directionRows.up),
-      down: makeAnimationsForRow(directionRows.down),
-    };
-
-    return {
-      animations,
-      frameWidth,
-      frameHeight,
-      frameCount: Math.max(...Object.values(animations).map((f) => f.length)),
-      getFrame(direction = "down", frame = 0) {
-        const frames = animations[direction] || animations.down;
-        return frames[frame % frames.length] || animations.down[0];
-      },
-      dispose() {
-        Object.values(animations).forEach((frames) => {
-          frames.forEach((tex) => tex.dispose());
-        });
-      },
-    };
-  }, []);
 
   const questions = useMemo(() => {
     if (!scenario) return [];
@@ -5536,50 +5280,13 @@ export default function RPGGame({
     // Scene
     const scene = new THREE.Scene();
 
-    const fallbackPlayerTexture =
-      rpgCompanionRef.current === RPG_GIRL_COMPANION
-        ? createCharacterTexture(PLAYER_COLORS, "down", 0)
-        : createRpgPetTexture(rpgCompanionRef.current, 0, "down");
-    if (rpgCompanionRef.current !== RPG_GIRL_COMPANION) {
-      rpgCompanionTextureRef.current = fallbackPlayerTexture;
-      rpgPetFrameKeyRef.current = `${rpgCompanionRef.current}:down:0`;
-    }
-    const fallbackPlayerAspect = 0.9 / 1.2;
-    const textureLoader = new THREE.TextureLoader();
-    textureLoader.load(
-      playerSpriteSheetUrl,
-      (sheetTexture) => {
-        sheetTexture.colorSpace = THREE.SRGBColorSpace;
-        const frameSet = buildPlayerSheetFrames(sheetTexture.image);
-        playerSheetFramesRef.current = frameSet;
-
-        if (
-          rpgCompanionRef.current === RPG_GIRL_COMPANION &&
-          playerSpriteRef.current?.material
-        ) {
-          const nextFrame = frameSet.getFrame(
-            gameStateRef.current?.playerDir || "down",
-            walkFrameRef.current,
-          );
-          playerSpriteRef.current.material.map = nextFrame;
-          playerSpriteRef.current.material.needsUpdate = true;
-
-          const detectedAspect = frameSet.frameWidth / frameSet.frameHeight;
-          const widthScale = detectedAspect / fallbackPlayerAspect;
-          playerSpriteRef.current.scale.set(widthScale, 1, 1);
-        }
-      },
-      undefined,
-      () => {
-        playerSheetFramesRef.current = null;
-        if (
-          rpgCompanionRef.current === RPG_GIRL_COMPANION &&
-          playerSpriteRef.current
-        ) {
-          playerSpriteRef.current.scale.set(1, 1, 1);
-        }
-      },
+    const fallbackPlayerTexture = createRpgPetTexture(
+      rpgCompanionRef.current,
+      0,
+      "down",
     );
+    rpgCompanionTextureRef.current = fallbackPlayerTexture;
+    rpgPetFrameKeyRef.current = `${rpgCompanionRef.current}:down:0`;
 
     // Camera
     const { viewW, viewH } = initialView;
@@ -6231,9 +5938,7 @@ export default function RPGGame({
       5,
     );
     playerSprite.renderOrder = worldRenderOrder(resolvedEntrySpawn.y, 4);
-    if (rpgCompanionRef.current !== RPG_GIRL_COMPANION) {
-      playerSprite.scale.set(RPG_PET_PLANE_SCALE.x, RPG_PET_PLANE_SCALE.y, 1);
-    }
+    playerSprite.scale.set(RPG_PET_PLANE_SCALE.x, RPG_PET_PLANE_SCALE.y, 1);
     scene.add(playerSprite);
     playerSpriteRef.current = playerSprite;
 
@@ -6523,14 +6228,12 @@ export default function RPGGame({
 
       // Ambient companion motion: ghost/robot/slime/axolotl self-animate on
       // a steady clock (matching the loader), whether or not the player moves.
-      if (rpgCompanionRef.current !== RPG_GIRL_COMPANION) {
-        rpgPetClockMsRef.current += delta;
-        if (rpgPetClockMsRef.current >= 130) {
-          rpgPetClockMsRef.current = 0;
-          rpgPetClockRef.current = (rpgPetClockRef.current + 1) % 3600;
-          if (RPG_AMBIENT_PET_TYPES.has(rpgCompanionRef.current)) {
-            applyRpgPetFrame(gs.playerDir || "down", rpgPetClockRef.current);
-          }
+      rpgPetClockMsRef.current += delta;
+      if (rpgPetClockMsRef.current >= 130) {
+        rpgPetClockMsRef.current = 0;
+        rpgPetClockRef.current = (rpgPetClockRef.current + 1) % 3600;
+        if (RPG_AMBIENT_PET_TYPES.has(rpgCompanionRef.current)) {
+          applyRpgPetFrame(gs.playerDir || "down", rpgPetClockRef.current);
         }
       }
 
@@ -6745,26 +6448,14 @@ export default function RPGGame({
             walkTimerRef.current++;
             walkFrameRef.current = walkTimerRef.current % 6;
 
-            if (rpgCompanionRef.current === RPG_GIRL_COMPANION) {
-              const sheetFrames = playerSheetFramesRef.current;
-              playerSprite.material.map = sheetFrames
-                ? sheetFrames.getFrame(gs.playerDir, walkFrameRef.current)
-                : createCharacterTexture(
-                    PLAYER_COLORS,
-                    gs.playerDir,
-                  walkFrameRef.current,
-                );
-              playerSprite.material.needsUpdate = true;
-            } else {
-              // Loader-matched directional art: dog/alien animate from the
-              // walk cycle, ambient pets keep their own float/hop clock.
-              applyRpgPetFrame(
-                gs.playerDir,
-                RPG_AMBIENT_PET_TYPES.has(rpgCompanionRef.current)
-                  ? rpgPetClockRef.current
-                  : walkFrameRef.current,
-              );
-            }
+            // Loader-matched directional art: dog/alien animate from the
+            // walk cycle, ambient pets keep their own float/hop clock.
+            applyRpgPetFrame(
+              gs.playerDir,
+              RPG_AMBIENT_PET_TYPES.has(rpgCompanionRef.current)
+                ? rpgPetClockRef.current
+                : walkFrameRef.current,
+            );
 
             playGameSound("rpgStep");
             const currentPortal = currentMapPortals.find(
@@ -6786,14 +6477,7 @@ export default function RPGGame({
         } else {
           gs.idleHoldMs = Math.max(0, (gs.idleHoldMs || 0) - delta);
           if (gs.idleHoldMs <= 0) {
-            const sheetFrames = playerSheetFramesRef.current;
-            if (rpgCompanionRef.current === RPG_GIRL_COMPANION && sheetFrames) {
-              playerSprite.material.map = sheetFrames.getFrame("idle", 0);
-              playerSprite.material.needsUpdate = true;
-            } else if (
-              rpgCompanionRef.current !== RPG_GIRL_COMPANION &&
-              !RPG_AMBIENT_PET_TYPES.has(rpgCompanionRef.current)
-            ) {
+            if (!RPG_AMBIENT_PET_TYPES.has(rpgCompanionRef.current)) {
               // Dog/alien settle into their standing pose; ambient pets keep
               // floating/hopping via the clock below.
               applyRpgPetFrame(gs.playerDir || "down", 0);
@@ -6904,10 +6588,6 @@ export default function RPGGame({
       window.removeEventListener("resize", handleResize);
       renderer.dispose();
       fallbackPlayerTexture.dispose();
-      if (playerSheetFramesRef.current) {
-        playerSheetFramesRef.current.dispose();
-        playerSheetFramesRef.current = null;
-      }
       npcSheetFramesRef.current.forEach((frameSet) => frameSet.dispose());
       npcSheetFramesRef.current.clear();
       npcAnimators.forEach((anim) => anim?.texture?.dispose());
@@ -6951,7 +6631,6 @@ export default function RPGGame({
       }
     };
   }, [
-    buildPlayerSheetFrames,
     chooseRandomNPCVariants,
     flashBlockedTileHint,
     playGameSound,
@@ -7129,7 +6808,6 @@ export default function RPGGame({
         }
 
         const playerSprite = playerSpriteRef.current;
-        const sheetFrames = playerSheetFramesRef.current;
         let blockedCandidate = null;
 
         for (const candidate of moveCandidates) {
@@ -7160,19 +6838,7 @@ export default function RPGGame({
           walkTimerRef.current += 1;
           walkFrameRef.current = walkTimerRef.current % 6;
 
-          if (
-            rpgCompanionRef.current === RPG_GIRL_COMPANION &&
-            playerSprite?.material
-          ) {
-            playerSprite.material.map = sheetFrames
-              ? sheetFrames.getFrame(gs.playerDir, walkFrameRef.current)
-              : createCharacterTexture(
-                  PLAYER_COLORS,
-                  gs.playerDir,
-                  walkFrameRef.current,
-                );
-            playerSprite.material.needsUpdate = true;
-          } else if (playerSprite?.material) {
+          if (playerSprite?.material) {
             applyRpgPetFrame(
               gs.playerDir,
               RPG_AMBIENT_PET_TYPES.has(rpgCompanionRef.current)
@@ -9085,15 +8751,10 @@ export default function RPGGame({
             </Text>
             <SimpleGrid columns={2} spacing={3}>
               {RPG_COMPANION_OPTIONS.map((companion) => {
-                const isGirl = companion === RPG_GIRL_COMPANION;
-                const unlockLevel = isGirl ? 1 : getPetUnlockLevel(companion);
-                const unlocked =
-                  isGirl || isPetTypeUnlocked(companion, rpgCompanionLevel);
+                const unlockLevel = getPetUnlockLevel(companion);
+                const unlocked = isPetTypeUnlocked(companion, rpgCompanionLevel);
                 const active = effectiveRpgCompanion === companion;
-                const label =
-                  isGirl
-                    ? rpgCompanionCopy.girl
-                    : rpgCompanionCopy[companion] || companion;
+                const label = rpgCompanionCopy[companion] || companion;
                 const levelLabel =
                   unlockLevel <= 1
                     ? rpgCompanionCopy.starter
@@ -9144,27 +8805,25 @@ export default function RPGGame({
                       <Text fontSize="sm" fontWeight="bold">
                         {label}
                       </Text>
-                      {!isGirl && (
-                        <HStack
-                          spacing={1}
-                          color={
-                            unlocked
-                              ? isLightTheme
-                                ? "teal.700"
-                                : "teal.100"
-                              : isLightTheme
-                                ? "orange.700"
-                                : "yellow.200"
-                          }
-                        >
-                          {!unlocked && <Box as={FiLock} boxSize="11px" />}
-                          <Text fontSize="10px" fontWeight="bold">
-                            {unlocked
-                              ? levelLabel
-                              : `${rpgCompanionCopy.locked} · ${levelLabel}`}
-                          </Text>
-                        </HStack>
-                      )}
+                      <HStack
+                        spacing={1}
+                        color={
+                          unlocked
+                            ? isLightTheme
+                              ? "teal.700"
+                              : "teal.100"
+                            : isLightTheme
+                              ? "orange.700"
+                              : "yellow.200"
+                        }
+                      >
+                        {!unlocked && <Box as={FiLock} boxSize="11px" />}
+                        <Text fontSize="10px" fontWeight="bold">
+                          {unlocked
+                            ? levelLabel
+                            : `${rpgCompanionCopy.locked} · ${levelLabel}`}
+                        </Text>
+                      </HStack>
                     </VStack>
                   </Button>
                 );

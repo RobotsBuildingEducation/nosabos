@@ -13,8 +13,10 @@ import {
   INPUT_SILENCE_RMS_THRESHOLD,
   INPUT_SPEECH_HOLD_MS,
   SESSION_RESPONSE_LIMIT,
+  buildContextWindowCompression,
   buildEphemeralLiveSetupMessage,
   buildMinimizeThinkingConfig,
+  estimateLiveTextTokens,
   buildThinkingPauseInputConfig,
   getPcm16DurationMs,
   getPcm16Rms,
@@ -344,4 +346,42 @@ test("EphemeralLiveSession completes setup handshake, sends Live frames, and str
       usageMetadata: { promptTokenCount: 500, responseTokenCount: 120 },
     },
   ]);
+});
+
+test("estimateLiveTextTokens errs high for ASCII and counts other scripts per character", () => {
+  assert.equal(estimateLiveTextTokens(""), 0);
+  assert.equal(estimateLiveTextTokens("a".repeat(35)), 10);
+  assert.equal(estimateLiveTextTokens("日本語"), 3);
+});
+
+test("buildContextWindowCompression keeps Google's default for a plain flag", () => {
+  assert.equal(buildContextWindowCompression(false), null);
+  assert.deepEqual(buildContextWindowCompression(true), { slidingWindow: {} });
+  assert.deepEqual(buildContextWindowCompression({}), { slidingWindow: {} });
+});
+
+test("buildContextWindowCompression sizes a short-memory window above the setup prefix", () => {
+  const systemInstruction = "x".repeat(700); // ≈ 200 tokens
+  const tools = [{ functionDeclarations: [{ name: "navigate" }] }];
+  const prefix = estimateLiveTextTokens(
+    `${systemInstruction}\n${JSON.stringify(tools)}`,
+  );
+  assert.deepEqual(
+    buildContextWindowCompression(
+      { conversationTriggerTokens: 3000, conversationTargetTokens: 1000 },
+      { systemInstruction, tools },
+    ),
+    {
+      triggerTokens: prefix + 3000,
+      slidingWindow: { targetTokens: prefix + 1000 },
+    },
+  );
+  // A target at or above the trigger is dropped so Google's default applies.
+  assert.deepEqual(
+    buildContextWindowCompression(
+      { conversationTriggerTokens: 1000, conversationTargetTokens: 1000 },
+      { systemInstruction: "" },
+    ),
+    { triggerTokens: 1001, slidingWindow: {} },
+  );
 });

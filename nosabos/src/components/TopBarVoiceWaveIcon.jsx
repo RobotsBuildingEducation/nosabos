@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Box, HStack } from "@chakra-ui/react";
+import { FiHeadphones } from "react-icons/fi";
 import { getHandsFreeAudioGraph } from "../hooks/useHandsFreeVoiceStore";
 import {
   getLiveAssistantSpeechSnapshot,
@@ -100,7 +101,9 @@ function sampleAnalyserBands(analyser, freqCacheRef) {
  * - Listening: a soft nebula — translucent cloud layers drifting and morphing
  *   around a breathing core, with faint ripples drawn inward; it swells and
  *   ripples harder while the learner speaks
- * - Idle / disconnected / paused: crisp static 4-bar sound wave icon (zero rAF)
+ * - Orchestrator off: static headphones, so the start button reads as
+ *   "turn on voice mode" (live Tutor speech still shows the sound waves)
+ * - Active but idle / paused / dozing: crisp static 4-bar sound wave (zero rAF)
  */
 export default function TopBarVoiceWaveIcon({
   voiceActive = false,
@@ -429,7 +432,22 @@ export default function TopBarVoiceWaveIcon({
     );
   }
 
-  // Speaking (live 60fps sound waves) or Idle / Disconnected / Paused (static 4-bar glyph)
+  if (visualMode === "idle" && !voiceActive) {
+    return reserveSlot(
+      <Box
+        as="span"
+        display="inline-flex"
+        alignItems="center"
+        justifyContent="center"
+        color={color}
+        aria-hidden="true"
+      >
+        <FiHeadphones size={numSize} />
+      </Box>,
+    );
+  }
+
+  // Speaking (live 60fps sound waves) or active-but-idle / paused (static 4-bar glyph)
   const barWidth = Math.max(2, Math.round(numSize * 0.13));
   const spacing = Math.max(2, Math.round(numSize * 0.12));
 

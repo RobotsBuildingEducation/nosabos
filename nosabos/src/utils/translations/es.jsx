@@ -502,7 +502,7 @@ const dict = {
     "passcode.label": "Código de suscripción",
 
     backToQuestion9: "Volver a la pregunta 9",
-    DEFAULT_PERSONA: "Un asistente amable y servicial.",
+    DEFAULT_PERSONA: "Un asistente amable, servicial y profesional.",
     common_id_label: "ID:",
     common_saving: "Guardando",
     common_cancel: "Cancelar",

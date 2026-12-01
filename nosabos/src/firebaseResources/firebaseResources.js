@@ -176,15 +176,19 @@ function startAnalyticsWhenIdle() {
 
 startAnalyticsWhenIdle();
 
-// Lazy Vertex AI loader: keeps @firebase/vertexai out of cold startup until
-// an AI generation method is actually called.
+// Lazy Firebase AI Logic (Vertex AI backend) loader: keeps firebase/ai out
+// of cold startup until an AI generation method is actually called, and uses
+// single-use limited App Check tokens for Replay Protection.
 let vertexModulePromise = null;
 function loadVertexAI() {
-  return (vertexModulePromise ||= import("@firebase/vertexai")
+  return (vertexModulePromise ||= import("firebase/ai")
     .then((mod) => ({
       ...mod,
       // ✅ IMPORTANT: Gemini 3 Flash Preview is "global", not us-central1
-      vertexAI: mod.getVertexAI(app, { location: "global" }),
+      vertexAI: mod.getAI(app, {
+        backend: new mod.VertexAIBackend("global"),
+        useLimitedUseAppCheckTokens: true,
+      }),
     }))
     .catch((error) => {
       vertexModulePromise = null;

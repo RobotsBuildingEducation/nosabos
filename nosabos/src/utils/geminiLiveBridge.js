@@ -264,13 +264,67 @@ export function buildMinimizeThinkingConfig(model = GEMINI_LIVE_MODEL) {
   return { thinkingBudget: 0 };
 }
 
+// Rough token count for Live setup text (system instruction + tool JSON).
+// Deliberately errs high (ASCII ≈ 3.5 chars/token, any other character ≈ 1
+// token) so a short-memory window never lands below the fixed setup prefix
+// that the sliding window always keeps.
+export function estimateLiveTextTokens(text = "") {
+  const str = String(text || "");
+  let ascii = 0;
+  let other = 0;
+  for (let i = 0; i < str.length; i += 1) {
+    if (str.charCodeAt(i) < 128) ascii += 1;
+    else other += 1;
+  }
+  return Math.ceil(ascii / 3.5) + other;
+}
+
+// `enableContextCompression` is either a boolean (Google's default sliding
+// window, which only trims near the model's context limit) or a short-memory
+// window `{ conversationTriggerTokens, conversationTargetTokens }`. Live
+// re-bills the whole context on every turn, so a small window keeps per-turn
+// cost flat on long sessions. The docs don't say whether the token counts
+// include system instructions/tools, so the estimated setup prefix is added
+// on top: if the server counts only turns, the window just keeps a bit more.
+export function buildContextWindowCompression(
+  option,
+  { systemInstruction = null, tools = null } = {},
+) {
+  if (!option) return null;
+  const triggerBudget =
+    typeof option === "object"
+      ? Math.round(Number(option.conversationTriggerTokens))
+      : NaN;
+  if (!Number.isFinite(triggerBudget) || triggerBudget <= 0) {
+    return { slidingWindow: {} };
+  }
+  const prefixTokens = estimateLiveTextTokens(
+    [
+      typeof systemInstruction === "string"
+        ? systemInstruction
+        : JSON.stringify(systemInstruction || ""),
+      tools ? JSON.stringify(tools) : "",
+    ].join("\n"),
+  );
+  const targetBudget = Math.round(Number(option.conversationTargetTokens));
+  const slidingWindow = {};
+  if (
+    Number.isFinite(targetBudget) &&
+    targetBudget > 0 &&
+    targetBudget < triggerBudget
+  ) {
+    slidingWindow.targetTokens = prefixTokens + targetBudget;
+  }
+  return { triggerTokens: prefixTokens + triggerBudget, slidingWindow };
+}
+
 function buildLiveGenerationConfig({
   includeTranscriptions = true,
   voice = DEFAULT_GEMINI_LIVE_VOICE,
   includeSpeechConfig = true,
   inputLanguageCodes = null,
   minimizeThinking = false,
-  enableContextCompression = false,
+  contextWindowCompression = null,
 } = {}) {
   const generationConfig = {
     responseModalities: [ResponseModality.AUDIO],
@@ -283,10 +337,8 @@ function buildLiveGenerationConfig({
     }
   }
 
-  if (enableContextCompression) {
-    generationConfig.contextWindowCompression = {
-      slidingWindow: {},
-    };
+  if (contextWindowCompression) {
+    generationConfig.contextWindowCompression = contextWindowCompression;
   }
 
   if (includeSpeechConfig) {
@@ -348,6 +400,7 @@ async function getGeminiLiveAI() {
     backend: GEMINI_LIVE_USES_VERTEX
       ? new VertexAIBackend(GEMINI_LIVE_LOCATION)
       : new GoogleAIBackend(),
+    useLimitedUseAppCheckTokens: true,
   });
 }
 
@@ -901,8 +954,17 @@ async function connectLiveSession({
     includeTranscriptions &&
     Array.isArray(inputLanguageCodes) &&
     inputLanguageCodes.length > 0;
+  const contextWindowCompression = buildContextWindowCompression(
+    enableContextCompression,
+    { systemInstruction, tools },
+  );
+  if (contextWindowCompression?.triggerTokens) {
+    console.info(
+      `[gemini-live] short memory window: trim at ~${contextWindowCompression.triggerTokens} tokens, keep ~${contextWindowCompression.slidingWindow?.targetTokens ?? "default"}`,
+    );
+  }
   const configs = [
-    ...(hasCustomThinkingConfig || enableContextCompression
+    ...(hasCustomThinkingConfig || contextWindowCompression
       ? [
           buildLiveGenerationConfig({
             includeTranscriptions,
@@ -910,7 +972,7 @@ async function connectLiveSession({
             voice,
             inputLanguageCodes,
             minimizeThinking: hasCustomThinkingConfig,
-            enableContextCompression,
+            contextWindowCompression,
           }),
           ...(hasLanguageHints
             ? [
@@ -920,7 +982,7 @@ async function connectLiveSession({
                   voice,
                   inputLanguageCodes: null,
                   minimizeThinking: hasCustomThinkingConfig,
-                  enableContextCompression,
+                  contextWindowCompression,
                 }),
               ]
             : []),
@@ -1269,7 +1331,10 @@ class GeminiLiveRealtimeBridge {
         : SESSION_RESPONSE_LIMIT,
     );
     this.minimizeThinking = Boolean(minimizeThinking);
-    this.enableContextCompression = Boolean(enableContextCompression);
+    this.enableContextCompression =
+      enableContextCompression && typeof enableContextCompression === "object"
+        ? { ...enableContextCompression }
+        : Boolean(enableContextCompression);
     this.autoTurnCanceledByClient = false;
     this.bargeInSpeechMs = 0;
     this.bargeInSilenceMs = 0;
@@ -1766,7 +1831,9 @@ class GeminiLiveRealtimeBridge {
     // serverContent early-return below would silently drop them.
     if (message?.type === "toolCall" && Array.isArray(message.functionCalls)) {
       this.bargeInResponseId = null;
+      let learnerTranscript = "";
       if (this.allowAutoTurns) {
+        learnerTranscript = this.inputTranscript.replace(/\s+/g, " ").trim();
         this.inputTranscript = "";
       }
       const response = this.activeResponse || this.pendingResponses[0];
@@ -1783,7 +1850,11 @@ class GeminiLiveRealtimeBridge {
       this.emitOrBuffer(
         {
           type: "event",
-          event: { type: "tool.call", functionCalls: message.functionCalls },
+          event: {
+            type: "tool.call",
+            functionCalls: message.functionCalls,
+            ...(learnerTranscript ? { learnerTranscript } : {}),
+          },
         },
         delayRemaining,
       );
@@ -1805,7 +1876,13 @@ class GeminiLiveRealtimeBridge {
     const serverContent = serverContentFromMessage(message);
     if (!serverContent) return;
 
-    if (serverContent.inputTranscription?.text) {
+    const hasInputTranscriptionChunk = Boolean(
+      serverContent.inputTranscription?.text,
+    );
+    const inputTranscriptionFinished = Boolean(
+      serverContent.inputTranscription?.finished,
+    );
+    if (hasInputTranscriptionChunk) {
       this.inputTranscript += serverContent.inputTranscription.text;
     }
 
@@ -1838,13 +1915,31 @@ class GeminiLiveRealtimeBridge {
       this.pendingResponses.length === 0 &&
       this.pendingManualResponses.length === 0;
     let beganSuppressingAutoTurn = false;
+    let finalizedAutoTurnInputBeforeEnsure = false;
 
     if (this.allowAutoTurns) {
-      if (
+      const shouldFinalizeInitialAutoTurn =
         (isUnrequestedOutput || (hasModelTurn && !this.activeResponse)) &&
-        this.inputTranscript.trim()
-      ) {
+        this.inputTranscript.trim();
+      // In Gemini Live native audio, inputTranscription often arrives one or
+      // more frames AFTER the first modelTurn audio chunk. Finalize it as soon
+      // as ASR settles on an active auto-turn so client fast-paths (such as
+      // post-answer "yes" -> next_item or navigation) can cancel hallucinated
+      // speech immediately instead of waiting for turnComplete.
+      const shouldFinalizeLateAutoTurn =
+        Boolean(this.activeResponse?.isAutoTurn) &&
+        !this.activeResponse.autoTurnInputFinalized &&
+        Boolean(this.inputTranscript.trim()) &&
+        (inputTranscriptionFinished ||
+          (hasOutput && !hasInputTranscriptionChunk));
+
+      if (shouldFinalizeInitialAutoTurn || shouldFinalizeLateAutoTurn) {
         this.autoTurnCanceledByClient = false;
+        if (this.activeResponse?.isAutoTurn) {
+          this.activeResponse.autoTurnInputFinalized = true;
+        } else {
+          finalizedAutoTurnInputBeforeEnsure = true;
+        }
         await this.finalizeInputTranscript({ hasModelOutput: true });
         if (this.autoTurnCanceledByClient) {
           this.autoTurnCanceledByClient = false;
@@ -1892,7 +1987,10 @@ class GeminiLiveRealtimeBridge {
     }
 
     if (hasModelTurn || serverContent.outputTranscription?.text) {
-      this.ensureActiveResponse(delayRemaining);
+      const active = this.ensureActiveResponse(delayRemaining);
+      if (finalizedAutoTurnInputBeforeEnsure && active?.isAutoTurn) {
+        active.autoTurnInputFinalized = true;
+      }
     }
 
     if (this.activeResponse && serverContent.outputTranscription?.text) {
@@ -2094,7 +2192,8 @@ class GeminiLiveRealtimeBridge {
 
   ensureActiveResponse(delayRemaining = 0) {
     if (this.activeResponse) return this.activeResponse;
-    this.activeResponse = this.pendingResponses.shift() || {
+    const queued = this.pendingResponses.shift();
+    this.activeResponse = queued || {
       id: `gemini_${uid()}`,
       metadata: {},
       text: "",
@@ -2102,6 +2201,8 @@ class GeminiLiveRealtimeBridge {
       hasOutputTranscription: false,
       started: false,
       startTimeoutId: null,
+      isAutoTurn: true,
+      autoTurnInputFinalized: false,
     };
     this.serverTurnComplete = false;
     if (

@@ -3799,39 +3799,19 @@ export default function DelightQuestionLab({
         : "";
       setAssistantSupportText(solution);
 
-      if (simplemodel) {
-        const resp = await simplemodel.generateContentStream({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-        });
-        let accumulatedText = "";
-        for await (const chunk of resp.stream) {
-          const piece = textFromChunk(chunk);
-          if (piece) {
-            accumulatedText += piece;
-            setAssistantSupportText(solution + accumulatedText);
-          }
-        }
-        const finalAgg = await resp.response;
-        const finalText =
-          (typeof finalAgg?.text === "function"
-            ? finalAgg.text()
-            : finalAgg?.text) || accumulatedText;
-        generatedOutput = solution + (finalText || "");
-        if (finalText) {
-          setAssistantSupportText(generatedOutput);
-        }
-      } else {
-        const response = await callResponses({
-          model: DEFAULT_RESPONSES_MODEL,
-          input: prompt,
-        });
-        generatedOutput =
-          solution +
-          (response ||
-            t("vocab_assistant_error") ||
-            "I couldn't load help right now. Please try again.");
-        setAssistantSupportText(generatedOutput);
-      }
+      const response = await callResponses({
+        model: DEFAULT_RESPONSES_MODEL,
+        input: prompt,
+        onChunk: (accumulated) => {
+          if (accumulated) setAssistantSupportText(solution + accumulated);
+        },
+      });
+      generatedOutput =
+        solution +
+        (response ||
+          t("vocab_assistant_error") ||
+          "I couldn't load help right now. Please try again.");
+      setAssistantSupportText(generatedOutput);
     } catch (error) {
       console.error("Failed to generate assistant support:", error);
       generatedOutput =
@@ -4463,39 +4443,19 @@ export default function DelightQuestionLab({
         `Keep it concise, supportive, and focused on learning. Write in ${supportName}.`,
       ].filter(Boolean).join("\n");
 
-      if (simplemodel) {
-        const resp = await simplemodel.generateContentStream({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-        });
-        let accumulatedText = "";
-        for await (const chunk of resp.stream) {
-          const piece = textFromChunk(chunk);
-          if (piece) {
-            accumulatedText += piece;
-            setExplanationText(accumulatedText);
-          }
-        }
-        const finalAgg = await resp.response;
-        const finalText =
-          (typeof finalAgg?.text === "function"
-            ? finalAgg.text()
-            : finalAgg?.text) || accumulatedText;
-        if (finalText) {
-          setExplanationText(finalText);
-          return finalText;
-        }
-      } else {
-        const explanation = await callResponses({
-          model: DEFAULT_RESPONSES_MODEL,
-          input: prompt,
-        });
-        const nextExplanation =
-          explanation ||
-          t("vocab_explanation_error") ||
-          "I couldn't load an explanation right now. Please try again.";
-        setExplanationText(nextExplanation);
-        return nextExplanation;
-      }
+      const explanation = await callResponses({
+        model: DEFAULT_RESPONSES_MODEL,
+        input: prompt,
+        onChunk: (accumulated) => {
+          if (accumulated) setExplanationText(accumulated);
+        },
+      });
+      const nextExplanation =
+        explanation ||
+        t("vocab_explanation_error") ||
+        "I couldn't load an explanation right now. Please try again.";
+      setExplanationText(nextExplanation);
+      return nextExplanation;
     } catch (error) {
       console.error("Failed to generate explanation:", error);
       const fallback =

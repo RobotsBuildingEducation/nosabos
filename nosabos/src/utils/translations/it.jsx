@@ -167,7 +167,7 @@ const dict = {
   ra_toast_delete_failed_title: "Eliminazione non riuscita",
   ra_toast_rt_failed_title: "Connessione Realtime non riuscita",
   ra_toast_rt_error_title: "Errore Realtime",
-  DEFAULT_PERSONA: "Un assistente amichevole e disponibile",
+  DEFAULT_PERSONA: "Un assistente amichevole, disponibile e professionale",
   common_saving: "Salvataggio",
   common_cancel: "Annulla",
   language_ar: "Arabo egiziano",
@@ -258,7 +258,7 @@ const dict = {
   onboarding_practice_pl: "Polacco",
   onboarding_practice_ga: "Irlandese",
   onboarding_practice_yua: "Maya yucateco",
-  onboarding_persona_default_example: "Un assistente amichevole e disponibile",
+  onboarding_persona_default_example: "Un assistente amichevole, disponibile e professionale",
   onboarding_persona_input_placeholder: "es. {example}",
   onboarding_persona_help_text:
     "Guida il tono e lo stile del tuo assistente vocale.",

@@ -26,6 +26,7 @@ import {
   resolveVoiceLevelBrowse,
   handsFreeCopy,
   isAffirmativeVoiceConfirmation,
+  isPostAnswerAdvanceConfirmation,
   isSkipVoiceCommand,
   resolveImmersionTaskIndices,
   resolveVoiceCategory,
@@ -914,4 +915,65 @@ test("'go to B2' opens the skill tree on screen, or asks where on Daily Focus", 
   assert.equal(resolveVoiceLevelBrowse({ level: "A1", mode: "tutor", pathMode: "path", ceilings }).place, "tutor");
   assert.equal(resolveVoiceLevelBrowse({ level: "C2", pathMode: "path", ceilings, allUnlocked: true }).ok, true);
   assert.equal(resolveVoiceLevelBrowse({ level: "Z9", pathMode: "path", ceilings }).ok, false);
+});
+
+test("isPostAnswerAdvanceConfirmation matches conversational confirmations while preserving follow-ups and flashcard ratings", () => {
+  for (const phrase of [
+    "Yes",
+    "yeah",
+    "sure",
+    "okay",
+    "alright",
+    "all right",
+    "of course",
+    "keep going",
+    "move on",
+    "next question",
+    "Sí, listo",
+    "claro",
+  ]) {
+    assert.equal(isPostAnswerAdvanceConfirmation(phrase), true, phrase);
+  }
+  for (const followUp of [
+    "No, wait",
+    "Yes, why did we use es?",
+    "Sure, can you explain why",
+    "Okay, save that to my notes",
+    "Yeah, repeat that slower",
+    "Yes?",
+  ]) {
+    assert.equal(isPostAnswerAdvanceConfirmation(followUp), false, followUp);
+  }
+  assert.equal(
+    isPostAnswerAdvanceConfirmation("yeah pretty hard", { isFlashcard: true }),
+    false,
+  );
+  assert.equal(
+    isPostAnswerAdvanceConfirmation("yes super easy", { isFlashcard: true }),
+    false,
+  );
+  assert.equal(
+    isPostAnswerAdvanceConfirmation("yes", { isFlashcard: true }),
+    true,
+  );
+
+  const sys = buildHandsFreeSystemInstructions({ targetLang: "es", supportLang: "en" });
+  assert.match(sys, /NEVER INVENT QUESTIONS/i);
+  assert.match(sys, /call next_item/i);
+});
+
+test("buildHandsFreeSystemInstructions speaks in the learner's tutor personality", () => {
+  const withPersona = buildHandsFreeSystemInstructions({
+    targetLang: "es",
+    supportLang: "en",
+    persona: "A strict but funny grammar coach",
+  });
+  assert.match(withPersona, /User-selected personality/);
+  assert.match(withPersona, /voice host personality: A strict but funny grammar coach/);
+
+  const withoutPersona = buildHandsFreeSystemInstructions({
+    targetLang: "es",
+    supportLang: "en",
+  });
+  assert.doesNotMatch(withoutPersona, /User-selected personality/);
 });

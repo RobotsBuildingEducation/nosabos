@@ -46,6 +46,7 @@ import {
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
 import { normalizeTutorVoice } from "../utils/tutorRealtime";
+import { isLegacyDefaultPersona } from "../utils/personaDefaults";
 
 const BASE_PATH = "/onboarding";
 const DEFAULT_VOICE_PAUSE_MS = 1200;
@@ -67,6 +68,7 @@ const isDefaultPersonaValue = (value) => {
   if (value === undefined || value === null) return true;
   const normalized = normalizePersonaValue(value);
   if (!normalized) return false;
+  if (isLegacyDefaultPersona(normalized)) return true;
   return ["en", "es", "pt", "it", "fr", "de", "ja", "hi", "ar", "zh"].some(
     (lang) =>
       normalized ===

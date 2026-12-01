@@ -32,6 +32,7 @@ import {
   detectVoiceNavigationIntent,
   GLOBAL_VOICE_TOOLS,
   isAffirmativeVoiceConfirmation,
+  isPostAnswerAdvanceConfirmation,
   isSkipVoiceCommand,
   resolveVoiceDestination,
   resolveVoiceFlashcardRating,
@@ -41,6 +42,9 @@ import useSoundSettings from "./useSoundSettings";
 const PREF_STORAGE_KEY = "nosabos_hands_free_voice_pref_v1";
 const SILENCE_AUTO_DISCONNECT_MS = 45000;
 const PAUSED_AUTO_DISCONNECT_MS = 180000;
+const STALL_RECOVERY_TIMEOUT_MS = 8500;
+const STALL_POST_RECOVERY_CHECK_MS = 3500;
+const MAX_AUTO_STALL_RECOVERIES = 1;
 // Dozing: after a quiet spell the paid Live session closes, but the mic keeps
 // listening LOCALLY (nothing is streamed or billed). Speaking again wakes the
 // session; a long doze or repeated noise-only wakes end voice mode.
@@ -49,6 +53,20 @@ const DOZE_WAKE_RMS = 0.02;
 const DOZE_WAKE_SUSTAIN_MS = 360;
 const DOZE_TICK_MS = 60;
 const MAX_IDLE_WAKES = 3;
+// Cap on how long a hidden native voice surface gets to close its own session
+// before the orchestrator takes the mic back anyway (its mic tracks are already
+// stopped synchronously; this only waits on the transport close).
+const NATIVE_SURFACE_STOP_TIMEOUT_MS = 1500;
+// Hands-Free is in-the-moment navigation, so Gemini only needs the last turn
+// or two of conversation (recentEvents carries older actions as short text in
+// the instructions). Live re-bills the whole context every turn and this
+// session never resets, so trim old turns early instead of at the model's
+// context limit. Budgets are conversation tokens on top of the setup prefix;
+// the wide trigger/target gap keeps trims (a brief latency bump) infrequent.
+const HANDS_FREE_MEMORY_WINDOW = {
+  conversationTriggerTokens: 3000,
+  conversationTargetTokens: 1000,
+};
 const HANDS_FREE_LIVE_TOOLS = buildHandsFreeLiveTools(Schema);
 
 // Background lobby/picker screens that can briefly peek through as the top
@@ -126,6 +144,10 @@ const runtime = {
   silenceDisconnectTimer: null,
   reconnectTimer: null,
   reconnectAttempts: 0,
+  // Tutor voice/personality changed mid-session: reopen the Live session (the
+  // only way to switch either) at the next quiet moment.
+  voiceRefreshPending: false,
+  voiceRefreshTimer: null,
   visibilityListenerAttached: false,
   toolCallInFlight: false,
   needsPromptAfterTool: false,
@@ -148,6 +170,10 @@ const runtime = {
   idleWakes: 0,
   // One-shot companion-memory cue for the first prompt of a session.
   memoryHighlightPending: null,
+  // Blank/stalled screen self-correction watchdog state.
+  awaitingNextScreenSince: 0,
+  stallWatchdogTimer: null,
+  stallRecoveryAttempts: 0,
 };
 
 const CONFIRM_REQUIRED_SET = new Set(CONFIRM_REQUIRED_CONTROL_ACTIONS);
@@ -493,6 +519,129 @@ export function getHandsFreeAudioGraph() {
 
 function adapterKey(adapter) {
   return adapter ? `${adapter.id}::${adapter.itemKey || ""}` : "";
+}
+
+function isStalledAdapter(adapter) {
+  const status = adapter?.snapshot?.screenStatus;
+  return status === "blank_or_stalled" || status === "generation_failed";
+}
+
+function clearStallWatchdog({ resetAttempts = false } = {}) {
+  if (runtime.stallWatchdogTimer) {
+    clearTimeout(runtime.stallWatchdogTimer);
+    runtime.stallWatchdogTimer = null;
+  }
+  runtime.awaitingNextScreenSince = 0;
+  if (resetAttempts) {
+    runtime.stallRecoveryAttempts = 0;
+  }
+}
+
+function describeCurrentAppContext() {
+  const top = getTopAdapter();
+  let appContext = {};
+  try {
+    const raw = runtime.globalHandlers?.getScreenContext?.();
+    if (raw && typeof raw === "object") {
+      appContext = raw;
+    }
+  } catch {
+    // best-effort context snapshot
+  }
+  return {
+    ...appContext,
+    hasActiveAdapter: Boolean(top),
+    activeAdapterId: top?.id || null,
+    screenStatus: top?.snapshot?.screenStatus || (top ? "ready" : "blank_or_loading"),
+    waitingMs: runtime.awaitingNextScreenSince
+      ? Math.max(0, Date.now() - runtime.awaitingNextScreenSince)
+      : 0,
+    recoveryAttempts: runtime.stallRecoveryAttempts,
+  };
+}
+
+async function attemptScreenSelfRecovery(reason = "stalled") {
+  const state = useHandsFreeVoiceStore.getState();
+  if (!state.active || runtime.paused || runtime.yieldingSurface || isDozing()) {
+    return { recovered: false, reason: "inactive" };
+  }
+  const top = getTopAdapter();
+  const epoch = runtime.epoch;
+  const canAutoRecover = runtime.stallRecoveryAttempts < MAX_AUTO_STALL_RECOVERIES;
+  const recoverFn =
+    (isStalledAdapter(top) && typeof top?.handlers?.recover === "function"
+      ? top.handlers.recover
+      : null) ||
+    (typeof runtime.globalHandlers?.recoverStalledScreen === "function"
+      ? runtime.globalHandlers.recoverStalledScreen
+      : null);
+
+  if (canAutoRecover && recoverFn) {
+    runtime.stallRecoveryAttempts += 1;
+    pushRecentEvent(`Auto-recovered screen (${reason})`);
+    try {
+      await Promise.resolve(recoverFn());
+    } catch (error) {
+      console.warn("[hands-free-voice] screen self-recovery failed:", error);
+    }
+    if (epoch !== runtime.epoch || !useHandsFreeVoiceStore.getState().active) {
+      return { recovered: false, reason: "superseded" };
+    }
+    if (runtime.stallWatchdogTimer) {
+      clearTimeout(runtime.stallWatchdogTimer);
+    }
+    runtime.stallWatchdogTimer = setTimeout(() => {
+      runtime.stallWatchdogTimer = null;
+      if (epoch !== runtime.epoch) return;
+      const latest = useHandsFreeVoiceStore.getState();
+      if (!latest.active || runtime.paused || runtime.yieldingSurface || isDozing()) return;
+      const latestTop = getTopAdapter();
+      if (latestTop && !isStalledAdapter(latestTop)) {
+        clearStallWatchdog({ resetAttempts: true });
+        return;
+      }
+      const ctx = describeCurrentAppContext();
+      sendPromptToBridge(
+        `[SCREEN HEALTH ALERT — ${ctx.screenStatus}]\nApp context: ${JSON.stringify(ctx)}\nAutomatic reload did not produce a visible question yet. Do NOT say "just a moment" — briefly tell the learner the question didn't load and offer to try again (next_item) or jump to another mode (navigate_app).`,
+        { kind: "screen_health_alert", reason },
+      );
+    }, STALL_POST_RECOVERY_CHECK_MS);
+    return { recovered: true };
+  }
+
+  const ctx = describeCurrentAppContext();
+  sendPromptToBridge(
+    `[SCREEN HEALTH ALERT — ${ctx.screenStatus}]\nApp context: ${JSON.stringify(ctx)}\nThe screen appears blank or stuck without a question. Do NOT say "just a moment" — briefly tell the learner the question didn't load and offer to try again (next_item) or switch to another mode (navigate_app).`,
+    { kind: "screen_health_alert", reason },
+  );
+  return { recovered: false };
+}
+
+function armStallWatchdog(fromKey = "", timeoutMs = STALL_RECOVERY_TIMEOUT_MS) {
+  if (runtime.stallWatchdogTimer) {
+    clearTimeout(runtime.stallWatchdogTimer);
+    runtime.stallWatchdogTimer = null;
+  }
+  runtime.awaitingNextScreenSince = Date.now();
+  const scheduledEpoch = runtime.epoch;
+  runtime.stallWatchdogTimer = setTimeout(() => {
+    runtime.stallWatchdogTimer = null;
+    if (scheduledEpoch !== runtime.epoch) return;
+    const state = useHandsFreeVoiceStore.getState();
+    if (!state.active || runtime.paused || runtime.yieldingSurface || isDozing()) {
+      return;
+    }
+    const top = getTopAdapter();
+    const stillStuck =
+      !top ||
+      isStalledAdapter(top) ||
+      (fromKey && adapterKey(top) === fromKey);
+    if (!stillStuck) {
+      clearStallWatchdog({ resetAttempts: true });
+      return;
+    }
+    void attemptScreenSelfRecovery("load_timeout");
+  }, timeoutMs);
 }
 
 function isTransientDuringTransition(adapter) {
@@ -1200,6 +1349,29 @@ async function executeToolCall(call) {
         });
       }
     }
+    if (
+      (name === "next_item" || name === "skip_item") &&
+      typeof runtime.globalHandlers?.recoverStalledScreen === "function"
+    ) {
+      pushRecentEvent(`Recovered blank screen via ${name}`);
+      const recoverRes =
+        (await runtime.globalHandlers.recoverStalledScreen()) || { ok: true };
+      const recovered = await waitForSettledAdapter(
+        (top) => Boolean(top) && !isStalledAdapter(top),
+        { timeoutMs: 1200, settleMs: 60 },
+      );
+      if (recovered) {
+        clearStallWatchdog({ resetAttempts: true });
+        return commitUnifiedHandoffResult(recoverRes, recovered);
+      }
+      armStallWatchdog("");
+      return {
+        ...recoverRes,
+        loadingNext: true,
+        instruction:
+          "Briefly tell the learner you're reloading a fresh question now — you'll be prompted as soon as it appears on screen.",
+      };
+    }
     return { ok: false, error: "No active screen adapter is ready right now." };
   }
 
@@ -1271,7 +1443,7 @@ async function executeToolCall(call) {
                 awaitingConfirmation: true,
                 instruction:
                   result.correct === true
-                    ? `Celebrate warmly in 1 brief sentence, then ask if they are ready for the next question. DO NOT call next_item yet — stop speaking and wait for the learner to confirm.${timerNote}`
+                    ? `Celebrate warmly in 1 brief sentence, then ask if they are ready for the next question. DO NOT call next_item yet — stop speaking and wait for the learner to confirm. When they confirm (e.g. 'yes', 'sure', 'ready', 'next'), you MUST call next_item to load the next screen — NEVER invent a question yourself.${timerNote}`
                     : result.correct === false
                       ? `Give brief, warm feedback in 1 sentence and offer to explain why, try again, or move on. DO NOT call next_item yet — stop speaking and wait for the learner.${timerNote}`
                       : `Acknowledge their submission briefly and wait for the learner before calling next_item.${timerNote}`,
@@ -1435,14 +1607,16 @@ async function executeToolCall(call) {
           );
           if (runtime.yieldingSurface) {
             result = { ...nextRes, yieldedToNativeVoice: true };
-          } else if (nextAdapter) {
+          } else if (nextAdapter && !isStalledAdapter(nextAdapter)) {
+            clearStallWatchdog({ resetAttempts: true });
             result = commitUnifiedHandoffResult(nextRes, nextAdapter);
           } else {
+            armStallWatchdog(fromKey);
             result = {
               ...nextRes,
               loadingNext: true,
               instruction:
-                "Stay completely silent or at most 1-2 quiet words — the next item is loading now and you will be prompted as soon as it is ready.",
+                "Stay completely silent or say at most 1-2 quiet words — the next item is loading now and you will be prompted automatically as soon as it appears on screen. NEVER invent or guess a question while waiting.",
             };
           }
         } else {
@@ -1461,14 +1635,16 @@ async function executeToolCall(call) {
           );
           if (runtime.yieldingSurface) {
             result = { ...skipRes, yieldedToNativeVoice: true };
-          } else if (nextAdapter) {
+          } else if (nextAdapter && !isStalledAdapter(nextAdapter)) {
+            clearStallWatchdog({ resetAttempts: true });
             result = commitUnifiedHandoffResult(skipRes, nextAdapter);
           } else {
+            armStallWatchdog(fromKey);
             result = {
               ...skipRes,
               loadingNext: true,
               instruction:
-                "Stay completely silent or at most 1-2 quiet words — the next item is loading now and you will be prompted as soon as it is ready.",
+                "Stay completely silent or say at most 1-2 quiet words — the next item is loading now and you will be prompted automatically as soon as it appears on screen. NEVER invent or guess a question while waiting.",
             };
           }
         } else {
@@ -1594,6 +1770,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
     case "input_audio_buffer.barge_in": {
       clearSilenceDisconnectTimer();
       runtime.activeResponseInFlight = false;
+      runtime.awaitingPostSubmitConfirmationKey = "";
       if (!runtime.paused && !runtime.yieldingSurface) {
         useHandsFreeVoiceStore.setState({ status: "listening" });
       }
@@ -1602,9 +1779,16 @@ async function handleBridgeEvent(epoch, rawEvent) {
 
     case "response.done":
     case "response.canceled": {
+      const wasActiveResponse = runtime.activeResponseInFlight;
       runtime.activeResponseInFlight = false;
       if (event.type === "response.done") {
         runtime.turnsSinceReset += 1;
+        // Once the host finishes speaking its post-submit celebration/question
+        // turn, the next turn belongs to the learner — allow direct tool calls
+        // (next_item / grade_flashcard) when the learner confirms ("yes", etc.).
+        if (wasActiveResponse && !runtime.toolCallInFlight) {
+          runtime.awaitingPostSubmitConfirmationKey = "";
+        }
       }
       if (!runtime.paused && !runtime.yieldingSurface) {
         useHandsFreeVoiceStore.setState({ status: "listening" });
@@ -1618,6 +1802,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
         runtime.needsPromptAfterTool = false;
         scheduleAdapterPrompt("item_changed", 80);
       }
+      applyPendingVoiceRefresh();
       break;
     }
 
@@ -1768,6 +1953,12 @@ async function handleBridgeEvent(epoch, rawEvent) {
           transcript,
         );
 
+      const matchesFastConfirm = isAdvanceablePostCorrect
+        ? isPostAnswerAdvanceConfirmation(transcript, {
+            isFlashcard: adapter?.id === "flashcard-practice",
+          })
+        : isAffirmativeVoiceConfirmation(transcript);
+
       if (
         adapter &&
         (adapter.id === "focus-transition-overlay" ||
@@ -1775,7 +1966,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
             (isHomeBubbleLocked || !adapter.snapshot?.isCleared) &&
             isSimpleHomeConfirm) ||
           isAdvanceablePostCorrect) &&
-        isAffirmativeVoiceConfirmation(transcript)
+        matchesFastConfirm
       ) {
         const fastAction =
           adapter.id === "focus-transition-overlay"
@@ -1812,6 +2003,13 @@ async function handleBridgeEvent(epoch, rawEvent) {
             }
           }
           await Promise.resolve(fastAction());
+          // Arm stall watchdog if advancing an exercise did not immediately settle a new healthy item.
+          if (!isModeTransition && !runtime.yieldingSurface) {
+            const topAfter = getTopAdapter();
+            if (!topAfter || isStalledAdapter(topAfter) || adapterKey(topAfter) === fromKey) {
+              armStallWatchdog(fromKey);
+            }
+          }
           // If the destination adapter was already mounted before fastAction
           // resolved (e.g. instant preloaded lesson), settle and prompt once.
           if (isModeTransition && !runtime.yieldingSurface) {
@@ -1830,6 +2028,37 @@ async function handleBridgeEvent(epoch, rawEvent) {
           }
           return;
         }
+      }
+
+      // Self-correct if the learner speaks while the screen is blank/stalled
+      // (e.g. "I see nothing on the screen, what's happening?"). Cancel any
+      // generic "just a moment" auto-turn, trigger recovery if available, and
+      // give Gemini the honest live app context.
+      const waitingMs = runtime.awaitingNextScreenSince
+        ? Date.now() - runtime.awaitingNextScreenSince
+        : 0;
+      const isScreenBlankOrStalled =
+        isStalledAdapter(adapter) || (!adapter && waitingMs >= 2500);
+      if (isScreenBlankOrStalled) {
+        cancelActiveSpeech();
+        const canAutoRecoverNow =
+          runtime.stallRecoveryAttempts < MAX_AUTO_STALL_RECOVERIES &&
+          Boolean(
+            (isStalledAdapter(adapter) &&
+              typeof adapter?.handlers?.recover === "function") ||
+              typeof runtime.globalHandlers?.recoverStalledScreen === "function",
+          );
+        const recovery = canAutoRecoverNow
+          ? await attemptScreenSelfRecovery("learner_reported_blank")
+          : { recovered: false };
+        const ctx = describeCurrentAppContext();
+        sendPromptToBridge(
+          recovery?.recovered
+            ? `Learner said: "${transcript}"\n[APP CONTEXT]: ${JSON.stringify(ctx)}\nThe screen was blank/stalled and the app just triggered an automatic reload to grab a fresh question. Briefly explain in 1 friendly sentence that the last question didn't load so you're reloading a fresh one now (do NOT say "just a moment" without explaining).`
+            : `Learner said: "${transcript}"\n[APP CONTEXT]: ${JSON.stringify(ctx)}\nThe screen is currently blank or failed to load a question. Do NOT say "just a moment" — be honest in 1 short sentence that the question failed to load, and offer to try again (next_item) or jump to another mode (navigate_app).`,
+          { kind: "screen_health_learner_turn", transcript },
+        );
+        return;
       }
 
       // Native low-latency path: when Gemini Live is already streaming its own
@@ -1867,6 +2096,10 @@ async function handleBridgeEvent(epoch, rawEvent) {
         : [];
       if (!calls.length) return;
       clearSilenceDisconnectTimer();
+      if (typeof event.learnerTranscript === "string" && event.learnerTranscript.trim()) {
+        runtime.idleWakes = 0;
+        runtime.awaitingPostSubmitConfirmationKey = "";
+      }
       runtime.toolCallInFlight = true;
       applyMicGate();
       useHandsFreeVoiceStore.setState({ status: "thinking" });
@@ -2034,6 +2267,13 @@ function attachVisibilityRecovery() {
 }
 
 async function openLiveBridge(epoch) {
+  // Any (re)connect reads the latest sessionConfig, so it already carries a
+  // pending voice/personality change.
+  runtime.voiceRefreshPending = false;
+  if (runtime.voiceRefreshTimer) {
+    clearTimeout(runtime.voiceRefreshTimer);
+    runtime.voiceRefreshTimer = null;
+  }
   attachVisibilityRecovery();
   clearReconnectTimer();
   const cfg = runtime.sessionConfig || {};
@@ -2066,7 +2306,7 @@ async function openLiveBridge(epoch) {
     allowAutoTurns: true,
     sessionResponseLimit: 0,
     minimizeThinking: true,
-    enableContextCompression: true,
+    enableContextCompression: HANDS_FREE_MEMORY_WINDOW,
     initialInstructions: instructions,
     responseInstructionsSuffix: buildHandsFreeResponseInstructionsSuffix({
       targetLang: cfg.targetLang,
@@ -2112,6 +2352,64 @@ async function openLiveBridge(epoch) {
     scheduleSilenceDisconnect(SILENCE_AUTO_DISCONNECT_MS);
   }
   return bridge;
+}
+
+// Voice and personality are fixed when a Live session opens, so a change only
+// takes effect on a fresh session. Swap at a quiet moment — never mid-reply,
+// mid-tool-call, or with a follow-up prompt queued — so nothing gets cut off.
+function applyPendingVoiceRefresh() {
+  if (!runtime.voiceRefreshPending) return;
+  const state = useHandsFreeVoiceStore.getState();
+  if (
+    !state.active ||
+    state.status !== "listening" ||
+    runtime.paused ||
+    runtime.yieldingSurface ||
+    runtime.activeResponseInFlight ||
+    runtime.toolCallInFlight ||
+    runtime.needsPromptAfterTool ||
+    runtime.pendingPromptTimer ||
+    runtime.transitionWaiter ||
+    !runtime.bridge ||
+    runtime.bridge.closed
+  ) {
+    return;
+  }
+  runtime.voiceRefreshPending = false;
+  console.info(
+    "[hands-free-voice] tutor voice/personality changed; reopening the live session",
+  );
+  runtime.epoch += 1;
+  const epoch = runtime.epoch;
+  useHandsFreeVoiceStore.setState({ status: "connecting", error: "" });
+  void (async () => {
+    await closeLiveBridge();
+    if (epoch !== runtime.epoch || !useHandsFreeVoiceStore.getState().active) {
+      return;
+    }
+    try {
+      const bridge = await openLiveBridge(epoch);
+      if (!bridge && epoch === runtime.epoch) {
+        scheduleSilentReconnect("voice_refresh_empty");
+      }
+    } catch (error) {
+      console.warn("[hands-free-voice] voice refresh reconnect failed:", error);
+      if (epoch === runtime.epoch) {
+        scheduleSilentReconnect("voice_refresh_error");
+      }
+    }
+  })();
+}
+
+// Give a host reply that follows the change (e.g. "Done, switched your
+// voice") a moment to start, so the swap waits for its response.done instead.
+function scheduleVoiceRefresh() {
+  runtime.voiceRefreshPending = true;
+  if (runtime.voiceRefreshTimer) clearTimeout(runtime.voiceRefreshTimer);
+  runtime.voiceRefreshTimer = setTimeout(() => {
+    runtime.voiceRefreshTimer = null;
+    applyPendingVoiceRefresh();
+  }, 1500);
 }
 
 async function closeLiveBridge() {
@@ -2163,10 +2461,20 @@ const useHandsFreeVoiceStore = create((set, get) => ({
   updateSessionContext: (partial = {}) => {
     const prevTarget = runtime.sessionConfig?.targetLang;
     const prevSupport = runtime.sessionConfig?.supportLang;
+    const prevVoice = normalizeGeminiLiveVoice(runtime.sessionConfig?.voice);
+    const prevPersona = String(runtime.sessionConfig?.persona || "").trim();
     runtime.sessionConfig = {
       ...(runtime.sessionConfig || {}),
       ...partial,
     };
+    if (
+      runtime.bridge &&
+      !runtime.bridge.closed &&
+      (normalizeGeminiLiveVoice(runtime.sessionConfig.voice) !== prevVoice ||
+        String(runtime.sessionConfig.persona || "").trim() !== prevPersona)
+    ) {
+      scheduleVoiceRefresh();
+    }
     if (
       runtime.bridge &&
       !runtime.bridge.closed &&
@@ -2215,6 +2523,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     setPendingConfirmation(null);
     clearModeTransition();
     clearTransitionWaiter(null);
+    clearStallWatchdog({ resetAttempts: true });
     runtime.lastPromptedKey = "";
     runtime.lastCourseKind = "";
     runtime.recentEvents = [];
@@ -2223,6 +2532,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
       supportLang: config.supportLang || "en",
       cefrLevel: config.cefrLevel || "A1",
       voice: config.voice,
+      persona: String(config.persona || "").trim(),
       petName: config.petName || "",
       courses: Array.isArray(config.courses) ? config.courses : [],
       pauseMs: Number.isFinite(Number(config.pauseMs)) ? Number(config.pauseMs) : null,
@@ -2311,6 +2621,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     setPendingConfirmation(null);
     clearModeTransition();
     clearTransitionWaiter(null);
+    clearStallWatchdog({ resetAttempts: true });
     runtime.lastPromptedKey = "";
     runtime.lastCourseKind = "";
     await closeLiveBridge();
@@ -2407,6 +2718,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     setPendingConfirmation(null);
     clearModeTransition();
     clearTransitionWaiter(null);
+    clearStallWatchdog({ resetAttempts: true });
     set({ status: "yielding", yieldingSurface: runtime.yieldingSurface });
     await closeLiveBridge();
   },
@@ -2479,6 +2791,39 @@ const useHandsFreeVoiceStore = create((set, get) => ({
       });
       return false;
     }
+  },
+
+  /**
+   * Tutor, Conversations and RealTimeTest stay mounted (hidden) when the
+   * learner taps over to another mode, so their own live session would keep
+   * running while the orchestrator reconnects: two paid sessions on one mic.
+   * Stop the surface's session FIRST, then hand the mic back. If something
+   * else claimed the mic meanwhile (another live surface, a reclaim, voice mode
+   * ending), the epoch has moved and we leave the orchestrator alone.
+   */
+  leaveNativeVoiceSurface: async (surfaceName, stopSurface) => {
+    if (!get().active) return;
+    const epoch = runtime.epoch;
+    if (typeof stopSurface === "function") {
+      let timer = null;
+      try {
+        await Promise.race([
+          (async () => stopSurface())(),
+          new Promise((resolve) => {
+            timer = setTimeout(resolve, NATIVE_SURFACE_STOP_TIMEOUT_MS);
+          }),
+        ]);
+      } catch (error) {
+        console.warn(
+          `[hands-free-voice] stopping hidden ${surfaceName || "native voice"} session failed:`,
+          error,
+        );
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+    if (epoch !== runtime.epoch || !get().active) return;
+    get().resumeFromNativeVoiceSurface(surfaceName);
   },
 
   resumeFromNativeVoiceSurface: (surfaceName, { immediate = false } = {}) => {
@@ -2643,6 +2988,17 @@ const useHandsFreeVoiceStore = create((set, get) => ({
       clearModeTransition();
     }
 
+    // If a mounted screen reports a blank/failed generation state, attempt
+    // bounded automatic self-recovery before prompting the learner with an error.
+    if (isStalledAdapter(nextTop)) {
+      if (runtime.stallRecoveryAttempts < MAX_AUTO_STALL_RECOVERIES) {
+        void attemptScreenSelfRecovery("adapter_stalled");
+        return;
+      }
+    } else {
+      clearStallWatchdog({ resetAttempts: true });
+    }
+
     if (nextKey !== prevKey && nextKey !== runtime.lastPromptedKey) {
       if (nextTop.id === "focus-transition-overlay") {
         emitOrbFeedback("correct");
@@ -2717,6 +3073,7 @@ export function useHandsFreeVoiceAdapter(adapterConfig) {
       skipItem: (...a) => handlersRef.current?.skipItem?.(...a),
       nextItem: (...a) => handlersRef.current?.nextItem?.(...a),
       advanceCourse: (...a) => handlersRef.current?.advanceCourse?.(...a),
+      recover: (...a) => handlersRef.current?.recover?.(...a),
     };
 
     useHandsFreeVoiceStore.getState().registerAdapter({

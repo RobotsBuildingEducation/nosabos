@@ -437,6 +437,8 @@ import {
   isOpenAITutorProvider,
   normalizeTutorVoice,
 } from "./utils/tutorRealtime";
+import { resolveConversationPersona } from "./utils/conversationVoicePreferences";
+import { isLegacyDefaultPersona } from "./utils/personaDefaults";
 
 // The game client is resolved ahead of the view flip instead of going through
 // React.lazy: handleStartLesson awaits this and stores the component in state
@@ -808,6 +810,12 @@ const personaDefaultFor = (lang) =>
   translations?.en?.onboarding_persona_default_example ||
   "";
 
+// Hands-Free speaks as the same tutor the learner configured: the Tutor's
+// voice and personality, with the same fallbacks Tutor.jsx uses.
+const handsFreeVoiceFor = (progress) => progress?.tutorVoice || progress?.voice;
+const handsFreePersonaFor = (progress, lang) =>
+  resolveConversationPersona(progress, personaDefaultFor(lang));
+
 const normalizePersonaValue = (value) =>
   String(value || "")
     .trim()
@@ -819,6 +827,7 @@ const isDefaultPersonaValue = (value) => {
   if (value === undefined || value === null) return true;
   const normalized = normalizePersonaValue(value);
   if (!normalized) return false;
+  if (isLegacyDefaultPersona(normalized)) return true;
   return ["en", "es", "pt", "it", "fr", "de", "ja", "hi", "ar", "zh"].some(
     (lang) =>
       normalized ===
@@ -1601,6 +1610,18 @@ function TopBar({
       personaDefaultFor(draftSupportLang) ??
       translations.en.onboarding_persona_default_example;
     setVoicePersona(preferTextDraft("voicePersona", nextVoicePersona));
+    // A saved persona that is still an old shipped default was never
+    // customized: save the current default wording so the Tutor and
+    // Hands-Free speak with it too, not just this settings field.
+    const storedPersona = q.tutorVoicePersona ?? q.voicePersona;
+    if (
+      user?.progress &&
+      isLegacyDefaultPersona(storedPersona) &&
+      nextVoicePersona &&
+      !isLegacyDefaultPersona(nextVoicePersona)
+    ) {
+      void persistSettings({ tutorVoicePersona: nextVoicePersona });
+    }
     setTargetLang(
       normalizePracticeLanguage(q.targetLang, DEFAULT_TARGET_LANGUAGE),
     );
@@ -8491,6 +8512,7 @@ export default function App() {
           <>
             {RandomHeader}
             <GrammarBook
+              key={`random-grammar-${lessonModuleNonce}`}
               userLanguage={appLanguage}
               activeNpub={activeNpub}
               activeNsec={activeNsec}
@@ -8505,6 +8527,7 @@ export default function App() {
           <>
             {RandomHeader}
             <Vocabulary
+              key={`random-vocabulary-${lessonModuleNonce}`}
               userLanguage={appLanguage}
               activeNpub={activeNpub}
               activeNsec={activeNsec}
@@ -10307,13 +10330,16 @@ export default function App() {
 
   // Keep the persistent hands-free VoiceSessionConductor synced with the
   // latest Today's Focus course progress, target/support languages, and pet.
+  const handsFreeVoice = handsFreeVoiceFor(user?.progress);
+  const handsFreePersona = handsFreePersonaFor(user?.progress, appLanguage);
   useEffect(() => {
     useHandsFreeVoiceStore.getState().updateSessionContext({
       targetLang: resolvedTargetLang,
       supportLang: appLanguage,
       cefrLevel: repairLessonCefrLevel,
       petName: user?.dailyGoalPetName || "",
-      voice: user?.progress?.voicePersona || user?.progress?.voice,
+      voice: handsFreeVoice,
+      persona: handsFreePersona,
       courses: plateSnapshot.courses,
     });
   }, [
@@ -10321,8 +10347,8 @@ export default function App() {
     appLanguage,
     repairLessonCefrLevel,
     user?.dailyGoalPetName,
-    user?.progress?.voicePersona,
-    user?.progress?.voice,
+    handsFreeVoice,
+    handsFreePersona,
     plateSnapshot.courses,
   ]);
 
@@ -10605,7 +10631,8 @@ export default function App() {
             targetLang: resolvedTargetLang,
             supportLang: appLanguage,
             cefrLevel: repairLessonCefrLevel,
-            voice: user?.progress?.voicePersona || user?.progress?.voice,
+            voice: handsFreeVoiceFor(user?.progress),
+            persona: handsFreePersonaFor(user?.progress, appLanguage),
             petName: user?.dailyGoalPetName || "",
             courses: plateSnapshot.courses,
             pauseMs: user?.progress?.pauseMs,
@@ -10657,7 +10684,8 @@ export default function App() {
       targetLang: resolvedTargetLang,
       supportLang: appLanguage,
       cefrLevel: repairLessonCefrLevel,
-      voice: user?.progress?.voicePersona || user?.progress?.voice,
+      voice: handsFreeVoiceFor(user?.progress),
+      persona: handsFreePersonaFor(user?.progress, appLanguage),
       petName: user?.dailyGoalPetName || "",
       courses: plateSnapshot.courses,
       pauseMs: user?.progress?.pauseMs,
@@ -11486,6 +11514,9 @@ export default function App() {
           void saveGlobalSettings({ tutorVoicePersona: persona }).catch((err) =>
             console.warn("[hands-free-voice] tutor persona sync failed:", err),
           );
+          useHandsFreeVoiceStore
+            .getState()
+            .updateSessionContext?.({ persona });
           return {
             ok: true,
             action: "set_tutor_persona",
@@ -12119,6 +12150,35 @@ export default function App() {
           "Confirm briefly in 1 friendly sentence and ask what they'd like to do next — do NOT call start_daily_focus.",
       };
     },
+
+    getScreenContext: () => ({
+      viewMode,
+      pathMode,
+      currentTab,
+      randomMode,
+      activeLessonId: activeLesson?.id || "",
+      activeLessonTitle:
+        typeof activeLesson?.title === "string"
+          ? activeLesson.title
+          : activeLesson?.title?.[appLanguage] || activeLesson?.title?.en || "",
+      isFinalQuiz: Boolean(activeLesson?.isFinalQuiz),
+      isTutorial: Boolean(activeLesson?.isTutorial),
+    }),
+
+    recoverStalledScreen: async () => {
+      if (viewMode === "lesson" || viewMode === "random") {
+        setLessonModuleNonce((n) => n + 1);
+        return {
+          ok: true,
+          recovered: true,
+          message: `Reloaded ${viewMode === "lesson" ? currentTab || "lesson" : randomMode || "practice"} screen.`,
+        };
+      }
+      return {
+        ok: false,
+        error: "No reloadable practice screen is active right now.",
+      };
+    },
   };
 
   useHandsFreeVoiceAdapter(
@@ -12339,6 +12399,10 @@ export default function App() {
         globalVoiceNavRef.current?.manageSessionTimer?.(args),
       manageImmersionTasks: (args) =>
         globalVoiceNavRef.current?.manageImmersionTasks?.(args),
+      getScreenContext: () =>
+        globalVoiceNavRef.current?.getScreenContext?.(),
+      recoverStalledScreen: () =>
+        globalVoiceNavRef.current?.recoverStalledScreen?.(),
     });
   }, []);
 

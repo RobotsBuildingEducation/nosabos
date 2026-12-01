@@ -168,7 +168,7 @@ const dict = {
     ra_toast_delete_failed_title: "Delete failed",
     ra_toast_rt_failed_title: "Realtime connect failed",
     ra_toast_rt_error_title: "Realtime error",
-    DEFAULT_PERSONA: "A friendly and helpful assistant",
+    DEFAULT_PERSONA: "A friendly, helpful and professional assistant",
     common_id_label: "ID:",
     common_saving: "Saving",
     common_cancel: "Cancel",
@@ -263,7 +263,7 @@ const dict = {
     onboarding_voice_Kore: "Kore",
     onboarding_voice_Breeze: "Breeze",
     onboarding_voice_Solemn: "Solemn",
-    onboarding_persona_default_example: "A friendly and helpful assistant",
+    onboarding_persona_default_example: "A friendly, helpful and professional assistant",
     onboarding_persona_input_placeholder: "e.g., {example}",
     onboarding_persona_help_text:
       "This guides tone and style of your voie assistant.",

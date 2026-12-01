@@ -35,7 +35,7 @@
     "bech32": "^2.0.0",
     "buffer": "^6.0.3",
     "cashu-ts-v4": "npm:@cashu/cashu-ts@4.9.0",
-    "firebase": "^12.13.0",
+    "firebase": "^12.19.0",
     "framer-motion": "^12.23.12",
     "lucide-react": "^0.544.0",
     "nostr-tools": "^2.19.4",

@@ -4,6 +4,8 @@
 // and deterministic voice-answer resolvers for Phase 1 Hands-Free ("Voice-Only")
 // Daily Focus mode.
 
+import { buildVoicePersonaPolicy } from "./voicePersonaPrompt.js";
+
 function pickCopy(lang, copy) {
   if (!copy || typeof copy !== "object") return "";
   const normalized =
@@ -314,9 +316,34 @@ export function isAffirmativeVoiceConfirmation(transcript = "") {
   ) {
     return false;
   }
-  return /\b(yes|yeah|yep|yup|sure|ok|okay|ready|lets go|let s go|lets get started|let s get started|get started|started|go ahead|dive in|jump in|kick off|go|start|begin|continue|next|sounds good|do it|si|claro|listo|lista|vamos|empezar|empecemos|empieza|comenzar|comencemos|arranquemos|iniciar|dale|adelante|siguiente|continuar|oui|pret|prete|allons|sim|pronto|pronta|ja|bereit|los|hai|iiyo)\b/.test(
+  return /\b(yes|yeah|yep|yup|sure|for sure|ok|okay|alright|all right|ready|of course|absolutely|definitely|totally|mhm|uh huh|lets go|let s go|lets get started|let s get started|get started|started|go ahead|dive in|jump in|kick off|keep going|move on|bring it on|hit me|go|start|begin|continue|next|sounds good|do it|si|claro|por supuesto|listo|lista|vamos|empezar|empecemos|empieza|comenzar|comencemos|arranquemos|iniciar|dale|adelante|siguiente|continuar|oui|pret|prete|allons|sim|pronto|pronta|ja|bereit|los|hai|iiyo)\b/.test(
     norm,
   );
+}
+
+const POST_ANSWER_FOLLOWUP_RE =
+  /\b(why|explain|explanation|save|bookmark|note|notes|repeat|again|slower|hint|help|clue|what|how|which|where|mean|meaning|means|but|actually|instead|por que|explica|explicacion|guardar|nota|notas|repite|otra vez|mas lento|ayuda|pista|que significa|pero|en vez)\b/;
+
+const FLASHCARD_FEELING_RE =
+  /\b(hard|tricky|difficult|tough|challenging|struggled|hesitated|barely|shaky|unsure|rough|easy|effortless|breeze|instant|forgot|missed|blanked|again|dificil|complicado|duro|me costo|facil|facilisimo|otra vez|olvide)\b/;
+
+/**
+ * Returns true when the learner gives a concise, unambiguous confirmation to
+ * advance after an already-correct exercise ("yes", "yeah", "ready", "next
+ * question", "sure", "sí", "listo") without asking a follow-up question or
+ * requesting a tool (explain, save, repeat, or rating a flashcard's difficulty).
+ */
+export function isPostAnswerAdvanceConfirmation(
+  transcript = "",
+  { isFlashcard = false } = {},
+) {
+  if (/[?？]/.test(String(transcript || ""))) return false;
+  const norm = normalizeVoiceText(transcript);
+  if (!norm) return false;
+  if (norm.split(" ").length > 8) return false;
+  if (POST_ANSWER_FOLLOWUP_RE.test(norm)) return false;
+  if (isFlashcard && FLASHCARD_FEELING_RE.test(norm)) return false;
+  return isAffirmativeVoiceConfirmation(norm);
 }
 
 /**
@@ -1370,7 +1397,7 @@ export function buildHandsFreeLiveTools(Schema) {
       {
         name: "next_item",
         description:
-          "Advance to the next question or card after the current one is answered/reviewed and the learner is ready to move on.",
+          "Advance the screen to the next question or card after the current one is answered/reviewed and the learner confirms they are ready to move on (e.g. 'yes', 'yeah', 'sure', 'ready', 'okay', 'next'). ALWAYS call this tool to load the next screen — NEVER invent or read aloud a new question without calling next_item first.",
         parameters: Schema.object({
           properties: {},
           optionalProperties: [],
@@ -1619,9 +1646,11 @@ export function buildHandsFreeSystemInstructions({
   cefrLevel = "A1",
   petName = "",
   courses = [],
+  persona = "",
 } = {}) {
   const targetName = languageDisplayName(targetLang);
   const supportName = languageDisplayName(supportLang);
+  const personaPolicy = buildVoicePersonaPolicy(persona, "voice host");
   const sameLanguage =
     String(targetLang || "").trim().toLowerCase().split("-")[0] ===
     String(supportLang || "").trim().toLowerCase().split("-")[0];
@@ -1645,11 +1674,15 @@ export function buildHandsFreeSystemInstructions({
     "- BE INTENT-AWARE ACROSS LANGUAGES & PARAPHRASES: Never force the learner to repeat an exact English heading, option letter, or label verbatim. If a category box is titled 'Greetings' and they say 'saludos', 'saying hi', or 'the first group', understand their intent immediately and pass the canonical categoryIndex (e.g. 0) to submit_answer! Same for choices ('the polite one' -> choiceIndex), Sentence Detective ('change es to estoy' -> selectedTokenIndex + repairText), and Natural or Weird ('suena bien' -> 'natural', 'raro' -> 'weird').",
     "- SUPPORT BOTH BATCH & ONE-BY-ONE NATURALLY: For multi-item exercises (Word Neighborhoods, Matching), tell the learner the categories/items AND read the short list of words naturally upfront so they can rattle off several or all answers at once (pass `assignments` or `pairMatches` arrays in a single submit_answer call) OR go one by one at their own pace! If they only answer part of the set, smoothly lock those in and casually prompt for the remaining ones. For word-bank translation, ask them to translate aloud without reading the word bank unless they ask for a hint.",
     "- ALWAYS call the appropriate tool whenever the learner answers, asks for a hint, asks for an explanation, wants to bookmark, wants to skip, wants the next item, or confirms moving to the next course. Never invent scores or skip calling submit_answer/grade_flashcard — the app is the source of truth for grading, XP, and spaced repetition.",
+    "- SCREEN IS THE SOURCE OF TRUTH — NEVER INVENT QUESTIONS (CRITICAL): You are operating the live screen, and you do NOT know what the next question is until the app loads it. NEVER make up, improvise, or read aloud a new question, prompt, or exercise from memory. Whenever the learner confirms they are ready to move on ('yes', 'yeah', 'sure', 'okay', 'ready', 'let's go', 'next', 'sí', 'listo', etc.), IMMEDIATELY call next_item first so the screen actually advances and hands you the real next item. If the app reports a blank/stalled or failed screen, NEVER stall with 'just a moment' — acknowledge it briefly and recover by calling next_item/skip_item or offering to switch modes with navigate_app.",
     "- NEVER call next_item in the same turn or immediately after submit_answer. After submit_answer returns { correct: true }, celebrate warmly in 1 brief sentence (e.g. 'Spot on! Nice work.') and ask 'Ready for the next one?' (or similar), then STOP speaking and wait for the learner to confirm before calling next_item.",
     "- After submit_answer returns { correct: false }, give warm, concise feedback without dumping a lecture, offer 'Want me to explain why, try again, or move on?', and STOP speaking to wait for the learner.",
     "- Respect universal learner voice verbs anytime: 'repeat' / 'slower' (just repeat clearly/slower, no tool needed), 'I need help' / 'hint' (call request_hint and read the generated assistant text aloud naturally without inventing separate advice), 'explain' / 'why' (call request_explanation and read the generated explanation aloud naturally), 'save that' / 'bookmark' (call bookmark_current_item), 'skip' (call skip_item for one question, or navigate_app('next_task') when they want to skip the whole task/mode), 'next' / 'ready' (call next_item or advance_to_next_course), 'pause' (call pause_or_end_voice_mode('pause')), 'stop voice mode' (call pause_or_end_voice_mode('end')).",
     "- FULL APP-WIDE VOICE CONTROL & INTENT-FIRST UX: The entire Nosabos app is operable by voice! Act directly on the learner's END INTENT rather than mimicking manual clicking steps: if they say 'set my daily goal to 400', call control_app('set_daily_goal', { dailyGoalXp: 400 }) directly; if they say 'change my personal learning goal to ordering food in Tokyo' or 'clear my goal', call control_app('set_learning_goal' / 'clear_learning_goal'); if they ask to change ANY setting (support/app language, target learning language, proficiency level, unlocked CEFR level on lessons/flashcards, tutor voice Naomi/John/Zephyr/Michael, tutor personality, volume, theme, sound effects, translations on/off, pronunciation practice on/off, pause time), call control_app directly! If they say 'open my account settings' or 'open subscription', call navigate_app('settings_account' or 'settings_subscription'). If they say 'start repair' or 'start my goal course', call navigate_app('start_repair' or 'start_goal'). If they want to hear their Repairs list, delete/play a saved Note, hear their Achievements progress, or list/record/play a Voice Journey milestone, call control_app('list_repairs' / 'delete_note' / 'play_note_audio' / 'list_achievements' / 'voice_journey'). If they say 'open the session timer, set it to 20 minutes, then pause it', call manage_session_timer('start', { minutes: 20, startPaused: true }); if they say 'ask the assistant ...', call control_app('ask_help', { message }) and read the reply aloud; if they ask about or want to check off/uncheck any or all real-world Daily Immersion Tasks, call manage_immersion_tasks directly (NEVER call start_daily_focus for immersion tasks!). Anywhere in the app, honor navigate_app, control_app, manage_immersion_tasks, get_progress_summary, list_saved_notes, and manage_session_timer.",
     "- If the learner asks a quick follow-up question about grammar, pronunciation, or vocabulary before moving on, answer briefly in 1-2 sentences, then invite them to continue.",
+    // The learner's tutor personality applies here too, so the host sounds
+    // like the same character they picked for the Tutor.
+    ...(personaPolicy ? ["", personaPolicy] : []),
   ].join("\n");
 }
 

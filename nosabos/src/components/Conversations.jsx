@@ -2243,6 +2243,21 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       },
     };
   }
+  // Declared before the hands-free effect so its cleanup runs first on
+  // unmount; the unmount effect above already stops the session then.
+  const handsFreeUnmountingRef = useRef(false);
+  useEffect(() => {
+    handsFreeUnmountingRef.current = false;
+    return () => {
+      handsFreeUnmountingRef.current = true;
+    };
+  }, []);
+  async function stopHiddenHandsFreeSession() {
+    if (handsFreeUnmountingRef.current) return;
+    if (aliveRef.current || connectionTransitionRef.current || dcRef.current) {
+      await handsFreeStopRef.current?.();
+    }
+  }
   useEffect(() => {
     if (!handsFreeVoiceActive || !isActive) {
       handsFreeAutoStartedRef.current = false;
@@ -2264,9 +2279,11 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
     })();
     return () => {
       cancelled = true;
-      useHandsFreeVoiceStore
+      // Conversations stays mounted (hidden) when the learner taps to another
+      // mode: close its own live session before the orchestrator reconnects.
+      void useHandsFreeVoiceStore
         .getState()
-        .resumeFromNativeVoiceSurface("conversations");
+        .leaveNativeVoiceSurface("conversations", stopHiddenHandsFreeSession);
     };
     // Intentionally triggers when Conversations becomes active under Voice-Only Mode
     // eslint-disable-next-line react-hooks/exhaustive-deps

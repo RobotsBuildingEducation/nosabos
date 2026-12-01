@@ -168,7 +168,7 @@ const dict = {
   ra_toast_delete_failed_title: "削除に失敗しました",
   ra_toast_rt_failed_title: "リアルタイム接続に失敗しました",
   ra_toast_rt_error_title: "リアルタイムエラー",
-  DEFAULT_PERSONA: "親切でフレンドリーなアシスタント",
+  DEFAULT_PERSONA: "親切でフレンドリー、かつプロフェッショナルなアシスタント",
   common_id_label: "ID:",
   common_saving: "保存中",
   common_cancel: "キャンセル",
@@ -259,7 +259,7 @@ const dict = {
   onboarding_practice_pl: "ポーランド語",
   onboarding_practice_ga: "アイルランド語",
   onboarding_practice_yua: "ユカテコ・マヤ語",
-  onboarding_persona_default_example: "親切でフレンドリーなアシスタント",
+  onboarding_persona_default_example: "親切でフレンドリー、かつプロフェッショナルなアシスタント",
   onboarding_persona_input_placeholder:
     "例: 落ち着いたコーチ、楽しい先生、面接官...",
   onboarding_persona_help_text:

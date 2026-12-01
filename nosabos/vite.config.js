@@ -100,7 +100,6 @@ export default defineConfig(({ mode, command }) => {
         "@dnd-kit/utilities",
         "@emotion/react",
         "@emotion/styled",
-        "@firebase/vertexai",
         "@liquidglass/react",
         "@nostr-dev-kit/ndk",
         "@nostr-dev-kit/ndk-wallet",

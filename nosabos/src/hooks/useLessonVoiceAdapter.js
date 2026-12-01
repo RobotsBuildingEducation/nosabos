@@ -23,6 +23,7 @@ export function useLessonVoiceAdapter({
   lessonTitle = "",
   // Active question state
   loading = false,
+  generationFailed = false,
   lastOk = null,
   recentXp = 0,
   assistantSupportText = "",
@@ -39,7 +40,7 @@ export function useLessonVoiceAdapter({
   handlers = {},
 }) {
   const isDelight = mode === "delight";
-  const isReady = !isDelight && !loading && Boolean(mode);
+  const isReady = !isDelight && !loading && !generationFailed && Boolean(mode);
 
   const hostingStyle = (() => {
     switch (mode) {
@@ -159,6 +160,11 @@ export function useLessonVoiceAdapter({
     };
   }
 
+  const isStalledOrFailed =
+    !isDelight &&
+    !loading &&
+    (generationFailed || (Boolean(mode) && !itemKey));
+
   useHandsFreeVoiceAdapter(
     isReady && itemKey
       ? {
@@ -219,6 +225,7 @@ export function useLessonVoiceAdapter({
                   spoken,
                   translate.wordBank || [],
                 );
+                translate.setSubmittedWords?.(tokens);
                 return (await handlers.submitTranslate?.(tokens)) || { ok: true };
               }
 
@@ -325,9 +332,55 @@ export function useLessonVoiceAdapter({
               handlers.skip?.();
               return { ok: true };
             },
+
+            recover: async () => {
+              await (handlers.retry || handlers.next)?.();
+              return { ok: true, recovered: true };
+            },
           },
         }
-      : null,
+      : isStalledOrFailed
+        ? {
+            id: `lesson-${moduleType}`,
+            courseKind: "learn",
+            priority: 40,
+            itemKey: `recovery:${moduleType}:${mode || "empty"}:${generationFailed ? "failed" : "blank"}`,
+            hostingStyle:
+              "The lesson screen failed to load a question (it looks blank or errored). NEVER tell the learner 'just a moment' — immediately call next_item to generate a fresh question right now, or offer to switch modes with navigate_app if it keeps failing.",
+            snapshot: {
+              screenStatus: generationFailed ? "generation_failed" : "blank_or_stalled",
+              mode: mode || "unknown",
+              lessonTitle,
+              isFinalQuiz,
+              message: generationFailed
+                ? "The question failed to generate on screen."
+                : "The screen finished loading without a visible question.",
+            },
+            allowedTools: [
+              "next_item",
+              ...(!isFinalQuiz ? ["skip_item"] : []),
+              "pause_or_end_voice_mode",
+            ],
+            handlers: {
+              recover: async () => {
+                await (handlers.retry || handlers.next)?.();
+                return { ok: true, recovered: true };
+              },
+              nextItem: async () => {
+                await (handlers.retry || handlers.next)?.();
+                return { ok: true, recovered: true };
+              },
+              skipItem: async () => {
+                if (isFinalQuiz) {
+                  await handlers.retry?.();
+                  return { ok: true, recovered: true };
+                }
+                await (handlers.retry || handlers.skip)?.();
+                return { ok: true, recovered: true };
+              },
+            },
+          }
+        : null,
   );
 }
 

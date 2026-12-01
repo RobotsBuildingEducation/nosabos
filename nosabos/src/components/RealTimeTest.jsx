@@ -1949,6 +1949,13 @@ export default function RealTimeTest({
       },
     };
   }
+  // No unmount stop exists in this component, so this covers both a hidden tab
+  // and an unmount (e.g. a lesson remount) while Voice-Only Mode is on.
+  async function stopHiddenHandsFreeSession() {
+    if (aliveRef.current || connectionTransitionRef.current || dcRef.current) {
+      await handsFreeStopRef.current?.();
+    }
+  }
   useEffect(() => {
     if (!handsFreeVoiceActive || !isActive) {
       handsFreeAutoStartedRef.current = false;
@@ -1970,9 +1977,11 @@ export default function RealTimeTest({
     })();
     return () => {
       cancelled = true;
-      useHandsFreeVoiceStore
+      // The lesson Chat tab stays mounted (hidden) when the learner taps to
+      // another tab: close its live session before the orchestrator reconnects.
+      void useHandsFreeVoiceStore
         .getState()
-        .resumeFromNativeVoiceSurface("realtime_chat");
+        .leaveNativeVoiceSurface("realtime_chat", stopHiddenHandsFreeSession);
     };
     // Intentionally triggers when Voice-Only Mode enters active lesson Chat tab
     // eslint-disable-next-line react-hooks/exhaustive-deps

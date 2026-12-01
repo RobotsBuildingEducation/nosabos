@@ -168,7 +168,7 @@ const dict = {
   ra_toast_delete_failed_title: "Echec de la suppression",
   ra_toast_rt_failed_title: "Echec de connexion Realtime",
   ra_toast_rt_error_title: "Erreur Realtime",
-  DEFAULT_PERSONA: "Un assistant amical et serviable",
+  DEFAULT_PERSONA: "Un assistant amical, serviable et professionnel",
   common_saving: "Enregistrement",
   common_cancel: "Annuler",
   language_en: "Anglais",
@@ -260,7 +260,7 @@ const dict = {
   onboarding_practice_pl: "Polonais",
   onboarding_practice_ga: "Irlandais",
   onboarding_practice_yua: "Maya yucateque",
-  onboarding_persona_default_example: "Un assistant amical et serviable",
+  onboarding_persona_default_example: "Un assistant amical, serviable et professionnel",
   onboarding_persona_input_placeholder: "ex. {example}",
   onboarding_persona_help_text:
     "Guide le ton et le style de ton assistant vocal.",
