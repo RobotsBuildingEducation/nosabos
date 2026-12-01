@@ -6,7 +6,10 @@ import {
   seedPlacementElo,
   SELF_ASSESSMENT_OPTIONS,
 } from "./proficiencySelfAssessment.js";
-import { eloForUser, initialEloRating, performanceContextFor, scoreToElo } from "./performanceEloModel.js";
+import {
+  applyGradedOutcome, eloForUser, initialEloRating, performanceContextFor, scoreToElo,
+  skillDisplayProfileForUser,
+} from "./performanceEloModel.js";
 
 test("self assessment covers two pages and uses the strongest selected range", () => {
   assert.equal(SELF_ASSESSMENT_OPTIONS.length, 10);
@@ -45,7 +48,7 @@ test("self assessment covers two pages and uses the strongest selected range", (
   );
 });
 
-test("placement seeds Score and self report context without erasing graded history", () => {
+test("placement seeds Score and self report context", () => {
   const seeded = seedPlacementElo({}, {
     level: "B1", rating: 53, source: "self_report",
     selectedIds: ["common_words", "stories_opinions"], now: "2026-09-23T00:00:00.000Z",
@@ -56,9 +59,44 @@ test("placement seeds Score and self report context without erasing graded histo
     performanceContextFor({ learningIntelligence: { de: seeded } }, "de").selfReportedStatements,
     ["common_words", "stories_opinions"],
   );
-  const graded = { ...seeded, elo: { ...seeded.elo, rating: scoreToElo(49), totalGraded: 4 } };
-  assert.equal(seedPlacementElo(graded, { level: "C2", source: "placement_test" }).elo.rating, scoreToElo(49));
   assert.equal(seedPlacementElo(seeded, { level: "A2", source: "placement_test" }).elo.rating, scoreToElo(32));
+});
+
+test("choosing a level after practice restarts the Score there and keeps the history", () => {
+  // Field report: Score 2 / Pre-A1 after some practice, then Settings → C1.
+  let bucket = seedPlacementElo({}, { level: "Pre-A1", rating: 0, source: "onboarding_baseline" });
+  for (let i = 0; i < 3; i += 1) {
+    bucket = applyGradedOutcome(bucket, {
+      id: `q${i}`, mode: "flashcards", success: true, questionLevel: "Pre-A1", concept: `w${i}`,
+    }, "Pre-A1", "2026-11-01T00:00:00.000Z");
+  }
+  const before = bucket.elo.rating;
+  const restarted = seedPlacementElo(bucket, { level: "C1", source: "self_report", now: "2026-12-01T00:00:00.000Z" });
+  const user = { learningIntelligence: { es: restarted } };
+  assert.equal(eloForUser(user, "es"), 74, "Score restarts at the C1 default");
+  assert.ok(skillDisplayProfileForUser(user, "es").every((entry) => entry.level === "C1"));
+  // History stays; the old rating is recorded; the Score adapts fast again.
+  assert.equal(restarted.elo.totalGraded, 3);
+  assert.deepEqual(restarted.elo.recentEventIds, bucket.elo.recentEventIds);
+  assert.deepEqual(restarted.elo.skills, bucket.elo.skills);
+  assert.deepEqual(restarted.performanceSummary, bucket.performanceSummary);
+  assert.equal(restarted.elo.restartedFrom.rating, before);
+  assert.equal(restarted.elo.rd, 120);
+  // A placement test result restarts it too — downward as well.
+  const tested = seedPlacementElo(restarted, { level: "A2", rating: 35, source: "placement_test" });
+  assert.equal(eloForUser({ learningIntelligence: { es: tested } }, "es"), 35);
+});
+
+test("after a restart, a too-high pick comes down quickly with wrong answers", () => {
+  const settled = { elo: { rating: scoreToElo(10), scaleVersion: 4, rd: 40, totalGraded: 200, updatedAt: "2026-11-01T00:00:00.000Z" } };
+  let bucket = seedPlacementElo(settled, { level: "C1", source: "self_report", now: "2026-12-01T00:00:00.000Z" });
+  let settledBucket = { ...bucket, elo: { ...bucket.elo, rd: 40 } };
+  for (let i = 0; i < 10; i += 1) {
+    const event = { id: `m${i}`, mode: "tutor", success: false, questionLevel: "C1" };
+    bucket = applyGradedOutcome(bucket, event, "C1", "2026-12-01T01:00:00.000Z");
+    settledBucket = applyGradedOutcome(settledBucket, event, "C1", "2026-12-01T01:00:00.000Z");
+  }
+  assert.ok(bucket.elo.rating < settledBucket.elo.rating, "restored uncertainty speeds the correction");
 });
 
 test("only complete beginners or minimal placement evidence begin at zero", () => {

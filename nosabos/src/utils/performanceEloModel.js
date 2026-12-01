@@ -29,7 +29,7 @@ export const SCORE_SCALE_VERSION = 4;
 // new, returning, or misplaced learners calibrate faster before settling to K=4.
 const K_FACTOR = 4;
 const MAX_K_FACTOR = 10;
-const INITIAL_RD = 120;
+export const INITIAL_RD = 120;
 const MIN_RD = 40;
 const MAX_RD = 200;
 const IDLE_RD_GRACE_DAYS = 14;
@@ -138,7 +138,35 @@ function adaptiveKFactor(bucket = {}, { rating, difficulty, success = null, now 
   return Math.max(K_FACTOR, Math.min(MAX_K_FACTOR, K_FACTOR * multiplier));
 }
 
-function updateSkillOffsets(existingSkills = {}, { skill, rating, nextRating, difficulty, success, supportWeight }) {
+// Sub-skills are a shared-ability model: every answer moves the overall
+// rating, and the answer's own skill ALSO keeps an offset — how much better or
+// worse that skill does than the overall rating predicts. The offset learns
+// only from its own surprise (result minus what overall+offset expected), so
+// it is never cancelled out by the overall rating moving on the same answer.
+// A learner who practices a single skill converges back to offset 0, because
+// the overall rating catches up and the surprise disappears.
+const SKILL_K_EARLY = 12; // first SKILL_K_EARLY_COUNT answers in a skill
+const SKILL_K_EARLY_COUNT = 15;
+const SKILL_K = 8;
+// Gentle pull toward 0 on each update so old evidence fades and one lucky
+// streak cannot pin a skill far from the overall rating forever.
+const SKILL_OFFSET_RETENTION = 0.98;
+
+// Learner-facing Strength / Focus area is a confidence test, not a fixed gap:
+// each skill keeps a fading tally of how its answers beat or missed what the
+// OVERALL rating predicted (n, surprise, variance; recent ~50 answers weigh
+// most). A skill is tagged only when its average surprise differs from the
+// learner's other practiced skills by SKILL_SIGNAL_Z standard errors — so a
+// big gap shows after a handful of answers, a small one needs many, and equal
+// skills almost never get tagged by luck. Comparing against the other skills
+// (not the overall rating) cancels the overall rating's deliberate slowness.
+const SKILL_STATS_DECAY = 0.98;
+export const SKILL_SIGNAL_Z = 2.2;
+export const SKILL_SIGNAL_MIN_EVIDENCE = 5;
+
+const round3 = (value) => Math.round(value * 1000) / 1000;
+
+function updateSkillOffsets(existingSkills = {}, { skill, rating, difficulty, success, supportWeight }) {
   if (!skill || !ELO_SKILLS.includes(skill)) return existingSkills || {};
   const current = existingSkills?.[skill] || {};
   const count = Math.max(0, Number(current.count) || 0);
@@ -147,22 +175,31 @@ function updateSkillOffsets(existingSkills = {}, { skill, rating, nextRating, di
     : 0;
   const skillRating = Math.max(MIN_RATING, Math.min(MAX_RATING, rating + priorOffset));
   const expected = 1 / (1 + 10 ** ((difficulty - skillRating) / 400));
-  const skillK = count < 15 ? 8 : 5;
-  const skillDelta = success
-    ? skillK * (1 - expected) * supportWeight
-    : -skillK * expected;
-  const nextSkillRating = Math.max(MIN_RATING, Math.min(MAX_RATING, skillRating + skillDelta));
-  // Keep offset anchored to overall rating with gentle mean-reversion (0.98)
-  // so long-term drift never decouples sub-skills from overall Elo.
-  const rawOffset = (nextSkillRating - nextRating) * 0.98;
+  const skillK = count < SKILL_K_EARLY_COUNT ? SKILL_K_EARLY : SKILL_K;
+  const surprise = success ? (1 - expected) * supportWeight : -expected;
+  const rawOffset = priorOffset * SKILL_OFFSET_RETENTION + skillK * surprise;
   const nextOffset = Math.round(
     Math.max(-SKILL_OFFSET_BOUND, Math.min(SKILL_OFFSET_BOUND, rawOffset)) * 10,
   ) / 10;
+  // Display statistics: surprise against the overall rating alone, with the
+  // binary outcome (support lowers the answer's WEIGHT, never its result, so
+  // always-modeled modes like phonics are not biased toward "focus area").
+  const overallExpected = 1 / (1 + 10 ** ((difficulty - rating) / 400));
+  const weight = Math.max(0.1, Math.min(1, Number(supportWeight) || 1));
+  const finite = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+  const n = finite(current.n) * SKILL_STATS_DECAY + weight;
+  const surpriseSum = finite(current.surprise) * SKILL_STATS_DECAY +
+    weight * ((success ? 1 : 0) - overallExpected);
+  const variance = finite(current.variance) * SKILL_STATS_DECAY +
+    weight * weight * overallExpected * (1 - overallExpected);
   return {
     ...(existingSkills || {}),
     [skill]: {
       offset: nextOffset,
       count: Math.min(99999, count + 1),
+      n: round3(n),
+      surprise: round3(surpriseSum),
+      variance: round3(variance),
     },
   };
 }
@@ -178,17 +215,8 @@ export function skillEloForUser(user, targetLang, mode) {
   return Math.max(MIN_RATING, Math.min(MAX_RATING, base + offset));
 }
 
-// Learner-facing confidence: while the rating's uncertainty is high (new
-// learner, or back after a long break) Score moves faster on purpose, so the
-// UI labels it "calibrating" instead of letting big swings feel random.
-const CALIBRATING_RD = 70;
-export function isScoreCalibrating(user, targetLang, now = null) {
-  const lang = String(targetLang || "es").toLowerCase();
-  const bucket = user?.learningIntelligence?.[lang];
-  if (!bucket?.elo || storedRating(bucket) === null) return false;
-  return effectiveRdForBucket(bucket, now) > CALIBRATING_RD;
-}
-
+// Evidence-only profile for AI context and planning: a skill appears once it
+// has at least 2 graded answers; `level` is its own effective level.
 export function skillProfileForUser(user, targetLang) {
   const lang = String(targetLang || "es").toLowerCase();
   const base = internalEloForUser(user, lang);
@@ -206,6 +234,65 @@ export function skillProfileForUser(user, targetLang) {
     };
   }
   return profile;
+}
+
+// Learner-facing "Your skills": always all five skills, starting at the
+// learner's starting proficiency (placement / self-report → overall rating),
+// so the section is there from day one. A skill gets a Strength / Focus area
+// signal only when the confidence test above says the gap from the learner's
+// other practiced skills is real. Untagged skills read at the overall level,
+// so a small wobble near a band edge never shows a different level; a tagged
+// skill shows its own level only when it moves in the tag's direction.
+export function skillDisplayProfileForUser(user, targetLang) {
+  const lang = String(targetLang || "es").toLowerCase();
+  const base = internalEloForUser(user, lang);
+  const overallLevel = practiceLevelForElo(eloToScore(base));
+  const skills = user?.learningIntelligence?.[lang]?.elo?.skills || {};
+  const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+  const entries = ELO_SKILLS.map((skill) => {
+    const entry = skills[skill] || {};
+    return {
+      skill,
+      count: Math.max(0, num(entry.count)),
+      offset: num(entry.offset),
+      n: Math.max(0, num(entry.n)),
+      surprise: num(entry.surprise),
+      variance: Math.max(0, num(entry.variance)),
+    };
+  });
+  const practiced = entries.filter((entry) => entry.n >= SKILL_SIGNAL_MIN_EVIDENCE);
+  const meanOffset = practiced.length
+    ? practiced.reduce((sum, entry) => sum + entry.offset, 0) / practiced.length
+    : 0;
+  const overallIndex = ELO_LEVELS.indexOf(overallLevel);
+  return entries.map((entry) => {
+    let signal = null;
+    if (practiced.length >= 2 && entry.n >= SKILL_SIGNAL_MIN_EVIDENCE) {
+      const rest = practiced.filter((other) => other.skill !== entry.skill)
+        .reduce((acc, other) => ({
+          n: acc.n + other.n,
+          surprise: acc.surprise + other.surprise,
+          variance: acc.variance + other.variance,
+        }), { n: 0, surprise: 0, variance: 0 });
+      const gap = entry.surprise / entry.n - rest.surprise / rest.n;
+      const standardError = Math.sqrt(
+        entry.variance / (entry.n * entry.n) + rest.variance / (rest.n * rest.n),
+      );
+      const z = standardError > 0 ? gap / standardError : 0;
+      if (z >= SKILL_SIGNAL_Z) signal = "strength";
+      else if (z <= -SKILL_SIGNAL_Z) signal = "focus";
+    }
+    let level = overallLevel;
+    if (signal) {
+      const own = practiceLevelForElo(eloToScore(
+        Math.max(MIN_RATING, Math.min(MAX_RATING, base + entry.offset - meanOffset)),
+      ));
+      const ownIndex = ELO_LEVELS.indexOf(own);
+      if ((signal === "strength" && ownIndex > overallIndex) ||
+          (signal === "focus" && ownIndex < overallIndex)) level = own;
+    }
+    return { skill: entry.skill, level, signal, count: entry.count };
+  });
 }
 const ELO_SUPPORT_WEIGHTS = Object.freeze({
   modeled: 0.55,
@@ -461,7 +548,6 @@ export function applyGradedOutcome(bucket = {}, event, fallbackLevel = "A1", now
   const nextSkills = updateSkillOffsets(bucket.elo?.skills, {
     skill,
     rating,
-    nextRating,
     difficulty,
     success: event.success,
     supportWeight,

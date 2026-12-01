@@ -217,3 +217,53 @@ test("a second destructive request in the same turn never replaces the first", a
   );
   await useHandsFreeVoiceStore.getState().stopSession();
 });
+
+test("'change my proficiency level to C1' waits for Confirm, then changes it", async () => {
+  const bridge = await startSession();
+  await emit(bridge, {
+    type: "tool.call",
+    functionCalls: [{ id: "p", name: "control_app", args: { action: "change_proficiency_level", level: "c1" } }],
+  });
+  const pending = useHandsFreeVoiceStore.getState().pendingConfirmation;
+  assert.equal(pending?.action, "change_proficiency_level");
+  assert.equal(pending?.level, "C1");
+  assert.equal(harness.controlCalls.length, 0, "nothing changes before the learner confirms");
+  await useHandsFreeVoiceStore.getState().confirmPendingAction();
+  assert.deepEqual(
+    harness.controlCalls.map(({ action, level }) => ({ action, level })),
+    [{ action: "change_proficiency_level", level: "C1" }],
+  );
+  await useHandsFreeVoiceStore.getState().stopSession();
+});
+
+test("the old set_proficiency_level name is confirmed too; a bad level is refused", async () => {
+  const bridge = await startSession();
+  await emit(bridge, {
+    type: "tool.call",
+    functionCalls: [{ id: "o", name: "control_app", args: { action: "set_proficiency_level", level: "B2" } }],
+  });
+  assert.equal(useHandsFreeVoiceStore.getState().pendingConfirmation?.action, "change_proficiency_level");
+  assert.equal(harness.controlCalls.length, 0);
+  await useHandsFreeVoiceStore.getState().cancelPendingAction();
+  await emit(bridge, {
+    type: "tool.call",
+    functionCalls: [{ id: "x", name: "control_app", args: { action: "change_proficiency_level", level: "Z9" } }],
+  });
+  assert.equal(useHandsFreeVoiceStore.getState().pendingConfirmation, null, "no card for an unknown level");
+  assert.equal(harness.controlCalls.length, 0);
+  await useHandsFreeVoiceStore.getState().stopSession();
+});
+
+test("'go to B2' (browse_level, or the old set_cefr_level) runs right away with no card", async () => {
+  const bridge = await startSession();
+  await emit(bridge, {
+    type: "tool.call",
+    functionCalls: [
+      { id: "b1", name: "control_app", args: { action: "browse_level", level: "B2", mode: "lessons" } },
+      { id: "b2", name: "control_app", args: { action: "set_cefr_level", level: "A2" } },
+    ],
+  });
+  assert.equal(useHandsFreeVoiceStore.getState().pendingConfirmation, null);
+  assert.deepEqual(harness.controlCalls.map((call) => call.action), ["browse_level", "browse_level"]);
+  await useHandsFreeVoiceStore.getState().stopSession();
+});

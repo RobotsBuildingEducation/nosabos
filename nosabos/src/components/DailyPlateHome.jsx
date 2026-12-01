@@ -65,9 +65,8 @@ import {
 } from "../utils/dailyPlateHeadline";
 import { loadLearningPath } from "../data/skillTree/index.js";
 import {
-  isScoreCalibrating,
   scoreForUser,
-  skillProfileForUser,
+  skillDisplayProfileForUser,
 } from "../utils/performanceEloModel";
 import {
   hasImmersionPlacement,
@@ -647,10 +646,9 @@ export default function DailyPlateHome({
   }, [appLanguage, now]);
   const currentScore = scoreForUser(user, targetLang);
   const currentSkillProfile = useMemo(
-    () => skillProfileForUser(user, targetLang),
+    () => skillDisplayProfileForUser(user, targetLang),
     [user, targetLang],
   );
-  const scoreCalibrating = isScoreCalibrating(user, targetLang);
 
   const hasStartedTask =
     sessionActive || courses.some((course) => course.count > 0);
@@ -1145,7 +1143,6 @@ export default function DailyPlateHome({
         <PlateScoreJourney
           score={currentScore}
           skillProfile={currentSkillProfile}
-          calibrating={scoreCalibrating}
           targetLang={targetLang}
           appLanguage={appLanguage}
           immersion={immersion}

@@ -18,7 +18,9 @@ import { normalizeGeminiLiveVoice } from "../utils/geminiLiveVoices";
 import {
   adapterExpectsSpokenAnswer,
   CONFIRM_REQUIRED_CONTROL_ACTIONS,
+  canonicalControlAction,
   describeControlActionForConfirmation,
+  normalizeSpokenCefrLevel,
   isClarifyingVoiceQuestion,
   isExplicitVoiceConsent,
   isExplicitVoiceRefusal,
@@ -1065,11 +1067,21 @@ async function executeToolCall(call) {
   }
 
   if (name === "control_app") {
-    const action = String(args?.action || "").toLowerCase();
-    if (!CONFIRM_REQUIRED_SET.has(action)) {
-      return runControlApp(args);
+    // Old action names (set_cefr_level / set_proficiency_level) map to the
+    // intent-named ones, so the confirmation rule can't be dodged by an alias.
+    const action = canonicalControlAction(args?.action);
+    const controlArgs = { ...args, action };
+    if (action === "change_proficiency_level") {
+      const level = normalizeSpokenCefrLevel(args?.level);
+      if (!level) {
+        return { ok: false, error: "Which level? Choose one of: Pre-A1, A1, A2, B1, B2, C1, C2." };
+      }
+      controlArgs.level = level;
     }
-    const key = controlConfirmationKey(args);
+    if (!CONFIRM_REQUIRED_SET.has(action)) {
+      return runControlApp(controlArgs);
+    }
+    const key = controlConfirmationKey(controlArgs);
     const pending = getFreshPendingConfirmation();
     // One confirmation at a time: a second destructive request in the same
     // turn must never silently replace the first (the learner would confirm
@@ -1098,15 +1110,15 @@ async function executeToolCall(call) {
     let preview = null;
     if (action === "delete_note") {
       const fn = runtime.globalHandlers?.controlApp;
-      preview = fn ? await fn({ ...args, dryRun: true }) : null;
+      preview = fn ? await fn({ ...controlArgs, dryRun: true }) : null;
       if (!preview?.ok) {
         return preview || { ok: false, error: "App control is unavailable right now." };
       }
     }
-    const question = describeControlActionForConfirmation(args, preview);
+    const question = describeControlActionForConfirmation(controlArgs, preview);
     setPendingConfirmation({
       key,
-      args: { ...args },
+      args: { ...controlArgs },
       preview,
       question,
       createdAt: Date.now(),

@@ -16,7 +16,7 @@ import {
   migrateScoreV2,
   skillEloForUser,
   skillProfileForUser,
-  isScoreCalibrating,
+  skillDisplayProfileForUser,
 } from "./performanceEloModel.js";
 
 test("an easier missed question costs more Score across CEFR levels", () => {
@@ -311,12 +311,84 @@ test("a settled learner's below-level slip costs no more than the steady K", () 
   assert.ok(freshLoss > settledLoss * 1.5);
 });
 
-test("Score reads as calibrating for new or long-idle learners only", () => {
-  const rating = scoreToElo(30);
-  const now = "2026-10-02T00:00:00.000Z";
-  const user = (elo) => ({ learningIntelligence: { es: { elo: { rating, scaleVersion: 4, ...elo } } } });
-  assert.equal(isScoreCalibrating(user({ totalGraded: 0 }), "es", now), true);
-  assert.equal(isScoreCalibrating(user({ rd: 40, totalGraded: 80, updatedAt: "2026-10-01T00:00:00.000Z" }), "es", now), false);
-  assert.equal(isScoreCalibrating(user({ rd: 40, totalGraded: 80, updatedAt: "2026-07-01T00:00:00.000Z" }), "es", now), true);
-  assert.equal(isScoreCalibrating({}, "es", now), false);
+// ---- "Your skills" (learner-facing skill profile) ----------------------------
+
+function practiceSkills(plan, rounds, { start = 32, rd = 120 } = {}) {
+  let bucket = { elo: { rating: scoreToElo(start), scaleVersion: 4, rd, totalGraded: 0, updatedAt: "2026-10-01T00:00:00.000Z" } };
+  let clock = Date.parse("2026-10-01T00:00:00.000Z");
+  for (let round = 0; round < rounds; round += 1) {
+    for (const { mode, pattern, support = "independent" } of plan) {
+      clock += 60000;
+      bucket = applyGradedOutcome(bucket, {
+        id: `${mode}-${round}`, mode, support, questionLevel: "A2",
+        success: pattern[round % pattern.length],
+      }, "A2", new Date(clock).toISOString());
+    }
+  }
+  return { learningIntelligence: { es: bucket } };
+}
+const bySkill = (profile) => Object.fromEntries(profile.map((entry) => [entry.skill, entry]));
+
+test("day one: all five skills show at the learner's starting proficiency, untagged", () => {
+  const profile = skillDisplayProfileForUser({ proficiencyPlacements: { es: "B1" } }, "es");
+  assert.deepEqual(profile.map((entry) => entry.skill), ["speaking", "grammar", "vocabulary", "comprehension", "pronunciation"]);
+  assert.ok(profile.every((entry) => entry.level === "B1" && entry.signal === null && entry.count === 0));
+  // A brand-new learner with no placement starts at the very beginning.
+  const fresh = skillDisplayProfileForUser({ onboarding: { completed: true } }, "es");
+  assert.ok(fresh.every((entry) => entry.level === "Pre-A1" && entry.signal === null));
+});
+
+test("a clear gap between skills shows a Strength and a Focus area", () => {
+  const user = practiceSkills([
+    { mode: "reading", pattern: [true] },
+    { mode: "tutor", pattern: [false] },
+  ], 8);
+  const profile = bySkill(skillDisplayProfileForUser(user, "es"));
+  assert.equal(profile.comprehension.signal, "strength");
+  assert.equal(profile.speaking.signal, "focus");
+  assert.equal(profile.grammar.signal, null, "unpracticed skills stay untagged");
+  assert.equal(profile.grammar.level, practiceLevelForElo(eloForUser(user, "es")));
+});
+
+test("equal skills are not tagged, even when the overall Score lags behind", () => {
+  // Both skills ~67% right on A2 questions: well above what a fresh A2 rating
+  // predicts, so every raw offset drifts up together — no skill is ahead.
+  const user = practiceSkills([
+    { mode: "flashcards", pattern: [true, true, false] },
+    { mode: "tutor", pattern: [true, false, true] },
+    { mode: "reading", pattern: [false, true, true] },
+  ], 30);
+  assert.ok(skillDisplayProfileForUser(user, "es").every((entry) => entry.signal === null));
+});
+
+test("one practiced skill alone is never tagged — there is nothing to compare", () => {
+  const user = practiceSkills([{ mode: "flashcards", pattern: [true] }], 30);
+  assert.ok(skillDisplayProfileForUser(user, "es").every((entry) => entry.signal === null));
+});
+
+test("always-modeled phonics is not marked as a focus area for the same results", () => {
+  const user = practiceSkills([
+    { mode: "phonics", pattern: [true, true, false], support: "modeled" },
+    { mode: "flashcards", pattern: [true, false, true] },
+    { mode: "tutor", pattern: [false, true, true] },
+  ], 30);
+  assert.equal(bySkill(skillDisplayProfileForUser(user, "es")).pronunciation.signal, null);
+});
+
+test("a skill offset moves with that skill's own result, even while the Score calibrates", () => {
+  // Old math stored the offset as (skill step − overall step); while the
+  // overall step was larger (calibration) a correct answer LOWERED the skill.
+  const fresh = { elo: { rating: scoreToElo(32), scaleVersion: 4, rd: 200, totalGraded: 0 } };
+  const right = applyGradedOutcome(fresh, { id: "r", mode: "tutor", success: true, questionLevel: "B2" }, "A2");
+  const wrong = applyGradedOutcome(fresh, { id: "w", mode: "tutor", success: false, questionLevel: "A1" }, "A2");
+  assert.ok(right.elo.skills.speaking.offset > 0);
+  assert.ok(wrong.elo.skills.speaking.offset < 0);
+});
+
+test("stored skill entries without the new statistics read untagged, not broken", () => {
+  const legacy = { learningIntelligence: { es: { elo: { rating: scoreToElo(40), scaleVersion: 4, skills: {
+    speaking: { offset: -60, count: 30 }, vocabulary: { offset: 70, count: 30 },
+  } } } } };
+  const profile = skillDisplayProfileForUser(legacy, "es");
+  assert.ok(profile.every((entry) => entry.signal === null && entry.level === "A2"));
 });

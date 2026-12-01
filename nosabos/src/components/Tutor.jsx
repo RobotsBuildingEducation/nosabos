@@ -4927,6 +4927,20 @@ export default function Tutor({
     writeStoredTutorLevel(targetLang, nextLevel);
   }
 
+  // Voice "go to B2" on the tutor (App's browse_level, which already checked
+  // the level is unlocked): switch level and show the tutor skill tree.
+  const voiceTutorLevelRef = useRef(null);
+  voiceTutorLevelRef.current = (level) => {
+    handleTutorLevelChange(level);
+    openTutorPath();
+  };
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const onVoiceLevel = (event) => voiceTutorLevelRef.current?.(event?.detail?.level);
+    window.addEventListener("nosabos:tutor-level", onVoiceLevel);
+    return () => window.removeEventListener("nosabos:tutor-level", onVoiceLevel);
+  }, []);
+
   const handleTutorLessonPreview = useCallback((lesson, unit, status) => {
     if (!lesson) return;
     setPreviewedTutorObjectivesExpanded(false);

@@ -1,4 +1,4 @@
-import { initialEloRating, normalizeEloLevel, SCORE_LEVEL_BANDS, SCORE_SCALE_VERSION, scoreToElo } from "./performanceEloModel.js";
+import { INITIAL_RD, initialEloRating, normalizeEloLevel, SCORE_LEVEL_BANDS, SCORE_SCALE_VERSION, scoreToElo } from "./performanceEloModel.js";
 
 // The lower level in a range is the course starting point. Its Score
 // preserves the learner's more specific self-report without unlocking the
@@ -65,9 +65,13 @@ export function seedPlacementElo(bucket = {}, { level, rating, source, selectedI
     ? { selectedIds: SELF_ASSESSMENT_OPTIONS.filter((option) => selectedIds.includes(option.id)).map((option) => option.id),
         estimatedLevel: level, estimatedRating: initialRating, updatedAt: now }
     : bucket.selfAssessment;
-  if (Number(bucket.elo?.totalGraded) > 0) {
-    return { ...bucket, ...(selfAssessment ? { selfAssessment } : {}) };
-  }
+  // A level the learner picks (or a placement test result) always restarts
+  // the Score there, even after graded practice: answer history, skills and
+  // weak spots are kept, and uncertainty goes back to a new learner's so the
+  // next answers correct a wrong pick quickly in either direction. The old
+  // rating is kept in `restartedFrom` for support/undo.
+  const totalGraded = Math.max(0, Number(bucket.elo?.totalGraded) || 0);
+  const previousRating = Number(bucket.elo?.rating);
   return {
     ...bucket,
     ...(selfAssessment ? { selfAssessment } : {}),
@@ -75,9 +79,13 @@ export function seedPlacementElo(bucket = {}, { level, rating, source, selectedI
       ...bucket.elo,
       rating: scoreToElo(initialRating),
       scaleVersion: SCORE_SCALE_VERSION,
-      totalGraded: 0,
+      rd: INITIAL_RD,
+      totalGraded,
       recentEventIds: bucket.elo?.recentEventIds || [],
       initializedFrom: source,
+      ...(totalGraded > 0 && Number.isFinite(previousRating)
+        ? { restartedFrom: { rating: previousRating, scaleVersion: bucket.elo?.scaleVersion ?? null, totalGraded, at: now } }
+        : {}),
       updatedAt: now,
     },
   };

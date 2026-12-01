@@ -409,15 +409,111 @@ export function isClarifyingVoiceQuestion(transcript = "", { targetLang = "" } =
   );
 }
 
-// control_app actions the app confirms before running because they destroy
-// something the learner can't get back. Reversible changes (switching target
-// or support language, changing level — re-placement never overwrites a Score
-// earned through practice) run immediately, exactly as the learner asked:
-// confirming a language switch in the language they're trying to leave is
-// worse than useless.
+// Two different "level" intents, kept apart on purpose:
+// - browse_level: navigation ("go to B2", "view A2 flashcards", "switch to B1
+//   in lessons"). Moves the lessons / flashcards / tutor skill tree to a level
+//   the learner has unlocked. Never touches their Score.
+// - change_proficiency_level: the learner's OWN level ("change my proficiency
+//   level to C1"). Restarts their Score there, so the app confirms first.
+// Older names stay accepted so a cached model/tool schema keeps working.
+const CONTROL_ACTION_ALIASES = Object.freeze({
+  set_cefr_level: "browse_level",
+  set_proficiency_level: "change_proficiency_level",
+});
+
+export function canonicalControlAction(action = "") {
+  const raw = String(action || "").trim().toLowerCase();
+  return CONTROL_ACTION_ALIASES[raw] || raw;
+}
+
+const SPOKEN_CEFR_LEVELS = Object.freeze({
+  "pre-a1": "Pre-A1", prea1: "Pre-A1", a0: "Pre-A1",
+  "complete-beginner": "Pre-A1", "completely-new": "Pre-A1",
+  a1: "A1", beginner: "A1", a2: "A2", elementary: "A2",
+  b1: "B1", intermediate: "B1", b2: "B2", "upper-intermediate": "B2",
+  c1: "C1", advanced: "C1", c2: "C2", mastery: "C2", proficient: "C2",
+});
+
+/** "b2", "B 2", "pre a1", "advanced" → "B2" / "Pre-A1" / "C1"; "" if unknown. */
+export function normalizeSpokenCefrLevel(value = "") {
+  const lower = String(value || "").trim().toLowerCase()
+    .replace(/\b([abc])\s+([12])\b/g, "$1$2")
+    .replace(/[\s_]+/g, "-");
+  return SPOKEN_CEFR_LEVELS[lower] || "";
+}
+
+const BROWSE_LEVELS = Object.freeze(["Pre-A1", "A1", "A2", "B1", "B2", "C1", "C2"]);
+const BROWSE_PATH_MODE = Object.freeze({ lessons: "path", flashcards: "flashcards", tutor: "tutor" });
+
+/**
+ * Decide what a voice "go to B2" (browse_level) should do — pure, no side
+ * effects. Where: the place the learner named ("in lessons", "flashcards",
+ * "tutor"), else the skill tree on screen (pathMode path / flashcards /
+ * tutor); anywhere else (e.g. Daily Focus) it asks which one. Then it checks
+ * the level is unlocked there.
+ *
+ * ceilings: highest unlocked level per place { lessons, flashcards, tutor }.
+ * Returns { ok, level, place, pathMode } or { ok:false, error, locked?, needsPlace? }.
+ */
+export function resolveVoiceLevelBrowse({
+  level = "",
+  mode = "",
+  pathMode = "",
+  ceilings = {},
+  allUnlocked = false,
+} = {}) {
+  const normalized = normalizeSpokenCefrLevel(level) ||
+    (BROWSE_LEVELS.includes(level) ? level : "");
+  if (!normalized) {
+    return { ok: false, error: `Which level? Choose one of: ${BROWSE_LEVELS.join(", ")}.` };
+  }
+  const modeReq = String(mode || "").trim().toLowerCase();
+  const named = /lesson|path|skill/.test(modeReq)
+    ? "lessons"
+    : /flash|card/.test(modeReq)
+      ? "flashcards"
+      : /tutor/.test(modeReq)
+        ? "tutor"
+        : "";
+  const onScreen = Object.keys(BROWSE_PATH_MODE).find((key) => BROWSE_PATH_MODE[key] === pathMode) || "";
+  const place = named || onScreen;
+  if (!place) {
+    return {
+      ok: false,
+      needsPlace: true,
+      level: normalized,
+      error: `Where should ${normalized} open: lessons, flashcards, or the tutor?`,
+    };
+  }
+  const ceiling = normalizeSpokenCefrLevel(ceilings[place]) ||
+    (BROWSE_LEVELS.includes(ceilings[place]) ? ceilings[place] : "Pre-A1");
+  const maxIdx = allUnlocked ? BROWSE_LEVELS.length - 1 : BROWSE_LEVELS.indexOf(ceiling);
+  const highest = BROWSE_LEVELS[maxIdx];
+  const unlockedLevels = BROWSE_LEVELS.slice(0, maxIdx + 1);
+  if (BROWSE_LEVELS.indexOf(normalized) > maxIdx) {
+    return {
+      ok: false,
+      locked: true,
+      level: normalized,
+      place,
+      unlockedLevels,
+      error: place === "tutor"
+        ? `${normalized} is still locked in the tutor. You've unlocked up to ${highest}. Keep practicing with the tutor or take the placement test to unlock more.`
+        : `${normalized} ${place} are still locked. You've unlocked up to ${highest}. Finish the ${highest} ${place} or take the placement test to unlock more.`,
+    };
+  }
+  return { ok: true, level: normalized, place, pathMode: BROWSE_PATH_MODE[place], unlockedLevels };
+}
+
+// control_app actions the app confirms before running: deleting something the
+// learner can't get back, or restarting their Score at a new proficiency
+// level. Language switches and level BROWSING run immediately — confirming a
+// language switch in the language they're trying to leave is worse than
+// useless, and browsing changes nothing about the learner.
 export const CONFIRM_REQUIRED_CONTROL_ACTIONS = Object.freeze([
   "delete_note",
   "clear_learning_goal",
+  "change_proficiency_level",
 ]);
 
 /** The yes/no question the tutor asks before a destructive control_app action. */
@@ -431,6 +527,10 @@ export function describeControlActionForConfirmation(args = {}, preview = null) 
     }
     case "clear_learning_goal":
       return "Clear your personal learning goal? Your goal progress will be archived.";
+    case "change_proficiency_level": {
+      const level = normalizeSpokenCefrLevel(args.level) || String(args.level || "").trim();
+      return `Change your proficiency level to ${level}? Your Score restarts at ${level}.`;
+    }
     default:
       return "Are you sure you want to do that?";
   }
@@ -478,6 +578,19 @@ const CONFIRM_CARD_COPY = {
     ru: "Убрать твою учебную цель?",
     ar: "تمسح هدفك في التعلم؟",
     hi: "अपना सीखने का लक्ष्य हटाएँ?",
+  },
+  change_proficiency_level: {
+    en: "Change your level to {level}? Your Score restarts at {level}.",
+    es: "¿Cambiar tu nivel a {level}? Tu puntuación empezará de nuevo en {level}.",
+    pt: "Mudar seu nível para {level}? Sua pontuação recomeça em {level}.",
+    fr: "Passer ton niveau à {level} ? Ton score repartira de {level}.",
+    it: "Cambiare il tuo livello in {level}? Il punteggio riparte da {level}.",
+    de: "Dein Niveau auf {level} ändern? Deine Punktzahl startet neu bei {level}.",
+    ja: "レベルを{level}に変更しますか？スコアは{level}から再スタートします。",
+    zh: "把你的等级改为{level}？你的分数将从{level}重新开始。",
+    ru: "Сменить твой уровень на {level}? Счёт начнётся заново с {level}.",
+    ar: "تغيّر مستواك لـ {level}؟ نقاطك هتبدأ من جديد عند {level}.",
+    hi: "अपना स्तर {level} करें? आपका स्कोर {level} से फिर शुरू होगा।",
   },
   confirm: {
     en: "Confirm",
@@ -549,6 +662,11 @@ export function confirmationCardCopy(lang = "en", pending = null) {
           label: String(pending.noteLabel).slice(0, 60),
         })
       : pickCopy(lang, CONFIRM_CARD_COPY.delete_note_unnamed);
+  } else if (action === "change_proficiency_level") {
+    const level = normalizeSpokenCefrLevel(pending?.level);
+    title = level
+      ? fillVars(pickCopy(lang, CONFIRM_CARD_COPY.change_proficiency_level), { level })
+      : "";
   } else if (CONFIRM_CARD_COPY[action]) {
     title = pickCopy(lang, CONFIRM_CARD_COPY[action]);
   }
@@ -903,7 +1021,10 @@ export function detectVoiceNavigationIntent(
     /\b(change|set|update|adjust|rename|name it|call it|ask|tell|pause|resume|reset|save|mute|unmute|volume|read|reply|response|answer|dark|light|minutes?|mins?|xp|delete|remove|clear|play|record|listen to|persona|personality|tutor voice|support language|app language|translations?|pronunciation|a1|a2|b1|b2|c1|c2|pre a1|cambiar|pon|poner|renombrar|llamalo|pregunt|pausa|reanudar|reiniciar|guardar|leer|borrar|eliminar|reproducir|grabar)\b/.test(
       norm,
     ) ||
-    /\b\d+\b/.test(norm)
+    /\b\d+\b/.test(norm) ||
+    // Spelled-out levels ("go to B two in lessons") are level browsing, not a
+    // plain screen switch — leave them to the model's browse_level.
+    /\b[abc]\s+(?:one|two|uno|dos)\b/.test(norm)
   ) {
     return "";
   }
@@ -1303,12 +1424,12 @@ export function buildHandsFreeLiveTools(Schema) {
       {
         name: "control_app",
         description:
-          "Perform app actions, change ANY setting hands-free, manage personal learning goals, switch unlocked CEFR levels, inspect/play/delete Memory items, read Achievements progress, or control Voice Journey recording/playback. Language and level changes apply immediately — when the learner asks for several (e.g. new support AND target language), call control_app once per change. Only delete_note and clear_learning_goal are confirmed by the app: when the result has needsConfirmation, ask the learner that exact question and wait — the app performs or cancels the action itself when they answer or tap, so never call control_app again for it.",
+          "Perform app actions, change ANY setting hands-free, manage personal learning goals, move between CEFR levels, inspect/play/delete Memory items, read Achievements progress, or control Voice Journey recording/playback. LEVELS — two different intents: (1) browse_level is NAVIGATION: 'go to B2', 'view A2', 'switch to B1', 'navigate to C1', 'show me A1 flashcards', 'go to B2 in lessons'. It only moves the lessons, flashcards or tutor skill tree to that level and never changes the learner's level or Score. (2) change_proficiency_level is ONLY when the learner explicitly asks to change their OWN level or proficiency ('change my proficiency level to C1', 'set my level to B1', 'my level is wrong, make it A2'); it restarts their Score, so the app confirms first. When unsure, it is browse_level. If browse_level fails because a level is locked or the place is unclear, tell the learner the result's message in one short sentence. Language changes apply immediately — when the learner asks for several (e.g. new support AND target language), call control_app once per change. delete_note, clear_learning_goal and change_proficiency_level are confirmed by the app: when the result has needsConfirmation, ask the learner that exact question and wait — the app performs or cancels the action itself when they answer or tap, so never call control_app again for it.",
         parameters: Schema.object({
           properties: {
             action: Schema.string({
               description:
-                "One of: 'set_theme', 'set_sound_effects', 'set_volume', 'set_daily_goal', 'customize_companion', 'set_target_language', 'set_support_language', 'set_proficiency_level', 'set_cefr_level', 'set_learning_goal', 'clear_learning_goal', 'get_learning_goal', 'set_tutor_voice', 'set_tutor_persona', 'set_translations', 'set_pronunciation_practice', 'set_pause_time', 'list_repairs', 'delete_note', 'play_note_audio', 'list_achievements', 'voice_journey', 'ask_help', 'close_overlays'.",
+                "One of: 'set_theme', 'set_sound_effects', 'set_volume', 'set_daily_goal', 'customize_companion', 'set_target_language', 'set_support_language', 'browse_level', 'change_proficiency_level', 'set_learning_goal', 'clear_learning_goal', 'get_learning_goal', 'set_tutor_voice', 'set_tutor_persona', 'set_translations', 'set_pronunciation_practice', 'set_pause_time', 'list_repairs', 'delete_note', 'play_note_audio', 'list_achievements', 'voice_journey', 'ask_help', 'close_overlays'.",
             }),
             theme: Schema.string({
               description: "For set_theme: 'light', 'dark', or 'toggle'.",
@@ -1339,11 +1460,11 @@ export function buildHandsFreeLiveTools(Schema) {
             }),
             level: Schema.string({
               description:
-                "For set_proficiency_level or set_cefr_level: CEFR level ('Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2').",
+                "For browse_level or change_proficiency_level: CEFR level ('Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2').",
             }),
             mode: Schema.string({
               description:
-                "Optional for set_cefr_level: 'lessons', 'flashcards', or 'both' (defaults to active surface or both).",
+                "For browse_level: 'lessons', 'flashcards', or 'tutor' — only when the learner names the place ('in lessons', 'flashcards', 'tutor'). Omit it otherwise: the app uses the skill tree on screen, or asks which one.",
             }),
             goalText: Schema.string({
               description:

@@ -21,6 +21,9 @@ import {
   normalizeVoiceText,
   describeControlActionForConfirmation,
   CONFIRM_REQUIRED_CONTROL_ACTIONS,
+  canonicalControlAction,
+  normalizeSpokenCefrLevel,
+  resolveVoiceLevelBrowse,
   handsFreeCopy,
   isAffirmativeVoiceConfirmation,
   isSkipVoiceCommand,
@@ -836,9 +839,79 @@ test("the on-screen confirmation card is localized; only destructive actions ask
     const copy = confirmationCardCopy(lang, { action: "clear_learning_goal" });
     assert.ok(copy.title && copy.confirmLabel && copy.cancelLabel && copy.hint, lang);
   }
-  // Reversible changes run immediately — no card, no question.
-  assert.deepEqual([...CONFIRM_REQUIRED_CONTROL_ACTIONS].sort(), ["clear_learning_goal", "delete_note"]);
-  for (const action of ["set_target_language", "set_support_language", "set_proficiency_level", "set_theme"]) {
+  // Language switches and level browsing run immediately — no card.
+  assert.deepEqual(
+    [...CONFIRM_REQUIRED_CONTROL_ACTIONS].sort(),
+    ["change_proficiency_level", "clear_learning_goal", "delete_note"],
+  );
+  for (const action of ["set_target_language", "set_support_language", "browse_level", "set_theme"]) {
     assert.equal(confirmationCardCopy("en", { action }).title, "", action);
   }
+  // Changing your own level asks first, in the app language, with the level.
+  for (const lang of ["en", "es", "pt", "fr", "it", "de", "ja", "zh", "ru", "ar", "hi"]) {
+    const copy = confirmationCardCopy(lang, { action: "change_proficiency_level", level: "c1" });
+    assert.ok(copy.title.includes("C1") && copy.confirmLabel && copy.cancelLabel, lang);
+    assert.equal(copy.destructive, false, lang);
+  }
+  assert.equal(
+    confirmationCardCopy("en", { action: "change_proficiency_level", level: "b 2" }).title,
+    "Change your level to B2? Your Score restarts at B2.",
+  );
+});
+
+test("level intents: 'change my proficiency level' vs navigation words", () => {
+  // Old tool names map to the intent-named ones.
+  assert.equal(canonicalControlAction("set_proficiency_level"), "change_proficiency_level");
+  assert.equal(canonicalControlAction("SET_CEFR_LEVEL"), "browse_level");
+  assert.equal(canonicalControlAction("set_theme"), "set_theme");
+  // Spoken level forms.
+  assert.equal(normalizeSpokenCefrLevel("b2"), "B2");
+  assert.equal(normalizeSpokenCefrLevel("B 2"), "B2");
+  assert.equal(normalizeSpokenCefrLevel("pre a1"), "Pre-A1");
+  assert.equal(normalizeSpokenCefrLevel("advanced"), "C1");
+  assert.equal(normalizeSpokenCefrLevel("D4"), "");
+  // The model is told which words mean which intent.
+  const passthroughSchema = new Proxy({}, { get: () => (value) => value ?? {} });
+  const control = buildHandsFreeLiveTools(passthroughSchema).functionDeclarations
+    .find((fn) => fn.name === "control_app");
+  for (const phrase of ["go to B2", "view A2", "switch to B1", "navigate to C1", "change my proficiency level"]) {
+    assert.ok(control.description.includes(phrase), phrase);
+  }
+  assert.match(control.description, /When unsure, it is browse_level/);
+  // "go to B two in lessons" is level browsing, never a bare jump to lessons.
+  assert.equal(detectVoiceNavigationIntent("go to B two in lessons", { targetLang: "es" }), "");
+  assert.equal(detectVoiceNavigationIntent("go to b2 in flashcards", { targetLang: "es" }), "");
+  assert.equal(detectVoiceNavigationIntent("go to lessons", { targetLang: "es" }), "lessons");
+});
+
+test("'go to B2' opens the skill tree on screen, or asks where on Daily Focus", () => {
+  const ceilings = { lessons: "B2", flashcards: "A2", tutor: "B2" };
+  // In the lessons skill tree: unlocked → go there.
+  assert.deepEqual(
+    resolveVoiceLevelBrowse({ level: "B2", pathMode: "path", ceilings }),
+    { ok: true, level: "B2", place: "lessons", pathMode: "path", unlockedLevels: ["Pre-A1", "A1", "A2", "B1", "B2"] },
+  );
+  // In the tutor skill tree.
+  assert.equal(resolveVoiceLevelBrowse({ level: "b2", pathMode: "tutor", ceilings }).place, "tutor");
+  // Locked: says why and how to unlock, changes nothing.
+  const locked = resolveVoiceLevelBrowse({ level: "B2", pathMode: "flashcards", ceilings });
+  assert.equal(locked.ok, false);
+  assert.equal(locked.locked, true);
+  assert.match(locked.error, /B2 flashcards are still locked\. You've unlocked up to A2\./);
+  assert.match(
+    resolveVoiceLevelBrowse({ level: "C1", pathMode: "tutor", ceilings }).error,
+    /C1 is still locked in the tutor/,
+  );
+  // On Daily Focus the learner names the place.
+  assert.equal(resolveVoiceLevelBrowse({ level: "B2", mode: "lessons", pathMode: "plate", ceilings }).pathMode, "path");
+  assert.equal(resolveVoiceLevelBrowse({ level: "A2", mode: "flash cards", pathMode: "plate", ceilings }).place, "flashcards");
+  assert.equal(resolveVoiceLevelBrowse({ level: "B2", mode: "flashcards", pathMode: "plate", ceilings }).locked, true);
+  // ...and if they don't, the app asks instead of guessing.
+  const unclear = resolveVoiceLevelBrowse({ level: "B2", pathMode: "plate", ceilings });
+  assert.equal(unclear.needsPlace, true);
+  assert.match(unclear.error, /lessons, flashcards, or the tutor\?/);
+  // A named place wins over the screen; test unlock opens everything.
+  assert.equal(resolveVoiceLevelBrowse({ level: "A1", mode: "tutor", pathMode: "path", ceilings }).place, "tutor");
+  assert.equal(resolveVoiceLevelBrowse({ level: "C2", pathMode: "path", ceilings, allUnlocked: true }).ok, true);
+  assert.equal(resolveVoiceLevelBrowse({ level: "Z9", pathMode: "path", ceilings }).ok, false);
 });

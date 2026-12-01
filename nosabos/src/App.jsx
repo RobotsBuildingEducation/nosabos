@@ -222,9 +222,12 @@ import useHandsFreeVoiceStore, {
   useHandsFreeVoiceAdapter,
 } from "./hooks/useHandsFreeVoiceStore";
 import {
+  canonicalControlAction,
   handsFreeCopy,
   isVoiceRestingStatus,
+  normalizeSpokenCefrLevel,
   resolveImmersionTaskIndices,
+  resolveVoiceLevelBrowse,
   voiceStatusLabelKey,
 } from "./utils/handsFreeVoice";
 import { subscribeToTeamInvites } from "./utils/teamInvites";
@@ -10986,7 +10989,7 @@ export default function App() {
       }
     },
     controlApp: async (args = {}) => {
-      const action = String(args.action || "").toLowerCase();
+      const action = canonicalControlAction(args.action);
       if (typeof window !== "undefined") {
         window.dispatchEvent(
           new CustomEvent("nosabos:activity-menu", { detail: { action: "close" } }),
@@ -11174,33 +11177,12 @@ export default function App() {
             message: `Switched the app and support language to ${normalized}.`,
           };
         }
-        case "set_proficiency_level": {
-          const rawLvl = String(args.level || "").trim();
-          const lower = rawLvl.toLowerCase().replace(/[\s_]+/g, "-");
-          const levelMap = {
-            "pre-a1": "Pre-A1",
-            prea1: "Pre-A1",
-            "complete-beginner": "Pre-A1",
-            "completely-new": "Pre-A1",
-            a1: "A1",
-            beginner: "A1",
-            a2: "A2",
-            elementary: "A2",
-            b1: "B1",
-            intermediate: "B1",
-            b2: "B2",
-            "upper-intermediate": "B2",
-            c1: "C1",
-            advanced: "C1",
-            c2: "C2",
-            mastery: "C2",
-            proficient: "C2",
-          };
-          const normalizedLevel =
-            levelMap[lower] ||
-            CEFR_LEVELS.find((l) => l.toLowerCase() === lower) ||
-            migrateToCEFRLevel(rawLvl);
-          if (!normalizedLevel || !ELO_LEVELS.includes(normalizedLevel)) {
+        case "change_proficiency_level": {
+          // The learner's OWN level. The voice host has already confirmed it
+          // (it restarts the Score); browsing levels is browse_level below.
+          const normalizedLevel = normalizeSpokenCefrLevel(args.level) ||
+            (ELO_LEVELS.includes(args.level) ? args.level : "");
+          if (!normalizedLevel) {
             return {
               ok: false,
               error: `Choose one of: ${CEFR_LEVELS.join(", ")}.`,
@@ -11215,98 +11197,69 @@ export default function App() {
           setProficiencyTestOpen(false);
           return {
             ok: true,
-            action: "set_proficiency_level",
+            action: "change_proficiency_level",
             level: normalizedLevel,
-            message: `Updated your proficiency level to ${normalizedLevel}.`,
+            message: `Changed your proficiency level to ${normalizedLevel}. Your Score now starts at ${normalizedLevel}.`,
           };
         }
-        case "set_cefr_level": {
-          const rawLvl = String(args.level || "").trim();
-          const lower = rawLvl.toLowerCase().replace(/[\s_]+/g, "-");
-          const normalizedLevel =
-            lower === "prea1" || lower === "pre-a1"
-              ? "Pre-A1"
-              : CEFR_LEVELS.find((l) => l.toLowerCase() === lower) ||
-                migrateToCEFRLevel(rawLvl);
-          const targetIdx = CEFR_LEVELS.indexOf(normalizedLevel);
-          if (targetIdx < 0) {
-            return {
-              ok: false,
-              error: `Unknown CEFR level '${rawLvl}'. Valid levels: ${CEFR_LEVELS.join(", ")}.`,
-            };
-          }
-          const modeReq = String(args.mode || "").trim().toLowerCase();
-          const targetMode =
-            modeReq === "lessons" || modeReq === "flashcards" || modeReq === "both"
-              ? modeReq
-              : pathMode === "flashcards"
-                ? "flashcards"
-                : pathMode === "path"
-                  ? "lessons"
-                  : "both";
-          const maxLessonIdx = isTestUnlockActive
-            ? CEFR_LEVELS.length - 1
-            : CEFR_LEVELS.indexOf(currentLessonLevel);
-          const maxFlashcardIdx = isTestUnlockActive
-            ? CEFR_LEVELS.length - 1
-            : CEFR_LEVELS.indexOf(currentFlashcardLevel);
-          const lessonUnlocked = targetIdx <= maxLessonIdx;
-          const flashcardUnlocked = targetIdx <= maxFlashcardIdx;
-          const unlockedForLessons = CEFR_LEVELS.slice(0, maxLessonIdx + 1);
-          const unlockedForFlashcards = CEFR_LEVELS.slice(0, maxFlashcardIdx + 1);
-
-          if (targetMode === "lessons") {
-            if (!lessonUnlocked) {
-              return {
-                ok: false,
-                locked: true,
-                unlockedLevels: unlockedForLessons,
-                error: `${normalizedLevel} lessons are still locked. Your unlocked lesson levels right now are ${unlockedForLessons.join(", ")}. You can also take the placement check to unlock higher levels.`,
-              };
+        case "browse_level": {
+          // Navigation only: move a skill tree to a level the learner has
+          // unlocked. Never touches their proficiency level or Score.
+          const levelIndex = (level) => CEFR_LEVELS.indexOf(level);
+          const tutorEarned =
+            user?.progress?.tutorUnlockedLevels?.[normalizedTargetLang];
+          const browse = resolveVoiceLevelBrowse({
+            level: args.level,
+            mode: args.mode,
+            pathMode,
+            allUnlocked: isTestUnlockActive,
+            ceilings: {
+              lessons: currentLessonLevel,
+              flashcards: currentFlashcardLevel,
+              // Tutor's ceiling mirrors SkillTree's maxProficiencyLevel.
+              tutor: CEFR_LEVELS[
+                Math.max(
+                  0,
+                  levelIndex(currentLessonLevel),
+                  levelIndex(currentFlashcardLevel),
+                  levelIndex(tutorEarned),
+                )
+              ],
+            },
+          });
+          if (!browse.ok) return browse;
+          const { level: normalizedLevel, place } = browse;
+          const placeName = place === "tutor" ? "the tutor" : place;
+          if (place === "lessons") handleLessonLevelChange(normalizedLevel);
+          if (place === "flashcards") handleFlashcardLevelChange(normalizedLevel);
+          if (place === "tutor") {
+            // Tutor keeps its own level: store it for a fresh mount and tell
+            // a mounted Tutor to switch and show its skill tree.
+            try {
+              window.localStorage.setItem(
+                `tutorPathLevel:${String(normalizedTargetLang || "es").toLowerCase()}`,
+                normalizedLevel,
+              );
+            } catch {
+              /* storage blocked: a mounted Tutor still gets the event below */
             }
-            handleLessonLevelChange(normalizedLevel);
-            return {
-              ok: true,
-              action: "set_cefr_level",
-              level: normalizedLevel,
-              mode: "lessons",
-              message: `Switched your lessons view to ${normalizedLevel}.`,
-            };
           }
-          if (targetMode === "flashcards") {
-            if (!flashcardUnlocked) {
-              return {
-                ok: false,
-                locked: true,
-                unlockedLevels: unlockedForFlashcards,
-                error: `${normalizedLevel} flashcards are still locked. Your unlocked flashcard levels right now are ${unlockedForFlashcards.join(", ")}.`,
-              };
-            }
-            handleFlashcardLevelChange(normalizedLevel);
-            return {
-              ok: true,
-              action: "set_cefr_level",
-              level: normalizedLevel,
-              mode: "flashcards",
-              message: `Switched your flashcards view to ${normalizedLevel}.`,
-            };
+          if (pathMode !== browse.pathMode || viewMode !== "skillTree") {
+            goToSkillTreeMode(browse.pathMode);
           }
-          if (!lessonUnlocked && !flashcardUnlocked) {
-            return {
-              ok: false,
-              locked: true,
-              unlockedLevels: unlockedForLessons,
-              error: `${normalizedLevel} is still locked. Your unlocked levels right now are ${unlockedForLessons.join(", ")}.`,
-            };
+          if (place === "tutor" && typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent("nosabos:tutor-level", {
+                detail: { level: normalizedLevel },
+              }),
+            );
           }
-          if (lessonUnlocked) handleLessonLevelChange(normalizedLevel);
-          if (flashcardUnlocked) handleFlashcardLevelChange(normalizedLevel);
           return {
             ok: true,
-            action: "set_cefr_level",
+            action: "browse_level",
             level: normalizedLevel,
-            mode: "both",
-            message: `Switched to ${normalizedLevel}.`,
+            place,
+            message: `Showing ${normalizedLevel} in ${placeName}.`,
           };
         }
         case "set_learning_goal": {

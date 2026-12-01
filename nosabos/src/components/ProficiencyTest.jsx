@@ -2177,17 +2177,14 @@ Return ONLY valid JSON:
         );
 
         const now = new Date().toISOString();
+        // A finished placement test always restarts the Score at its result
+        // (same rule as picking a level). Course placement still only rises.
         const storedBucket = data.learningIntelligence?.[targetLang] || {};
-        const hasGradedHistory = Number(storedBucket.elo?.totalGraded) > 0;
-        seededEloBucket = null;
-        if (!hasGradedHistory) {
-          seededEloBucket = seedPlacementElo(storedBucket, {
-            level: assessedLevel, rating: assessedScore, source: "placement_test", now,
-          });
-        }
-        if (!placementRaised && hasGradedHistory) return;
+        seededEloBucket = seedPlacementElo(storedBucket, {
+          level: assessedLevel, rating: assessedScore, source: "placement_test", now,
+        });
         transaction.set(userRef, {
-          ...(!hasGradedHistory ? { learningIntelligence: { [targetLang]: seededEloBucket } } : {}),
+          learningIntelligence: { [targetLang]: seededEloBucket },
           ...(placementRaised ? {
             proficiencyPlacement: savedPlacement,
             proficiencyPlacements: { [targetLang]: savedPlacement },
