@@ -138,6 +138,44 @@ export function logAnalyticsEvent(name, parameters) {
   });
 }
 
+// Start Analytics (page views, sessions) on every page that loads Firebase,
+// but only once the full-screen loader is gone and the browser is idle, so it
+// never competes with startup downloads.
+const ANALYTICS_LOADER_POLL_MS = 500;
+const ANALYTICS_MAX_WAIT_MS = 30000;
+const ANALYTICS_IDLE_TIMEOUT_MS = 5000;
+const FULL_PAGE_LOADER_SELECTOR =
+  ".loading-ellipsis:not(.loading-ellipsis--inline), .startup-loading";
+let analyticsStartScheduled = false;
+
+function startAnalyticsWhenIdle() {
+  if (analyticsStartScheduled) return;
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  analyticsStartScheduled = true;
+  const scheduledAt = Date.now();
+  const start = () => {
+    void loadAnalytics();
+  };
+  const startWhenIdle = () => {
+    if (typeof window.requestIdleCallback === "function") {
+      window.requestIdleCallback(start, { timeout: ANALYTICS_IDLE_TIMEOUT_MS });
+    } else {
+      window.setTimeout(start, 1000);
+    }
+  };
+  const waitForPage = () => {
+    const loaderVisible = document.querySelector(FULL_PAGE_LOADER_SELECTOR);
+    if (loaderVisible && Date.now() - scheduledAt < ANALYTICS_MAX_WAIT_MS) {
+      window.setTimeout(waitForPage, ANALYTICS_LOADER_POLL_MS);
+      return;
+    }
+    startWhenIdle();
+  };
+  waitForPage();
+}
+
+startAnalyticsWhenIdle();
+
 // Lazy Vertex AI loader: keeps @firebase/vertexai out of cold startup until
 // an AI generation method is actually called.
 let vertexModulePromise = null;

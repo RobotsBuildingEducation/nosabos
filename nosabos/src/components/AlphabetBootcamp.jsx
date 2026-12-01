@@ -1847,6 +1847,7 @@ export default function AlphabetBootcamp({
   const [loadedPhonicsLang, setLoadedPhonicsLang] = useState(() =>
     isPhonicsLanguageLoaded(targetLang) ? targetLang : null,
   );
+  const [failedPhonicsLang, setFailedPhonicsLang] = useState(null);
   useEffect(() => {
     let cancelled = false;
     if (isPhonicsLanguageLoaded(targetLang)) {
@@ -1859,12 +1860,16 @@ export default function AlphabetBootcamp({
       })
       .catch((err) => {
         console.warn("Failed to load phonics language pack:", targetLang, err);
+        if (!cancelled) setFailedPhonicsLang(targetLang);
       });
     return () => {
       cancelled = true;
     };
   }, [targetLang]);
   const phonicsPackReady = loadedPhonicsLang === targetLang || isPhonicsLanguageLoaded(targetLang);
+  // Progress setup waits for the pack so an empty first pass can't pin the
+  // level selection; a failed pack still settles so the screen isn't stuck.
+  const phonicsPackSettled = phonicsPackReady || failedPhonicsLang === targetLang;
   const curriculumCards = useMemo(() => (phonicsPackReady ? PHONICS_LEVELS.flatMap(level => getAuthoredPhonicsDeck(targetLang, uiLang, level)) : []), [targetLang, uiLang, phonicsPackReady]);
   const courseProgress = getPhonicsCourseProgress({ cards: curriculumCards, counts: courseCounts, placementLevel, courseLevel: cefrLevel });
   const initialLevel = courseProgress.entryLevel;
@@ -2125,6 +2130,7 @@ export default function AlphabetBootcamp({
     setDeck([]);
     setCollectedLetters([]);
     setIsInitialized(false);
+    if (!phonicsPackSettled) return undefined;
     let cancelled = false;
     const apply = (cards, documents, initializeLevel = true, srsWords = []) => {
       if (cancelled) return;
@@ -2181,7 +2187,7 @@ export default function AlphabetBootcamp({
     };
     void load();
     return () => { cancelled = true; clearTimeout(fallback); };
-  }, [npub, targetLang, alphabet, focusedPractice, onFocusedPracticeUnavailable, curriculumCards, placementLevel, cefrLevel, scope, rememberCourseCounts, accountScope, generationScope, uiLang, activeLevel]);
+  }, [npub, targetLang, alphabet, focusedPractice, onFocusedPracticeUnavailable, curriculumCards, placementLevel, cefrLevel, scope, rememberCourseCounts, accountScope, generationScope, uiLang, activeLevel, phonicsPackSettled]);
 
   useEffect(() => {
     return () => {

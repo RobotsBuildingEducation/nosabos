@@ -290,6 +290,8 @@ export default function FlashcardPractice({
   const toast = useToast();
   const themeMode = useThemeStore((s) => s.themeMode);
   const isLightTheme = themeMode === "light";
+  // UI language for inline copy (e.g. the tricky-card badge).
+  const appLanguage = getAppLanguage();
 
   // Notes store
   const addNote = useNotesStore((s) => s.addNote);

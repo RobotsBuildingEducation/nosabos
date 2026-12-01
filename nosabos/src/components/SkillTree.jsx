@@ -34,7 +34,6 @@ import {
   ModalCloseButton,
   Flex,
   Center,
-  Spinner,
   useBreakpointValue,
   Accordion,
   AccordionItem,
@@ -279,6 +278,7 @@ import {
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
 import FeatureErrorBoundary from "./FeatureErrorBoundary.jsx";
+import LoadingEllipsis from "./LoadingEllipsis.jsx";
 
 const LoadingMiniGame = lazy(() => import("./LoadingMiniGame"));
 const Conversations = lazy(() => import("./Conversations"));
@@ -291,7 +291,7 @@ const KeepAliveTutor = memo(Tutor);
 function SkillTreeModeFallback() {
   return (
     <Center minH="260px" py={12}>
-      <Spinner size="md" color="teal.400" thickness="3px" />
+      <LoadingEllipsis />
     </Center>
   );
 }

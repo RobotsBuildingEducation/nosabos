@@ -16,6 +16,10 @@ import {
   getProgressDocumentLevel,
   mergeCourseProgressSummaries,
 } from "./courseProgress.js";
+import {
+  courseSummaryBootKey,
+  takeBootRead,
+} from "../firebaseResources/bootPrefetch.js";
 
 const MIGRATION_BATCH_SIZE = 400;
 
@@ -54,6 +58,7 @@ export async function hydrateCourseProgress(
   database,
   userId,
   targetLang = "es",
+  { allowBootPrefetch = false } = {},
 ) {
   const languageKey = String(targetLang || "es").toLowerCase();
   const summaryRef = doc(
@@ -63,7 +68,14 @@ export async function hydrateCourseProgress(
     COURSE_PROGRESS_COLLECTION,
     languageKey,
   );
-  const summarySnapshot = await getDoc(summaryRef);
+  // App boot may reuse the summary read started during the chunk download;
+  // a failed or missing prefetch falls back to a normal read.
+  const prefetchedSummary = allowBootPrefetch
+    ? takeBootRead(courseSummaryBootKey(userId, languageKey))
+    : null;
+  const summarySnapshot = prefetchedSummary
+    ? await prefetchedSummary.catch(() => getDoc(summaryRef))
+    : await getDoc(summaryRef);
   if (
     summarySnapshot.exists() &&
     summarySnapshot.data()?.migration?.complete === true

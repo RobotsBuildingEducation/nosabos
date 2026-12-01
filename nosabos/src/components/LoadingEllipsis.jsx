@@ -45,7 +45,14 @@ const getDotDelay = (elapsedMs, offsetMs) => {
   return `-${Math.round((elapsedMs - offsetMs) % PULSE_CYCLE_MS)}ms`;
 };
 
-export default function LoadingEllipsis({ language, showSlowFallback = false }) {
+// Full-page loaders (boot/route) cover the viewport with the page background.
+// Everywhere else (drawers, tabs, panels) the dots sit inline with no
+// background or forced height.
+export default function LoadingEllipsis({
+  language,
+  showSlowFallback = false,
+  fullscreen = showSlowFallback,
+}) {
   const [mountElapsedMs] = useState(getBootElapsedMs);
   const [takingLonger, setTakingLonger] = useState(false);
   const [online, setOnline] = useState(() =>
@@ -82,7 +89,12 @@ export default function LoadingEllipsis({ language, showSlowFallback = false }) 
       : undefined;
 
   return (
-    <div className="loading-ellipsis" role="status">
+    <div
+      className={
+        fullscreen ? "loading-ellipsis" : "loading-ellipsis loading-ellipsis--inline"
+      }
+      role="status"
+    >
       <div className="loading-ellipsis__anchor">
         <span className="loading-ellipsis__label">{resolveLabel(language)}</span>
         <span className="loading-ellipsis__dots" aria-hidden="true" style={dotsStyle}>

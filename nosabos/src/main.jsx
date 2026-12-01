@@ -34,8 +34,25 @@ if (typeof window !== "undefined") {
   }
 }
 
+// Signed-in boot: start the user's Firestore reads while the App chunk is
+// still downloading. App boot consumes them once; failures fall back to a
+// normal read, so this never blocks or changes startup.
+function startUserBootPrefetch() {
+  let userId = "";
+  try {
+    userId = (localStorage.getItem("local_npub") || "").trim();
+  } catch {
+    return;
+  }
+  if (!userId) return;
+  void import("./firebaseResources/prefetchUserBoot.js")
+    .then((module) => module.prefetchUserBoot(userId))
+    .catch(() => {});
+}
+
 function lazyPage(key, load) {
   return lazy(() => {
+    if (key === "app") startUserBootPrefetch();
     // Only the public landing/links pages postpone backend startup.
     const isPublicPage = ["landing", "links"].includes(key);
     const preparation = isPublicPage

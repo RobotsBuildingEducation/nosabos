@@ -182,6 +182,7 @@ import VoicePreferenceField from "./components/VoicePreferenceField";
 import {
   ensureTranslationsLoaded,
   getTranslationRevision,
+  isTranslationsLoaded,
   subscribeTranslations,
   translations,
 } from "./utils/translation";
@@ -326,10 +327,6 @@ import { useUpdateBlocker } from "./pwa/updateSafety";
 import GlassContainer from "./components/GlassContainer";
 import ThemeModeField from "./components/ThemeModeField";
 import useBottomDrawerSwipeDismiss from "./hooks/useBottomDrawerSwipeDismiss";
-import {
-  buildGameReviewContext,
-  inferCefrLevelFromLessonId,
-} from "./utils/gameReviewContext";
 import { prepareTutorialGameScenario } from "./utils/tutorialGameLoader";
 import {
   canSilentlySignPatreonProof,
@@ -368,6 +365,10 @@ import {
   toCourseLevelKey,
 } from "./utils/courseProgress";
 import { hydrateCourseProgress } from "./utils/courseProgressFirestore";
+import {
+  takeBootRead,
+  userRootBootKey,
+} from "./firebaseResources/bootPrefetch.js";
 import { BsCalendar2DateFill } from "react-icons/bs";
 import { TbLanguage } from "react-icons/tb";
 import {
@@ -492,8 +493,26 @@ function loadRPGGameComponent() {
   return rpgGameComponentPromise;
 }
 
+// Game-review context pulls in the lesson curriculum and every authored lesson
+// agenda; load it only when a game review is actually being prepared so it
+// stays out of the startup App chunk.
+let gameReviewContextPromise = null;
+function loadGameReviewContext() {
+  if (!gameReviewContextPromise) {
+    gameReviewContextPromise = import("./utils/gameReviewContext").catch(
+      (error) => {
+        gameReviewContextPromise = null;
+        throw error;
+      },
+    );
+  }
+  return gameReviewContextPromise;
+}
+
 async function warmUpcomingGameReview(lesson, targetLang, supportLang = "en") {
   try {
+    const { buildGameReviewContext, inferCefrLevelFromLessonId } =
+      await loadGameReviewContext();
     const level =
       lesson?.content?.game?.cefrLevel ||
       inferCefrLevelFromLessonId(lesson?.id) ||
@@ -1164,10 +1183,17 @@ async function ensureOnboardingField(db, id, data) {
   return data;
 }
 
-async function loadUserObjectFromDB(db, id) {
+async function loadUserObjectFromDB(db, id, { allowBootPrefetch = false } = {}) {
   if (!id) return null;
   const ref = doc(db, "users", id);
-  const snap = await getDoc(ref);
+  // Only the initial boot load may reuse the read started in main.jsx while
+  // the App chunk downloaded; every later reload reads fresh.
+  const prefetchedRoot = allowBootPrefetch
+    ? takeBootRead(userRootBootKey(id))
+    : null;
+  const snap = prefetchedRoot
+    ? await prefetchedRoot.catch(() => getDoc(ref))
+    : await getDoc(ref);
   if (!snap.exists()) return null;
 
   // A confirmed missing root document is the only case that may return null.
@@ -1195,7 +1221,9 @@ async function loadUserObjectFromDB(db, id) {
     const activeTargetLang = String(
       userData?.progress?.targetLang || userData?.targetLang || "es",
     ).toLowerCase();
-    const hydration = await hydrateCourseProgress(db, id, activeTargetLang);
+    const hydration = await hydrateCourseProgress(db, id, activeTargetLang, {
+      allowBootPrefetch,
+    });
     const existingStoreUser = useUserStore.getState()?.user || null;
     const existingStoreUserId =
       existingStoreUser?.local_npub || existingStoreUser?.id || "";
@@ -2648,13 +2676,24 @@ function TopBar({
                                     ) {
                                       setVoicePersona(nextPersona);
                                     }
-                                    onSupportLangChange?.(normalized);
-                                    persistSettingsAfterPaint({
-                                      supportLang: normalized,
-                                      ...(shouldLocalizePersona && nextPersona
-                                        ? { tutorVoicePersona: nextPersona }
-                                        : {}),
-                                    });
+                                    // Persist only once the new language is
+                                    // applied; an earlier write would echo
+                                    // back via the snapshot before its UI
+                                    // translations have loaded.
+                                    const persistLanguage = () =>
+                                      persistSettingsAfterPaint({
+                                        supportLang: normalized,
+                                        ...(shouldLocalizePersona && nextPersona
+                                          ? { tutorVoicePersona: nextPersona }
+                                          : {}),
+                                      });
+                                    if (onSupportLangChange) {
+                                      onSupportLangChange(normalized, {
+                                        afterApply: persistLanguage,
+                                      });
+                                    } else {
+                                      persistLanguage();
+                                    }
                                   }}
                                 >
                                   {supportLanguageOptions.map((option) => (
@@ -2662,9 +2701,14 @@ function TopBar({
                                       key={option.value}
                                       value={option.value}
                                       padding={5}
-                                      onPointerDown={() =>
-                                        playSound(selectSound)
-                                      }
+                                      onPointerDown={() => {
+                                        playSound(selectSound);
+                                        // Start fetching this language's UI
+                                        // translations before the click lands.
+                                        void ensureTranslationsLoaded(
+                                          option.value,
+                                        );
+                                      }}
                                     >
                                       <HStack spacing={2}>
                                         {option.flag}
@@ -3355,13 +3399,28 @@ export default function App() {
     // Ignore incoming Firestore value if it differs from a pending local selection
     // (stale snapshot arriving before the write is confirmed).
     if (pendingLangRef.current && nextLang !== pendingLangRef.current) return;
-    setAppLanguage((prev) => {
-      if (prev === nextLang) return prev;
-      return nextLang;
+    const applyIncomingLanguage = () => {
+      setAppLanguage((prev) => {
+        if (prev === nextLang) return prev;
+        return nextLang;
+      });
+      try {
+        localStorage.setItem("appLanguage", nextLang);
+      } catch {}
+    };
+    // Switch only once that language's UI translations are loaded (e.g. a
+    // change made on another device), so the UI never flashes English.
+    if (isTranslationsLoaded(nextLang)) {
+      applyIncomingLanguage();
+      return undefined;
+    }
+    let cancelled = false;
+    void ensureTranslationsLoaded(nextLang).then(() => {
+      if (!cancelled) applyIncomingLanguage();
     });
-    try {
-      localStorage.setItem("appLanguage", nextLang);
-    } catch {}
+    return () => {
+      cancelled = true;
+    };
   }, [resolvedSupportLang]);
 
   useEffect(() => {
@@ -3616,22 +3675,28 @@ export default function App() {
   usePiyaliAchievements(user, resolvedTargetLang, activeNpub, appLanguage);
   const pendingLangRef = useRef(null);
   const pendingLangTimeoutRef = useRef(null);
+  const latestRequestedLangRef = useRef(null);
+  // UI translations load per language. Keep showing the current language until
+  // the new one has loaded, then switch UI, user state, and (via afterApply)
+  // persistence together, so the app never flashes English in between.
   const onSupportLangChange = useCallback(
-    (normalized) => {
+    (normalized, { afterApply } = {}) => {
       pendingLangRef.current = normalized;
+      latestRequestedLangRef.current = normalized;
       if (pendingLangTimeoutRef.current)
         clearTimeout(pendingLangTimeoutRef.current);
       pendingLangTimeoutRef.current = setTimeout(() => {
         pendingLangRef.current = null;
       }, 5000);
 
-      try {
-        localStorage.setItem("appLanguage", normalized);
-      } catch {}
-
       const applyOptimisticLanguage = () => {
+        try {
+          localStorage.setItem("appLanguage", normalized);
+        } catch {}
         syncDocumentLanguage(normalized);
         setAppLanguage(normalized);
+        // Read the latest user: the locale may have loaded after other updates.
+        const user = useUserStore.getState().user;
         if (user) {
           const currentProgress = user.progress || {};
           const nextVoicePersona = personaForSupportLanguage(
@@ -3655,13 +3720,25 @@ export default function App() {
         }
       };
 
-      try {
-        flushSync(applyOptimisticLanguage);
-      } catch {
-        applyOptimisticLanguage();
+      const commit = () => {
+        // A newer pick superseded this one while its locale was loading.
+        if (latestRequestedLangRef.current !== normalized) return;
+        try {
+          flushSync(applyOptimisticLanguage);
+        } catch {
+          applyOptimisticLanguage();
+        }
+        afterApply?.();
+      };
+
+      if (isTranslationsLoaded(normalized)) {
+        commit();
+      } else {
+        // Resolves with English on failure, so the switch still completes.
+        void ensureTranslationsLoaded(normalized).then(commit);
       }
     },
-    [setUser, user],
+    [setUser],
   );
   const t = translations[appLanguage] || translations.en;
   useEffect(() => {
@@ -4973,7 +5050,7 @@ export default function App() {
         );
         try {
           userDoc = await Promise.race([
-            loadUserObjectFromDB(database, id),
+            loadUserObjectFromDB(database, id, { allowBootPrefetch: true }),
             new Promise((_, reject) =>
               setTimeout(
                 () => reject(new Error("Timeout loading user doc")),
@@ -5133,6 +5210,10 @@ export default function App() {
             userDoc.appLanguage,
             DEFAULT_SUPPORT_LANGUAGE,
           );
+        // The account's language can differ from the one preloaded before
+        // boot (e.g. a new device); load it first so the UI never shows
+        // English in between. Resolves with English on failure.
+        await ensureTranslationsLoaded(uiLang);
         setAppLanguage(uiLang);
         localStorage.setItem("appLanguage", uiLang);
         // Backfill a language-less doc so subsequent reads (this device or
@@ -6284,6 +6365,9 @@ export default function App() {
       try {
         localStorage.setItem("appLanguage", uiLangForPersist);
       } catch {}
+      // Load the chosen UI language before switching so it doesn't flash
+      // English. Resolves with English on failure.
+      await ensureTranslationsLoaded(uiLangForPersist);
       syncDocumentLanguage(uiLangForPersist);
       setAppLanguage(uiLangForPersist);
       setPathMode("plate");
@@ -6379,6 +6463,8 @@ export default function App() {
       if (!lesson) return lesson;
       if (lesson.gameReviewContext) return lesson;
 
+      const { buildGameReviewContext, inferCefrLevelFromLessonId } =
+        await loadGameReviewContext();
       const inferredLevel =
         lesson?.content?.game?.cefrLevel ||
         inferCefrLevelFromLessonId(lesson.id) ||
@@ -11185,13 +11271,19 @@ export default function App() {
             mapped,
             DEFAULT_SUPPORT_LANGUAGE,
           );
-          onSupportLangChange(normalized);
-          void saveGlobalSettings({ supportLang: normalized }).catch((err) =>
-            console.warn("[hands-free-voice] support language sync failed:", err),
-          );
-          useHandsFreeVoiceStore
-            .getState()
-            .updateSessionContext?.({ supportLang: normalized });
+          onSupportLangChange(normalized, {
+            afterApply: () => {
+              void saveGlobalSettings({ supportLang: normalized }).catch((err) =>
+                console.warn(
+                  "[hands-free-voice] support language sync failed:",
+                  err,
+                ),
+              );
+              useHandsFreeVoiceStore
+                .getState()
+                .updateSessionContext?.({ supportLang: normalized });
+            },
+          });
           return {
             ok: true,
             action: "set_support_language",
@@ -12594,6 +12686,9 @@ export default function App() {
           return;
         }
 
+        const { buildGameReviewContext, inferCefrLevelFromLessonId } =
+          await loadGameReviewContext();
+        if (cancelled) return;
         const inferredLevel =
           latestUnlocked.lesson?.content?.game?.cefrLevel ||
           inferCefrLevelFromLessonId(latestUnlocked.lesson.id) ||

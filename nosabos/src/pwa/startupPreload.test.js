@@ -97,3 +97,92 @@ test("buildStartupPreloadScript injects route-specific modulepreloads and langua
     { tag: "link", rel: "modulepreload", href: "/assets/app-core.js" },
   ]);
 });
+
+test("buildStartupPreloadMap adds non-English UI locale chunks for the app", () => {
+  const bundle = {
+    "assets/main.js": {
+      type: "chunk",
+      fileName: "assets/main.js",
+      facadeModuleId: "/repo/src/main.jsx",
+      imports: [],
+    },
+    "assets/app.js": {
+      type: "chunk",
+      fileName: "assets/app.js",
+      facadeModuleId: "/repo/src/App.jsx",
+      imports: ["assets/chakra.js"],
+    },
+    "assets/chakra.js": { type: "chunk", fileName: "assets/chakra.js", imports: [] },
+    "assets/es-abc.js": {
+      type: "chunk",
+      fileName: "assets/es-abc.js",
+      facadeModuleId: "/repo/src/utils/translations/es.jsx",
+      imports: ["assets/chakra.js"],
+    },
+    "assets/ar-def.js": {
+      type: "chunk",
+      fileName: "assets/ar-def.js",
+      facadeModuleId: "/repo/src/utils/translations/ar.jsx",
+      imports: ["assets/ar-static.js"],
+    },
+    "assets/ar-static.js": { type: "chunk", fileName: "assets/ar-static.js", imports: [] },
+    "assets/en-xyz.js": {
+      type: "chunk",
+      fileName: "assets/en-xyz.js",
+      facadeModuleId: "/repo/src/utils/translations/en.jsx",
+      imports: [],
+    },
+  };
+
+  assert.deepEqual(buildStartupPreloadMap(bundle, "/").locales, {
+    es: ["/assets/es-abc.js"],
+    ar: ["/assets/ar-def.js", "/assets/ar-static.js"],
+  });
+});
+
+test("buildStartupPreloadScript preloads only the signed-in learner's UI locale", () => {
+  const run = ({ appLanguage, authenticated }) => {
+    const appended = [];
+    const sandbox = {
+      location: { pathname: "/" },
+      navigator: { languages: ["en-US"] },
+      localStorage: {
+        getItem: (key) =>
+          key === "local_nsec"
+            ? authenticated
+              ? "nsec1test"
+              : null
+            : key === "appLanguage"
+              ? appLanguage
+              : null,
+      },
+      document: {
+        documentElement: { lang: "en", dir: "ltr" },
+        head: {
+          querySelectorAll: () => [],
+          appendChild: (node) => appended.push(node.href),
+        },
+        createElement: () => ({}),
+      },
+    };
+    const script = buildStartupPreloadScript({
+      landing: ["/assets/landing.js"],
+      app: ["/assets/app.js"],
+      links: [],
+      locales: { es: ["/assets/es-abc.js"], fr: ["/assets/fr-abc.js"] },
+    });
+    vm.runInNewContext(script, sandbox);
+    return appended;
+  };
+
+  assert.deepEqual(run({ appLanguage: "es", authenticated: true }), [
+    "/assets/app.js",
+    "/assets/es-abc.js",
+  ]);
+  assert.deepEqual(run({ appLanguage: "en", authenticated: true }), [
+    "/assets/app.js",
+  ]);
+  assert.deepEqual(run({ appLanguage: "es", authenticated: false }), [
+    "/assets/landing.js",
+  ]);
+});
