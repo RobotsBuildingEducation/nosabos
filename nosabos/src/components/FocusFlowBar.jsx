@@ -33,7 +33,6 @@ export default function FocusFlowBar({
   activeLesson = null,
   nextCourse = null,
   onReturnHome,
-  onTestNextStep,
 }) {
   const isLightTheme = useThemeStore((s) => s.themeMode) === "light";
   const reduceMotion = useReducedMotion();
@@ -249,39 +248,17 @@ export default function FocusFlowBar({
             })}
           </HStack>
 
-          {/* Compact progress counter + optional test-step trigger */}
-          <HStack spacing={2} flexShrink={0} pr={1}>
-            <Text
-              fontSize="2xs"
-              fontWeight="bold"
-              color="var(--app-text-muted)"
-              whiteSpace="nowrap"
-            >
-              {counterLabel}
-            </Text>
-            {typeof onTestNextStep === "function" && (
-              <Box
-                as="button"
-                type="button"
-                onClick={onTestNextStep}
-                px={2}
-                py={0.5}
-                borderRadius="full"
-                fontSize="2xs"
-                fontWeight="bold"
-                bg={activePillBg}
-                color={activeAccent}
-                border="1px solid"
-                borderColor={activePillBorder}
-                whiteSpace="nowrap"
-                transition="transform 0.14s ease, opacity 0.14s ease"
-                _hover={{ opacity: 0.9 }}
-                _active={{ transform: "scale(0.95)" }}
-              >
-                Test next →
-              </Box>
-            )}
-          </HStack>
+          {/* Compact progress counter */}
+          <Text
+            fontSize="2xs"
+            fontWeight="bold"
+            color="var(--app-text-muted)"
+            whiteSpace="nowrap"
+            flexShrink={0}
+            pr={1}
+          >
+            {counterLabel}
+          </Text>
         </HStack>
       </MotionBox>
     </Box>

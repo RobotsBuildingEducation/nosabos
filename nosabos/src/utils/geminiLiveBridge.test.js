@@ -4,16 +4,22 @@ import test from "node:test";
 import {
   DEFAULT_GEMINI_LIVE_INPUT_RMS_THRESHOLD,
   DEFAULT_GEMINI_LIVE_INPUT_SPEECH_HOLD_MS,
+  DEFAULT_GEMINI_LIVE_MODEL,
   DEFAULT_GEMINI_LIVE_SESSION_RESPONSE_LIMIT,
+  EphemeralLiveSession,
   INPUT_AUTO_GAIN_CONTROL,
   INPUT_ECHO_CANCELLATION,
   INPUT_NOISE_SUPPRESSION,
   INPUT_SILENCE_RMS_THRESHOLD,
   INPUT_SPEECH_HOLD_MS,
   SESSION_RESPONSE_LIMIT,
+  buildEphemeralLiveSetupMessage,
+  buildMinimizeThinkingConfig,
+  buildThinkingPauseInputConfig,
   getPcm16DurationMs,
   getPcm16Rms,
-  buildThinkingPauseInputConfig,
+  normalizeRawLiveServerMessage,
+  resolveGeminiLiveModel,
   thinkingPauseMsForLevel,
 } from "./geminiLiveBridge.js";
 
@@ -122,4 +128,220 @@ test("beginners get a longer end-of-turn pause; advanced learners keep the defau
   assert.deepEqual(buildThinkingPauseInputConfig(1800), {
     automaticActivityDetection: { endOfSpeechSensitivity: "END_SENSITIVITY_LOW", silenceDurationMs: 1800 },
   });
+});
+
+test("Gemini Live defaults to gemini-3.8-live on Vertex AI and guards cross-backend model IDs", () => {
+  assert.equal(DEFAULT_GEMINI_LIVE_MODEL, "gemini-3.8-live");
+
+  // Vertex AI backend
+  assert.equal(resolveGeminiLiveModel("", true), "gemini-3.8-live");
+  assert.equal(resolveGeminiLiveModel("gemini-3.8-live", true), "gemini-3.8-live");
+  assert.equal(
+    resolveGeminiLiveModel("gemini-3.1-flash-live-preview", true),
+    "gemini-3.8-live",
+  );
+  assert.equal(
+    resolveGeminiLiveModel("gemini-live-2.5-flash-native-audio", true),
+    "gemini-live-2.5-flash-native-audio",
+  );
+
+  // Google AI Studio backend
+  assert.equal(resolveGeminiLiveModel("", false), "gemini-3.8-live");
+  assert.equal(resolveGeminiLiveModel("gemini-3.8-live", false), "gemini-3.8-live");
+  assert.equal(
+    resolveGeminiLiveModel("gemini-3.1-flash-live-preview", false),
+    "gemini-3.1-flash-live-preview",
+  );
+  assert.equal(
+    resolveGeminiLiveModel("gemini-live-2.5-flash-native-audio", false),
+    "gemini-3.8-live",
+  );
+});
+
+test("buildMinimizeThinkingConfig omits thinkingConfig on standard gemini-3.8-live", () => {
+  assert.equal(buildMinimizeThinkingConfig("gemini-3.8-live"), null);
+  assert.deepEqual(
+    buildMinimizeThinkingConfig("gemini-3.8-live-extended-thinking"),
+    { thinkingLevel: "low" },
+  );
+  assert.deepEqual(
+    buildMinimizeThinkingConfig("gemini-3.1-flash-live-preview"),
+    { thinkingLevel: "minimal" },
+  );
+  assert.deepEqual(
+    buildMinimizeThinkingConfig("gemini-live-2.5-flash-native-audio"),
+    { thinkingBudget: 0 },
+  );
+});
+
+test("buildEphemeralLiveSetupMessage promotes top-level Live setup fields and formats model", () => {
+  const payload = buildEphemeralLiveSetupMessage({
+    model: "gemini-3.8-live",
+    generationConfig: {
+      responseModalities: ["AUDIO"],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Zephyr" } } },
+      inputAudioTranscription: { languageCodes: ["es-ES"] },
+      outputAudioTranscription: {},
+      contextWindowCompression: { slidingWindow: {} },
+    },
+    systemInstruction: "Be a warm Spanish tutor.",
+    tools: [{ functionDeclarations: [{ name: "submit_answer" }] }],
+    realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 1800 } },
+  });
+
+  assert.deepEqual(payload, {
+    setup: {
+      model: "models/gemini-3.8-live",
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Zephyr" } } },
+      },
+      contextWindowCompression: { slidingWindow: {} },
+      tools: [{ functionDeclarations: [{ name: "submit_answer" }] }],
+      systemInstruction: { parts: [{ text: "Be a warm Spanish tutor." }] },
+      inputAudioTranscription: { languageCodes: ["es-ES"] },
+      outputAudioTranscription: {},
+      realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 1800 } },
+    },
+  });
+});
+
+test("normalizeRawLiveServerMessage preserves usageMetadata on content, tool calls, and standalone frames", () => {
+  const usage = { promptTokenCount: 1200, responseTokenCount: 300 };
+
+  assert.deepEqual(
+    normalizeRawLiveServerMessage({
+      serverContent: { turnComplete: true, outputTranscription: { text: "Hola" } },
+      usageMetadata: usage,
+    }),
+    {
+      type: "serverContent",
+      turnComplete: true,
+      outputTranscription: { text: "Hola" },
+      usageMetadata: usage,
+    },
+  );
+
+  assert.deepEqual(
+    normalizeRawLiveServerMessage({
+      toolCall: { functionCalls: [{ id: "c1", name: "next_item", args: {} }] },
+      usageMetadata: usage,
+    }),
+    {
+      type: "toolCall",
+      functionCalls: [{ id: "c1", name: "next_item", args: {} }],
+      usageMetadata: usage,
+    },
+  );
+
+  assert.deepEqual(
+    normalizeRawLiveServerMessage({ usageMetadata: usage }),
+    { type: "usageMetadata", usageMetadata: usage },
+  );
+});
+
+test("EphemeralLiveSession completes setup handshake, sends Live frames, and streams messages with usageMetadata", async () => {
+  const sockets = [];
+  class FakeWebSocket {
+    constructor(url) {
+      this.url = url;
+      this.readyState = 0;
+      this.sent = [];
+      this.listeners = new Map();
+      sockets.push(this);
+      queueMicrotask(() => {
+        this.readyState = 1;
+        this.dispatch("open", {});
+      });
+    }
+    addEventListener(type, fn, opts) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push({ fn, once: Boolean(opts?.once) });
+    }
+    dispatch(type, event) {
+      const list = [...(this.listeners.get(type) || [])];
+      for (const entry of list) {
+        if (entry.once) {
+          this.listeners.set(
+            type,
+            (this.listeners.get(type) || []).filter((item) => item !== entry),
+          );
+        }
+        entry.fn(event);
+      }
+    }
+    send(data) {
+      this.sent.push(JSON.parse(data));
+      if (this.sent.length === 1 && this.sent[0].setup) {
+        queueMicrotask(() => {
+          this.dispatch("message", {
+            data: new Blob([JSON.stringify({ setupComplete: {} })]),
+          });
+        });
+      }
+    }
+    close(code = 1000, reason = "") {
+      this.readyState = 3;
+      this.dispatch("close", { code, reason });
+    }
+  }
+
+  const setupMessage = buildEphemeralLiveSetupMessage({
+    model: "gemini-3.8-live",
+    generationConfig: { responseModalities: ["AUDIO"] },
+  });
+  const session = new EphemeralLiveSession({
+    token: "auth_tokens/tok-xyz",
+    wsUrl: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained",
+    setupMessage,
+    WebSocketImpl: FakeWebSocket,
+  });
+
+  await session.connectionPromise;
+  assert.equal(sockets.length, 1);
+  assert.equal(
+    sockets[0].url,
+    "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=auth_tokens%2Ftok-xyz",
+  );
+  assert.deepEqual(sockets[0].sent[0], setupMessage);
+
+  await session.send("Say hola", true);
+  await session.sendAudioRealtime({ mimeType: "audio/pcm;rate=16000", data: "AAAA" });
+  await session.sendFunctionResponses([{ id: "call-1", name: "next_item", response: { ok: true } }]);
+
+  assert.deepEqual(sockets[0].sent[1], {
+    clientContent: {
+      turns: [{ role: "user", parts: [{ text: "Say hola" }] }],
+      turnComplete: true,
+    },
+  });
+  assert.deepEqual(sockets[0].sent[2], {
+    realtimeInput: { audio: { mimeType: "audio/pcm;rate=16000", data: "AAAA" } },
+  });
+  assert.deepEqual(sockets[0].sent[3], {
+    toolResponse: {
+      functionResponses: [{ id: "call-1", name: "next_item", response: { ok: true } }],
+    },
+  });
+
+  sockets[0].dispatch("message", {
+    data: JSON.stringify({
+      serverContent: { outputTranscription: { text: "¡Hola!" }, turnComplete: true },
+      usageMetadata: { promptTokenCount: 500, responseTokenCount: 120 },
+    }),
+  });
+  sockets[0].close(1000, "done");
+
+  const received = [];
+  for await (const msg of session.receive()) {
+    received.push(msg);
+  }
+  assert.deepEqual(received, [
+    {
+      type: "serverContent",
+      outputTranscription: { text: "¡Hola!" },
+      turnComplete: true,
+      usageMetadata: { promptTokenCount: 500, responseTokenCount: 120 },
+    },
+  ]);
 });

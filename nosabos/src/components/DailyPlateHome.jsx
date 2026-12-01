@@ -140,8 +140,6 @@ export default function DailyPlateHome({
   isStartingPractice = false,
   onStartPractice,
   onResetPlate,
-  onTestTransition,
-  onTestFinale,
   questKinds,
   onCompanionContinue,
   // Daily-goal modal data, mirrored here for at-a-glance context
@@ -1027,36 +1025,6 @@ export default function DailyPlateHome({
           >
             {ctaLabel}
           </Button>
-        ) : null}
-
-        {/* Temporary transition preview controls (zero API spend / no progress writes) */}
-        {(onTestTransition || onTestFinale) ? (
-          <HStack spacing={2} justify="center" pt={0.5}>
-            {onTestTransition ? (
-              <Button
-                size="xs"
-                variant="outline"
-                color="var(--app-text-secondary)"
-                borderColor="var(--app-border-strong)"
-                borderRadius="full"
-                onClick={onTestTransition}
-              >
-                Test transition
-              </Button>
-            ) : null}
-            {onTestFinale ? (
-              <Button
-                size="xs"
-                variant="outline"
-                color="var(--app-text-secondary)"
-                borderColor="var(--app-border-strong)"
-                borderRadius="full"
-                onClick={onTestFinale}
-              >
-                Test finale
-              </Button>
-            ) : null}
-          </HStack>
         ) : null}
 
         {/* Pet + daily activity — same data the daily-goal modal shows,

@@ -12770,116 +12770,6 @@ export default function App() {
     [],
   );
 
-  // Local-only preview state for testing the Today's Focus transition flow
-  // end-to-end without spending API calls or writing fake progress to Firestore.
-  const [focusPreviewDoneKinds, setFocusPreviewDoneKinds] = useState([]);
-
-  const focusDisplaySnapshot = useMemo(() => {
-    if (!focusPreviewDoneKinds.length) return plateSnapshot;
-    const previewSet = new Set(focusPreviewDoneKinds);
-    const courses = (plateSnapshot.courses || []).map((course) =>
-      previewSet.has(course.kind)
-        ? {
-            ...course,
-            count: Math.max(course.count, course.target),
-            done: true,
-            percent: 100,
-          }
-        : course,
-    );
-    const doneCount = courses.filter((c) => c.done).length;
-    return {
-      ...plateSnapshot,
-      courses,
-      byKind: Object.fromEntries(courses.map((c) => [c.kind, c])),
-      doneCount,
-      isCleared: courses.length > 0 && doneCount === courses.length,
-    };
-  }, [plateSnapshot, focusPreviewDoneKinds]);
-
-  const handleTestFocusTransition = useCallback(() => {
-    const courses = focusDisplaySnapshot.courses || [];
-    if (!courses.length) return;
-    const currentCourse =
-      courses.find((c) => !c.done) || courses[0];
-    const nextPreviewDone = Array.from(
-      new Set([...focusPreviewDoneKinds, currentCourse.kind]),
-    );
-    const nextCourse =
-      courses.find(
-        (c) => !c.done && !nextPreviewDone.includes(c.kind),
-      )?.kind || null;
-
-    setFocusPreviewDoneKinds(nextPreviewDone);
-    setPlateSessionActive(true);
-    useModalStore.getState().closeFlashcardPractice?.();
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(
-        new CustomEvent("plate:courseComplete", {
-          detail: { kind: currentCourse.kind },
-        }),
-      );
-    }
-
-    if (!nextCourse) {
-      playSound("questCleared");
-      setPlateCelebration({
-        type: "cleared",
-        navigateHome: viewMode === "lesson" || pathMode !== "plate",
-        isPreview: true,
-      });
-      return;
-    }
-
-    const sampleXp =
-      currentCourse.kind === "learn"
-        ? 25
-        : currentCourse.kind === "speak"
-          ? 20
-          : currentCourse.kind === "review"
-            ? 15
-            : 20;
-
-    playSound("questComplete");
-    setPlateCelebration({
-      type: "course",
-      completed: currentCourse.kind,
-      next: nextCourse,
-      isPreview: true,
-      reward: {
-        kind: currentCourse.kind,
-        title:
-          currentCourse.kind === "learn" && activeLesson?.title
-            ? typeof activeLesson.title === "string"
-              ? activeLesson.title
-              : activeLesson.title?.[appLanguage] ||
-                activeLesson.title?.en ||
-                ""
-            : "",
-        xpEarned: sampleXp,
-      },
-    });
-  }, [
-    focusDisplaySnapshot.courses,
-    focusPreviewDoneKinds,
-    playSound,
-    viewMode,
-    pathMode,
-    activeLesson?.title,
-    appLanguage,
-  ]);
-
-  const handleTestFocusFinale = useCallback(() => {
-    const allKinds = (plateSnapshot.courses || []).map((c) => c.kind);
-    setFocusPreviewDoneKinds(allKinds);
-    playSound("questCleared");
-    setPlateCelebration({
-      type: "cleared",
-      navigateHome: viewMode === "lesson" || pathMode !== "plate",
-      isPreview: true,
-    });
-  }, [plateSnapshot.courses, playSound, viewMode, pathMode]);
-
   // Dismissing a celebration: a course transition glides directly into the
   // next course while holding the overlay's sleek loading state until the new
   // live moment is mounted underneath (zero blank flash). The cleared finale
@@ -12902,12 +12792,6 @@ export default function App() {
     }
 
     setPlateCelebration(null);
-    if (celebration.isPreview) {
-      setFocusPreviewDoneKinds([]);
-      if (celebration.type === "cleared") {
-        setPlateSessionActive(false);
-      }
-    }
     if (
       (celebration.type === "cleared" && celebration.navigateHome) ||
       finishedInlineLesson
@@ -13642,25 +13526,20 @@ export default function App() {
         const isFocusFlowBarVisible = Boolean(
           plateSessionActive &&
             !isGameFullScreen &&
-            (!focusDisplaySnapshot.isCleared ||
-              focusPreviewDoneKinds.length > 0) &&
+            !plateSnapshot.isCleared &&
             (viewMode === "lesson" ||
               (viewMode === "skillTree" && pathMode !== "plate")),
         );
         return isFocusFlowBarVisible ? (
           <FocusFlowBar
-            courses={focusDisplaySnapshot.courses}
-            doneCount={focusDisplaySnapshot.doneCount}
+            courses={plateSnapshot.courses}
+            doneCount={plateSnapshot.doneCount}
             appLanguage={appLanguage}
             viewMode={viewMode}
             pathMode={pathMode}
             activeLesson={activeLesson}
-            nextCourse={getNextPlateCourse(focusDisplaySnapshot)}
-            onReturnHome={() => {
-              setFocusPreviewDoneKinds([]);
-              goToSkillTreeMode("plate");
-            }}
-            onTestNextStep={handleTestFocusTransition}
+            nextCourse={getNextPlateCourse(plateSnapshot)}
+            onReturnHome={() => goToSkillTreeMode("plate")}
           />
         ) : null;
       })()}
@@ -13689,8 +13568,6 @@ export default function App() {
               isStartingPractice={isLaunchingPlateCourse}
               onStartPractice={handleStartDailyPractice}
               onResetPlate={handleResetQuestPlate}
-              onTestTransition={handleTestFocusTransition}
-              onTestFinale={handleTestFocusFinale}
               questKinds={questKinds}
               onCompanionContinue={handleCompanionContinue}
               petHealth={dailyGoalPetHealth}
@@ -14832,7 +14709,7 @@ export default function App() {
       {/* Today's Focus single-tap luminous transition & finale overlay */}
       <FocusTransitionOverlay
         celebration={plateCelebration}
-        snapshot={focusDisplaySnapshot}
+        snapshot={plateSnapshot}
         petType={dailyGoalPetType}
         appLanguage={appLanguage}
         nextLessonTitle={nextUnlockedFocusLessonTitle}

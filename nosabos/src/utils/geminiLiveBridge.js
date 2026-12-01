@@ -12,31 +12,61 @@ import {
   DEFAULT_GEMINI_LIVE_VOICE,
   normalizeGeminiLiveVoice,
 } from "./geminiLiveVoices.js";
+import { getGeminiLiveTokenUrl } from "./proxyEndpoints.js";
 
 const env = (typeof import.meta !== "undefined" && import.meta?.env) || {};
 
-const GEMINI_LIVE_PROVIDER = env.VITE_GEMINI_LIVE_PROVIDER || "google-ai";
+const GEMINI_LIVE_PROVIDER = String(
+  env.VITE_GEMINI_LIVE_PROVIDER || "ephemeral",
+)
+  .trim()
+  .toLowerCase();
+const GEMINI_LIVE_USES_EPHEMERAL =
+  GEMINI_LIVE_PROVIDER === "ephemeral" ||
+  GEMINI_LIVE_PROVIDER === "google-ai-ephemeral";
 const GEMINI_LIVE_USES_VERTEX = GEMINI_LIVE_PROVIDER === "vertex";
 const GEMINI_LIVE_LOCATION = env.VITE_GEMINI_LIVE_LOCATION || "us-central1";
+const DEFAULT_EPHEMERAL_WS_URL =
+  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained";
 
-// Support both backends:
-// • Google AI (Developer API / Google AI Studio): gemini-3.1-flash-live-preview
-//   (higher quality audio decoder, bills to Gemini AI Studio).
-// • Vertex AI / Agent Platform: gemini-live-2.5-flash-native-audio (bills to GCP).
-export const DEFAULT_GEMINI_LIVE_MODEL = GEMINI_LIVE_USES_VERTEX
-  ? "gemini-live-2.5-flash-native-audio"
-  : "gemini-3.1-flash-live-preview";
+// Support three backends:
+// • Ephemeral Token (default): App Check-gated backend mints a single-use,
+//   model-locked Gemini Developer API token (v1alpha auth_tokens) so Firebase
+//   App Check can stay ENFORCED on Firebase AI Logic while browser Live
+//   WebSockets connect directly to Google with full usageMetadata visibility.
+// • Vertex AI / Agent Platform: gemini-3.8-live via Firebase AI Logic.
+// • Google AI (Developer API): gemini-3.8-live or legacy 3.1 preview via Firebase AI Logic.
+export const DEFAULT_GEMINI_LIVE_MODEL = "gemini-3.8-live";
+
+export function resolveGeminiLiveModel(
+  configuredModel = "",
+  usesVertex = GEMINI_LIVE_USES_VERTEX,
+) {
+  const trimmed = String(configuredModel || "").trim();
+  if (!trimmed) return DEFAULT_GEMINI_LIVE_MODEL;
+  // Guard against cross-backend model mismatches (e.g. AI Studio-only 3.1
+  // preview configured while using Vertex AI, or Vertex-only 2.5 ID on Google AI).
+  if (usesVertex) {
+    if (trimmed.includes("3.1") || trimmed.includes("preview-12-2025")) {
+      return DEFAULT_GEMINI_LIVE_MODEL;
+    }
+    return trimmed;
+  }
+  if (trimmed === "gemini-live-2.5-flash-native-audio") {
+    return DEFAULT_GEMINI_LIVE_MODEL;
+  }
+  return trimmed;
+}
 
 const configuredModel =
   (env.VITE_TUTOR_GEMINI_LIVE_MODEL ||
     env.VITE_GEMINI_LIVE_MODEL ||
     "") + "";
 
-// Guard against cross-backend model mismatch (e.g. .env having 2.5 hardcoded while using google-ai):
-const GEMINI_LIVE_MODEL =
-  GEMINI_LIVE_USES_VERTEX
-    ? configuredModel.includes("2.5") ? configuredModel : DEFAULT_GEMINI_LIVE_MODEL
-    : configuredModel.includes("3.1") ? configuredModel : DEFAULT_GEMINI_LIVE_MODEL;
+const GEMINI_LIVE_MODEL = resolveGeminiLiveModel(
+  configuredModel,
+  GEMINI_LIVE_USES_VERTEX,
+);
 
 const INPUT_SAMPLE_RATE = 16000;
 const OUTPUT_SAMPLE_RATE = 24000;
@@ -119,6 +149,12 @@ class NosabosGeminiLiveAudio extends AudioWorkletProcessor {
     // Resampler state, carried across render quanta so block boundaries stay smooth.
     this.readPos = 0;
     this.prevSample = 0;
+
+    // Batch resampled PCM into ~80ms chunks (1280 samples @ 16kHz = 12.5 frames/sec)
+    // instead of posting every 2.67ms render quantum (~375 WebSocket frames/sec).
+    this.chunkSamples = Math.max(320, Math.round((this.targetSampleRate * 80) / 1000));
+    this.pending = new Int16Array(this.chunkSamples);
+    this.pendingLen = 0;
   }
 
   process(inputs) {
@@ -155,14 +191,17 @@ class NosabosGeminiLiveAudio extends AudioWorkletProcessor {
     this.readPos = readPos - n;
     this.prevSample = filtered[n - 1];
 
-    // 3) Float -> Int16 PCM.
-    const int16 = new Int16Array(out.length);
+    // 3) Float -> Int16 PCM, batched into ~80ms chunks.
     for (let i = 0; i < out.length; i += 1) {
       const s = Math.max(-1, Math.min(1, out[i]));
-      int16[i] = s < 0 ? s * 32768 : s * 32767;
-    }
-    if (int16.length) {
-      this.port.postMessage(int16.buffer, [int16.buffer]);
+      this.pending[this.pendingLen] = s < 0 ? s * 32768 : s * 32767;
+      this.pendingLen += 1;
+      if (this.pendingLen >= this.chunkSamples) {
+        const chunk = this.pending;
+        this.pending = new Int16Array(this.chunkSamples);
+        this.pendingLen = 0;
+        this.port.postMessage(chunk.buffer, [chunk.buffer]);
+      }
     }
     return true;
   }
@@ -209,6 +248,22 @@ export function getPcm16DurationMs(arrayBuffer) {
   return (new Int16Array(arrayBuffer).length / INPUT_SAMPLE_RATE) * 1000;
 }
 
+export function buildMinimizeThinkingConfig(model = GEMINI_LIVE_MODEL) {
+  const id = String(model || "").toLowerCase();
+  if (id.includes("3.8-live-extended-thinking")) {
+    return { thinkingLevel: "low" };
+  }
+  // Standard gemini-3.8-live does not accept thinkingConfig (thinking is omitted
+  // by design for minimal latency).
+  if (id.includes("3.8-live")) {
+    return null;
+  }
+  if (id.includes("3.1")) {
+    return { thinkingLevel: "minimal" };
+  }
+  return { thinkingBudget: 0 };
+}
+
 function buildLiveGenerationConfig({
   includeTranscriptions = true,
   voice = DEFAULT_GEMINI_LIVE_VOICE,
@@ -222,9 +277,10 @@ function buildLiveGenerationConfig({
   };
 
   if (minimizeThinking) {
-    generationConfig.thinkingConfig = GEMINI_LIVE_MODEL.includes("3.1")
-      ? { thinkingLevel: "minimal" }
-      : { thinkingBudget: 0 };
+    const thinkingConfig = buildMinimizeThinkingConfig(GEMINI_LIVE_MODEL);
+    if (thinkingConfig) {
+      generationConfig.thinkingConfig = thinkingConfig;
+    }
   }
 
   if (enableContextCompression) {
@@ -372,6 +428,461 @@ async function connectWithRealtimeInputConfig(liveModel, realtimeInputConfig) {
   return session;
 }
 
+export function buildEphemeralLiveSetupMessage({
+  model = GEMINI_LIVE_MODEL,
+  generationConfig = {},
+  tools = null,
+  systemInstruction = null,
+  realtimeInputConfig = null,
+} = {}) {
+  const {
+    inputAudioTranscription,
+    outputAudioTranscription,
+    contextWindowCompression,
+    ...restGenerationConfig
+  } = generationConfig || {};
+
+  const normalizedModel = String(model || DEFAULT_GEMINI_LIVE_MODEL)
+    .trim()
+    .replace(/^models\//, "");
+  const setup = {
+    model: `models/${normalizedModel}`,
+    generationConfig: restGenerationConfig,
+  };
+
+  if (contextWindowCompression !== undefined) {
+    setup.contextWindowCompression = contextWindowCompression;
+  }
+  if (Array.isArray(tools) && tools.length) {
+    setup.tools = tools;
+  }
+  if (typeof systemInstruction === "string" && systemInstruction.trim()) {
+    setup.systemInstruction = {
+      parts: [{ text: systemInstruction }],
+    };
+  } else if (systemInstruction && typeof systemInstruction === "object") {
+    setup.systemInstruction = systemInstruction;
+  }
+  if (inputAudioTranscription !== undefined) {
+    setup.inputAudioTranscription = inputAudioTranscription;
+  }
+  if (outputAudioTranscription !== undefined) {
+    setup.outputAudioTranscription = outputAudioTranscription;
+  }
+  if (realtimeInputConfig) {
+    setup.realtimeInputConfig = realtimeInputConfig;
+  }
+
+  return { setup };
+}
+
+export function normalizeRawLiveServerMessage(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const usage =
+    raw.usageMetadata && typeof raw.usageMetadata === "object"
+      ? { usageMetadata: raw.usageMetadata }
+      : {};
+  if ("serverContent" in raw && raw.serverContent) {
+    return { type: "serverContent", ...raw.serverContent, ...usage };
+  }
+  if ("toolCall" in raw && raw.toolCall) {
+    return { type: "toolCall", ...raw.toolCall, ...usage };
+  }
+  if ("toolCallCancellation" in raw && raw.toolCallCancellation) {
+    return {
+      type: "toolCallCancellation",
+      ...raw.toolCallCancellation,
+      ...usage,
+    };
+  }
+  if ("goAway" in raw && raw.goAway) {
+    return { type: "goAway", ...raw.goAway, ...usage };
+  }
+  if ("sessionResumptionUpdate" in raw && raw.sessionResumptionUpdate) {
+    return {
+      type: "sessionResumptionUpdate",
+      ...raw.sessionResumptionUpdate,
+      ...usage,
+    };
+  }
+  if (usage.usageMetadata) {
+    return { type: "usageMetadata", ...usage };
+  }
+  return null;
+}
+
+async function decodeWebSocketPayload(data) {
+  if (typeof data === "string") return data;
+  if (typeof Blob !== "undefined" && data instanceof Blob) {
+    return data.text();
+  }
+  if (data instanceof ArrayBuffer) {
+    return new TextDecoder().decode(new Uint8Array(data));
+  }
+  if (ArrayBuffer.isView(data)) {
+    return new TextDecoder().decode(data);
+  }
+  return String(data ?? "");
+}
+
+export class EphemeralLiveSession {
+  constructor({
+    token,
+    wsUrl = DEFAULT_EPHEMERAL_WS_URL,
+    setupMessage,
+    signal = null,
+    WebSocketImpl = typeof WebSocket !== "undefined" ? WebSocket : null,
+  }) {
+    if (typeof WebSocketImpl !== "function") {
+      throw new Error("WebSocket is not supported in this environment.");
+    }
+    this.token = token;
+    this.wsUrl = wsUrl || DEFAULT_EPHEMERAL_WS_URL;
+    this.setupMessage = setupMessage;
+    this.signal = signal;
+    this.WebSocketImpl = WebSocketImpl;
+    this.ws = null;
+    this.isClosed = false;
+    this.rawQueue = [];
+    this.queueWaiter = null;
+    this.streamDone = false;
+    this.connectionPromise = this._connect();
+  }
+
+  _enqueueRaw(data) {
+    if (this.queueWaiter) {
+      const resolve = this.queueWaiter;
+      this.queueWaiter = null;
+      resolve({ value: data, done: false });
+    } else {
+      this.rawQueue.push(data);
+    }
+  }
+
+  _endQueue() {
+    this.streamDone = true;
+    if (this.queueWaiter) {
+      const resolve = this.queueWaiter;
+      this.queueWaiter = null;
+      resolve({ value: undefined, done: true });
+    }
+  }
+
+  _nextRaw() {
+    if (this.rawQueue.length > 0) {
+      return Promise.resolve({ value: this.rawQueue.shift(), done: false });
+    }
+    if (this.streamDone) {
+      return Promise.resolve({ value: undefined, done: true });
+    }
+    return new Promise((resolve) => {
+      this.queueWaiter = resolve;
+    });
+  }
+
+  async _connect() {
+    this.signal?.throwIfAborted();
+    const sep = this.wsUrl.includes("?") ? "&" : "?";
+    const fullUrl = `${this.wsUrl}${sep}access_token=${encodeURIComponent(this.token)}`;
+    const ws = new this.WebSocketImpl(fullUrl);
+    this.ws = ws;
+
+    let closeInfo = null;
+    const onAbort = () => {
+      void this.close();
+    };
+    this.signal?.addEventListener("abort", onAbort, { once: true });
+
+    try {
+      await new Promise((resolve, reject) => {
+        let settled = false;
+        const finish = (fn, arg) => {
+          if (settled) return;
+          settled = true;
+          fn(arg);
+        };
+        ws.addEventListener("message", (event) => {
+          this._enqueueRaw(event.data);
+        });
+        ws.addEventListener(
+          "open",
+          () => finish(resolve),
+          { once: true },
+        );
+        ws.addEventListener(
+          "error",
+          () =>
+            finish(
+              reject,
+              new Error("Failed to open Gemini Live WebSocket connection."),
+            ),
+          { once: true },
+        );
+        ws.addEventListener(
+          "close",
+          (event) => {
+            closeInfo = {
+              code: event?.code,
+              reason: event?.reason || "",
+            };
+            this.isClosed = true;
+            this._endQueue();
+            finish(
+              reject,
+              new Error(
+                `Gemini Live WebSocket closed before handshake (${closeInfo.code ?? "unknown"})${closeInfo.reason ? `: ${closeInfo.reason}` : ""}.`,
+              ),
+            );
+          },
+          { once: true },
+        );
+      });
+
+      this.signal?.throwIfAborted();
+      ws.send(JSON.stringify(this.setupMessage));
+
+      const first = await this._nextRaw();
+      if (first.done) {
+        const suffix = closeInfo
+          ? ` (${closeInfo.code ?? "unknown"}${closeInfo.reason ? `: ${closeInfo.reason}` : ""})`
+          : "";
+        throw new Error(
+          `Gemini Live handshake failed: server did not send setupComplete${suffix}.`,
+        );
+      }
+      const firstText = await decodeWebSocketPayload(first.value);
+      let firstMessage = null;
+      try {
+        firstMessage = JSON.parse(firstText);
+      } catch {
+        firstMessage = null;
+      }
+      if (
+        !firstMessage ||
+        typeof firstMessage !== "object" ||
+        !("setupComplete" in firstMessage)
+      ) {
+        await this.close();
+        throw new Error(
+          "Gemini Live handshake failed: server did not respond with setupComplete.",
+        );
+      }
+    } catch (error) {
+      await this.close();
+      throw error;
+    } finally {
+      this.signal?.removeEventListener("abort", onAbort);
+    }
+  }
+
+  _sendJson(payload) {
+    if (this.isClosed || !this.ws || this.ws.readyState !== 1) {
+      throw new Error("Gemini Live session is closed.");
+    }
+    this.ws.send(JSON.stringify(payload));
+  }
+
+  async send(request, turnComplete = false) {
+    let turns = [];
+    if (typeof request === "string") {
+      turns = [{ role: "user", parts: [{ text: request }] }];
+    } else if (Array.isArray(request)) {
+      turns = request;
+    } else if (request && typeof request === "object") {
+      turns = [request];
+    }
+    this._sendJson({
+      clientContent: {
+        ...(turns.length ? { turns } : {}),
+        turnComplete: Boolean(turnComplete),
+      },
+    });
+  }
+
+  async sendAudioRealtime(blob) {
+    this._sendJson({
+      realtimeInput: {
+        audio: blob,
+      },
+    });
+  }
+
+  async sendFunctionResponses(functionResponses) {
+    this._sendJson({
+      toolResponse: {
+        functionResponses,
+      },
+    });
+  }
+
+  async *receive() {
+    while (true) {
+      const next = await this._nextRaw();
+      if (next.done) break;
+      const text = await decodeWebSocketPayload(next.value);
+      if (!text) continue;
+      let raw;
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        continue;
+      }
+      const normalized = normalizeRawLiveServerMessage(raw);
+      if (normalized) {
+        yield normalized;
+      }
+    }
+  }
+
+  async close() {
+    if (this.isClosed) return;
+    this.isClosed = true;
+    this._endQueue();
+    try {
+      if (this.ws && this.ws.readyState < 2) {
+        this.ws.close(1000, "Client closed session");
+      }
+    } catch {
+      // Ignore already-closed WebSocket errors.
+    }
+  }
+}
+
+async function fetchEphemeralLiveToken({
+  model = GEMINI_LIVE_MODEL,
+  signal = null,
+} = {}) {
+  const { appCheckFetch } = await import(
+    "../firebaseResources/firebaseResources.js"
+  );
+  signal?.throwIfAborted();
+  const tokenUrl = getGeminiLiveTokenUrl();
+  let response;
+  try {
+    response = await appCheckFetch(tokenUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({ model }),
+      signal,
+    });
+  } catch (error) {
+    signal?.throwIfAborted();
+    const wrapped = new Error(
+      `Could not reach Gemini Live token endpoint: ${error?.message || error}`,
+    );
+    wrapped.isTokenError = true;
+    throw wrapped;
+  }
+
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data?.token) {
+    const message =
+      data?.error ||
+      `Gemini Live token request failed (${response.status}).`;
+    const err = new Error(message);
+    err.status = response.status;
+    err.isTokenError = true;
+    throw err;
+  }
+  return {
+    token: data.token,
+    model: data.model || model,
+    wsUrl: data.wsUrl || DEFAULT_EPHEMERAL_WS_URL,
+  };
+}
+
+async function connectEphemeralLiveSession({
+  signal = null,
+  configs = [],
+  tools = null,
+  systemInstruction = null,
+  realtimeInputConfig = null,
+} = {}) {
+  let firstError = null;
+  for (let i = 0; i < configs.length; i += 1) {
+    const config = configs[i];
+    signal?.throwIfAborted();
+
+    const tryConnect = async (inputConfig) => {
+      const { token, model, wsUrl } = await fetchEphemeralLiveToken({
+        model: GEMINI_LIVE_MODEL,
+        signal,
+      });
+      signal?.throwIfAborted();
+      const setupMessage = buildEphemeralLiveSetupMessage({
+        model,
+        generationConfig: config,
+        tools,
+        systemInstruction,
+        realtimeInputConfig: inputConfig,
+      });
+      const session = new EphemeralLiveSession({
+        token,
+        wsUrl,
+        setupMessage,
+        signal,
+      });
+      await session.connectionPromise;
+      if (signal?.aborted) {
+        await session.close();
+        signal.throwIfAborted();
+      }
+      return session;
+    };
+
+    try {
+      let session = null;
+      let triedRealtimeInputConfig = false;
+      if (realtimeInputConfig && !realtimeInputConfigUnsupported) {
+        triedRealtimeInputConfig = true;
+        try {
+          session = await tryConnect(realtimeInputConfig);
+        } catch (error) {
+          signal?.throwIfAborted();
+          if (error?.isTokenError) throw error;
+          console.warn(
+            "[gemini-live] longer end-of-turn pause unavailable; retrying with default turn detection:",
+            error,
+          );
+          session = null;
+        }
+      }
+      if (!session) {
+        session = await tryConnect(null);
+        if (triedRealtimeInputConfig) {
+          realtimeInputConfigUnsupported = true;
+        }
+      }
+      if (i > 0) {
+        console.warn(
+          `[gemini-live] connected using fallback setup config #${i + 1}`,
+        );
+      }
+      return session;
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (error?.isTokenError) {
+        console.error("[gemini-live] ephemeral token mint failed:", error);
+        throw error;
+      }
+      console.warn(
+        `[gemini-live] setup config #${i + 1} rejected, trying next fallback:`,
+        error?.message || error,
+      );
+      firstError ||= error;
+    }
+  }
+
+  console.error(
+    "[gemini-live] connectLiveSession failed across all ephemeral configs:",
+    firstError,
+  );
+  throw firstError || new Error("Could not connect to Gemini Live.");
+}
+
 async function connectLiveSession({
   signal = null,
   voice = DEFAULT_GEMINI_LIVE_VOICE,
@@ -383,19 +894,36 @@ async function connectLiveSession({
   enableContextCompression = false,
   realtimeInputConfig = null,
 } = {}) {
-  const ai = await getGeminiLiveAI();
   signal?.throwIfAborted();
+  const hasCustomThinkingConfig =
+    minimizeThinking && Boolean(buildMinimizeThinkingConfig(GEMINI_LIVE_MODEL));
+  const hasLanguageHints =
+    includeTranscriptions &&
+    Array.isArray(inputLanguageCodes) &&
+    inputLanguageCodes.length > 0;
   const configs = [
-    ...(minimizeThinking || enableContextCompression
+    ...(hasCustomThinkingConfig || enableContextCompression
       ? [
           buildLiveGenerationConfig({
             includeTranscriptions,
             includeSpeechConfig: true,
             voice,
             inputLanguageCodes,
-            minimizeThinking,
+            minimizeThinking: hasCustomThinkingConfig,
             enableContextCompression,
           }),
+          ...(hasLanguageHints
+            ? [
+                buildLiveGenerationConfig({
+                  includeTranscriptions,
+                  includeSpeechConfig: true,
+                  voice,
+                  inputLanguageCodes: null,
+                  minimizeThinking: hasCustomThinkingConfig,
+                  enableContextCompression,
+                }),
+              ]
+            : []),
         ]
       : []),
     buildLiveGenerationConfig({
@@ -404,6 +932,16 @@ async function connectLiveSession({
       voice,
       inputLanguageCodes,
     }),
+    ...(hasLanguageHints
+      ? [
+          buildLiveGenerationConfig({
+            includeTranscriptions,
+            includeSpeechConfig: true,
+            voice,
+            inputLanguageCodes: null,
+          }),
+        ]
+      : []),
     buildLiveGenerationConfig({
       includeTranscriptions: false,
       includeSpeechConfig: true,
@@ -414,15 +952,28 @@ async function connectLiveSession({
       includeTranscriptions,
       includeSpeechConfig: false,
       voice,
-      inputLanguageCodes,
+      inputLanguageCodes: null,
     }),
     buildLiveGenerationConfig({
       includeTranscriptions: false,
       includeSpeechConfig: false,
       voice,
-      inputLanguageCodes,
+      inputLanguageCodes: null,
     }),
   ];
+
+  if (GEMINI_LIVE_USES_EPHEMERAL) {
+    return connectEphemeralLiveSession({
+      signal,
+      configs,
+      tools,
+      systemInstruction,
+      realtimeInputConfig,
+    });
+  }
+
+  const ai = await getGeminiLiveAI();
+  signal?.throwIfAborted();
   let firstError = null;
 
   for (const config of configs) {
@@ -816,7 +1367,11 @@ class GeminiLiveRealtimeBridge {
       "[gemini-live] connected — model:",
       GEMINI_LIVE_MODEL,
       "backend:",
-      GEMINI_LIVE_USES_VERTEX ? "vertex" : "google-ai",
+      GEMINI_LIVE_USES_EPHEMERAL
+        ? "ephemeral-token"
+        : GEMINI_LIVE_USES_VERTEX
+          ? "vertex"
+          : "google-ai",
       "location:",
       GEMINI_LIVE_LOCATION,
     );
@@ -1182,7 +1737,8 @@ class GeminiLiveRealtimeBridge {
     totals.outputText += outputText;
     totals.thoughts += thoughts;
 
-    const estUsd = GEMINI_LIVE_USES_VERTEX
+    const isGemini25Live = GEMINI_LIVE_MODEL.includes("2.5");
+    const estUsd = isGemini25Live
       ? (totals.promptAudio * 3 +
           (totals.promptText + totals.promptOther) * 0.5 +
           totals.outputAudio * 12 +

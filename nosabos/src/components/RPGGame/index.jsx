@@ -5876,7 +5876,13 @@ export default function RPGGame({
 
         // Tile surface. Walkable non-sprite tiles are fully baked into the
         // ground layer; only solid blocks still need their own quad.
-        if (!tileDef.sprite && tileDef.solid) {
+        // Prop footprints are baked into the ground layer as floor (the
+        // prop's own shadow grounds it), so they get no solid quad.
+        if (
+          !tileDef.sprite &&
+          tileDef.solid &&
+          tileDef.name !== "prop footprint"
+        ) {
           addSolidTileMesh(x, y, tileDef, tileEdges(x, y, tileType));
         }
 
