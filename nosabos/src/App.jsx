@@ -190,6 +190,8 @@ import { callResponses, DEFAULT_RESPONSES_MODEL } from "./utils/llm";
 import { clampCefrLevel, maxCefrLevel } from "./utils/phonicsLevel";
 import { isMasterUnlockActive } from "./utils/masterUnlock";
 import ActivityMenu from "./components/ActivityMenu";
+import FeedbackContactModal from "./components/FeedbackContactModal";
+import { getAppFeedbackCopy } from "./utils/appFeedbackCopy";
 import { getActivityMenuLabels } from "./utils/activityMenuCopy";
 import QuestionActionArea from "./components/QuestionActionArea";
 import ActivityActionRow from "./components/ActivityActionRow";
@@ -15446,6 +15448,33 @@ function BottomActionBar({
     () => getActivityMenuLabels(appLanguage, t),
     [appLanguage, t],
   );
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const feedbackCopy = getAppFeedbackCopy(appLanguage);
+  const playFeedbackSelectSound = useCallback(
+    () => playSound?.(selectSound),
+    [playSound],
+  );
+  const reportIssue = useMemo(
+    () => ({
+      label: feedbackCopy.button,
+      onClick: () => {
+        playSound?.(selectSound);
+        setIsFeedbackOpen(true);
+      },
+    }),
+    [feedbackCopy.button, playSound],
+  );
+  const feedbackModal = (
+    <FeedbackContactModal
+      isOpen={isFeedbackOpen}
+      onClose={() => setIsFeedbackOpen(false)}
+      language={appLanguage}
+      title={feedbackCopy.title}
+      body={feedbackCopy.body}
+      emailSubject="Piyali feedback"
+      onSelectSound={playFeedbackSelectSound}
+    />
+  );
   const settingsLabel = menuLabels.settings;
   const helpChatLabel = helpLabel || menuLabels.assistant;
   const teamsLabel = menuLabels.teams;
@@ -15602,6 +15631,7 @@ function BottomActionBar({
       modesLabel={currentMode.label || modeMenuLabel}
       modesIcon={<CurrentModeIcon size={20} />}
       closeLabel={closeMenuLabel}
+      reportIssue={reportIssue}
       backLabel={backLabel}
       items={[
         {
@@ -15729,16 +15759,25 @@ function BottomActionBar({
   );
 
   if (activityMenu) {
-    return createPortal(renderActivityMenu("top-start"), questionMenuSlot);
+    return (
+      <>
+        {createPortal(renderActivityMenu("top-start"), questionMenuSlot)}
+        {feedbackModal}
+      </>
+    );
   }
 
   if (!showFullNavigation && !(voiceActive && voiceStatus !== "yielding")) {
-    return null;
+    // Keep the feedback modal mounted if it was opened before the bar hid.
+    return feedbackModal;
   }
 
   return (
-    <CompactActionBar dir={isRTL ? "rtl" : "ltr"}>
-      {renderActivityMenu("top")}
-    </CompactActionBar>
+    <>
+      <CompactActionBar dir={isRTL ? "rtl" : "ltr"}>
+        {renderActivityMenu("top")}
+      </CompactActionBar>
+      {feedbackModal}
+    </>
   );
 }

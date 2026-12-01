@@ -21,7 +21,7 @@ import {
   ChevronRightIcon,
   CloseIcon,
 } from "@chakra-ui/icons";
-import { PiDotsNineBold } from "react-icons/pi";
+import { PiDotsNineBold, PiExclamationMarkBold } from "react-icons/pi";
 import { FiCompass } from "react-icons/fi";
 import { useThemeStore } from "../useThemeStore";
 
@@ -314,6 +314,7 @@ function ActivityMenuPortal({
   isLightTheme,
   closeLabel = "Close menu",
   headerSlot = null,
+  reportIssue = null,
   children,
 }) {
   const { cardRef, backdropRef, isDragging, handlePointerDown } =
@@ -451,6 +452,56 @@ function ActivityMenuPortal({
                 }
                 pointerEvents="none"
               />
+
+              {/* Top left '!' report-issue button (mirrors the X) */}
+              {reportIssue?.onClick ? (
+                <IconButton
+                  aria-label={reportIssue.label || "Report issue or feedback"}
+                  title={reportIssue.label || "Report issue or feedback"}
+                  icon={<PiExclamationMarkBold size={15} />}
+                  position="absolute"
+                  left={{ base: 1, sm: 2 }}
+                  top="50%"
+                  transform="translateY(-50%)"
+                  size="sm"
+                  w="30px"
+                  h="30px"
+                  minW="30px"
+                  variant="outline"
+                  borderRadius="full"
+                  // Soft rose outline + "!", no background fill; deepens on hover.
+                  color={isLightTheme ? "#c25a7c" : "#ee8fac"}
+                  bg="transparent"
+                  border="1.5px solid"
+                  borderColor={
+                    isLightTheme
+                      ? "rgba(214, 110, 140, 0.55)"
+                      : "rgba(238, 143, 172, 0.6)"
+                  }
+                  boxShadow="none"
+                  transition="color 160ms ease, border-color 160ms ease"
+                  _hover={{
+                    color: isLightTheme ? "#ad4a6b" : "#f5a9bf",
+                    borderColor: isLightTheme
+                      ? "rgba(194, 90, 124, 0.8)"
+                      : "rgba(245, 169, 191, 0.85)",
+                    bg: "transparent",
+                    boxShadow: "none",
+                  }}
+                  _active={{
+                    color: isLightTheme ? "#9c3f5f" : "#fbc4d3",
+                    borderColor: isLightTheme ? "#c25a7c" : "#f5a9bf",
+                    bg: "transparent",
+                    boxShadow: "none",
+                    transform: "translateY(-50%)",
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onClose();
+                    reportIssue.onClick();
+                  }}
+                />
+              ) : null}
 
               {/* Top right 'X' exit button */}
               <IconButton
@@ -894,6 +945,7 @@ export default function ActivityMenu({
   headerSlot = null,
   closeLabel = "Close menu",
   placement = "top-start",
+  reportIssue = null,
 }) {
   const isLightTheme = useThemeStore((s) => s.themeMode) === "light";
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1126,6 +1178,7 @@ export default function ActivityMenu({
               isLightTheme={isLightTheme}
               closeLabel={closeLabel}
               headerSlot={headerSlot}
+              reportIssue={reportIssue}
             >
               {view === "actions" ? (
               <>
