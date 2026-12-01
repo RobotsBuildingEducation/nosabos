@@ -19,6 +19,7 @@ import {
   adapterExpectsSpokenAnswer,
   CONFIRM_REQUIRED_CONTROL_ACTIONS,
   describeControlActionForConfirmation,
+  isClarifyingVoiceQuestion,
   isExplicitVoiceConsent,
   isExplicitVoiceRefusal,
   buildAdapterStatePrompt,
@@ -148,6 +149,13 @@ const runtime = {
 };
 
 const CONFIRM_REQUIRED_SET = new Set(CONFIRM_REQUIRED_CONTROL_ACTIONS);
+// Read-only tools the model may use while answering a clarifying question
+// about a pending confirmation; any other tool means the learner moved on.
+const CONFIRMATION_SAFE_TOOLS = new Set([
+  "control_app",
+  "list_saved_notes",
+  "get_progress_summary",
+]);
 const CONFIRMATION_TTL_MS = 60000;
 
 function controlConfirmationKey(args = {}) {
@@ -162,14 +170,93 @@ function controlConfirmationKey(args = {}) {
   ]);
 }
 
+let pendingConfirmationSeq = 0;
+let pendingConfirmationTimer = null;
+
+/**
+ * Single writer for the pending destructive action. Mirrors a UI-safe summary
+ * into the store so the on-screen Confirm/Cancel card shows exactly while the
+ * spoken yes/no is armed, and clears itself when the TTL runs out.
+ */
+function setPendingConfirmation(value) {
+  if (pendingConfirmationTimer) {
+    clearTimeout(pendingConfirmationTimer);
+    pendingConfirmationTimer = null;
+  }
+  if (!value) {
+    if (!runtime.pendingConfirmation) return;
+    runtime.pendingConfirmation = null;
+    useHandsFreeVoiceStore.setState({ pendingConfirmation: null });
+    return;
+  }
+  pendingConfirmationSeq += 1;
+  const id = pendingConfirmationSeq;
+  runtime.pendingConfirmation = { ...value, id };
+  useHandsFreeVoiceStore.setState({
+    pendingConfirmation: {
+      id,
+      action: String(value.args?.action || "").toLowerCase(),
+      targetLang: value.args?.targetLang || "",
+      supportLang: value.args?.supportLang || "",
+      level: value.args?.level || "",
+      noteLabel:
+        value.preview?.deletedExample ||
+        value.preview?.deletedTitle ||
+        value.args?.noteQuery ||
+        "",
+    },
+  });
+  pendingConfirmationTimer = setTimeout(() => {
+    pendingConfirmationTimer = null;
+    if (runtime.pendingConfirmation?.id === id) setPendingConfirmation(null);
+  }, CONFIRMATION_TTL_MS);
+}
+
 function getFreshPendingConfirmation() {
   const pending = runtime.pendingConfirmation;
   if (!pending) return null;
   if (Date.now() - pending.createdAt > CONFIRMATION_TTL_MS) {
-    runtime.pendingConfirmation = null;
+    setPendingConfirmation(null);
     return null;
   }
   return pending;
+}
+
+/**
+ * Confirm or cancel the pending destructive action. Shared by the spoken
+ * yes/no and the on-screen buttons, so both behave identically and the APP
+ * (never a repeated model tool call) performs the change.
+ */
+async function resolvePendingConfirmation(decision, { source = "voice" } = {}) {
+  const pending = getFreshPendingConfirmation();
+  if (!pending) return { ok: false, error: "Nothing is waiting for confirmation." };
+  setPendingConfirmation(null);
+  cancelActiveSpeech();
+  const action = pending.args?.action || "";
+  if (decision === "confirm") {
+    let result;
+    try {
+      result = await runControlApp(pending.args);
+    } catch (error) {
+      result = { ok: false, error: error?.message || "That didn't work." };
+    }
+    const how = source === "tap" ? "tapped Confirm on screen" : "confirmed";
+    sendPromptToBridge(
+      result?.ok
+        ? `The learner ${how} and the app already completed it: ${result.message || action}. Confirm in one short friendly sentence. Do NOT call control_app again for this.`
+        : `The learner ${how}, but it failed: ${result?.error || "unknown error"}. Explain briefly and offer an alternative. Do NOT retry automatically.`,
+      { kind: "confirmation_done", action, source },
+    );
+    return result || { ok: false };
+  }
+  pushRecentEvent(`Declined (${source}): ${action}`);
+  sendPromptToBridge(
+    source === "tap"
+      ? "The learner tapped Cancel on screen, so nothing was changed. Acknowledge in one short sentence and ask what they'd like to do instead. Do NOT call control_app for that action."
+      : "The learner said no, so nothing was changed. Acknowledge in one short sentence and ask what they'd like to do instead. Do NOT call control_app for that action.",
+    { kind: "confirmation_declined", action, source },
+  );
+  return { ok: true, canceled: true };
 }
 
 function cancelActiveSpeech() {
@@ -358,7 +445,7 @@ async function wakeFromDoze(reason = "speech") {
   useHandsFreeVoiceStore.setState({ status: "connecting" });
   try {
     const bridge = await openLiveBridge(epoch);
-    if (!bridge || epoch !== runtime.epoch) return;
+    if (!bridge || epoch !== runtime.epoch || runtime.paused) return;
     const adapter = getTopAdapter();
     if (adapter && !isTransientDuringTransition(adapter)) {
       runtime.lastPromptedKey = adapterKey(adapter);
@@ -882,6 +969,10 @@ async function executeToolCall(call) {
   const adapter = getTopAdapter();
   const handlers = adapter?.handlers || {};
 
+  // The lesson moved on (an answer was submitted, a card graded, a screen
+  // changed): a destructive action asked about earlier must not stay armed.
+  if (!CONFIRMATION_SAFE_TOOLS.has(name)) setPendingConfirmation(null);
+
   if (name === "pause_or_end_voice_mode") {
     const action = String(args.action || "pause").toLowerCase();
     if (action === "end" || action === "stop") {
@@ -980,6 +1071,18 @@ async function executeToolCall(call) {
     }
     const key = controlConfirmationKey(args);
     const pending = getFreshPendingConfirmation();
+    // One confirmation at a time: a second destructive request in the same
+    // turn must never silently replace the first (the learner would confirm
+    // one and lose the other). Ask about the first; the model retries after.
+    if (pending && pending.key !== key) {
+      return {
+        ok: false,
+        needsConfirmation: true,
+        awaitingLearner: true,
+        question: pending.question,
+        message: `Another change is already waiting for the learner's answer: "${pending.question}" Nothing was done for this request yet. Ask about that one first; once it's answered, call control_app again for this one.`,
+      };
+    }
     if (pending && pending.key === key) {
       return {
         ok: false,
@@ -1001,18 +1104,19 @@ async function executeToolCall(call) {
       }
     }
     const question = describeControlActionForConfirmation(args, preview);
-    runtime.pendingConfirmation = {
+    setPendingConfirmation({
       key,
       args: { ...args },
+      preview,
       question,
       createdAt: Date.now(),
-    };
+    });
     pushRecentEvent(`Asked to confirm: ${action}`);
     return {
       ok: false,
       needsConfirmation: true,
       question,
-      message: `Nothing has changed yet. Ask the learner this yes/no question in one short sentence in their support language: "${question}" Then stop and wait. The app performs the action itself if they say yes and cancels it if they say no — do not call control_app again for this.`,
+      message: `Nothing has changed yet. Ask the learner this yes/no question in one short sentence in their support language: "${question}" Then stop and wait. Confirm and Cancel buttons are also on screen. The app performs the action itself if they say yes or tap Confirm, and cancels it if they say no or tap Cancel — do not call control_app again for this.`,
     };
   }
 
@@ -1514,36 +1618,26 @@ async function handleBridgeEvent(epoch, rawEvent) {
       useHandsFreeVoiceStore.setState({ status: "thinking" });
 
       // A destructive action is waiting on the learner's answer: the APP acts
-      // on an explicit yes/no. Clarifying questions ("which note?", "what?")
+      // on an explicit yes/no. Clarifying questions ("which note?", "wait, what?")
       // keep the confirmation armed until TTL expires or they answer/navigate.
       const pendingConfirm = getFreshPendingConfirmation();
       if (pendingConfirm) {
-        if (isExplicitVoiceConsent(transcript)) {
-          runtime.pendingConfirmation = null;
-          cancelActiveSpeech();
-          let result;
-          try {
-            result = await runControlApp(pendingConfirm.args);
-          } catch (error) {
-            result = { ok: false, error: error?.message || "That didn't work." };
-          }
-          sendPromptToBridge(
-            result?.ok
-              ? `The learner confirmed and the app already completed it: ${result.message || pendingConfirm.args.action}. Confirm in one short friendly sentence. Do NOT call control_app again for this.`
-              : `The learner confirmed, but it failed: ${result?.error || "unknown error"}. Explain briefly and offer an alternative. Do NOT retry automatically.`,
-            { kind: "confirmation_done", action: pendingConfirm.args.action },
-          );
+        const targetLang = runtime.sessionConfig?.targetLang;
+        if (isExplicitVoiceConsent(transcript, { targetLang })) {
+          await resolvePendingConfirmation("confirm", { source: "voice" });
           return;
         }
-        if (isExplicitVoiceRefusal(transcript)) {
-          runtime.pendingConfirmation = null;
-          cancelActiveSpeech();
-          pushRecentEvent(`Declined: ${pendingConfirm.args.action}`);
-          sendPromptToBridge(
-            "The learner said no, so nothing was changed. Acknowledge in one short sentence and ask what they'd like to do instead. Do NOT call control_app for that action.",
-            { kind: "confirmation_declined", action: pendingConfirm.args.action },
-          );
-          return;
+        // Check clarifying questions BEFORE refusal so "wait, which note?"
+        // clarifies instead of canceling via the "wait" refusal token.
+        if (!isClarifyingVoiceQuestion(transcript, { targetLang })) {
+          if (isExplicitVoiceRefusal(transcript)) {
+            await resolvePendingConfirmation("cancel", { source: "voice" });
+            return;
+          }
+          // Anything else (a lesson answer, a new request) drops it so a later
+          // "sí"/"yes" meant for the lesson can never confirm a deletion.
+          setPendingConfirmation(null);
+          pushRecentEvent(`Confirmation dropped (moved on): ${pendingConfirm.args.action}`);
         }
       }
 
@@ -1557,7 +1651,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
         expectingAnswer: adapterExpectsSpokenAnswer(adapter),
       });
       if (navDest && typeof runtime.globalHandlers?.navigateApp === "function") {
-        runtime.pendingConfirmation = null;
+        setPendingConfirmation(null);
         pushRecentEvent(`Voice nav -> ${navDest}: "${transcript}"`);
         if (
           runtime.bridge &&
@@ -1628,7 +1722,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
           targetLang: runtime.sessionConfig?.targetLang,
         })
       ) {
-        runtime.pendingConfirmation = null;
+        setPendingConfirmation(null);
         pushRecentEvent(`Skipped (${adapter.id}): "${transcript}"`);
         if (runtime.bridge && !runtime.bridge.closed && runtime.bridge.readyState === "open") {
           try {
@@ -1995,9 +2089,16 @@ async function openLiveBridge(epoch) {
   runtime.bridge = bridge;
   runtime.turnsSinceReset = 0;
   runtime.reconnectAttempts = 0;
-  useHandsFreeVoiceStore.setState({ status: "listening", error: "" });
   applyMicGate();
-  scheduleSilenceDisconnect(SILENCE_AUTO_DISCONNECT_MS);
+  // The learner may have tapped Pause while this (re)connect was in flight;
+  // keep the pill honest and keep the paused auto-disconnect timer alive.
+  if (runtime.paused) {
+    useHandsFreeVoiceStore.setState({ status: "paused", error: "" });
+    scheduleSilenceDisconnect(PAUSED_AUTO_DISCONNECT_MS, { allowWhilePaused: true });
+  } else {
+    useHandsFreeVoiceStore.setState({ status: "listening", error: "" });
+    scheduleSilenceDisconnect(SILENCE_AUTO_DISCONNECT_MS);
+  }
   return bridge;
 }
 
@@ -2034,6 +2135,12 @@ const useHandsFreeVoiceStore = create((set, get) => ({
   activeAdapterId: null,
   yieldingSurface: null,
   orbFeedback: null,
+  // UI-safe summary of a destructive action awaiting confirmation (see
+  // setPendingConfirmation): { id, action, targetLang, supportLang, level, noteLabel }.
+  pendingConfirmation: null,
+
+  confirmPendingAction: () => resolvePendingConfirmation("confirm", { source: "tap" }),
+  cancelPendingAction: () => resolvePendingConfirmation("cancel", { source: "tap" }),
 
   setPreferenceEnabled: (enabled) => {
     const next = Boolean(enabled);
@@ -2093,7 +2200,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     runtime.lastFastTransitionAt = 0;
     runtime.awaitingPostSubmitConfirmationKey = "";
     runtime.pendingTimerNotice = null;
-    runtime.pendingConfirmation = null;
+    setPendingConfirmation(null);
     clearModeTransition();
     clearTransitionWaiter(null);
     runtime.lastPromptedKey = "";
@@ -2189,7 +2296,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     runtime.lastFastTransitionAt = 0;
     runtime.awaitingPostSubmitConfirmationKey = "";
     runtime.pendingTimerNotice = null;
-    runtime.pendingConfirmation = null;
+    setPendingConfirmation(null);
     clearModeTransition();
     clearTransitionWaiter(null);
     runtime.lastPromptedKey = "";
@@ -2285,7 +2392,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
           : null;
     runtime.reclaimedSurface = null;
     runtime.activeResponseInFlight = false;
-    runtime.pendingConfirmation = null;
+    setPendingConfirmation(null);
     clearModeTransition();
     clearTransitionWaiter(null);
     set({ status: "yielding", yieldingSurface: runtime.yieldingSurface });

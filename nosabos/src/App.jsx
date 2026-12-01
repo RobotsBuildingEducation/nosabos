@@ -216,6 +216,7 @@ import {
 } from "./utils/dailyImmersion";
 import useNotesStore from "./hooks/useNotesStore";
 import { lockedInToastText } from "./utils/companionMemoryCopy";
+import VoiceConfirmationCard from "./components/VoiceConfirmationCard";
 import useRepairFocusStore from "./hooks/useRepairFocusStore";
 import useHandsFreeVoiceStore, {
   useHandsFreeVoiceAdapter,
@@ -13463,6 +13464,12 @@ export default function App() {
           </Suspense>
         </FeatureErrorBoundary>
       )}
+
+      {/* On-screen Confirm / Cancel for destructive voice actions. */}
+      <VoiceConfirmationCard
+        appLanguage={appLanguage}
+        dir={getLanguageDirection(appLanguage) === "rtl" ? "rtl" : "ltr"}
+      />
 
       {notesDrawerMounted && (
         <FeatureErrorBoundary>

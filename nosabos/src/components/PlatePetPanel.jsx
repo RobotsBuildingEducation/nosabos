@@ -684,6 +684,8 @@ export default function PlatePetPanel({
                     text={questBubble.text}
                     fontSize={questBubble.fontSize}
                     onDismiss={questBubble.onDismiss}
+                    lang={resolvedLang}
+                    dismissLabel={questBubble.dismissLabel}
                   />
                 </Box>
               ) : null}

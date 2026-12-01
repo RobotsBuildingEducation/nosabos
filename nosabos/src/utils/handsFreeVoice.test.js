@@ -15,7 +15,10 @@ import {
   voiceStatusLabelKey,
   isVoiceRestingStatus,
   isExplicitVoiceConsent,
+  isClarifyingVoiceQuestion,
+  confirmationCardCopy,
   isExplicitVoiceRefusal,
+  normalizeVoiceText,
   describeControlActionForConfirmation,
   CONFIRM_REQUIRED_CONTROL_ACTIONS,
   handsFreeCopy,
@@ -747,6 +750,13 @@ test("destructive voice actions need explicit spoken consent", () => {
   for (const no of ["no, keep it", "cancela", "いいえ", "不要", "不是", "算了", "やめて"]) {
     assert.equal(isExplicitVoiceRefusal(no), true, no);
   }
+  // Full practice sentences opening with "Sí"/"Yes" must never confirm a deletion.
+  assert.equal(isExplicitVoiceConsent("Sí, me gusta el café", { targetLang: "es" }), false);
+  assert.equal(isExplicitVoiceConsent("Sí, quiero café", { targetLang: "es" }), false);
+  assert.equal(isExplicitVoiceConsent("Sí, bórralo", { targetLang: "es" }), true);
+  assert.equal(isExplicitVoiceConsent("yes please delete it", { targetLang: "es" }), true);
+  // normalizeVoiceText preserves composed Japanese voiced kana globally.
+  assert.equal(normalizeVoiceText("どれですか？"), "どれですか？");
   assert.ok(CONFIRM_REQUIRED_CONTROL_ACTIONS.includes("delete_note"));
   assert.ok(!CONFIRM_REQUIRED_CONTROL_ACTIONS.includes("set_theme"));
   assert.match(
@@ -773,4 +783,62 @@ test("voice opens with the companion's memory and labels dozing", () => {
   assert.equal(voiceStatusLabelKey("listening"), "statusListening");
   assert.equal(isVoiceRestingStatus("dozing"), true);
   assert.equal(isVoiceRestingStatus("speaking"), false);
+});
+
+test("only short clarifying questions keep a destructive confirmation armed", () => {
+  const es = { targetLang: "es" };
+  for (const q of ["which note?", "what?", "can you repeat that", "sorry, which one"]) {
+    assert.equal(isClarifyingVoiceQuestion(q, es), true, q);
+  }
+  // English learners clarify in their support language.
+  assert.equal(isClarifyingVoiceQuestion("¿cuál?", { targetLang: "en" }), true);
+  assert.equal(isClarifyingVoiceQuestion("どれ？", { targetLang: "es" }), true);
+  // Practice phrases and answers in the target language drop the confirmation.
+  for (const moveOn of [
+    "¿Qué hora es?",
+    "¿Cuál es tu nombre?",
+    "Sí, me gusta el café",
+    "la respuesta es B",
+    "yo como pan",
+    "let's do the lesson",
+    "open my notes",
+  ]) {
+    assert.equal(isClarifyingVoiceQuestion(moveOn, es), false, moveOn);
+  }
+  assert.equal(
+    isClarifyingVoiceQuestion("what is the word for the bill in the restaurant again please", es),
+    false,
+  );
+});
+
+test("practice sentences and hedged replies never count as consent to delete", () => {
+  // Learners of every language in the consent list, not just es/pt/fr/de.
+  assert.equal(isExplicitVoiceConsent("Sì, mi piace", { targetLang: "it" }), false);
+  assert.equal(isExplicitVoiceConsent("Ja, ik wil koffie", { targetLang: "nl" }), false);
+  assert.equal(isExplicitVoiceConsent("haan, mujhe chai", { targetLang: "hi" }), false);
+  assert.equal(isExplicitVoiceConsent("sì", { targetLang: "it" }), true);
+  // A questioning or hedged "yes" drops the confirmation instead of deleting.
+  assert.equal(isExplicitVoiceConsent("yes, but which note?", { targetLang: "es" }), false);
+  assert.equal(isExplicitVoiceConsent("yes but which one", { targetLang: "es" }), false);
+  assert.equal(isExplicitVoiceConsent("sí?", { targetLang: "en" }), false);
+  // Plain confirmations still work.
+  assert.equal(isExplicitVoiceConsent("yes please delete it", { targetLang: "es" }), true);
+  assert.equal(isExplicitVoiceConsent("sí, bórralo", { targetLang: "en" }), true);
+});
+
+test("the on-screen confirmation card is localized; only destructive actions ask first", () => {
+  const del = confirmationCardCopy("es", { action: "delete_note", noteLabel: "la cuenta" });
+  assert.equal(del.title, "¿Borrar tu nota “la cuenta”?");
+  assert.equal(del.confirmLabel, "Borrar");
+  assert.equal(del.destructive, true);
+  assert.equal(confirmationCardCopy("en", { action: "delete_note" }).title, "Delete this note?");
+  for (const lang of ["en", "es", "pt", "fr", "it", "de", "ja", "zh", "ru", "ar", "hi"]) {
+    const copy = confirmationCardCopy(lang, { action: "clear_learning_goal" });
+    assert.ok(copy.title && copy.confirmLabel && copy.cancelLabel && copy.hint, lang);
+  }
+  // Reversible changes run immediately — no card, no question.
+  assert.deepEqual([...CONFIRM_REQUIRED_CONTROL_ACTIONS].sort(), ["clear_learning_goal", "delete_note"]);
+  for (const action of ["set_target_language", "set_support_language", "set_proficiency_level", "set_theme"]) {
+    assert.equal(confirmationCardCopy("en", { action }).title, "", action);
+  }
 });

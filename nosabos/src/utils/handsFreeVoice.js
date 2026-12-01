@@ -291,6 +291,7 @@ export function normalizeVoiceText(value = "") {
   return String(value || "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
+    .normalize("NFC")
     .toLowerCase()
     .replace(/[¿¡?!.,;:"'()[\]{}—–-]/g, " ")
     .replace(/\s+/g, " ")
@@ -323,10 +324,42 @@ export function isAffirmativeVoiceConfirmation(transcript = "") {
  * goal, switching languages/placement). Unlike the "ready to go" confirmation
  * above, words like "next", "go" or "start" do NOT count as consent here.
  */
-export function isExplicitVoiceConsent(transcript = "") {
+const TARGET_LANG_CONSENT_WORDS = {
+  en: /^(?:yes|yeah|yep|yup|sure|ok|okay|alright|do it|go ahead|confirm|confirmed|delete it|please do|that s right|thats right|correct)\b/,
+  es: /^(?:si|claro|vale|dale|hazlo|adelante|confirmo|confirmar|borralo|eliminalo)\b/,
+  fr: /^(?:oui|d accord|vas y|fais le)\b/,
+  pt: /^(?:sim|pode|pode sim|faz isso)\b/,
+  de: /^(?:ja|mach das|bitte)\b/,
+  // Every language whose word for "yes" appears in the consent list below
+  // needs an entry, or its learners' practice sentences ("Sì, mi piace",
+  // "Ja, ik wil koffie") read as consent.
+  it: /^(?:si|certo|va bene|fallo)\b/,
+  nl: /^(?:ja|graag|doe maar|prima)\b/,
+  ru: /^(?:da)\b/,
+  hi: /^(?:haan|ha)\b/,
+  ja: /^(?:hai|onegai)\b|^(?:はい)/,
+  zh: /^(?:好的|是的|好|是)/,
+};
+
+// A hedged or questioning "yes" ("yes, but which note?", "sí?") is not
+// consent: drop the confirmation rather than delete the wrong thing.
+const CONSENT_HEDGE_RE =
+  /\b(but|pero|mais|aber|mas|ma|which|what|cual|cuales|quale|welche|qual|lequel)\b/;
+
+export function isExplicitVoiceConsent(transcript = "", { targetLang = "" } = {}) {
   const norm = normalizeVoiceText(transcript);
   if (!norm) return false;
   if (isExplicitVoiceRefusal(norm)) return false;
+  if (/[?？]/.test(String(transcript)) || CONSENT_HEDGE_RE.test(norm)) return false;
+  const wordCount = norm.split(" ").length;
+  if (wordCount > 4) return false;
+  const target = baseLanguage(targetLang);
+  // If the utterance opens with a word in the language being practiced,
+  // only allow a 1-2 word reply ("sí", "sí, bórralo") so a practiced sentence
+  // ("Sí, quiero café") is never mistaken for consent to delete.
+  if (target && TARGET_LANG_CONSENT_WORDS[target]?.test(norm) && wordCount > 2) {
+    return false;
+  }
   return (
     /^(?:(?:yes|yeah|yep|yup|sure|ok|okay|alright|si|claro|vale|dale|oui|sim|ja|hai|da|haan)\b.*|(?:do it|go ahead|confirm|confirmed|delete it|please do|that s right|thats right|correct|hazlo|adelante|confirmo|confirmar|borralo|eliminalo|d accord|vas y|fais le|pode|pode sim|faz isso|mach das|bitte|onegai)\b.*)$/.test(
       norm,
@@ -344,14 +377,47 @@ export function isExplicitVoiceRefusal(transcript = "") {
   );
 }
 
-// control_app actions the app confirms by voice before running, because they
-// delete data or change what/at what level the learner is studying.
+const CLARIFYING_LEADS = {
+  en: /^(?:(?:um|uh|sorry|wait)\s+)?(which|what|which one|repeat|say that again|again|sorry|pardon|huh|come again|can you repeat|could you repeat)\b/,
+  es: /^(?:(?:perdon|eh)\s+)?(cual|cuales|que|repite|repitelo|otra vez|perdon|como dices)\b/,
+  fr: /^(?:(?:pardon)\s+)?(quoi|lequel|laquelle|pardon|tu peux repeter|repete)\b/,
+  it: /^(?:(?:scusa)\s+)?(quale|cosa|come|scusa|ripeti)\b/,
+  de: /^(?:(?:entschuldigung)\s+)?(welche|welcher|welches|was|wie bitte|nochmal)\b/,
+  pt: /^(?:(?:desculpa)\s+)?(qual|o que|como|repete|desculpa)\b/,
+  ja: /^(どれ|何|なに|もう一度)/,
+  zh: /^(哪个|什么|什麼|再说一遍)/,
+};
+
+/**
+ * A short clarifying question about a pending confirmation ("which note?",
+ * "what?", "can you repeat that?"). Only these keep a destructive action
+ * armed; anything else means the learner moved on, so a later "yes"/"sí"
+ * given as a lesson answer can never be mistaken for consent.
+ *
+ * Like voice commands, clarifiers in the language being practiced don't
+ * count ("¿Qué hora es?" is Spanish practice, not a question about the
+ * deletion), and they must OPEN a short utterance.
+ */
+export function isClarifyingVoiceQuestion(transcript = "", { targetLang = "" } = {}) {
+  const norm = normalizeVoiceText(transcript)
+    .replace(/[？。、！]/g, "")
+    .trim();
+  if (!norm || norm.split(" ").length > 8) return false;
+  const target = baseLanguage(targetLang);
+  return Object.entries(CLARIFYING_LEADS).some(
+    ([lang, pattern]) => lang !== target && pattern.test(norm),
+  );
+}
+
+// control_app actions the app confirms before running because they destroy
+// something the learner can't get back. Reversible changes (switching target
+// or support language, changing level — re-placement never overwrites a Score
+// earned through practice) run immediately, exactly as the learner asked:
+// confirming a language switch in the language they're trying to leave is
+// worse than useless.
 export const CONFIRM_REQUIRED_CONTROL_ACTIONS = Object.freeze([
   "delete_note",
   "clear_learning_goal",
-  "set_target_language",
-  "set_support_language",
-  "set_proficiency_level",
 ]);
 
 /** The yes/no question the tutor asks before a destructive control_app action. */
@@ -365,15 +431,138 @@ export function describeControlActionForConfirmation(args = {}, preview = null) 
     }
     case "clear_learning_goal":
       return "Clear your personal learning goal? Your goal progress will be archived.";
-    case "set_target_language":
-      return `Switch the language you're learning to ${args.targetLang || "that language"}?`;
-    case "set_support_language":
-      return `Change the app's support language to ${args.supportLang || "that language"}?`;
-    case "set_proficiency_level":
-      return `Change your level to ${args.level || "that level"}? Your lessons and Score will adjust to it.`;
     default:
       return "Are you sure you want to do that?";
   }
+}
+
+// On-screen Confirm/Cancel card for destructive voice actions (delete a note,
+// clear the learning goal). Works for every UI language, including ones whose
+// spoken "yes"/"no" the app can't recognize (Russian, Arabic, Hindi, Korean…).
+const CONFIRM_CARD_COPY = {
+  delete_note: {
+    en: "Delete your note “{label}”?",
+    es: "¿Borrar tu nota “{label}”?",
+    pt: "Apagar sua nota “{label}”?",
+    fr: "Supprimer ta note « {label} » ?",
+    it: "Eliminare la tua nota “{label}”?",
+    de: "Deine Notiz „{label}“ löschen?",
+    ja: "メモ「{label}」を削除しますか？",
+    zh: "删除你的笔记“{label}”？",
+    ru: "Удалить заметку «{label}»?",
+    ar: "تحذف ملاحظتك “{label}”؟",
+    hi: "अपना नोट “{label}” हटाएँ?",
+  },
+  delete_note_unnamed: {
+    en: "Delete this note?",
+    es: "¿Borrar esta nota?",
+    pt: "Apagar esta nota?",
+    fr: "Supprimer cette note ?",
+    it: "Eliminare questa nota?",
+    de: "Diese Notiz löschen?",
+    ja: "このメモを削除しますか？",
+    zh: "删除这条笔记？",
+    ru: "Удалить эту заметку?",
+    ar: "تحذف الملاحظة دي؟",
+    hi: "यह नोट हटाएँ?",
+  },
+  clear_learning_goal: {
+    en: "Clear your learning goal?",
+    es: "¿Quitar tu meta de aprendizaje?",
+    pt: "Remover sua meta de aprendizado?",
+    fr: "Effacer ton objectif d'apprentissage ?",
+    it: "Cancellare il tuo obiettivo di apprendimento?",
+    de: "Dein Lernziel entfernen?",
+    ja: "学習目標を消去しますか？",
+    zh: "清除你的学习目标？",
+    ru: "Убрать твою учебную цель?",
+    ar: "تمسح هدفك في التعلم؟",
+    hi: "अपना सीखने का लक्ष्य हटाएँ?",
+  },
+  confirm: {
+    en: "Confirm",
+    es: "Confirmar",
+    pt: "Confirmar",
+    fr: "Confirmer",
+    it: "Conferma",
+    de: "Bestätigen",
+    ja: "確認",
+    zh: "确认",
+    ru: "Подтвердить",
+    ar: "تأكيد",
+    hi: "पुष्टि करें",
+  },
+  delete: {
+    en: "Delete",
+    es: "Borrar",
+    pt: "Apagar",
+    fr: "Supprimer",
+    it: "Elimina",
+    de: "Löschen",
+    ja: "削除",
+    zh: "删除",
+    ru: "Удалить",
+    ar: "احذف",
+    hi: "हटाएँ",
+  },
+  cancel: {
+    en: "Cancel",
+    es: "Cancelar",
+    pt: "Cancelar",
+    fr: "Annuler",
+    it: "Annulla",
+    de: "Abbrechen",
+    ja: "キャンセル",
+    zh: "取消",
+    ru: "Отмена",
+    ar: "إلغاء",
+    hi: "रद्द करें",
+  },
+  hint: {
+    en: "Or just say yes or no",
+    es: "O di sí o no",
+    pt: "Ou diga sim ou não",
+    fr: "Ou dis simplement oui ou non",
+    it: "Oppure di' sì o no",
+    de: "Oder sag einfach ja oder nein",
+    ja: "「はい」か「いいえ」でもOK",
+    zh: "也可以直接说“好”或“不要”",
+    ru: "Или скажи «да» или «нет»",
+    ar: "أو قول أيوه أو لأ",
+    hi: "या बस हाँ या ना कहें",
+  },
+};
+
+
+/**
+ * Localized text for the on-screen confirmation card:
+ * { title, confirmLabel, cancelLabel, hint, destructive }.
+ */
+export function confirmationCardCopy(lang = "en", pending = null) {
+  const action = String(pending?.action || "").toLowerCase();
+  const fillVars = (template, vars) =>
+    String(template || "").replace(/\{(\w+)\}/g, (_, key) => (vars[key] != null ? vars[key] : ""));
+  let title = "";
+  if (action === "delete_note") {
+    title = pending?.noteLabel
+      ? fillVars(pickCopy(lang, CONFIRM_CARD_COPY.delete_note), {
+          label: String(pending.noteLabel).slice(0, 60),
+        })
+      : pickCopy(lang, CONFIRM_CARD_COPY.delete_note_unnamed);
+  } else if (CONFIRM_CARD_COPY[action]) {
+    title = pickCopy(lang, CONFIRM_CARD_COPY[action]);
+  }
+  const destructive = action === "delete_note" || action === "clear_learning_goal";
+  return {
+    title,
+    confirmLabel: pickCopy(
+      lang,
+      action === "delete_note" ? CONFIRM_CARD_COPY.delete : CONFIRM_CARD_COPY.confirm,
+    ),
+    cancelLabel: pickCopy(lang, CONFIRM_CARD_COPY.cancel),
+    hint: pickCopy(lang, CONFIRM_CARD_COPY.hint),
+    destructive,
+  };
 }
 
 /**
@@ -1114,7 +1303,7 @@ export function buildHandsFreeLiveTools(Schema) {
       {
         name: "control_app",
         description:
-          "Perform app actions, change ANY setting hands-free, manage personal learning goals, switch unlocked CEFR levels, inspect/play/delete Memory items, read Achievements progress, or control Voice Journey recording/playback. delete_note, clear_learning_goal, set_target_language, set_support_language and set_proficiency_level are confirmed by the app: when the result has needsConfirmation, ask the learner that exact question and wait — the app performs or cancels the action itself when they answer, so never call control_app again for it.",
+          "Perform app actions, change ANY setting hands-free, manage personal learning goals, switch unlocked CEFR levels, inspect/play/delete Memory items, read Achievements progress, or control Voice Journey recording/playback. Language and level changes apply immediately — when the learner asks for several (e.g. new support AND target language), call control_app once per change. Only delete_note and clear_learning_goal are confirmed by the app: when the result has needsConfirmation, ask the learner that exact question and wait — the app performs or cancels the action itself when they answer or tap, so never call control_app again for it.",
         parameters: Schema.object({
           properties: {
             action: Schema.string({
