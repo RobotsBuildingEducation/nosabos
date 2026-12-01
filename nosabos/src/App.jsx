@@ -228,7 +228,6 @@ import {
   normalizeSpokenCefrLevel,
   resolveImmersionTaskIndices,
   resolveVoiceLevelBrowse,
-  voiceStatusLabelKey,
 } from "./utils/handsFreeVoice";
 import { subscribeToTeamInvites } from "./utils/teamInvites";
 import { GAME_LOADING_MESSAGES } from "./utils/gameLoadingMessages";
@@ -1296,6 +1295,33 @@ function getEffectiveDailyGoalXp(data = {}, fallback = 100) {
     : 0;
 }
 
+// Active Voice-Only button: same glass look as the idle button (no teal
+// fill) — just a brighter teal border and a slow, subtle breathing glow.
+function voiceActiveButtonStyle(themeMode) {
+  const light = themeMode === "light";
+  const glow = light ? "13, 148, 136" : "45, 212, 191";
+  return {
+    variant: "outline",
+    color: light ? "teal.700" : "teal.200",
+    bg: light ? "rgba(255, 255, 255, 0.55)" : "rgba(255, 255, 255, 0.05)",
+    border: "1.5px solid",
+    borderColor: `rgba(${glow}, ${light ? 0.75 : 0.8})`,
+    boxShadow: `0 0 0 0 rgba(${glow}, 0)`,
+    _hover: { bg: `rgba(${glow}, ${light ? 0.1 : 0.14})` },
+    sx: {
+      "@keyframes voiceButtonBreathe": {
+        "0%, 100%": { boxShadow: `0 0 0 0 rgba(${glow}, 0)` },
+        "50%": { boxShadow: `0 0 10px 1px rgba(${glow}, ${light ? 0.22 : 0.3})` },
+      },
+      animation: "voiceButtonBreathe 3.2s ease-in-out infinite",
+      "@media (prefers-reduced-motion: reduce)": {
+        animation: "none",
+        boxShadow: `0 0 6px 0 rgba(${glow}, ${light ? 0.18 : 0.24})`,
+      },
+    },
+  };
+}
+
 function TopBar({
   appLanguage,
   user,
@@ -2105,7 +2131,7 @@ function TopBar({
                         minW="36px"
                         borderRadius="14px"
                         colorScheme="teal"
-                        variant="solid"
+                        {...voiceActiveButtonStyle(themeMode)}
                         icon={
                           <TopBarVoiceWaveIcon
                             voiceActive={voiceActive}
@@ -2113,11 +2139,9 @@ function TopBar({
                             size={16}
                           />
                         }
-                        boxShadow="none"
                         aria-label={handsFreeCopy(appLanguage, "takeOverAria")}
                         title={handsFreeCopy(appLanguage, "takeOverAria")}
-                        _hover={{ opacity: 0.92, boxShadow: "none" }}
-                        _active={{ boxShadow: "none", transform: "scale(0.96)" }}
+                        _active={{ transform: "scale(0.96)" }}
                         onClick={() => {
                           playSound?.(selectSound);
                           void reclaimVoiceOrchestrator();
@@ -2184,10 +2208,8 @@ function TopBar({
                         borderRadius="14px"
                         style={{ cornerShape: "superellipse(1.6)" }}
                         colorScheme="teal"
-                        variant="solid"
-                        boxShadow="none"
-                        _hover={{ opacity: 0.92, boxShadow: "none" }}
-                        _active={{ transform: "scale(0.96)", boxShadow: "none" }}
+                        {...voiceActiveButtonStyle(themeMode)}
+                        _active={{ transform: "scale(0.96)" }}
                         aria-label={handsFreeCopy(appLanguage, "exitAria")}
                         title={handsFreeCopy(appLanguage, "exitAria")}
                         onClick={() => {
@@ -15475,135 +15497,12 @@ function BottomActionBar({
   const questionMenuSlot = useQuestionActionStore((state) => state.menuSlot);
   const voiceActive = useHandsFreeVoiceStore((s) => s.active);
   const voiceStatus = useHandsFreeVoiceStore((s) => s.status);
-  const toggleVoicePause = useHandsFreeVoiceStore((s) => s.togglePause);
-  const stopVoiceSession = useHandsFreeVoiceStore((s) => s.stopSession);
-  const reclaimVoiceOrchestrator = useHandsFreeVoiceStore(
-    (s) => s.reclaimFromNativeVoiceSurface,
-  );
   const showFullNavigation = isFullNavigationSkillTreeMode(viewMode, pathMode);
   const activityMenu = Boolean(questionMenuSlot);
-
-  const voiceStatusKey = voiceStatusLabelKey(voiceStatus);
-  const voiceDotColor =
-    isVoiceRestingStatus(voiceStatus)
-      ? "gray.400"
-      : voiceStatus === "speaking"
-        ? isLightTheme
-          ? "blue.400"
-          : "teal.300"
-        : voiceStatus === "thinking" || voiceStatus === "connecting"
-          ? "purple.400"
-          : isLightTheme
-            ? "teal.500"
-            : "blue.400";
-
-  const voiceHeaderSlot = voiceActive
-    ? ({ onClose }) => (
-        <HStack
-          justify="space-between"
-          align="center"
-          px={3.5}
-          py={2}
-          borderRadius="18px"
-          bg={
-            isLightTheme
-              ? "rgba(235, 226, 214, 0.55)"
-              : "rgba(255, 255, 255, 0.06)"
-          }
-          border="1px solid"
-          borderColor={
-            isLightTheme
-              ? "rgba(18, 172, 146, 0.3)"
-              : "rgba(86, 176, 255, 0.32)"
-          }
-          spacing={2}
-        >
-          <HStack spacing={2} minW={0}>
-            <Box
-              w="8px"
-              h="8px"
-              borderRadius="full"
-              bg={voiceDotColor}
-              flexShrink={0}
-            />
-            <HStack
-              spacing={1.5}
-              color={isLightTheme ? "teal.700" : "teal.200"}
-            >
-              <FiHeadphones size={14} />
-              <Text fontSize="xs" fontWeight="bold" whiteSpace="nowrap">
-                {handsFreeCopy(appLanguage, voiceStatusKey)}
-              </Text>
-            </HStack>
-          </HStack>
-          <HStack spacing={1} flexShrink={0}>
-            {voiceStatus === "yielding" ? (
-              <IconButton
-                size="xs"
-                variant="solid"
-                colorScheme="teal"
-                borderRadius="full"
-                icon={
-                  <TopBarVoiceWaveIcon
-                    voiceActive={voiceActive}
-                    voiceStatus={voiceStatus}
-                    size={13}
-                  />
-                }
-                aria-label={handsFreeCopy(appLanguage, "takeOverAria")}
-                title={handsFreeCopy(appLanguage, "takeOverAria")}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  playSound?.(selectSound);
-                  onClose?.();
-                  void reclaimVoiceOrchestrator();
-                }}
-              />
-            ) : (
-              <IconButton
-                size="xs"
-                variant="ghost"
-                borderRadius="full"
-                icon={
-                  isVoiceRestingStatus(voiceStatus) ? (
-                    <FiPlay size={13} />
-                  ) : (
-                    <FiPause size={13} />
-                  )
-                }
-                aria-label={handsFreeCopy(
-                  appLanguage,
-                  isVoiceRestingStatus(voiceStatus) ? "resumeAria" : "pauseAria",
-                )}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  playSound?.(selectSound);
-                  toggleVoicePause();
-                }}
-              />
-            )}
-            <IconButton
-              size="xs"
-              variant="ghost"
-              borderRadius="full"
-              icon={<FiX size={14} />}
-              aria-label={handsFreeCopy(appLanguage, "exitAria")}
-              onClick={(e) => {
-                e.stopPropagation();
-                playSound?.(selectSound);
-                onClose?.();
-                void stopVoiceSession();
-              }}
-            />
-          </HStack>
-        </HStack>
-      )
-    : null;
 
   const renderActivityMenu = (placement = "top-start") => (
     <ActivityMenu
       placement={placement}
-      headerSlot={voiceHeaderSlot}
       label={currentMode.label || modeMenuLabel}
       modesLabel={currentMode.label || modeMenuLabel}
       modesIcon={<CurrentModeIcon size={20} />}
