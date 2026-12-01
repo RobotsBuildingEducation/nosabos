@@ -64,6 +64,10 @@ function environment() {
     queueTutorConversationDraftSave: noop, flushTutorConversationDraftSave: noop,
     normalizeTutorConversationDraftMessages: messages => snapshotRealtimeMessages(messages), sanitizeTutorAssistantText: text => text,
     restoreTutorLessonAfterRepair: noop, start: options => { calls.push(options); },
+    // Voice-Only Mode is inactive in these surface tests; the hands-free
+    // conductor must never change classic mute/pause/resume semantics.
+    useHandsFreeVoiceStore: { getState: () => ({ active: false, yieldToNativeVoiceSurface: async () => {}, resumeFromNativeVoiceSurface: noop }) },
+    isHandsFreeBargeInActive: () => false, getHandsFreeYieldHandlers: () => ({}),
   };
   for (const name of ['tutorKickoffSentRef','tutorWelcomePendingReplyRef','tutorSessionReadyRef','pendingUserAudioCommitRef','tutorClosingActRecoveryInFlightRef','pendingTutorRepairRestoreRef','manualResponseRequestedRef','audioGraphReadyRef']) deps[name] = ref(false);
   for (const name of ['analyserRef','floatBufRef','micAnalyserRef','micFloatBufRef','captureOutRef','tutorAnalyserRef','tutorFloatBufRef','currentSpeechTurnRef','tutorClosingActRecoveryTurnRef']) deps[name] = ref(null);
@@ -315,7 +319,8 @@ test('RealTimeTest: a late starter-audio ended callback cannot unmute the learne
   assert.equal(env.track.enabled, false);
 });
 
-function bridgeClass(filename, name, deps) {
+function bridgeClass(filename, name, overrides) {
+  const deps = { SESSION_RESPONSE_LIMIT: 4, ...overrides };
   const source = fs.readFileSync(new URL(filename, import.meta.url), 'utf8');
   const ast = parse(source, { sourceType: 'module' });
   const declaration = ast.program.body.find(node => node.type === 'ClassDeclaration' && node.id.name === name);

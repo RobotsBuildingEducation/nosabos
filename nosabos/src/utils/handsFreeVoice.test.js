@@ -10,6 +10,14 @@ import {
   buildRollingResetSummary,
   detectNativeVoiceEscapeIntent,
   detectVoiceNavigationIntent,
+  adapterExpectsSpokenAnswer,
+  buildMemoryHighlightCue,
+  voiceStatusLabelKey,
+  isVoiceRestingStatus,
+  isExplicitVoiceConsent,
+  isExplicitVoiceRefusal,
+  describeControlActionForConfirmation,
+  CONFIRM_REQUIRED_CONTROL_ACTIONS,
   handsFreeCopy,
   isAffirmativeVoiceConfirmation,
   isSkipVoiceCommand,
@@ -613,4 +621,101 @@ test("compactVoiceSnapshot strips empty/null boilerplate while keeping meaningfu
     isCorrect: false,
     options: [{ index: 0, label: "Hola" }],
   });
+});
+
+test("practice speech in the target language never navigates, skips, or escapes", () => {
+  const lesson = { targetLang: "es", expectingAnswer: true };
+  // Canonical A1 phrases that contain command-looking words.
+  for (const answer of [
+    "¿Me muestra el menú, por favor?",
+    "Abre el cuaderno",
+    "Vamos a hablar con el profesor",
+    "Muestra tu actividad",
+    "Vamos a la lectura",
+    "Vamos a ver las historias",
+  ]) {
+    assert.equal(detectVoiceNavigationIntent(answer, lesson), "", answer);
+  }
+  // While an answer is expected, a command must open a short utterance.
+  assert.equal(
+    detectVoiceNavigationIntent("I would really love to go to the menu at the restaurant tonight", lesson),
+    "",
+  );
+  // Support-language commands still work instantly.
+  assert.equal(detectVoiceNavigationIntent("open settings", lesson), "settings");
+  assert.equal(detectVoiceNavigationIntent("take me to stories", lesson), "stories");
+  // English learners: English is practice, Spanish is the command language.
+  assert.equal(
+    detectVoiceNavigationIntent("Show me the menu please", { targetLang: "en", expectingAnswer: true }),
+    "",
+  );
+  assert.equal(detectVoiceNavigationIntent("vamos a tarjetas", { targetLang: "en" }), "flashcards");
+
+  // Tutor / Conversations / Proficiency Test escape detector.
+  for (const sentence of [
+    "El perro salta muy alto",
+    "Mi hermana salta la cuerda",
+    "Voy a omitir el postre",
+  ]) {
+    assert.equal(detectNativeVoiceEscapeIntent(sentence, { targetLang: "es" }), null, sentence);
+  }
+  // Directional phrases need a real app destination.
+  assert.equal(detectNativeVoiceEscapeIntent("I want to move to Spain next year", { targetLang: "fr" }), null);
+  assert.equal(detectNativeVoiceEscapeIntent("Can we switch to Spanish", { targetLang: "fr" }), null);
+  assert.deepEqual(
+    detectNativeVoiceEscapeIntent("okay can we skip this", { targetLang: "es" }),
+    { action: "navigate", destination: "next_task" },
+  );
+  assert.deepEqual(
+    detectNativeVoiceEscapeIntent("saltar esta tarea", { targetLang: "en" }),
+    { action: "navigate", destination: "next_task" },
+  );
+  assert.equal(detectNativeVoiceEscapeIntent("skip this", { targetLang: "en" }), null);
+
+  // One-word skip commands are vocabulary in the practiced language.
+  assert.equal(isSkipVoiceCommand("salta", { targetLang: "es" }), false);
+  assert.equal(isSkipVoiceCommand("skip", { targetLang: "es" }), true);
+  assert.equal(isSkipVoiceCommand("pass", { targetLang: "en" }), false);
+  assert.equal(isSkipVoiceCommand("saltar", { targetLang: "en" }), true);
+
+  assert.equal(adapterExpectsSpokenAnswer({ allowedTools: ["submit_answer"] }), true);
+  assert.equal(adapterExpectsSpokenAnswer({ allowedTools: ["start_daily_focus"] }), false);
+});
+
+test("destructive voice actions need explicit spoken consent", () => {
+  for (const yes of ["yes", "yes please delete it", "sí, bórralo", "sure", "do it", "claro que sí"]) {
+    assert.equal(isExplicitVoiceConsent(yes), true, yes);
+  }
+  // "Ready to go" words are not consent to delete something.
+  for (const notYes of ["next", "go", "start", "let's go", "no", "no wait", "cancel", "hmm which one"]) {
+    assert.equal(isExplicitVoiceConsent(notYes), false, notYes);
+  }
+  assert.equal(isExplicitVoiceRefusal("no, keep it"), true);
+  assert.equal(isExplicitVoiceRefusal("cancela"), true);
+  assert.ok(CONFIRM_REQUIRED_CONTROL_ACTIONS.includes("delete_note"));
+  assert.ok(!CONFIRM_REQUIRED_CONTROL_ACTIONS.includes("set_theme"));
+  assert.match(
+    describeControlActionForConfirmation({ action: "delete_note", noteQuery: "cuenta" }, { deletedExample: "la cuenta" }),
+    /la cuenta/,
+  );
+});
+
+test("voice opens with the companion's memory and labels dozing", () => {
+  const cue = buildMemoryHighlightCue({ concept: "la cuenta", correction: "la cuenta", count: 2, hasRepairCourse: true });
+  assert.match(cue, /la cuenta/);
+  assert.match(cue, /fix that first/);
+  assert.match(cue, /1 other tricky spot/);
+  const check = buildMemoryHighlightCue({ concept: "ser vs estar", isCheck: true });
+  assert.match(check, /follow-up check is due/);
+  assert.equal(buildMemoryHighlightCue(null), "");
+  const prompt = buildAdapterStatePrompt(
+    { id: "flashcard-practice", courseKind: "review", allowedTools: ["submit_answer"], snapshot: {} },
+    { reason: "woke_from_doze", memoryHighlight: { concept: "la cuenta" } },
+  );
+  assert.match(prompt, /first words were not heard/);
+  assert.match(prompt, /la cuenta/);
+  assert.equal(voiceStatusLabelKey("dozing"), "statusDozing");
+  assert.equal(voiceStatusLabelKey("listening"), "statusListening");
+  assert.equal(isVoiceRestingStatus("dozing"), true);
+  assert.equal(isVoiceRestingStatus("speaking"), false);
 });

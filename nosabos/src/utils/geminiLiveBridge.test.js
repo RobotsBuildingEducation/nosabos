@@ -13,6 +13,8 @@ import {
   SESSION_RESPONSE_LIMIT,
   getPcm16DurationMs,
   getPcm16Rms,
+  buildThinkingPauseInputConfig,
+  thinkingPauseMsForLevel,
 } from "./geminiLiveBridge.js";
 
 test("Gemini Live defaults keep sessions bounded and local activity detection sensitive", () => {
@@ -105,4 +107,19 @@ test("context truncation logic flags reset when session response limit is reache
   simulateResponseDone(4);
   assert.equal(completedResponses, 4);
   assert.equal(resetPending, true);
+});
+
+test("beginners get a longer end-of-turn pause; advanced learners keep the default", () => {
+  assert.equal(thinkingPauseMsForLevel("A1"), 1800);
+  assert.equal(thinkingPauseMsForLevel("Pre-A1"), 1800);
+  assert.equal(thinkingPauseMsForLevel("A2"), 1400);
+  assert.equal(thinkingPauseMsForLevel("B2"), 0);
+  // A learner-chosen longer pause wins, capped at 3s; the 1200ms default doesn't count.
+  assert.equal(thinkingPauseMsForLevel("B2", 2200), 2200);
+  assert.equal(thinkingPauseMsForLevel("B2", 1200), 0);
+  assert.equal(thinkingPauseMsForLevel("A1", 9000), 3000);
+  assert.equal(buildThinkingPauseInputConfig(0), null);
+  assert.deepEqual(buildThinkingPauseInputConfig(1800), {
+    automaticActivityDetection: { endOfSpeechSensitivity: "END_SENSITIVITY_LOW", silenceDurationMs: 1800 },
+  });
 });

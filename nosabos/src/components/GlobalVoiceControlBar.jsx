@@ -12,7 +12,11 @@ import { Box, HStack, IconButton, Text, Tooltip } from "@chakra-ui/react";
 import { FiHeadphones, FiPause, FiPlay, FiX } from "react-icons/fi";
 import { useThemeStore } from "../useThemeStore";
 import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
-import { handsFreeCopy } from "../utils/handsFreeVoice";
+import {
+  handsFreeCopy,
+  isVoiceRestingStatus,
+  voiceStatusLabelKey,
+} from "../utils/handsFreeVoice";
 import { APP_SQUIRCLE_SHAPE } from "../theme";
 
 export default function GlobalVoiceControlBar({
@@ -35,20 +39,10 @@ export default function GlobalVoiceControlBar({
   }
 
   const activeAccent = isLightTheme ? "teal.700" : "teal.200";
-  const statusLabelKey =
-    status === "connecting"
-      ? "statusConnecting"
-      : status === "speaking"
-        ? "statusSpeaking"
-        : status === "thinking"
-          ? "statusThinking"
-          : status === "paused"
-            ? "statusPaused"
-            : status === "yielding"
-              ? "statusYielding"
-              : "statusListening";
+  const statusLabelKey = voiceStatusLabelKey(status);
+  const resting = isVoiceRestingStatus(status);
   const dotColor =
-    status === "paused"
+    resting
       ? "gray.400"
       : status === "speaking"
         ? "purple.400"
@@ -113,7 +107,7 @@ export default function GlobalVoiceControlBar({
                 variant="ghost"
                 borderRadius="full"
                 icon={
-                  status === "paused" ? (
+                  resting ? (
                     <FiPlay size={12} />
                   ) : (
                     <FiPause size={12} />
@@ -121,7 +115,7 @@ export default function GlobalVoiceControlBar({
                 }
                 aria-label={handsFreeCopy(
                   appLanguage,
-                  status === "paused" ? "resumeAria" : "pauseAria",
+                  resting ? "resumeAria" : "pauseAria",
                 )}
                 onClick={togglePause}
               />

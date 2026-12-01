@@ -1,7 +1,9 @@
 import {
+  BackendType,
   getAI,
   getLiveGenerativeModel,
   GoogleAIBackend,
+  LiveSession,
   ResponseModality,
   VertexAIBackend,
 } from "firebase/ai";
@@ -293,6 +295,83 @@ async function getGeminiLiveAI() {
   });
 }
 
+/**
+ * Server end-of-turn tuning for learners who need more "thinking time": how
+ * long a silence must last before Gemini Live treats the turn as finished.
+ * Returns 0 for the server default. Beginners pause mid-sentence while they
+ * search for words; a longer window stops the tutor from jumping in.
+ */
+export function thinkingPauseMsForLevel(cefrLevel = "", userPauseMs = null) {
+  const level = String(cefrLevel || "").trim().toUpperCase();
+  const byLevel = { "PRE-A1": 1800, A1: 1800, A2: 1400 }[level] || 0;
+  const user = Number(userPauseMs);
+  // Only a learner-chosen pause LONGER than the app default widens the window.
+  const fromUser = Number.isFinite(user) && user > DEFAULT_GEMINI_LIVE_INPUT_SPEECH_HOLD_MS ? user : 0;
+  const ms = Math.max(byLevel, fromUser);
+  return ms ? Math.min(3000, Math.round(ms)) : 0;
+}
+
+export function buildThinkingPauseInputConfig(silenceMs = 0) {
+  const ms = Number(silenceMs);
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  return {
+    automaticActivityDetection: {
+      endOfSpeechSensitivity: "END_SENSITIVITY_LOW",
+      silenceDurationMs: Math.round(ms),
+    },
+  };
+}
+
+// The Firebase SDK's LiveGenerativeModel.connect() doesn't forward
+// `realtimeInputConfig`, so when a session asks for a longer end-of-turn
+// silence we build the identical setup message with it added. Guarded: if the
+// SDK internals change or the backend rejects the field, the caller falls back
+// to the stock connect() and remembers not to try again this page load.
+let realtimeInputConfigUnsupported = false;
+
+async function connectWithRealtimeInputConfig(liveModel, realtimeInputConfig) {
+  const settings = liveModel?._apiSettings;
+  if (
+    !realtimeInputConfig ||
+    typeof LiveSession !== "function" ||
+    !settings?.project ||
+    !liveModel?.model
+  ) {
+    return null;
+  }
+  const fullModelPath =
+    settings.backend?.backendType === BackendType.GOOGLE_AI
+      ? `projects/${settings.project}/${liveModel.model}`
+      : `projects/${settings.project}/locations/${settings.location}/${liveModel.model}`;
+  const {
+    inputAudioTranscription,
+    outputAudioTranscription,
+    ...generationConfig
+  } = liveModel.generationConfig || {};
+  const contextWindowCompression = generationConfig.contextWindowCompression;
+  delete generationConfig.contextWindowCompression;
+  const session = new LiveSession(
+    {
+      setup: {
+        model: fullModelPath,
+        generationConfig,
+        contextWindowCompression,
+        tools: liveModel.tools,
+        toolConfig: liveModel.toolConfig,
+        systemInstruction: liveModel.systemInstruction,
+        inputAudioTranscription,
+        outputAudioTranscription,
+        realtimeInputConfig,
+      },
+    },
+    settings,
+    undefined,
+    liveModel._webSocketHandler,
+  );
+  await session.connectionPromise;
+  return session;
+}
+
 async function connectLiveSession({
   signal = null,
   voice = DEFAULT_GEMINI_LIVE_VOICE,
@@ -302,6 +381,7 @@ async function connectLiveSession({
   systemInstruction = null,
   minimizeThinking = false,
   enableContextCompression = false,
+  realtimeInputConfig = null,
 } = {}) {
   const ai = await getGeminiLiveAI();
   signal?.throwIfAborted();
@@ -354,7 +434,24 @@ async function connectLiveSession({
         ...(systemInstruction ? { systemInstruction } : {}),
         ...(Array.isArray(tools) && tools.length ? { tools } : {}),
       });
-      const session = await liveModel.connect();
+      let session = null;
+      if (realtimeInputConfig && !realtimeInputConfigUnsupported) {
+        try {
+          session = await connectWithRealtimeInputConfig(
+            liveModel,
+            realtimeInputConfig,
+          );
+        } catch (error) {
+          signal?.throwIfAborted();
+          realtimeInputConfigUnsupported = true;
+          console.warn(
+            "[gemini-live] longer end-of-turn pause unavailable; using default turn detection:",
+            error,
+          );
+          session = null;
+        }
+      }
+      if (!session) session = await liveModel.connect();
       if (signal?.aborted) {
         await session.close();
         signal.throwIfAborted();
@@ -541,6 +638,7 @@ export async function createGeminiLiveRealtimeBridge({
   voice = DEFAULT_GEMINI_LIVE_VOICE,
   inputLanguageCodes = null,
   tools = null,
+  realtimeInputConfig = null,
   onEvent,
   onAudioGraph,
   onError,
@@ -558,6 +656,7 @@ export async function createGeminiLiveRealtimeBridge({
     voice,
     inputLanguageCodes,
     tools,
+    realtimeInputConfig,
     onEvent,
     onAudioGraph,
     onError,
@@ -595,11 +694,13 @@ class GeminiLiveRealtimeBridge {
     voice,
     inputLanguageCodes,
     tools,
+    realtimeInputConfig = null,
     onEvent,
     onAudioGraph,
     onError,
   }) {
     this.audioElement = audioElement;
+    this.realtimeInputConfig = realtimeInputConfig || null;
     this.allowBargeIn = Boolean(allowBargeIn);
     this.allowAutoTurns = Boolean(allowAutoTurns);
     this.sessionResponseLimit = Math.max(
@@ -741,6 +842,7 @@ class GeminiLiveRealtimeBridge {
       systemInstruction: systemInstruction || null,
       minimizeThinking: this.minimizeThinking,
       enableContextCompression: this.enableContextCompression,
+      realtimeInputConfig: this.realtimeInputConfig,
     });
   }
 

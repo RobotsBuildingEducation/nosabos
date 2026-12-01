@@ -34,15 +34,21 @@ import {
   isPastFirstQuest,
 } from "../utils/dailyPlate";
 import {
+  getCompanionDayKey,
+  getCompanionNotes,
+  getMemoryWeeklyStats,
   getReusableMemory,
   getStoredBlueprint,
   getStoredRepairPlan,
   getStoredQuestExplanation,
+  getYesterdayKey,
+  isNoteDueForVerification,
   storeQuestExplanation,
 } from "../utils/companionMemory";
 import {
   buildQuestBubble,
   companionMemorySummary,
+  memoryWeeklyRecapSentence,
 } from "../utils/companionMemoryCopy";
 import {
   PLATE_CLEARED_COPY,
@@ -58,7 +64,11 @@ import {
   getStoredPlateHeadline,
 } from "../utils/dailyPlateHeadline";
 import { loadLearningPath } from "../data/skillTree/index.js";
-import { scoreForUser } from "../utils/performanceEloModel";
+import {
+  isScoreCalibrating,
+  scoreForUser,
+  skillProfileForUser,
+} from "../utils/performanceEloModel";
 import {
   hasImmersionPlacement,
   nextLocalMidnight,
@@ -483,6 +493,33 @@ export default function DailyPlateHome({
   const repairConcept =
     repairPlan?.items?.[0]?.concept || reusableMemory[0]?.concept || "";
   const repairCount = repairPlan?.items?.length || reusableMemory.length;
+  // Notes now carry over up to 14 days, so the bubble must not claim every
+  // slip is "from yesterday", and a due follow-up check gets its own lead.
+  const repairLeadTiming = useMemo(() => {
+    const leadItem = repairPlan?.items?.[0] || null;
+    const notes = getCompanionNotes(user, targetLang);
+    const leadNote =
+      (leadItem?.memoryId && notes.find((n) => n.id === leadItem.memoryId)) ||
+      reusableMemory[0] ||
+      null;
+    const todayKey = getCompanionDayKey(now);
+    const isCheck =
+      Boolean(leadItem?.isVerificationCheck) ||
+      Boolean(leadNote && isNoteDueForVerification(leadNote, todayKey));
+    const yesterdayKey = getYesterdayKey(now);
+    const isOlder = Boolean(
+      leadNote?.createdDayKey && yesterdayKey && leadNote.createdDayKey < yesterdayKey,
+    );
+    return { isCheck, isOlder };
+  }, [repairPlan, user, targetLang, reusableMemory, now]);
+  const weeklyRecap = useMemo(
+    () =>
+      memoryWeeklyRecapSentence(
+        appLanguage,
+        getMemoryWeeklyStats(user, targetLang, now),
+      ),
+    [appLanguage, user, targetLang, now],
+  );
   const activeGoal = useMemo(
     () => activeGoalFor(user, targetLang),
     [user, targetLang],
@@ -503,9 +540,13 @@ export default function DailyPlateHome({
       ? "welcomeGoal"
       : "welcome"
     : repairConcept
-      ? repairCount > 1
-        ? "repairMulti"
-        : "repair"
+      ? repairLeadTiming.isCheck
+        ? "verify"
+        : repairCount > 1
+          ? "repairMulti"
+          : repairLeadTiming.isOlder
+            ? "repairEarlier"
+            : "repair"
       : "fresh";
   const bubble = useMemo(
     () =>
@@ -540,12 +581,18 @@ export default function DailyPlateHome({
 
   // Welcome on the first quest; memory framing afterward. Cleared with nothing
   // repaired → the "complete" banner says it all, so no bubble.
-  const bubbleText =
+  const baseBubbleText =
     hasQuest && (!isCleared || (pastFirst && repairConcept))
       ? pastFirst && aiLong
         ? aiLong
         : bubble.long
       : "";
+  // Returning days close the bubble with the week's memory payoff ("you
+  // repaired 7 and locked in 4 for good") when there is one to celebrate.
+  const bubbleText =
+    baseBubbleText && pastFirst && weeklyRecap
+      ? `${baseBubbleText} ${weeklyRecap}`
+      : baseBubbleText;
 
   // Keep the task list locked until the learner acknowledges the companion.
   const showBubble = !!bubbleText && !bubbleDismissed;
@@ -599,6 +646,11 @@ export default function DailyPlateHome({
     }
   }, [appLanguage, now]);
   const currentScore = scoreForUser(user, targetLang);
+  const currentSkillProfile = useMemo(
+    () => skillProfileForUser(user, targetLang),
+    [user, targetLang],
+  );
+  const scoreCalibrating = isScoreCalibrating(user, targetLang);
 
   const hasStartedTask =
     sessionActive || courses.some((course) => course.count > 0);
@@ -1092,6 +1144,8 @@ export default function DailyPlateHome({
         </Box>
         <PlateScoreJourney
           score={currentScore}
+          skillProfile={currentSkillProfile}
+          calibrating={scoreCalibrating}
           targetLang={targetLang}
           appLanguage={appLanguage}
           immersion={immersion}

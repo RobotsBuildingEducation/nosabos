@@ -16,6 +16,7 @@ import {
   migrateScoreV2,
   skillEloForUser,
   skillProfileForUser,
+  isScoreCalibrating,
 } from "./performanceEloModel.js";
 
 test("an easier missed question costs more Score across CEFR levels", () => {
@@ -294,4 +295,28 @@ test("canonical skillTag clusters and resolves weakConcepts across different que
   }, "A2");
   assert.equal(bucket.performanceSummary.weakConcepts.length, 0);
   assert.ok(bucket.performanceSummary.ewmaAccuracy > 0 && bucket.performanceSummary.ewmaAccuracy < 1);
+});
+
+test("a settled learner's below-level slip costs no more than the steady K", () => {
+  const rating = scoreToElo(50); // settled B1
+  const settled = { elo: { rating, scaleVersion: 4, rd: 40, totalGraded: 200, updatedAt: "2026-10-01T00:00:00.000Z" } };
+  const fresh = { elo: { rating, scaleVersion: 4, rd: 120, totalGraded: 0, updatedAt: "2026-10-01T00:00:00.000Z" } };
+  const now = "2026-10-02T00:00:00.000Z";
+  const steadyLoss = -eloDelta({ rating, questionLevel: "A1", success: false });
+  const settledNext = applyGradedOutcome(settled, { id: "s", questionLevel: "A1", success: false, mode: "repair" }, "B1", now);
+  const freshNext = applyGradedOutcome(fresh, { id: "f", questionLevel: "A1", success: false, mode: "repair" }, "B1", now);
+  const settledLoss = rating - settledNext.elo.rating;
+  const freshLoss = rating - freshNext.elo.rating;
+  assert.ok(Math.abs(settledLoss - steadyLoss) < 1e-9, `${settledLoss} vs ${steadyLoss}`);
+  assert.ok(freshLoss > settledLoss * 1.5);
+});
+
+test("Score reads as calibrating for new or long-idle learners only", () => {
+  const rating = scoreToElo(30);
+  const now = "2026-10-02T00:00:00.000Z";
+  const user = (elo) => ({ learningIntelligence: { es: { elo: { rating, scaleVersion: 4, ...elo } } } });
+  assert.equal(isScoreCalibrating(user({ totalGraded: 0 }), "es", now), true);
+  assert.equal(isScoreCalibrating(user({ rd: 40, totalGraded: 80, updatedAt: "2026-10-01T00:00:00.000Z" }), "es", now), false);
+  assert.equal(isScoreCalibrating(user({ rd: 40, totalGraded: 80, updatedAt: "2026-07-01T00:00:00.000Z" }), "es", now), true);
+  assert.equal(isScoreCalibrating({}, "es", now), false);
 });

@@ -9273,6 +9273,11 @@ export default function Tutor({
             lesson,
             npub,
             targetLang: targetLangRef.current,
+            evidence: lesson.repairEvidence || {
+              success: true,
+              support: "prompted",
+              observation: `Completed ${xpRequired} XP of Tutor repair practice with successful spoken turns.`,
+            },
           });
         }
         if (!lesson.isGoal && xpRequired > 0) {
@@ -9973,7 +9978,11 @@ export default function Tutor({
           } else {
             // Fallback: the focus rode on a regular lesson (no usable repair
             // phrases to build a session from) — silently bank the step.
-            void completeRepairFocus();
+            void completeRepairFocus({
+              success: true,
+              support: "prompted",
+              observation: userMessage.slice(0, 600),
+            });
           }
         }
       }
@@ -10631,7 +10640,9 @@ export default function Tutor({
       pendingUserAudioCommitRef.current = false;
       const text = (data.transcript || "").trim();
       if (text && useHandsFreeVoiceStore.getState().active) {
-        const escapeIntent = detectNativeVoiceEscapeIntent(text);
+        const escapeIntent = detectNativeVoiceEscapeIntent(text, {
+          targetLang: targetLangRef.current,
+        });
         if (escapeIntent) {
           await stop();
           if (escapeIntent.action === "stop_voice") {

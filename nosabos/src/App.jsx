@@ -215,13 +215,16 @@ import {
   nextLocalMidnight,
 } from "./utils/dailyImmersion";
 import useNotesStore from "./hooks/useNotesStore";
+import { lockedInToastText } from "./utils/companionMemoryCopy";
 import useRepairFocusStore from "./hooks/useRepairFocusStore";
 import useHandsFreeVoiceStore, {
   useHandsFreeVoiceAdapter,
 } from "./hooks/useHandsFreeVoiceStore";
 import {
   handsFreeCopy,
+  isVoiceRestingStatus,
   resolveImmersionTaskIndices,
+  voiceStatusLabelKey,
 } from "./utils/handsFreeVoice";
 import { subscribeToTeamInvites } from "./utils/teamInvites";
 import { GAME_LOADING_MESSAGES } from "./utils/gameLoadingMessages";
@@ -270,6 +273,7 @@ import {
   hydrateQuestDays,
   getStoredRepairPlan,
   getTomorrowKey,
+  getVoiceMemoryHighlight,
   getYesterdayKey,
   pruneCompanionMemory,
   resetTodayRepairArtifacts,
@@ -2145,9 +2149,9 @@ function TopBar({
                         minW="36px"
                         borderRadius="14px"
                         colorScheme="teal"
-                        variant={voiceStatus === "paused" ? "solid" : "outline"}
+                        variant={isVoiceRestingStatus(voiceStatus) ? "solid" : "outline"}
                         icon={
-                          voiceStatus === "paused" ? (
+                          isVoiceRestingStatus(voiceStatus) ? (
                             <FiPlay size={15} />
                           ) : (
                             <FiPause size={15} />
@@ -2156,11 +2160,11 @@ function TopBar({
                         boxShadow="none"
                         aria-label={handsFreeCopy(
                           appLanguage,
-                          voiceStatus === "paused" ? "resumeAria" : "pauseAria",
+                          isVoiceRestingStatus(voiceStatus) ? "resumeAria" : "pauseAria",
                         )}
                         title={handsFreeCopy(
                           appLanguage,
-                          voiceStatus === "paused" ? "resumeAria" : "pauseAria",
+                          isVoiceRestingStatus(voiceStatus) ? "resumeAria" : "pauseAria",
                         )}
                         _hover={{ boxShadow: "none" }}
                         _active={{ boxShadow: "none", transform: "scale(0.96)" }}
@@ -3566,6 +3570,22 @@ export default function App() {
   useEffect(() => {
     void ensureTranslationsLoaded(appLanguage);
   }, [appLanguage]);
+  // Companion-memory payoff: a slip passed its follow-up check. The crystal
+  // gather already plays on the menu; this caption names what locked in. A
+  // toast (not a modal) so it never queues behind award celebrations.
+  const memoryLockIn = useNotesStore((s) => s.lockInCelebration);
+  const lastLockInToastRef = useRef(0);
+  useEffect(() => {
+    if (!memoryLockIn?.id || lastLockInToastRef.current === memoryLockIn.id) return;
+    lastLockInToastRef.current = memoryLockIn.id;
+    toast({
+      id: `memory-lock-in-${memoryLockIn.id}`,
+      status: "success",
+      duration: 3800,
+      position: "top",
+      title: lockedInToastText(appLanguage, memoryLockIn),
+    });
+  }, [memoryLockIn, appLanguage, toast]);
   // Guards stale Firestore snapshots from reverting an in-flight language change.
   usePiyaliAchievements(user, resolvedTargetLang, activeNpub, appLanguage);
   const pendingLangRef = useRef(null);
@@ -6878,6 +6898,21 @@ export default function App() {
               lesson: activeLesson,
               npub,
               targetLang: lessonLang,
+              // Reaching this branch means the repair lesson's objective was
+              // passed; without explicit evidence the learning model used to
+              // record every completed repair as a failure.
+              evidence: activeLesson?.repairEvidence &&
+                typeof activeLesson.repairEvidence === "object"
+                ? activeLesson.repairEvidence
+                : {
+                    success: true,
+                    support: "prompted",
+                    observation: `Passed the repair lesson "${
+                      typeof activeLesson?.title === "string"
+                        ? activeLesson.title
+                        : activeLesson?.title?.en || activeLesson?.id || "repair"
+                    }".`.slice(0, 600),
+                  },
             }),
             awardXp(npub, activeLesson.xpReward, lessonLang, "repairLesson"),
           ]);
@@ -10454,6 +10489,10 @@ export default function App() {
             voice: user?.progress?.voicePersona || user?.progress?.voice,
             petName: user?.dailyGoalPetName || "",
             courses: plateSnapshot.courses,
+            pauseMs: user?.progress?.pauseMs,
+            memoryHighlight: getVoiceMemoryHighlight(user, resolvedTargetLang, {
+              courses: plateSnapshot.courses,
+            }),
             deferBridgeOpen: startsOnNativeVoice,
             initialYieldSurface:
               next === "conversation" ? "conversations" : "tutor",
@@ -10502,6 +10541,10 @@ export default function App() {
       voice: user?.progress?.voicePersona || user?.progress?.voice,
       petName: user?.dailyGoalPetName || "",
       courses: plateSnapshot.courses,
+      pauseMs: user?.progress?.pauseMs,
+      memoryHighlight: getVoiceMemoryHighlight(user, resolvedTargetLang, {
+        courses: plateSnapshot.courses,
+      }),
       deferBridgeOpen: onNativeVoiceSurface,
       initialYieldSurface,
     });
@@ -10522,6 +10565,7 @@ export default function App() {
     repairLessonCefrLevel,
     resolvedTargetLang,
     toast,
+    user,
     user?.dailyGoalPetName,
     user?.progress?.voice,
     user?.progress?.voicePersona,
@@ -11296,11 +11340,12 @@ export default function App() {
           if (!npub) {
             return { ok: false, error: "Sign in to manage your learning goal." };
           }
+          // Empty text archives the current goal as "cleared" (changeGoal
+          // never treats a cleared goal as achieved).
           await saveLearningGoal({
             npub,
             targetLang: resolvedTargetLang,
             text: "",
-            status: "completed",
           });
           return {
             ok: true,
@@ -11460,32 +11505,65 @@ export default function App() {
           if (!langNotes.length) {
             return { ok: false, error: "You don't have any saved notes to delete." };
           }
+          const noteTitle = (n) =>
+            typeof n.lessonTitle === "string"
+              ? n.lessonTitle
+              : n.lessonTitle?.[appLanguage] || n.lessonTitle?.en || "";
+          const recentChoices = langNotes
+            .slice(0, 5)
+            .map((n, i) => ({ index: i, title: noteTitle(n), example: n.example || "" }));
+          const rawIndex = args.noteIndex;
+          const hasIndex =
+            rawIndex !== undefined &&
+            rawIndex !== null &&
+            rawIndex !== "" &&
+            Number.isInteger(Number(rawIndex));
+          const query =
+            typeof args.noteQuery === "string" ? args.noteQuery.trim().toLowerCase() : "";
           let target = null;
-          if (typeof args.noteQuery === "string" && args.noteQuery.trim()) {
-            const q = args.noteQuery.trim().toLowerCase();
-            target = langNotes.find((n) => {
-              const title =
-                typeof n.lessonTitle === "string"
-                  ? n.lessonTitle
-                  : n.lessonTitle?.[appLanguage] || n.lessonTitle?.en || "";
-              return (
-                title.toLowerCase().includes(q) ||
-                String(n.example || "").toLowerCase().includes(q) ||
-                String(n.summary || "").toLowerCase().includes(q)
-              );
-            });
-          }
-          if (!target) {
-            const idx = Number.isInteger(Number(args.noteIndex))
-              ? Math.max(0, Math.min(langNotes.length - 1, Number(args.noteIndex)))
-              : 0;
+          if (query) {
+            target = langNotes.find((n) =>
+              noteTitle(n).toLowerCase().includes(query) ||
+              String(n.example || "").toLowerCase().includes(query) ||
+              String(n.summary || "").toLowerCase().includes(query),
+            );
+            // Never fall back to some other note when the description doesn't
+            // match: deleting the wrong note is unrecoverable.
+            if (!target) {
+              return {
+                ok: false,
+                error: `No saved note matches "${args.noteQuery}". Nothing was deleted. Ask which note they mean.`,
+                recentNotes: recentChoices,
+              };
+            }
+          } else if (hasIndex) {
+            const idx = Number(rawIndex);
+            if (idx < 0 || idx >= langNotes.length) {
+              return {
+                ok: false,
+                error: `There is no note number ${idx + 1}. Nothing was deleted.`,
+                recentNotes: recentChoices,
+              };
+            }
             target = langNotes[idx];
+          } else {
+            return {
+              ok: false,
+              error: "Ask the learner which note to delete (by its word or phrase). Nothing was deleted.",
+              recentNotes: recentChoices,
+            };
+          }
+          const title = noteTitle(target) || "Note";
+          if (args.dryRun) {
+            return {
+              ok: true,
+              action: "delete_note",
+              dryRun: true,
+              deletedTitle: title,
+              deletedExample: target.example || "",
+            };
           }
           useNotesStore.getState().removeNote(target.id);
-          const title =
-            typeof target.lessonTitle === "string"
-              ? target.lessonTitle
-              : target.lessonTitle?.[appLanguage] || target.lessonTitle?.en || "Note";
           return {
             ok: true,
             action: "delete_note",
@@ -15446,20 +15524,9 @@ function BottomActionBar({
   const activityMenu = Boolean(questionMenuSlot);
   const showVoiceOrbInMenu = voiceActive && !activityMenu;
 
-  const voiceStatusLabelKey =
-    voiceStatus === "connecting"
-      ? "statusConnecting"
-      : voiceStatus === "speaking"
-        ? "statusSpeaking"
-        : voiceStatus === "thinking"
-          ? "statusThinking"
-          : voiceStatus === "paused"
-            ? "statusPaused"
-            : voiceStatus === "yielding"
-              ? "statusYielding"
-              : "statusListening";
+  const voiceStatusKey = voiceStatusLabelKey(voiceStatus);
   const voiceDotColor =
-    voiceStatus === "paused"
+    isVoiceRestingStatus(voiceStatus)
       ? "gray.400"
       : voiceStatus === "speaking"
         ? isLightTheme
@@ -15506,7 +15573,7 @@ function BottomActionBar({
             >
               <FiHeadphones size={14} />
               <Text fontSize="xs" fontWeight="bold" whiteSpace="nowrap">
-                {handsFreeCopy(appLanguage, voiceStatusLabelKey)}
+                {handsFreeCopy(appLanguage, voiceStatusKey)}
               </Text>
             </HStack>
           </HStack>
@@ -15539,7 +15606,7 @@ function BottomActionBar({
                 variant="ghost"
                 borderRadius="full"
                 icon={
-                  voiceStatus === "paused" ? (
+                  isVoiceRestingStatus(voiceStatus) ? (
                     <FiPlay size={13} />
                   ) : (
                     <FiPause size={13} />
@@ -15547,7 +15614,7 @@ function BottomActionBar({
                 }
                 aria-label={handsFreeCopy(
                   appLanguage,
-                  voiceStatus === "paused" ? "resumeAria" : "pauseAria",
+                  isVoiceRestingStatus(voiceStatus) ? "resumeAria" : "pauseAria",
                 )}
                 onClick={(e) => {
                   e.stopPropagation();

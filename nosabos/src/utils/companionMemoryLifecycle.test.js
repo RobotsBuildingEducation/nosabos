@@ -38,6 +38,7 @@ globalThis.__companionMemTest = {
     return { action: "seed_memory_card" };
   },
   recordSrsReinforce: async () => ({ action: "reinforced" }),
+  lockIns: [],
   recordEvidence: async (args) => {
     evidenceCalls.push(args);
     return {};
@@ -53,7 +54,7 @@ const imports = {
     const consolidateRepairGuidance = async () => null;
   `,
   "./learningIntelligenceModel": `
-    const { activeGoalFor, compactSummary, getDueVerificationPatterns } = globalThis.__companionMemTest.intelModel;
+    const { activeGoalFor, compactSummary, getDueVerificationPatterns, verificationDelayDaysForSupport } = globalThis.__companionMemTest.intelModel;
   `,
   "firebase/firestore": `
     const doc = (...args) => args;
@@ -63,7 +64,7 @@ const imports = {
   `,
   "../firebaseResources/firebaseResources": "const database = {};",
   "../hooks/useUserStore": "const useUserStore = globalThis.__companionMemTest.userStore;",
-  "../hooks/useNotesStore": "const useNotesStore = { getState: () => ({ triggerDoneAnimation: () => {} }) };",
+  "../hooks/useNotesStore": "const useNotesStore = { getState: () => ({ triggerDoneAnimation: () => {}, triggerLockInCelebration: (payload) => globalThis.__companionMemTest.lockIns.push(payload) }) };",
   "../hooks/useRepairFocusStore": "const useRepairFocusStore = { getState: () => ({}) }; const currentRepairFocus = () => null;",
   "./flashcardReview": "const { getLocalDayKey } = globalThis.__companionMemTest;",
   "./srsMemoryBridge": `
@@ -118,6 +119,7 @@ function resetState() {
   goalFocus = null;
   srsCalls = [];
   evidenceCalls = [];
+  globalThis.__companionMemTest.lockIns.length = 0;
 }
 
 test("session-aware retention keeps slips across skipped days until repaired", async () => {
@@ -263,4 +265,72 @@ test("goal-session slips still flow into FSRS SRS bridge tagged with goalId", as
   assert.equal(srsCalls.length, 1);
   assert.equal(srsCalls[0].goalId, "goal-grandma");
   assert.equal(srsCalls[0].expectedAnswer, "su niñez");
+});
+
+test("a failed follow-up check reopens the note instead of verifying it", async () => {
+  resetState();
+  const saved = await mem.captureCompanionMemory({
+    npub: "npub-test", targetLang: "es", sourceMode: "vocabulary",
+    concept: "the bill", userAnswer: "el papel", expectedAnswer: "la cuenta",
+    cefrLevel: "A1", now: new Date("2026-10-01T12:00:00"),
+  });
+  await mem.markMemoryReinforced({ npub: "npub-test", targetLang: "es", memoryIds: [saved.id], now: new Date("2026-10-02T12:00:00") });
+  await mem.markMemoryReinforced({ npub: "npub-test", targetLang: "es", memoryIds: [saved.id], success: false, now: new Date("2026-10-05T12:00:00") });
+  const note = mem.getCompanionNotes(localUser, "es")[0];
+  assert.equal(note.status, mem.MEMORY_STATUS.captured);
+  assert.equal(note.verificationCount, 0);
+  assert.equal(note.verifyAfterDayKey, null);
+  assert.equal(note.severity, 2);
+  assert.ok(note.expiresAfterDayKey >= "2026-10-19");
+  assert.equal(globalThis.__companionMemTest.lockIns.length, 0);
+  // It comes back tomorrow as a fresh repair.
+  assert.equal(mem.getReusableMemory(localUser, "es", new Date("2026-10-06T12:00:00")).length, 1);
+  const stats = mem.getMemoryWeeklyStats(localUser, "es", new Date("2026-10-05T12:00:00"));
+  assert.deepEqual(stats, { repaired: 1, lockedIn: 0, reopened: 1 });
+});
+
+test("passing the follow-up check locks the note in, celebrates once, and counts it", async () => {
+  resetState();
+  const saved = await mem.captureCompanionMemory({
+    npub: "npub-test", targetLang: "es", sourceMode: "vocabulary",
+    concept: "the bill", userAnswer: "el papel", expectedAnswer: "la cuenta",
+    cefrLevel: "A1", now: new Date("2026-10-01T12:00:00"),
+  });
+  await mem.markMemoryReinforced({ npub: "npub-test", targetLang: "es", memoryIds: [saved.id], now: new Date("2026-10-02T12:00:00") });
+  await mem.markMemoryReinforced({ npub: "npub-test", targetLang: "es", memoryIds: [saved.id], now: new Date("2026-10-05T12:00:00") });
+  const note = mem.getCompanionNotes(localUser, "es")[0];
+  assert.equal(mem.isNoteLockedIn(note), true);
+  assert.equal(note.lockedInDayKey, "2026-10-05");
+  assert.equal(globalThis.__companionMemTest.lockIns.length, 1);
+  assert.equal(globalThis.__companionMemTest.lockIns[0].count, 1);
+  const stats = mem.getMemoryWeeklyStats(localUser, "es", new Date("2026-10-05T12:00:00"));
+  assert.deepEqual(stats, { repaired: 1, lockedIn: 1, reopened: 0 });
+  // Older than a week drops out of the recap.
+  assert.deepEqual(
+    mem.getMemoryWeeklyStats(localUser, "es", new Date("2026-10-20T12:00:00")),
+    { repaired: 0, lockedIn: 0, reopened: 0 },
+  );
+});
+
+test("active learners with many fresh slips still get one due follow-up check", () => {
+  const today = new Date("2026-10-10T12:00:00");
+  const fresh = [1, 2, 3, 4].map((i) => ({
+    id: `f${i}`, concept: `fresh ${i}`, skillTag: `vocab:fresh-${i}`,
+    severity: 2, createdAt: 100 + i, status: mem.MEMORY_STATUS.captured,
+  }));
+  const check = {
+    id: "v1", concept: "la cuenta", skillTag: "vocab:cuenta", severity: 1,
+    createdAt: 1, status: mem.MEMORY_STATUS.reinforced, verificationCount: 1,
+    verifyAfterDayKey: "2026-10-09", expiresAfterDayKey: "2026-10-16",
+  };
+  const ranked = mem.rankReusableNotes([...fresh, check], 3, today);
+  assert.equal(ranked.length, 3);
+  assert.equal(ranked.at(-1).id, "v1");
+  assert.equal(ranked.filter((n) => n.id.startsWith("f")).length, 2);
+});
+
+test("daysUntilVerification counts calendar days to the follow-up check", () => {
+  assert.equal(mem.daysUntilVerification({ verifyAfterDayKey: "2026-10-12" }, "2026-10-09"), 3);
+  assert.equal(mem.daysUntilVerification({ verifyAfterDayKey: "2026-10-09" }, "2026-10-10"), 0);
+  assert.equal(mem.daysUntilVerification({}, "2026-10-10"), null);
 });

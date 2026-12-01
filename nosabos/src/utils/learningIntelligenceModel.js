@@ -461,6 +461,13 @@ export function compactSummary(
   return result;
 }
 
+// Single source for "when should the cold retention check happen?". Both the
+// companion memory notes (which own the per-note lifecycle) and the compact
+// repair summary used in prompts schedule from this so they never drift.
+export function verificationDelayDaysForSupport(support = "prompted") {
+  return ["modeled", "prompted"].includes(support) ? 3 : 5;
+}
+
 export function getDueVerificationPatterns(summary = {}, now = new Date().toISOString()) {
   const nowMs = Date.parse(now);
   if (!Number.isFinite(nowMs)) return [];
@@ -552,7 +559,7 @@ export function mergeEvidence(
     if (alreadyPending || stage === "transferred") {
       verificationFields = { verificationState: "verified", verifyAfter: "" };
     } else {
-      const delayDays = ["modeled", "prompted"].includes(stage) ? 3 : 5;
+      const delayDays = verificationDelayDaysForSupport(stage);
       const verifyAfter = Number.isFinite(nowMs)
         ? new Date(nowMs + delayDays * 86400000).toISOString()
         : "";

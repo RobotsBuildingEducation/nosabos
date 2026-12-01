@@ -3643,7 +3643,9 @@ Return ONLY JSON:
     ) {
       const text = (data.transcript || data.text || "").trim();
       if (text && useHandsFreeVoiceStore.getState().active) {
-        const escapeIntent = detectNativeVoiceEscapeIntent(text);
+        const escapeIntent = detectNativeVoiceEscapeIntent(text, {
+          targetLang: targetLangRef.current,
+        });
         if (escapeIntent) {
           await stop();
           if (escapeIntent.action === "stop_voice") {

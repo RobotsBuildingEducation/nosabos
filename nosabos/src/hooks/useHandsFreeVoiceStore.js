@@ -9,9 +9,18 @@ import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { Schema } from "firebase/ai";
 
-import { createGeminiLiveRealtimeBridge } from "../utils/geminiLiveBridge";
+import {
+  buildThinkingPauseInputConfig,
+  createGeminiLiveRealtimeBridge,
+  thinkingPauseMsForLevel,
+} from "../utils/geminiLiveBridge";
 import { normalizeGeminiLiveVoice } from "../utils/geminiLiveVoices";
 import {
+  adapterExpectsSpokenAnswer,
+  CONFIRM_REQUIRED_CONTROL_ACTIONS,
+  describeControlActionForConfirmation,
+  isExplicitVoiceConsent,
+  isExplicitVoiceRefusal,
   buildAdapterStatePrompt,
   buildHandsFreeLiveTools,
   buildHandsFreeResponseInstructionsSuffix,
@@ -29,6 +38,14 @@ import useSoundSettings from "./useSoundSettings";
 const PREF_STORAGE_KEY = "nosabos_hands_free_voice_pref_v1";
 const SILENCE_AUTO_DISCONNECT_MS = 45000;
 const PAUSED_AUTO_DISCONNECT_MS = 180000;
+// Dozing: after a quiet spell the paid Live session closes, but the mic keeps
+// listening LOCALLY (nothing is streamed or billed). Speaking again wakes the
+// session; a long doze or repeated noise-only wakes end voice mode.
+const DOZE_MAX_MS = 10 * 60 * 1000;
+const DOZE_WAKE_RMS = 0.02;
+const DOZE_WAKE_SUSTAIN_MS = 360;
+const DOZE_TICK_MS = 60;
+const MAX_IDLE_WAKES = 3;
 const HANDS_FREE_LIVE_TOOLS = buildHandsFreeLiveTools(Schema);
 
 // Background lobby/picker screens that can briefly peek through as the top
@@ -117,7 +134,73 @@ const runtime = {
   pendingTimerNotice: null, // { minutes, announced }
   audioGraph: null,
   feedbackSeq: 0,
+  // Destructive control_app action waiting for the learner's spoken yes/no:
+  // { key, args, question, createdAt } | null. Executed by the APP on consent
+  // (never by a repeated model tool call), so a hallucinated "confirmed"
+  // retry can't delete anything.
+  pendingConfirmation: null,
+  // Local-only wake listener while dozing: { stream, source, analyser, timer, maxTimer }.
+  doze: null,
+  // Wakes in a row that produced no learner transcript (cooking noise, a TV).
+  idleWakes: 0,
+  // One-shot companion-memory cue for the first prompt of a session.
+  memoryHighlightPending: null,
 };
+
+const CONFIRM_REQUIRED_SET = new Set(CONFIRM_REQUIRED_CONTROL_ACTIONS);
+const CONFIRMATION_TTL_MS = 60000;
+
+function controlConfirmationKey(args = {}) {
+  const { action = "", noteIndex, noteQuery, targetLang, supportLang, level } = args || {};
+  return JSON.stringify([
+    String(action).toLowerCase(),
+    Number.isInteger(Number(noteIndex)) ? Number(noteIndex) : null,
+    String(noteQuery || "").trim().toLowerCase(),
+    String(targetLang || "").trim().toLowerCase(),
+    String(supportLang || "").trim().toLowerCase(),
+    String(level || "").trim().toLowerCase(),
+  ]);
+}
+
+function getFreshPendingConfirmation() {
+  const pending = runtime.pendingConfirmation;
+  if (!pending) return null;
+  if (Date.now() - pending.createdAt > CONFIRMATION_TTL_MS) {
+    runtime.pendingConfirmation = null;
+    return null;
+  }
+  return pending;
+}
+
+function cancelActiveSpeech() {
+  if (runtime.bridge && !runtime.bridge.closed && runtime.bridge.readyState === "open") {
+    try {
+      runtime.bridge.send(JSON.stringify({ type: "response.cancel" }));
+      runtime.bridge.interruptPlayback?.();
+    } catch {
+      // ignore if nothing is playing
+    }
+  }
+}
+
+async function runControlApp(args = {}) {
+  const fn = runtime.globalHandlers?.controlApp;
+  if (!fn) {
+    return { ok: false, error: "App control is unavailable right now." };
+  }
+  const controlRes = (await fn(args)) || { ok: true };
+  if (
+    args?.action === "set_volume" &&
+    runtime.bridge &&
+    !runtime.bridge.closed
+  ) {
+    runtime.bridge.setOutputGain?.(
+      useSoundSettings.getState?.().tutorVolume ?? 1,
+    );
+  }
+  pushRecentEvent(`App control: ${args?.action || "updated"}`);
+  return controlRes;
+}
 
 function consumePendingTimerNotice() {
   const notice = runtime.pendingTimerNotice;
@@ -153,12 +236,136 @@ function scheduleSilenceDisconnect(
     if (!allowWhilePaused && (runtime.paused || runtime.activeResponseInFlight || runtime.toolCallInFlight)) {
       return;
     }
+    if (allowWhilePaused) {
+      console.info(
+        `[hands-free-voice] auto-disconnecting after ${Math.round(timeoutMs / 1000)}s of paused inactivity`,
+      );
+      playSoftSleepChime();
+      void latest.stopSession();
+      return;
+    }
     console.info(
-      `[hands-free-voice] auto-disconnecting after ${Math.round(timeoutMs / 1000)}s of ${allowWhilePaused ? "paused inactivity" : "silence"}`,
+      `[hands-free-voice] dozing after ${Math.round(timeoutMs / 1000)}s of silence (local wake listener on, Live session closed)`,
     );
-    playSoftSleepChime();
-    void latest.stopSession();
+    void enterDoze();
   }, timeoutMs);
+}
+
+function stopDozeListener() {
+  const doze = runtime.doze;
+  runtime.doze = null;
+  if (!doze) return;
+  if (doze.timer) clearInterval(doze.timer);
+  if (doze.maxTimer) clearTimeout(doze.maxTimer);
+  try {
+    doze.source?.disconnect?.();
+  } catch {
+    // ignore
+  }
+  try {
+    doze.stream?.getTracks?.().forEach((track) => track.stop());
+  } catch {
+    // ignore
+  }
+}
+
+function isDozing() {
+  return useHandsFreeVoiceStore.getState().status === "dozing";
+}
+
+async function enterDoze() {
+  const state = useHandsFreeVoiceStore.getState();
+  if (!state.active || runtime.paused || runtime.yieldingSurface || isDozing()) return;
+  if (runtime.idleWakes >= MAX_IDLE_WAKES) {
+    // Background noise keeps waking us with nobody talking: stop for real.
+    playSoftSleepChime();
+    await state.stopSession();
+    return;
+  }
+  runtime.epoch += 1; // late events from the closing session are ignored
+  const epoch = runtime.epoch;
+  await closeLiveBridge();
+  if (epoch !== runtime.epoch || !useHandsFreeVoiceStore.getState().active) return;
+  playSoftSleepChime();
+  useHandsFreeVoiceStore.setState({ status: "dozing", lastCaption: "" });
+  try {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      throw new Error("Microphone unavailable for doze wake");
+    }
+    const ctx = ensureAudioContextUnlocked();
+    if (!ctx) throw new Error("Web Audio unavailable for doze wake");
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+    if (epoch !== runtime.epoch || !isDozing()) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    const source = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    source.connect(analyser); // analysis only — never routed to speakers or the network
+    const buffer = new Float32Array(analyser.fftSize);
+    let speechMs = 0;
+    const timer = setInterval(() => {
+      if (!isDozing()) return;
+      analyser.getFloatTimeDomainData(buffer);
+      let sum = 0;
+      for (let i = 0; i < buffer.length; i += 1) sum += buffer[i] * buffer[i];
+      const rms = Math.sqrt(sum / buffer.length);
+      if (rms >= DOZE_WAKE_RMS) {
+        speechMs += DOZE_TICK_MS;
+        if (speechMs >= DOZE_WAKE_SUSTAIN_MS) void wakeFromDoze("speech");
+      } else {
+        speechMs = Math.max(0, speechMs - DOZE_TICK_MS / 2);
+      }
+    }, DOZE_TICK_MS);
+    const maxTimer = setTimeout(() => {
+      if (!isDozing()) return;
+      console.info("[hands-free-voice] ending voice mode after a long doze");
+      void useHandsFreeVoiceStore.getState().stopSession();
+    }, DOZE_MAX_MS);
+    runtime.doze = { stream, source, analyser, timer, maxTimer };
+  } catch (error) {
+    console.warn("[hands-free-voice] doze wake listener unavailable; ending voice mode:", error);
+    if (isDozing()) await useHandsFreeVoiceStore.getState().stopSession();
+  }
+}
+
+async function wakeFromDoze(reason = "speech") {
+  if (!isDozing()) return;
+  stopDozeListener();
+  if (reason === "speech") runtime.idleWakes += 1; // reset by a real transcript
+  runtime.epoch += 1;
+  const epoch = runtime.epoch;
+  playSoftWakeChime();
+  useHandsFreeVoiceStore.setState({ status: "connecting" });
+  try {
+    const bridge = await openLiveBridge(epoch);
+    if (!bridge || epoch !== runtime.epoch) return;
+    const adapter = getTopAdapter();
+    if (adapter && !isTransientDuringTransition(adapter)) {
+      runtime.lastPromptedKey = adapterKey(adapter);
+      runtime.lastCourseKind = adapter.courseKind || runtime.lastCourseKind;
+      useHandsFreeVoiceStore.setState({ activeAdapterId: adapter.id });
+    }
+    sendPromptToBridge(
+      adapter
+        ? buildAdapterStatePrompt(adapter, {
+            reason: reason === "speech" ? "woke_from_doze" : "resumed_after_doze",
+            targetLang: runtime.sessionConfig?.targetLang,
+            supportLang: runtime.sessionConfig?.supportLang,
+          })
+        : "The learner is back after a quiet pause. Welcome them back in one short sentence and ask what they'd like to do next.",
+      { kind: "doze_wake", reason },
+    );
+  } catch (error) {
+    console.warn("[hands-free-voice] wake from doze failed:", error);
+    if (epoch === runtime.epoch) {
+      runtime.reconnectAttempts = 0;
+      scheduleSilentReconnect("doze_wake_failed");
+    }
+  }
 }
 
 function emitOrbFeedback(result) {
@@ -582,9 +789,13 @@ function scheduleAdapterPrompt(reason = "item_changed", delayMs = 110) {
       latestAdapter.id === "session-timer-complete"
         ? null
         : consumePendingTimerNotice();
+    // The companion's memory cue rides the first prompt of the session only.
+    const memoryHighlight = runtime.memoryHighlightPending;
+    runtime.memoryHighlightPending = null;
     const prompt = buildAdapterStatePrompt(latestAdapter, {
       reason,
       timerNotice,
+      memoryHighlight,
       targetLang: runtime.sessionConfig?.targetLang,
       supportLang: runtime.sessionConfig?.supportLang,
     });
@@ -740,22 +951,46 @@ async function executeToolCall(call) {
   }
 
   if (name === "control_app") {
-    const fn = runtime.globalHandlers?.controlApp;
-    if (!fn) {
-      return { ok: false, error: "App control is unavailable right now." };
+    const action = String(args?.action || "").toLowerCase();
+    if (!CONFIRM_REQUIRED_SET.has(action)) {
+      return runControlApp(args);
     }
-    const controlRes = (await fn(args)) || { ok: true };
-    if (
-      args?.action === "set_volume" &&
-      runtime.bridge &&
-      !runtime.bridge.closed
-    ) {
-      runtime.bridge.setOutputGain?.(
-        useSoundSettings.getState?.().tutorVolume ?? 1,
-      );
+    const key = controlConfirmationKey(args);
+    const pending = getFreshPendingConfirmation();
+    if (pending && pending.key === key) {
+      return {
+        ok: false,
+        needsConfirmation: true,
+        awaitingLearner: true,
+        question: pending.question,
+        message:
+          "Still waiting for the learner's spoken yes or no. Do not call control_app again; the app completes or cancels it automatically when they answer.",
+      };
     }
-    pushRecentEvent(`App control: ${args?.action || "updated"}`);
-    return controlRes;
+    // Resolve exactly which note would be deleted first, so the learner
+    // confirms the real target (and a non-matching request fails up front).
+    let preview = null;
+    if (action === "delete_note") {
+      const fn = runtime.globalHandlers?.controlApp;
+      preview = fn ? await fn({ ...args, dryRun: true }) : null;
+      if (!preview?.ok) {
+        return preview || { ok: false, error: "App control is unavailable right now." };
+      }
+    }
+    const question = describeControlActionForConfirmation(args, preview);
+    runtime.pendingConfirmation = {
+      key,
+      args: { ...args },
+      question,
+      createdAt: Date.now(),
+    };
+    pushRecentEvent(`Asked to confirm: ${action}`);
+    return {
+      ok: false,
+      needsConfirmation: true,
+      question,
+      message: `Nothing has changed yet. Ask the learner this yes/no question in one short sentence in their support language: "${question}" Then stop and wait. The app performs the action itself if they say yes and cancels it if they say no — do not call control_app again for this.`,
+    };
   }
 
   if (name === "manage_session_timer") {
@@ -1251,15 +1486,51 @@ async function handleBridgeEvent(epoch, rawEvent) {
       const transcript = String(event.transcript || "").trim();
       if (!transcript || runtime.paused || runtime.yieldingSurface) return;
       clearSilenceDisconnectTimer();
+      runtime.idleWakes = 0;
       runtime.awaitingPostSubmitConfirmationKey = "";
       useHandsFreeVoiceStore.setState({ status: "thinking" });
+
+      // A destructive action is waiting on the learner's answer: the APP acts
+      // on an explicit yes/no; anything else drops the pending request.
+      const pendingConfirm = getFreshPendingConfirmation();
+      if (pendingConfirm) {
+        runtime.pendingConfirmation = null;
+        if (isExplicitVoiceConsent(transcript)) {
+          cancelActiveSpeech();
+          let result;
+          try {
+            result = await runControlApp(pendingConfirm.args);
+          } catch (error) {
+            result = { ok: false, error: error?.message || "That didn't work." };
+          }
+          sendPromptToBridge(
+            result?.ok
+              ? `The learner confirmed and the app already completed it: ${result.message || pendingConfirm.args.action}. Confirm in one short friendly sentence. Do NOT call control_app again for this.`
+              : `The learner confirmed, but it failed: ${result?.error || "unknown error"}. Explain briefly and offer an alternative. Do NOT retry automatically.`,
+            { kind: "confirmation_done", action: pendingConfirm.args.action },
+          );
+          return;
+        }
+        if (isExplicitVoiceRefusal(transcript)) {
+          cancelActiveSpeech();
+          pushRecentEvent(`Declined: ${pendingConfirm.args.action}`);
+          sendPromptToBridge(
+            "The learner said no, so nothing was changed. Acknowledge in one short sentence and ask what they'd like to do instead. Do NOT call control_app for that action.",
+            { kind: "confirmation_declined", action: pendingConfirm.args.action },
+          );
+          return;
+        }
+      }
 
       const adapter = getTopAdapter();
 
       // Low-latency deterministic app-navigation / overlay / task-switch fast-path:
       // handles "open the menu then open the teams drawer", "open settings",
       // "let's skip this and go to the next task", "skip to flashcards", etc.
-      const navDest = detectVoiceNavigationIntent(transcript);
+      const navDest = detectVoiceNavigationIntent(transcript, {
+        targetLang: runtime.sessionConfig?.targetLang,
+        expectingAnswer: adapterExpectsSpokenAnswer(adapter),
+      });
       if (navDest && typeof runtime.globalHandlers?.navigateApp === "function") {
         pushRecentEvent(`Voice nav -> ${navDest}: "${transcript}"`);
         if (
@@ -1327,7 +1598,9 @@ async function handleBridgeEvent(epoch, rawEvent) {
         Array.isArray(adapter.allowedTools) &&
         adapter.allowedTools.includes("skip_item") &&
         typeof adapter.handlers?.skipItem === "function" &&
-        isSkipVoiceCommand(transcript)
+        isSkipVoiceCommand(transcript, {
+          targetLang: runtime.sessionConfig?.targetLang,
+        })
       ) {
         pushRecentEvent(`Skipped (${adapter.id}): "${transcript}"`);
         if (runtime.bridge && !runtime.bridge.closed && runtime.bridge.readyState === "open") {
@@ -1524,6 +1797,7 @@ function scheduleSilentReconnect(reason = "session_closed") {
   clearReconnectTimer();
   const state = useHandsFreeVoiceStore.getState();
   if (!state.active || runtime.yieldingSurface || runtime.paused) return;
+  if (state.status === "dozing") return; // the local wake listener owns this
 
   if (runtime.reconnectAttempts >= MAX_SILENT_RECONNECT_ATTEMPTS) {
     playSoftSleepChime();
@@ -1584,12 +1858,28 @@ function attachVisibilityRecovery() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
     const state = useHandsFreeVoiceStore.getState();
+    // Browsers drop screen wake locks whenever the page is hidden (app
+    // switch, notification shade, screen off). Re-take it on return so a
+    // hands-free session doesn't let the phone sleep halfway through.
+    if (state.active) void acquireWakeLock();
     if (
       !state.active ||
       state.status === "connecting" ||
       runtime.yieldingSurface ||
       runtime.paused
     ) {
+      return;
+    }
+    if (state.status === "dozing") {
+      // Keep dozing (no billed reconnect just for looking at the screen), but
+      // revive the wake listener's audio context if the OS suspended it.
+      try {
+        if (runtime.audioContext?.state === "suspended") {
+          runtime.audioContext.resume().catch(() => {});
+        }
+      } catch {
+        // ignore
+      }
       return;
     }
     try {
@@ -1653,6 +1943,11 @@ async function openLiveBridge(epoch) {
     inputLanguageCodes: inputLanguageCodes.length
       ? [...new Set(inputLanguageCodes)]
       : null,
+    // Beginners pause mid-sentence while finding words; give them a longer
+    // end-of-turn silence so the host doesn't jump in.
+    realtimeInputConfig: buildThinkingPauseInputConfig(
+      thinkingPauseMsForLevel(cfg.cefrLevel, cfg.pauseMs),
+    ),
     tools: [HANDS_FREE_LIVE_TOOLS],
     onAudioGraph: (graph) => {
       if (epoch !== runtime.epoch) return;
@@ -1758,6 +2053,8 @@ const useHandsFreeVoiceStore = create((set, get) => ({
 
     runtime.epoch += 1;
     const epoch = runtime.epoch;
+    stopDozeListener();
+    runtime.idleWakes = 0;
     runtime.paused = false;
     runtime.yieldingSurface = null;
     runtime.yieldingSurfaceHandlers = null;
@@ -1769,6 +2066,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     runtime.lastFastTransitionAt = 0;
     runtime.awaitingPostSubmitConfirmationKey = "";
     runtime.pendingTimerNotice = null;
+    runtime.pendingConfirmation = null;
     clearModeTransition();
     clearTransitionWaiter(null);
     runtime.lastPromptedKey = "";
@@ -1781,7 +2079,12 @@ const useHandsFreeVoiceStore = create((set, get) => ({
       voice: config.voice,
       petName: config.petName || "",
       courses: Array.isArray(config.courses) ? config.courses : [],
+      pauseMs: Number.isFinite(Number(config.pauseMs)) ? Number(config.pauseMs) : null,
     };
+    runtime.memoryHighlightPending =
+      config.memoryHighlight && typeof config.memoryHighlight === "object"
+        ? config.memoryHighlight
+        : null;
 
     runtime.yieldingSurface = config.deferBridgeOpen
       ? config.initialYieldSurface || "native_voice"
@@ -1841,6 +2144,9 @@ const useHandsFreeVoiceStore = create((set, get) => ({
 
   stopSession: async () => {
     runtime.epoch += 1;
+    stopDozeListener();
+    runtime.idleWakes = 0;
+    runtime.memoryHighlightPending = null;
     if (runtime.resumeTimer) {
       clearTimeout(runtime.resumeTimer);
       runtime.resumeTimer = null;
@@ -1856,6 +2162,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     runtime.lastFastTransitionAt = 0;
     runtime.awaitingPostSubmitConfirmationKey = "";
     runtime.pendingTimerNotice = null;
+    runtime.pendingConfirmation = null;
     clearModeTransition();
     clearTransitionWaiter(null);
     runtime.lastPromptedKey = "";
@@ -1874,6 +2181,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
 
   setPaused: (paused) => {
     if (!get().active) return;
+    if (paused) stopDozeListener();
     runtime.paused = Boolean(paused);
     if (runtime.paused && runtime.bridge && !runtime.bridge.closed) {
       try {
@@ -1912,6 +2220,10 @@ const useHandsFreeVoiceStore = create((set, get) => ({
   togglePause: () => {
     const state = get();
     if (!state.active || state.status === "yielding") return;
+    if (state.status === "dozing") {
+      void wakeFromDoze("tap");
+      return;
+    }
     state.setPaused(!runtime.paused);
   },
 
@@ -1923,6 +2235,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
   yieldToNativeVoiceSurface: async (surfaceName, handlers = null) => {
     if (!get().active) return;
     runtime.epoch += 1;
+    stopDozeListener();
     if (runtime.resumeTimer) {
       clearTimeout(runtime.resumeTimer);
       runtime.resumeTimer = null;
@@ -1941,6 +2254,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
           : null;
     runtime.reclaimedSurface = null;
     runtime.activeResponseInFlight = false;
+    runtime.pendingConfirmation = null;
     clearModeTransition();
     clearTransitionWaiter(null);
     set({ status: "yielding", yieldingSurface: runtime.yieldingSurface });

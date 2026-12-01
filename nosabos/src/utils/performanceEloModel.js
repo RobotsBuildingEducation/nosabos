@@ -109,9 +109,19 @@ function adaptiveKFactor(bucket = {}, { rating, difficulty, success = null, now 
   // rd=120, up to ~1.6x at max rd=200), decaying smoothly to 1.0x as rd -> 40.
   let multiplier = 1 + ((rd - MIN_RD) / (MAX_RD - MIN_RD)) * 0.6;
   // Cross-level evidence (more than ~1 CEFR band away from current rating)
-  // carries stronger placement signal and accelerates self-correction.
-  if (Number.isFinite(rating) && Number.isFinite(difficulty) && Math.abs(difficulty - rating) >= 180) {
-    multiplier += 0.55;
+  // carries stronger placement signal and accelerates self-correction — but
+  // only while the rating is still calibrating. A settled learner reviewing
+  // below-level material (Repair, follow-up checks, old flashcards) must not
+  // lose ~1.5x Score for a single slip, so the boost fades to zero as rd
+  // settles and returns if they come back after a long break.
+  const calibration = Math.max(0, Math.min(1, (rd - MIN_RD) / (INITIAL_RD - MIN_RD)));
+  if (
+    calibration > 0 &&
+    Number.isFinite(rating) &&
+    Number.isFinite(difficulty) &&
+    Math.abs(difficulty - rating) >= 180
+  ) {
+    multiplier += 0.55 * calibration;
   }
   // Sustained extreme streak while still calibrating (rd > 70) speeds up
   // convergence for misplaced learners without making steady-state Score noisy.
@@ -166,6 +176,17 @@ export function skillEloForUser(user, targetLang, mode) {
   const offset = Number(entry?.offset);
   if (!entry || (Number(entry.count) || 0) < 2 || !Number.isFinite(offset)) return base;
   return Math.max(MIN_RATING, Math.min(MAX_RATING, base + offset));
+}
+
+// Learner-facing confidence: while the rating's uncertainty is high (new
+// learner, or back after a long break) Score moves faster on purpose, so the
+// UI labels it "calibrating" instead of letting big swings feel random.
+const CALIBRATING_RD = 70;
+export function isScoreCalibrating(user, targetLang, now = null) {
+  const lang = String(targetLang || "es").toLowerCase();
+  const bucket = user?.learningIntelligence?.[lang];
+  if (!bucket?.elo || storedRating(bucket) === null) return false;
+  return effectiveRdForBucket(bucket, now) > CALIBRATING_RD;
 }
 
 export function skillProfileForUser(user, targetLang) {

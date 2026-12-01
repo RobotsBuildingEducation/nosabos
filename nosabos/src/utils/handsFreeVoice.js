@@ -105,6 +105,19 @@ export const HANDS_FREE_VOICE_COPY = {
     ar: "الصوت متوقف مؤقتاً",
     hi: "वॉइस रुकी हुई है",
   },
+  statusDozing: {
+    en: "Dozing — just speak to wake",
+    es: "En reposo: habla para despertar",
+    pt: "Em repouso — fale para acordar",
+    fr: "En veille — parle pour réveiller",
+    it: "In pausa — parla per riattivare",
+    de: "Ruht — sprich zum Aufwecken",
+    ja: "おやすみ中 — 話しかけると再開",
+    zh: "休眠中——说话即可唤醒",
+    ru: "Дремлет — скажи что-нибудь",
+    ar: "نايم — اتكلم عشان يصحى",
+    hi: "आराम में — जगाने के लिए बोलें",
+  },
   statusYielding: {
     en: "Live voice active",
     es: "Voz en vivo activa",
@@ -228,6 +241,31 @@ export function handsFreeCopy(lang, key) {
   return pickCopy(lang, HANDS_FREE_VOICE_COPY[key]);
 }
 
+/** Copy key for the live voice status pill (shared by every voice control). */
+export function voiceStatusLabelKey(status) {
+  switch (status) {
+    case "connecting":
+      return "statusConnecting";
+    case "speaking":
+      return "statusSpeaking";
+    case "thinking":
+      return "statusThinking";
+    case "paused":
+      return "statusPaused";
+    case "dozing":
+      return "statusDozing";
+    case "yielding":
+      return "statusYielding";
+    default:
+      return "statusListening";
+  }
+}
+
+/** Paused or dozing: the control shows "play" and tapping resumes/wakes. */
+export function isVoiceRestingStatus(status) {
+  return status === "paused" || status === "dozing";
+}
+
 const LANGUAGE_LABELS = {
   en: "English",
   es: "Spanish",
@@ -281,10 +319,74 @@ export function isAffirmativeVoiceConfirmation(transcript = "") {
 }
 
 /**
+ * Strict spoken consent for destructive actions (deleting a note, clearing a
+ * goal, switching languages/placement). Unlike the "ready to go" confirmation
+ * above, words like "next", "go" or "start" do NOT count as consent here.
+ */
+export function isExplicitVoiceConsent(transcript = "") {
+  const norm = normalizeVoiceText(transcript);
+  if (!norm) return false;
+  if (isExplicitVoiceRefusal(norm)) return false;
+  return /^(?:(?:yes|yeah|yep|yup|sure|ok|okay|alright|si|claro|vale|dale|oui|sim|ja|hai|da|haan)\b.*|(?:do it|go ahead|confirm|confirmed|delete it|please do|that s right|thats right|correct|hazlo|adelante|confirmo|confirmar|borralo|eliminalo|d accord|vas y|fais le|pode|pode sim|faz isso|mach das|bitte|onegai|好的|是的|はい|好|是)\b.*)$/.test(
+    norm,
+  );
+}
+
+export function isExplicitVoiceRefusal(transcript = "") {
+  const norm = normalizeVoiceText(transcript);
+  if (!norm) return false;
+  return /\b(no|nope|nah|not|don t|dont|do not|cancel|never mind|nevermind|wait|stop|keep it|leave it|no gracias|mejor no|cancela|cancelar|espera|non|annule|nao|nein|abbrechen|iie|いいえ|不要|不是|算了)\b/.test(
+    norm,
+  );
+}
+
+// control_app actions the app confirms by voice before running, because they
+// delete data or change what/at what level the learner is studying.
+export const CONFIRM_REQUIRED_CONTROL_ACTIONS = Object.freeze([
+  "delete_note",
+  "clear_learning_goal",
+  "set_target_language",
+  "set_support_language",
+  "set_proficiency_level",
+]);
+
+/** The yes/no question the tutor asks before a destructive control_app action. */
+export function describeControlActionForConfirmation(args = {}, preview = null) {
+  const action = String(args.action || "").toLowerCase();
+  switch (action) {
+    case "delete_note": {
+      const label =
+        preview?.deletedExample || preview?.deletedTitle || args.noteQuery || "that note";
+      return `Delete your saved note "${label}"? This can't be undone.`;
+    }
+    case "clear_learning_goal":
+      return "Clear your personal learning goal? Your goal progress will be archived.";
+    case "set_target_language":
+      return `Switch the language you're learning to ${args.targetLang || "that language"}?`;
+    case "set_support_language":
+      return `Change the app's support language to ${args.supportLang || "that language"}?`;
+    case "set_proficiency_level":
+      return `Change your level to ${args.level || "that level"}? Your lessons and Score will adjust to it.`;
+    default:
+      return "Are you sure you want to do that?";
+  }
+}
+
+/**
  * Returns true when a learner explicitly asks to skip the current question /
  * exercise (deterministic fast-path so saying "skip" always advances cleanly).
  */
-export function isSkipVoiceCommand(transcript = "") {
+const SKIP_COMMANDS = {
+  en: /^(please\s+)?(skip|skip it|skip this|skip this one|skip question|skip please|pass|next exercise|next section)(\s+please)?$/,
+  es: /^(por favor\s+)?(saltar|saltar esto|saltar pregunta|omitir|pasar|pasa|salta)(\s+por favor)?$/,
+};
+
+/**
+ * Whole-utterance "skip this item" command. Like navigation, a skip word in
+ * the language being practiced is an answer, not a command — "salta" is the
+ * Spanish for "jump", and "skip"/"pass" are English vocabulary.
+ */
+export function isSkipVoiceCommand(transcript = "", { targetLang = "" } = {}) {
   const norm = normalizeVoiceText(transcript);
   if (!norm) return false;
   if (
@@ -294,8 +396,8 @@ export function isSkipVoiceCommand(transcript = "") {
   ) {
     return false;
   }
-  return /^(please\s+)?(skip|skip it|skip this|skip this one|skip question|skip please|pass|next exercise|next section|saltar|saltar esto|saltar pregunta|omitir|pasar|pasa|salta)(\s+please)?$/.test(
-    norm,
+  return commandLanguagesFor(targetLang).some((lang) =>
+    SKIP_COMMANDS[lang]?.test(norm),
   );
 }
 
@@ -516,25 +618,89 @@ const EXPLICIT_NAV_DEST_PATTERNS = [
   ["menu", /\b((?:the |activity |bottom |main )?menu)\b/],
 ];
 
+// ---------------------------------------------------------------------------
+// Command languages
+// ---------------------------------------------------------------------------
+// Voice commands are spoken in the learner's SUPPORT language. Words in the
+// TARGET language are practice: a Spanish learner saying "¿Me muestra el
+// menú?" in a restaurant lesson, or "El perro salta muy alto" in Tutor, is
+// answering — not navigating. So each command phrase is tagged with its
+// language and is ignored when that language is the one being practiced.
+// The Live model still has navigate_app with full screen context, so a real
+// target-language command simply takes the (slower) model path.
+
+const NAV_COMMANDS = {
+  en: {
+    verbs: /\b(go to|go back to|switch to|move to|move on to|jump to|head to|take me to|bring me to|open|show(?: me)?|pull up|launch|edit|customize|personalize|skip (?:this |it |that )?(?:and |to )?(?:go to |move to |do |start )?|let s (?:do|start|practice)|lets (?:do|start|practice))\b/,
+    startPractice: /^(?:please\s+)?(?:start|do|practice|begin)\s+(?:my\s+|the\s+)?(?:repair|goal|daily|next\s+lesson|placement|proficiency)\b/,
+    close: /^(please )?(close|dismiss|hide) (the )?(menu|drawer|modal|teams|teams drawer|settings|account|subscription|notes|repairs|goals|memory|journey|activity|heatmap|heat map|achievements|help|help chat|goal manager|daily goal|timer|this|it)$/,
+    nextTask: /^(let s |lets |please )?(skip this task|skip to the next task|skip to next task|go to the next task|go to next task|next task|next course|move on to the next task)$/,
+    home: /^(go home|back home|go back home)$/,
+  },
+  es: {
+    verbs: /\b(ir a|vamos a|cambia a|cambiar a|abre|abrir|muestra|llevame a|editar|personalizar|saltar a|salta a|pasar a|pasa a)\b/,
+    startPractice: /^(?:por favor\s+)?(?:empezar|practicar)\s+(?:mi\s+|la\s+|el\s+)?(?:reparacion|meta|repaso|siguiente\s+leccion|prueba)\b/,
+    close: /^(por favor )?(cerrar|cierra) (el |la |los |las )?(menu|cajon|modal|equipos|ajustes|configuracion|cuenta|suscripcion|notas|reparaciones|metas|memoria|actividad|logros|ayuda|temporizador|esto)$/,
+    nextTask: /^(por favor )?(siguiente tarea|proxima tarea|siguiente curso|saltar esta tarea)$/,
+    home: /^(volver al inicio|ir al inicio)$/,
+  },
+};
+
+function baseLanguage(code = "") {
+  return String(code || "").trim().toLowerCase().split(/[-_]/)[0];
+}
+
+/**
+ * Languages whose command phrases may be trusted right now: every command
+ * language except the one the learner is practicing. With no target language
+ * (legacy callers/tests), all command languages apply.
+ */
+export function commandLanguagesFor(targetLang = "") {
+  const target = baseLanguage(targetLang);
+  return Object.keys(NAV_COMMANDS).filter((lang) => lang !== target);
+}
+
+function matchesAny(langs, key, norm) {
+  return langs.some((lang) => NAV_COMMANDS[lang]?.[key]?.test(norm));
+}
+
+const NEGATION_RE =
+  /\b(dont|don t|do not|never|not yet|no quiero|no vayas|no cambies|no saltes)\b/;
+
+// Utterances that are clearly addressed to the app start with a command (after
+// an optional polite lead) and stay short. Answers and conversation are long
+// or open with something else ("El perro...", "I want to move to Spain...").
+const COMMAND_LEAD_RE =
+  /^(?:(?:please|ok|okay|hey|alright|so|um|uh|can we|can you|could we|could you|i want to|i d like to|i would like to|i wanna|let s|lets|por favor|vale|bueno|oye|puedes|podemos|quiero)\s+)*/;
+const MAX_COMMAND_WORDS = 12;
+
+function stripCommandLead(norm) {
+  return norm.replace(COMMAND_LEAD_RE, "");
+}
+
 /**
  * High-precision detector for explicit app-navigation or task-switching voice
  * commands (e.g. "let's skip this and go to the next task", "open the menu
  * then open the teams drawer", "skip to flashcards", "open settings", "go
- * home"). Safe to run inside Tutor, Conversations, RealTimeTest, and Lessons
- * without matching ordinary answers.
+ * home").
+ *
+ * Options:
+ * - targetLang: the language being practiced; its command words are ignored.
+ * - expectingAnswer: the active screen is waiting for a spoken answer. Only a
+ *   short utterance that STARTS with a command counts, so answers that merely
+ *   contain a command word never navigate.
  */
-export function detectVoiceNavigationIntent(transcript = "") {
+export function detectVoiceNavigationIntent(
+  transcript = "",
+  { targetLang = "", expectingAnswer = false } = {},
+) {
   const norm = normalizeVoiceText(transcript);
   if (!norm) return "";
+  const langs = commandLanguagesFor(targetLang);
+  if (!langs.length) return "";
 
   // Reject explicit negations
-  if (
-    /\b(dont|don t|do not|never|not yet|no quiero|no vayas|no cambies|no saltes)\b/.test(
-      norm,
-    )
-  ) {
-    return "";
-  }
+  if (NEGATION_RE.test(norm)) return "";
 
   // Never swallow compound / parameterized intents (e.g. "open daily goal and
   // change my XP to 400", "open timer, set it to 20 minutes, then pause it",
@@ -549,38 +715,30 @@ export function detectVoiceNavigationIntent(transcript = "") {
     return "";
   }
 
-  // Close drawer / menu / modal commands
-  if (
-    /^(please )?(close|dismiss|hide|cerrar|cierra) (the )?(menu|drawer|modal|teams|teams drawer|settings|account|subscription|notes|repairs|goals|memory|journey|activity|heatmap|heat map|achievements|help|help chat|goal manager|daily goal|timer|this|it)$/.test(
-      norm,
-    )
-  ) {
-    return "close_overlays";
+  const commandBody = stripCommandLead(norm);
+  if (expectingAnswer) {
+    if (commandBody.split(" ").length > MAX_COMMAND_WORDS) return "";
   }
+
+  // Close drawer / menu / modal commands
+  if (matchesAny(langs, "close", commandBody)) return "close_overlays";
 
   // Exact standalone task-switch / exit commands
-  if (
-    /^(let s |lets |please )?(skip this task|skip to the next task|skip to next task|go to the next task|go to next task|next task|next course|move on to the next task|siguiente tarea|proxima tarea|siguiente curso|saltar esta tarea)$/.test(
-      norm,
-    )
-  ) {
-    return "next_task";
-  }
-
-  if (/^(go home|back home|go back home|volver al inicio|ir al inicio)$/.test(norm)) {
-    return "home";
-  }
+  if (matchesAny(langs, "nextTask", commandBody)) return "next_task";
+  if (matchesAny(langs, "home", commandBody)) return "home";
 
   // Must contain a clear navigation / task-switch verb phrase so ordinary
   // target-language sentences ("I like stories", "I practice reading every day") never match.
-  const hasNavVerb =
-    /\b(go to|go back to|switch to|move to|move on to|jump to|head to|take me to|bring me to|open|show(?: me)?|pull up|launch|edit|customize|personalize|skip (?:this |it |that )?(?:and |to )?(?:go to |move to |do |start )?|let s (?:do|start|practice)|lets (?:do|start|practice)|ir a|vamos a|cambia a|cambiar a|abre|abrir|muestra|llevame a|editar|personalizar|saltar a|salta a|pasar a|pasa a)\b/.test(
-      norm,
-    ) ||
-    /^(?:please\s+)?(?:start|do|practice|begin|empezar|practicar)\s+(?:my\s+|the\s+)?(?:repair|goal|daily|next\s+lesson|placement|proficiency)\b/.test(
-      norm,
-    );
-
+  // While an answer is expected, the verb must open the utterance.
+  const verbHit = langs.some((lang) => {
+    const verbs = NAV_COMMANDS[lang].verbs;
+    if (expectingAnswer) {
+      const match = verbs.exec(commandBody);
+      return Boolean(match) && match.index === 0;
+    }
+    return verbs.test(norm);
+  });
+  const hasNavVerb = verbHit || matchesAny(langs, "startPractice", commandBody);
   if (!hasNavVerb) return "";
 
   for (const [canonical, regex] of EXPLICIT_NAV_DEST_PATTERNS) {
@@ -592,74 +750,98 @@ export function detectVoiceNavigationIntent(transcript = "") {
   return "";
 }
 
+const NATIVE_ESCAPE = {
+  en: {
+    stop: /^(stop|end|exit|quit|turn off|disable)\s+(the\s+)?(voice mode|hands free|voice only)\b/,
+    pause: /^(pause)\s+(the\s+)?(voice mode|voice|hands free)\b/,
+    // Explicit "skip the current task" phrasing → next task.
+    skip: /^(skip|skipping|move on|go to the next|next task|next mode|next course|next activity|i m done with this|im done with this)\b/,
+    // Directional phrasing → only with a named destination.
+    switchTo: /^(switch to|change to|move to|move on to|go to|take me to|jump to)\b/,
+    exitSurface: /^(exit|leave|quit|stop|end)\s+(the\s+)?(tutor|conversations?|chat|test)\b/,
+  },
+  es: {
+    stop: /^(detener|terminar|salir del?|apagar)\s+(el\s+)?(modo voz|modo solo voz)\b/,
+    pause: /^(pausar?)\s+(el\s+)?(modo voz)\b/,
+    skip: /^(saltar esta tarea|saltemos esto|siguiente tarea|siguiente modo|siguiente curso|pasar a la siguiente|omitir esta tarea)\b/,
+    switchTo: /^(cambiar a|cambia a|ir a|llevame a|pasar a|pasa a)\b/,
+    exitSurface: /^(salir del?)\s+(tutor|chat|conversacion(?:es)?)\b/,
+  },
+};
+
 /**
- * Broad, high-precision escape/skip/navigation detector used ONLY inside
- * yielded native realtime speech surfaces (Tutor, Conversations, RealTimeTest)
- * while Voice-Only Mode is active. Lets learners interrupt or leave a speech
- * exercise naturally ("skip this", "skip the task and move to the next mode",
- * "move on to flashcards", "exit tutor", "stop voice mode") without treating
- * meta-commands as wrong target-language answers.
+ * High-precision escape/skip/navigation detector used ONLY inside yielded
+ * native realtime speech surfaces (Tutor, Conversations, RealTimeTest,
+ * ProficiencyTest) while Voice-Only Mode is active. Lets learners leave a
+ * speech exercise naturally ("skip this", "move on to flashcards", "exit
+ * tutor", "stop voice mode") without treating meta-commands as wrong answers.
+ *
+ * Everything said here is presumed to be practice, so a command must (1) be
+ * in a language other than `targetLang`, (2) START the utterance after an
+ * optional polite lead, and (3) stay short. Directional phrases ("move to",
+ * "switch to") only count with a named app destination, so "I want to move to
+ * Spain next year" or "can we switch to Spanish" are just conversation.
  */
-export function detectNativeVoiceEscapeIntent(transcript = "") {
+export function detectNativeVoiceEscapeIntent(
+  transcript = "",
+  { targetLang = "" } = {},
+) {
   const norm = normalizeVoiceText(transcript);
   if (!norm) return null;
+  if (NEGATION_RE.test(norm)) return null;
+  const langs = commandLanguagesFor(targetLang);
+  if (!langs.length) return null;
 
-  // Reject explicit negations
-  if (
-    /\b(dont|don t|do not|never|not yet|no quiero|no vayas|no cambies|no saltes)\b/.test(
-      norm,
-    )
-  ) {
-    return null;
-  }
+  const body = stripCommandLead(norm);
+  if (!body || body.split(" ").length > MAX_COMMAND_WORDS) return null;
+  const has = (key) => langs.some((lang) => NATIVE_ESCAPE[lang]?.[key]?.test(body));
 
-  // Stop or pause voice mode completely
-  if (
-    /\b(stop|end|exit|quit|turn off|disable|detener|terminar|salir del?)\s+(voice mode|hands free|voice only|modo voz|modo solo voz)\b/.test(
-      norm,
-    )
-  ) {
-    return { action: "stop_voice" };
-  }
+  if (has("stop")) return { action: "stop_voice" };
+  if (has("pause")) return { action: "pause_voice" };
 
-  if (/\b(pause|pausar?)\s+(voice mode|voice|hands free|modo voz)\b/.test(norm)) {
-    return { action: "pause_voice" };
-  }
-
-  // Explicit skip / move-on / switch-mode intent inside Tutor/Conversations/Chat
-  const hasSkipOrSwitch =
-    /\b(skip|skipping|move on|move to|go to the next|next task|next mode|next course|next activity|switch to|change to|leave (?:tutor|conversations?)|exit (?:tutor|conversations?)|stop (?:tutor|conversations?)|end (?:tutor|conversations?)|saltar|salta|omitir|siguiente tarea|siguiente modo|siguiente curso|pasar a la siguiente|salir del tutor)\b/.test(
-      norm,
-    );
-
-  if (hasSkipOrSwitch) {
-    // If the learner named a specific destination (other than tutor/conversations
-    // when saying "skip tutor" / "exit tutor"), route directly to that destination!
+  const namedDestination = () => {
     for (const [canonical, regex] of EXPLICIT_NAV_DEST_PATTERNS) {
       if (canonical === "tutor" || canonical === "conversations") continue;
-      if (regex.test(norm)) {
-        return { action: "navigate", destination: canonical };
-      }
+      if (regex.test(body)) return canonical;
     }
+    return "";
+  };
 
-    if (
-      /\b(exit|leave|quit|stop|end|salir del?)\s+(tutor|conversations?)\b/.test(
-        norm,
-      )
-    ) {
-      return { action: "navigate", destination: "home" };
-    }
-
-    return { action: "navigate", destination: "next_task" };
+  if (has("exitSurface")) {
+    const destination = namedDestination();
+    return { action: "navigate", destination: destination || "home" };
   }
 
-  // Fallback to standard explicit navigation ("go to flashcards", "open teams", "go home")
-  const directNav = detectVoiceNavigationIntent(norm);
+  if (has("skip")) {
+    const destination = namedDestination();
+    return { action: "navigate", destination: destination || "next_task" };
+  }
+
+  if (has("switchTo")) {
+    const destination = namedDestination();
+    return destination ? { action: "navigate", destination } : null;
+  }
+
+  // Fallback to standard explicit navigation ("open teams", "go home"),
+  // anchored the same way.
+  const directNav = detectVoiceNavigationIntent(norm, {
+    targetLang,
+    expectingAnswer: true,
+  });
   if (directNav) {
     return { action: "navigate", destination: directNav };
   }
 
   return null;
+}
+
+/**
+ * True when the active voice adapter is waiting for the learner's spoken
+ * answer, so the app-navigation fast path must stay out of the way.
+ */
+export function adapterExpectsSpokenAnswer(adapter) {
+  const tools = Array.isArray(adapter?.allowedTools) ? adapter.allowedTools : [];
+  return tools.includes("submit_answer") || tools.includes("grade_flashcard");
 }
 
 /**
@@ -918,7 +1100,7 @@ export function buildHandsFreeLiveTools(Schema) {
       {
         name: "control_app",
         description:
-          "Perform app actions, change ANY setting hands-free, manage personal learning goals, switch unlocked CEFR levels, inspect/play/delete Memory items, read Achievements progress, or control Voice Journey recording/playback.",
+          "Perform app actions, change ANY setting hands-free, manage personal learning goals, switch unlocked CEFR levels, inspect/play/delete Memory items, read Achievements progress, or control Voice Journey recording/playback. delete_note, clear_learning_goal, set_target_language, set_support_language and set_proficiency_level are confirmed by the app: when the result has needsConfirmation, ask the learner that exact question and wait — the app performs or cancels the action itself when they answer, so never call control_app again for it.",
         parameters: Schema.object({
           properties: {
             action: Schema.string({
@@ -1177,9 +1359,29 @@ export function compactVoiceSnapshot(value) {
   return value;
 }
 
+// One-shot companion-memory cue for the first spoken prompt of a session, so
+// voice mode opens like a coach who remembers the learner.
+export function buildMemoryHighlightCue(memoryHighlight = null) {
+  const concept = String(memoryHighlight?.concept || "").trim().slice(0, 120);
+  if (!concept) return "";
+  const correction = String(memoryHighlight?.correction || "").trim().slice(0, 120);
+  const fix = correction && correction !== concept ? ` (correct form: "${correction}")` : "";
+  if (memoryHighlight.isCheck) {
+    return `Companion memory (mention once, in 1 short warm sentence, only if it fits right now): the learner repaired "${concept}"${fix} a few days ago and a quick follow-up check is due today — invite them to see if it stuck${memoryHighlight.hasRepairCourse ? " (it's part of today's Repair course)" : ""}. Never lecture.`;
+  }
+  const more = Number(memoryHighlight.count) > 1 ? ` and ${Number(memoryHighlight.count) - 1} other tricky spot(s)` : "";
+  return `Companion memory (mention once, in 1 short warm sentence, only if it fits right now): recently the learner slipped on "${concept}"${fix}${more}. ${memoryHighlight.hasRepairCourse ? "Today's Focus has a quick Repair for it — offer to fix that first (e.g. \"Last time you mixed up … — want to fix that first?\")." : "Say you remember it and will help them practice it when it comes up."} Never lecture.`;
+}
+
 export function buildAdapterStatePrompt(
   adapter,
-  { reason = "item_changed", timerNotice = null, targetLang = "", supportLang = "" } = {},
+  {
+    reason = "item_changed",
+    timerNotice = null,
+    memoryHighlight = null,
+    targetLang = "",
+    supportLang = "",
+  } = {},
 ) {
   if (!adapter) return "";
   const safeSnapshot = compactVoiceSnapshot(adapter.snapshot || {});
@@ -1211,9 +1413,14 @@ export function buildAdapterStatePrompt(
     allowed ? `Valid tools right now: ${allowed}` : "",
     `Current item data: ${JSON.stringify(safeSnapshot)}`,
     timerCue,
+    buildMemoryHighlightCue(memoryHighlight),
     reason === "user_tapped"
       ? "Note: The learner tapped a control on screen. Briefly acknowledge the updated screen state and continue naturally."
-      : "Present this step/item aloud to the learner now in 1-2 concise sentences and wait for their spoken response.",
+      : reason === "woke_from_doze"
+        ? "Note: Voice mode was dozing during a quiet pause and woke because the learner started talking, so their first words were not heard. Welcome them back in ONE short sentence, ask them to say that again, and stay on this item."
+        : reason === "resumed_after_doze"
+          ? "Note: The learner tapped to resume after a quiet pause. Welcome them back in ONE short sentence and pick up this item where you left off."
+          : "Present this step/item aloud to the learner now in 1-2 concise sentences and wait for their spoken response.",
   ].filter(Boolean);
 
   return lines.join("\n");
