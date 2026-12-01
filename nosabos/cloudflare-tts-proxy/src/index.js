@@ -2,6 +2,11 @@ import { verifyAppCheck } from "./app-check.js";
 
 const DEFAULT_MODEL = "gpt-realtime-2.1-mini";
 const DEFAULT_RESPONSE_MODEL = "gpt-6-luna,gpt-5-nano";
+const DEFAULT_GEMINI_LIVE_MODELS = "gemini-3.8-live,gemini-3.8-live-extended-thinking,gemini-3.1-flash-live-preview";
+const GEMINI_LIVE_AUTH_TOKENS_URL = "https://generativelanguage.googleapis.com/v1alpha/auth_tokens";
+const GEMINI_LIVE_CONSTRAINED_WS_URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained";
+const GEMINI_LIVE_TOKEN_START_TTL_MS = 2 * 60 * 1000;
+const GEMINI_LIVE_TOKEN_SESSION_TTL_MS = 30 * 60 * 1000;
 const MAX_BODY_BYTES = 64 * 1024;
 const UPSTREAM_TIMEOUT_MS = 30_000;
 const RESPONSES_UPSTREAM_TIMEOUT_MS = 90_000;
@@ -186,6 +191,36 @@ async function parseResponsesRequest(request, env) {
   return body;
 }
 
+async function parseGeminiLiveTokenRequest(request, env) {
+  const allowedModels = (env.ALLOWED_GEMINI_LIVE_MODELS || DEFAULT_GEMINI_LIVE_MODELS)
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
+  const defaultModel = allowedModels[0] || "gemini-3.8-live";
+  const contentType = request.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() || "";
+  if (contentType && contentType !== "application/json") {
+    throw new HttpError(415, "Use application/json.");
+  }
+  const text = await readBody(request);
+  let body = {};
+  if (text.trim()) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw new HttpError(400, "Invalid JSON.");
+    }
+    if (!isObject(body)) {
+      throw new HttpError(400, "Expected a JSON object.");
+    }
+  }
+  const rawModel = typeof body.model === "string" ? body.model.trim() : "";
+  const model = (rawModel || defaultModel).replace(/^models\//, "");
+  if (!allowedModels.includes(model)) {
+    throw new HttpError(400, `Model '${model}' not allowed. Allowed: ${allowedModels.join(", ")}`);
+  }
+  return { model };
+}
+
 export function createWorker({
   fetchUpstream = fetch,
   verifyToken = verifyAppCheck,
@@ -240,7 +275,7 @@ export function createWorker({
       }
       if (origin && !originAllowed) return json(403, { error: "Origin is not allowed." });
       if (
-        !["/", "/health", "/proxyResponses"].includes(pathname) &&
+        !["/", "/health", "/proxyResponses", "/gemini-live-token"].includes(pathname) &&
         !pathname.startsWith("/audio/") &&
         pathname !== "/audio" &&
         !pathname.startsWith("/assets/") &&
@@ -466,22 +501,36 @@ export function createWorker({
         return json(405, { error: "Method not allowed." }, { Allow: "GET, HEAD, OPTIONS" });
       }
 
-      const configured = Boolean(env.OPENAI_API_KEY && env.SESSION_RATE_LIMITER &&
+      const baseConfigured = Boolean(env.SESSION_RATE_LIMITER &&
         (localDev || (env.FIREBASE_PROJECT_NUMBER && env.FIREBASE_APP_ID)));
+      const configured = Boolean(env.OPENAI_API_KEY && baseConfigured);
+      const geminiLiveConfigured = Boolean(env.GEMINI_API_KEY && baseConfigured);
       if (["GET", "HEAD"].includes(request.method)) {
         return json(configured ? 200 : 503, {
-          status: configured ? "healthy" : "not-configured", runtime,
+          status: configured ? "healthy" : "not-configured",
+          runtime,
+          geminiLiveConfigured,
         });
       }
-      if (request.method !== "POST" || !["/", "/proxyResponses"].includes(pathname)) {
+      if (request.method !== "POST" || !["/", "/proxyResponses", "/gemini-live-token"].includes(pathname)) {
         return json(405, { error: "Method not allowed." }, { Allow: "POST, OPTIONS, GET, HEAD" });
       }
-      if (!configured) return json(503, { error: "Realtime service is not configured." });
+      if (pathname === "/gemini-live-token") {
+        if (!geminiLiveConfigured) {
+          return json(503, { error: "Gemini Live token service is not configured." });
+        }
+      } else if (!configured) {
+        return json(503, { error: "Realtime service is not configured." });
+      }
 
       try {
         // There are no user accounts in the existing TTS request contract. Use
         // Cloudflare's trusted IP header for a generous shared-network limit.
-        const routeKey = pathname === "/proxyResponses" ? "responses" : "realtime";
+        const routeKey = pathname === "/proxyResponses"
+          ? "responses"
+          : pathname === "/gemini-live-token"
+            ? "gemini_live"
+            : "realtime";
         const key = `${routeKey}:${request.headers.get("CF-Connecting-IP") || "local"}`;
         const { success } = await timed("rate_limit", () => env.SESSION_RATE_LIMITER.limit({ key }));
         if (!success) return json(429, { error: "Too many session requests. Try again shortly." }, { "Retry-After": "60" });
@@ -492,6 +541,70 @@ export function createWorker({
             return json(401, { error: "A valid App Check token is required." });
           }
           headers["X-TTS-AppCheck"] = "verified";
+        }
+
+        if (pathname === "/gemini-live-token") {
+          const { model } = await timed("parse", () => parseGeminiLiveTokenRequest(request, env));
+          const nowMs = now();
+          const expireTime = new Date(nowMs + GEMINI_LIVE_TOKEN_SESSION_TTL_MS).toISOString();
+          const newSessionExpireTime = new Date(nowMs + GEMINI_LIVE_TOKEN_START_TTL_MS).toISOString();
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+          const upstreamStarted = now();
+          try {
+            const upstream = await fetchUpstream(GEMINI_LIVE_AUTH_TOKENS_URL, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                "x-goog-api-key": env.GEMINI_API_KEY,
+              },
+              body: JSON.stringify({
+                uses: 1,
+                expireTime,
+                newSessionExpireTime,
+                bidiGenerateContentSetup: {
+                  model: `models/${model}`,
+                },
+                fieldMask: "model",
+              }),
+              signal: controller.signal,
+              redirect: "manual",
+            });
+            timings.push(`gemini;dur=${Math.max(0, now() - upstreamStarted)}`);
+            if (!upstream.ok) {
+              const errText = await upstream.text().catch(() => "");
+              console.warn("Gemini Live token upstream rejected request", upstream.status, errText);
+              return json(
+                upstream.status === 429 ? 429 : 502,
+                {
+                  error: "Gemini Live provider could not mint a session token.",
+                  ...(env.DEBUG_UPSTREAM === "true" ? { upstreamStatus: upstream.status, upstreamDetails: errText } : {}),
+                },
+                upstream.status === 429 ? { "Retry-After": "60" } : {},
+              );
+            }
+            const payload = await upstream.json().catch(() => null);
+            const tokenName = typeof payload?.name === "string" ? payload.name.trim() : "";
+            if (!tokenName || !tokenName.startsWith("auth_tokens/")) {
+              return json(502, { error: "Invalid Gemini Live token response." });
+            }
+            return json(200, {
+              token: tokenName,
+              model,
+              expireTime: payload?.expireTime || expireTime,
+              newSessionExpireTime: payload?.newSessionExpireTime || newSessionExpireTime,
+              wsUrl: GEMINI_LIVE_CONSTRAINED_WS_URL,
+            });
+          } catch {
+            return json(controller.signal.aborted ? 504 : 502, {
+              error: controller.signal.aborted
+                ? "Gemini Live token request timed out. Try again shortly."
+                : "Gemini Live token provider is unavailable. Try again shortly.",
+            });
+          } finally {
+            clearTimeout(timeout);
+          }
         }
 
         if (pathname === "/proxyResponses") {
