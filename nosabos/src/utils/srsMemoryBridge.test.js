@@ -195,6 +195,23 @@ test("planMemorySlipSrsSync matches existing cards first, rejects grammar noise,
   assert.equal(seeded.initialRecord.reviewCount, 0);
   assert.equal(seeded.initialRecord.successfulReviews, 0);
 
+  // Goal-scoped slips tag seeded memory cards with goalId while keeping strict bounds
+  const goalSeeded = planMemorySlipSrsSync({
+    sourceMode: "tutor",
+    concept: "her childhood",
+    expectedAnswer: "su niñez",
+    targetLang: "es",
+    supportLang: "en",
+    cefrLevel: "A2",
+    goalId: "goal-grandmother",
+    progressMap: {},
+    libraryCards,
+    now,
+  });
+  assert.equal(goalSeeded.action, "seed_memory_card");
+  assert.equal(goalSeeded.card.goalId, "goal-grandmother");
+  assert.equal(goalSeeded.initialRecord.completed, false);
+
   // Enforces daily cap (max 2/day)
   const capped = planMemorySlipSrsSync({
     sourceMode: "conversation",

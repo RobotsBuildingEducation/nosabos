@@ -32,6 +32,7 @@ import useNotesStore from "../hooks/useNotesStore";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound } from "../constants/sounds";
 import { getPreferredTTSVoice, getTTSPlayer, TTS_LANG_TAG } from "../utils/tts";
+import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
 import BottomDrawerDragHandle from "./BottomDrawerDragHandle";
 import useBottomDrawerSwipeDismiss from "../hooks/useBottomDrawerSwipeDismiss";
 import useEscapeToClose from "../hooks/useEscapeToClose";
@@ -171,6 +172,7 @@ export default function NotesDrawer({
   appLanguage = "en",
   targetLang = "es",
   initialTab = "repairs",
+  tabSwitchKey = 0,
   npub,
   journeyResource,
 }) {
@@ -186,7 +188,7 @@ export default function NotesDrawer({
   const tabIndex = Math.max(0, tabKeys.indexOf(activeTab));
   useEffect(() => {
     if (isOpen) setActiveTab(initialTab);
-  }, [isOpen, initialTab, targetLang]);
+  }, [isOpen, initialTab, tabSwitchKey, targetLang]);
   const audioRef = useRef(null);
   const pcRef = useRef(null);
   const swipeDismiss = useBottomDrawerSwipeDismiss({ isOpen, onClose });
@@ -457,12 +459,20 @@ export default function NotesDrawer({
       setLoadingTts(null);
 
       let finished = false;
+      let resolvePlaybackDone = null;
+      const playbackDone = new Promise((resolve) => {
+        resolvePlaybackDone = resolve;
+      });
       const cleanup = () => {
         if (finished) return;
-        if (audioRef.current && audioRef.current !== player.audio) return;
+        if (audioRef.current && audioRef.current !== player.audio) {
+          resolvePlaybackDone?.();
+          return;
+        }
         finished = true;
         setPlayingNoteId(null);
         stopAudio();
+        resolvePlaybackDone?.();
       };
 
       player.audio.onended = cleanup;
@@ -470,10 +480,21 @@ export default function NotesDrawer({
       player.finalize?.then(cleanup, cleanup);
 
       await player.ready;
-      try {
-        await player.audio.play();
-      } catch (err) {
-        console.warn("NotesDrawer audio play non-fatal:", err);
+      const startAndAwait = async () => {
+        try {
+          await player.audio.play();
+        } catch (err) {
+          console.warn("NotesDrawer audio play non-fatal:", err);
+          cleanup();
+          return;
+        }
+        await playbackDone;
+      };
+      const voiceState = useHandsFreeVoiceStore.getState();
+      if (voiceState.active) {
+        await voiceState.runWithMicMuted(startAndAwait);
+      } else {
+        void startAndAwait();
       }
     } catch (error) {
       console.error("TTS playback error:", error);
@@ -481,6 +502,34 @@ export default function NotesDrawer({
       setPlayingNoteId(null);
     }
   };
+
+  const playNoteTtsRef = useRef(playNoteTts);
+  playNoteTtsRef.current = playNoteTts;
+
+  useEffect(() => {
+    if (!isOpen || typeof window === "undefined") return undefined;
+    const handleAction = (detail) => {
+      if (!detail || detail.action !== "play_note") return;
+      if (window.__nosabosPendingMemoryAction?.action === "play_note") {
+        window.__nosabosPendingMemoryAction = null;
+      }
+      setActiveTab("notes");
+      const target =
+        (detail.noteId && filteredNotes.find((n) => n.id === detail.noteId)) ||
+        filteredNotes[Number(detail.noteIndex) || 0];
+      if (target) {
+        void playNoteTtsRef.current(target);
+      }
+    };
+    const pending = window.__nosabosPendingMemoryAction;
+    if (pending && pending.action === "play_note") {
+      window.__nosabosPendingMemoryAction = null;
+      handleAction(pending);
+    }
+    const onEvent = (event) => handleAction(event?.detail);
+    window.addEventListener("nosabos:memory-action", onEvent);
+    return () => window.removeEventListener("nosabos:memory-action", onEvent);
+  }, [isOpen, filteredNotes]);
 
   // Group notes by CEFR level (using filtered notes for current language)
   const notesByCefr = useMemo(() => {

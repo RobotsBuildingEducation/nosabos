@@ -22,6 +22,7 @@ import {
   isAffirmativeVoiceConfirmation,
   isSkipVoiceCommand,
   resolveVoiceDestination,
+  resolveVoiceFlashcardRating,
 } from "../utils/handsFreeVoice";
 import useSoundSettings from "./useSoundSettings";
 
@@ -44,8 +45,16 @@ const OVERLAY_DESTINATIONS = new Set([
   "modes",
   "teams",
   "settings",
+  "settings_account",
+  "settings_subscription",
   "notes",
+  "repairs",
+  "goals",
   "journey",
+  "activity",
+  "companion",
+  "edit_companion",
+  "achievements",
   "help",
   "daily_goal",
   "session_timer",
@@ -95,6 +104,9 @@ const runtime = {
   pendingPromptTimer: null,
   resumeTimer: null,
   silenceDisconnectTimer: null,
+  reconnectTimer: null,
+  reconnectAttempts: 0,
+  visibilityListenerAttached: false,
   toolCallInFlight: false,
   needsPromptAfterTool: false,
   activeResponseInFlight: false,
@@ -144,6 +156,7 @@ function scheduleSilenceDisconnect(
     console.info(
       `[hands-free-voice] auto-disconnecting after ${Math.round(timeoutMs / 1000)}s of ${allowWhilePaused ? "paused inactivity" : "silence"}`,
     );
+    playSoftSleepChime();
     void latest.stopSession();
   }, timeoutMs);
 }
@@ -218,7 +231,7 @@ function beginModeTransition({
     if (!runtime.transitionWaiter && !runtime.toolCallInFlight && !runtime.yieldingSurface) {
       const top = getTopAdapter();
       if (top && adapterKey(top) !== runtime.lastPromptedKey) {
-        scheduleAdapterPrompt("item_changed", 120);
+        scheduleAdapterPrompt("item_changed", 80);
       }
     }
   }, timeoutMs);
@@ -253,7 +266,7 @@ function resolveTransitionWaiterIfReady() {
 
 function waitForSettledAdapter(
   predicate,
-  { timeoutMs = 2800, settleMs = 220 } = {},
+  { timeoutMs = 2400, settleMs = 110 } = {},
 ) {
   return new Promise((resolve) => {
     clearTransitionWaiter(null);
@@ -354,6 +367,60 @@ function playSoftListeningChime() {
   }
 }
 
+function playSoftWakeChime() {
+  try {
+    const soundSettings = useSoundSettings.getState?.();
+    if (soundSettings?.soundEffectsEnabled === false) return;
+    const ctx = ensureAudioContextUnlocked();
+    if (!ctx || ctx.state !== "running") return;
+    const now = ctx.currentTime;
+    const notes = [523.25, 659.25]; // warm C5 -> E5
+    notes.forEach((freq, idx) => {
+      const startAt = now + idx * 0.085;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, startAt);
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.04, startAt + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.13);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(startAt);
+      osc.stop(startAt + 0.14);
+    });
+  } catch {
+    // Earcon is best-effort only.
+  }
+}
+
+function playSoftSleepChime() {
+  try {
+    const soundSettings = useSoundSettings.getState?.();
+    if (soundSettings?.soundEffectsEnabled === false) return;
+    const ctx = ensureAudioContextUnlocked();
+    if (!ctx || ctx.state !== "running") return;
+    const now = ctx.currentTime;
+    const notes = [587.33, 440.0]; // gentle descending D5 -> A4
+    notes.forEach((freq, idx) => {
+      const startAt = now + idx * 0.11;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, startAt);
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.042, startAt + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(startAt);
+      osc.stop(startAt + 0.18);
+    });
+  } catch {
+    // Earcon is best-effort only.
+  }
+}
+
 async function acquireWakeLock() {
   try {
     if (typeof navigator !== "undefined" && navigator.wakeLock?.request) {
@@ -440,8 +507,8 @@ async function maybeRotateSessionAtSeam(nextAdapter) {
     runtime.lastCourseKind &&
     nextAdapter.courseKind !== runtime.lastCourseKind;
   const shouldRotate =
-    (courseChanged && runtime.turnsSinceReset >= 3) ||
-    runtime.turnsSinceReset >= 6;
+    (courseChanged && runtime.turnsSinceReset >= 10) ||
+    runtime.turnsSinceReset >= 20;
   if (!shouldRotate) return;
 
   const baseInstructions = buildHandsFreeSystemInstructions(
@@ -468,7 +535,7 @@ async function maybeRotateSessionAtSeam(nextAdapter) {
   }
 }
 
-function scheduleAdapterPrompt(reason = "item_changed", delayMs = 260) {
+function scheduleAdapterPrompt(reason = "item_changed", delayMs = 110) {
   if (runtime.pendingPromptTimer) {
     clearTimeout(runtime.pendingPromptTimer);
     runtime.pendingPromptTimer = null;
@@ -547,12 +614,14 @@ const SURFACE_TO_DEST = {
   tutor: "tutor",
   conversations: "conversations",
   realtime_chat: "chat",
+  proficiency_test: "proficiency",
 };
 
 const SURFACE_LABELS = {
   tutor: "Tutor",
   conversations: "Conversations",
   realtime_chat: "Chat",
+  proficiency_test: "Proficiency Test",
 };
 
 async function resumeReclaimedNativeSurface() {
@@ -606,7 +675,7 @@ async function executeToolCall(call) {
     if (!dest) {
       return {
         ok: false,
-        error: `Unknown destination '${args.destination || ""}'. Valid destinations: next_task, home, start_daily_focus, lessons, next_lesson, flashcards, tutor, conversations, phonics, vocabulary, grammar, reading, stories, chat, game, notes, journey, teams, settings, help, daily_goal, session_timer, menu, modes, close_overlays, proficiency, citizenship, back.`,
+        error: `Unknown destination '${args.destination || ""}'. Valid destinations: next_task, home, start_daily_focus, start_repair, start_goal, activity, companion, edit_companion, achievements, repairs, goals, notes, journey, lessons, next_lesson, flashcards, tutor, conversations, phonics, vocabulary, grammar, reading, stories, chat, game, teams, settings, settings_account, settings_subscription, help, daily_goal, session_timer, menu, modes, close_overlays, proficiency, citizenship, back.`,
       };
     }
     const nav = runtime.globalHandlers?.navigateApp;
@@ -620,9 +689,10 @@ async function executeToolCall(call) {
         ...navRes,
         overlayAction: true,
         instruction:
-          dest === "close_overlays"
+          navRes.instruction ||
+          (dest === "close_overlays"
             ? "Briefly confirm in 1 short phrase (e.g. 'Closed it.') and stay ready."
-            : "Briefly confirm in 1 short phrase that you opened it and ask what they'd like to do next.",
+            : "Briefly confirm in 1 short phrase that you opened it and ask what they'd like to do next."),
       };
     }
     if (
@@ -653,7 +723,7 @@ async function executeToolCall(call) {
     }
     const destAdapter = await waitForSettledAdapter(
       (top) => adapterKey(top) !== fromKey,
-      { timeoutMs: 2800, settleMs: 240 },
+      { timeoutMs: 2400, settleMs: 110 },
     );
     if (runtime.yieldingSurface) {
       return { ...navRes, yieldedToNativeVoice: true };
@@ -697,6 +767,25 @@ async function executeToolCall(call) {
     runtime.pendingTimerNotice = null;
     pushRecentEvent(`Session timer: ${args.action || "updated"}`);
     return timerRes;
+  }
+
+  if (name === "manage_immersion_tasks") {
+    const fn = runtime.globalHandlers?.manageImmersionTasks;
+    if (!fn) {
+      return {
+        ok: false,
+        error: "Daily immersion tasks are unavailable right now.",
+      };
+    }
+    const immersionRes = (await fn(args)) || { ok: true };
+    if (
+      immersionRes.ok !== false &&
+      (immersionRes.changedCount > 0 || immersionRes.allCompleted)
+    ) {
+      emitOrbFeedback("correct");
+    }
+    pushRecentEvent(`Immersion tasks: ${args?.action || "updated"}`);
+    return immersionRes;
   }
 
   if (name === "get_progress_summary") {
@@ -757,7 +846,7 @@ async function executeToolCall(call) {
           pushRecentEvent("Started Today's Focus");
           const destAdapter = await waitForSettledAdapter(
             (top) => adapterKey(top) !== fromKey,
-            { timeoutMs: 2800, settleMs: 240 },
+            { timeoutMs: 2400, settleMs: 110 },
           );
           if (runtime.yieldingSurface) {
             result = { ok: true, yieldedToNativeVoice: true };
@@ -777,7 +866,7 @@ async function executeToolCall(call) {
         } else if (recentlyStartedByFastPath) {
           const destAdapter = await waitForSettledAdapter(
             (top) => top.id !== "daily-plate-home",
-            { timeoutMs: 2200, settleMs: 220 },
+            { timeoutMs: 1800, settleMs: 110 },
           );
           result = destAdapter
             ? commitUnifiedHandoffResult({ ok: true }, destAdapter)
@@ -844,19 +933,48 @@ async function executeToolCall(call) {
         break;
 
       case "grade_flashcard":
+        if (
+          runtime.awaitingPostSubmitConfirmationKey &&
+          runtime.awaitingPostSubmitConfirmationKey === adapterKey(adapter)
+        ) {
+          result = {
+            ok: false,
+            blocked: true,
+            error:
+              "Wait for the learner to tell you how the flashcard felt before grading it. Ask naturally how that one felt (do NOT read out the four button names), then stop speaking and wait for their reply.",
+          };
+          break;
+        }
         if (handlers.gradeCard) {
-          const rating = ["again", "hard", "good", "easy"].includes(
-            String(args.rating || "").toLowerCase(),
-          )
-            ? String(args.rating).toLowerCase()
-            : "good";
-          result = (await handlers.gradeCard(rating)) || { ok: true, rating };
+          const fallbackRating =
+            adapter?.snapshot?.aiSuggestedRating ||
+            (adapter?.snapshot?.isCorrect === false ? "again" : "good");
+          const rating = resolveVoiceFlashcardRating(
+            args.rating || "",
+            fallbackRating,
+          );
+          const fromKey = adapterKey(adapter);
+          const gradeRes = (await handlers.gradeCard(rating)) || {
+            ok: true,
+            rating,
+          };
           if (rating === "good" || rating === "easy") {
             emitOrbFeedback("correct");
           } else if (rating === "again") {
             emitOrbFeedback("wrong");
           }
           pushRecentEvent(`Graded flashcard: ${rating}`);
+          const nextAdapter = await waitForSettledAdapter(
+            (top) => adapterKey(top) !== fromKey,
+            { timeoutMs: 750, settleMs: 60 },
+          );
+          if (runtime.yieldingSurface) {
+            result = { ...gradeRes, yieldedToNativeVoice: true };
+          } else if (nextAdapter) {
+            result = commitUnifiedHandoffResult(gradeRes, nextAdapter);
+          } else {
+            result = gradeRes;
+          }
         } else {
           result = { ok: false, error: "Not currently on a flashcard." };
         }
@@ -939,7 +1057,7 @@ async function executeToolCall(call) {
           pushRecentEvent(`Advanced item (${adapter.id})`);
           const nextAdapter = await waitForSettledAdapter(
             (top) => adapterKey(top) !== fromKey,
-            { timeoutMs: 950, settleMs: 160 },
+            { timeoutMs: 750, settleMs: 60 },
           );
           if (runtime.yieldingSurface) {
             result = { ...nextRes, yieldedToNativeVoice: true };
@@ -965,7 +1083,7 @@ async function executeToolCall(call) {
           pushRecentEvent(`Skipped item (${adapter.id})`);
           const nextAdapter = await waitForSettledAdapter(
             (top) => adapterKey(top) !== fromKey,
-            { timeoutMs: 950, settleMs: 160 },
+            { timeoutMs: 750, settleMs: 60 },
           );
           if (runtime.yieldingSurface) {
             result = { ...skipRes, yieldedToNativeVoice: true };
@@ -1003,7 +1121,7 @@ async function executeToolCall(call) {
           } else {
             const destAdapter = await waitForSettledAdapter(
               (top) => adapterKey(top) !== fromKey,
-              { timeoutMs: 3200, settleMs: 240 },
+              { timeoutMs: 2600, settleMs: 110 },
             );
             if (runtime.yieldingSurface) {
               result = { ...advanceRes, yieldedToNativeVoice: true };
@@ -1021,7 +1139,7 @@ async function executeToolCall(call) {
         } else if (recentlyTransitionedByFastPath) {
           const destAdapter = await waitForSettledAdapter(
             (top) => top.id !== "focus-transition-overlay",
-            { timeoutMs: 2500, settleMs: 220 },
+            { timeoutMs: 2000, settleMs: 110 },
           );
           result = destAdapter
             ? commitUnifiedHandoffResult({ ok: true }, destAdapter)
@@ -1124,7 +1242,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
       }
       if (runtime.needsPromptAfterTool && !runtime.transitionWaiter) {
         runtime.needsPromptAfterTool = false;
-        scheduleAdapterPrompt("item_changed", 180);
+        scheduleAdapterPrompt("item_changed", 80);
       }
       break;
     }
@@ -1195,7 +1313,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
             !runtime.transitionWaiter
           ) {
             clearModeTransition();
-            scheduleAdapterPrompt("item_changed", 280);
+            scheduleAdapterPrompt("item_changed", 110);
           }
         }
         return;
@@ -1235,10 +1353,21 @@ async function handleBridgeEvent(epoch, rawEvent) {
             adapter.snapshot?.isCorrect)) &&
         typeof adapter.handlers?.nextItem === "function";
 
+      const isHomeBubbleLocked = Boolean(
+        adapter?.id === "daily-plate-home" && adapter.snapshot?.tasksLocked,
+      );
+      const isSimpleHomeConfirm =
+        adapter?.id !== "daily-plate-home" ||
+        !/\b(immersion|check|uncheck|mark|goal|setting|settings|note|notes|repair|repairs|journey|voice|language|level|volume|theme|timer|account|subscription|achievement|achievements|companion|pet|tutor)\b/i.test(
+          transcript,
+        );
+
       if (
         adapter &&
         (adapter.id === "focus-transition-overlay" ||
-          (adapter.id === "daily-plate-home" && !adapter.snapshot?.isCleared) ||
+          (adapter.id === "daily-plate-home" &&
+            (isHomeBubbleLocked || !adapter.snapshot?.isCleared) &&
+            isSimpleHomeConfirm) ||
           isAdvanceablePostCorrect) &&
         isAffirmativeVoiceConfirmation(transcript)
       ) {
@@ -1246,13 +1375,15 @@ async function handleBridgeEvent(epoch, rawEvent) {
           adapter.id === "focus-transition-overlay"
             ? adapter.handlers?.advanceCourse || adapter.handlers?.nextItem
             : adapter.id === "daily-plate-home"
-              ? adapter.handlers?.startFlow
+              ? isHomeBubbleLocked
+                ? adapter.handlers?.nextItem
+                : adapter.handlers?.startFlow
               : adapter.handlers?.nextItem;
         if (fastAction) {
           pushRecentEvent(`Confirmed (${adapter.id}): "${transcript}"`);
           const isModeTransition =
             adapter.id === "focus-transition-overlay" ||
-            adapter.id === "daily-plate-home";
+            (adapter.id === "daily-plate-home" && !isHomeBubbleLocked);
           const fromKey = adapterKey(adapter);
           if (isModeTransition) {
             runtime.lastFastTransitionAt = Date.now();
@@ -1288,11 +1419,19 @@ async function handleBridgeEvent(epoch, rawEvent) {
               !runtime.transitionWaiter
             ) {
               clearModeTransition();
-              scheduleAdapterPrompt("item_changed", 280);
+              scheduleAdapterPrompt("item_changed", 110);
             }
           }
           return;
         }
+      }
+
+      // Native low-latency path: when Gemini Live is already streaming its own
+      // Pass-1 response to the learner's spoken audio (`hasModelOutput: true`)
+      // and no local fast-path matched, let that live response play directly
+      // instead of canceling it and paying a second LLM round-trip!
+      if (event.hasModelOutput) {
+        break;
       }
 
       const mergedValidTools = [
@@ -1305,11 +1444,9 @@ async function handleBridgeEvent(epoch, rawEvent) {
       const promptLines = [
         `Learner said: "${transcript}"`,
         adapter
-          ? `Active screen: ${adapter.id} (course: ${adapter.courseKind}). Current state: ${JSON.stringify(
-              adapter.snapshot || {},
-            )}. Valid tools: ${mergedValidTools.join(", ")}.`
-          : `No active exercise is mounted yet. Valid tools: ${mergedValidTools.join(", ")}.`,
-        "Be warm, conversational, and intent-aware across languages/paraphrases (never require exact UI headings or letters — map their intent directly into canonical tool indices or batch arrays like `assignments` / `pairMatches` if they gave multiple answers at once). Respond concisely in 1-2 sentences and call the matching tool(s). Remember: NEVER call next_item in the same turn as submit_answer — celebrate/review first and wait for the learner to confirm.",
+          ? `Active screen: ${adapter.id} (${adapter.courseKind}). Valid tools: ${mergedValidTools.join(", ")}.`
+          : `Valid tools: ${mergedValidTools.join(", ")}.`,
+        "Respond concisely in 1-2 sentences and call the matching tool(s) if needed. Never call next_item in the same turn as submit_answer.",
       ];
       sendPromptToBridge(promptLines.join("\n"), {
         kind: "learner_turn",
@@ -1354,10 +1491,11 @@ async function handleBridgeEvent(epoch, rawEvent) {
 
     case "session.closed": {
       if (!runtime.yieldingSurface && useHandsFreeVoiceStore.getState().active) {
-        useHandsFreeVoiceStore.setState({
-          status: "error",
-          error: "Live voice connection closed.",
-        });
+        if (runtime.paused) {
+          runtime.bridge = null;
+          return;
+        }
+        scheduleSilentReconnect("session_closed");
       }
       break;
     }
@@ -1373,7 +1511,108 @@ async function handleBridgeEvent(epoch, rawEvent) {
   }
 }
 
+function clearReconnectTimer() {
+  if (runtime.reconnectTimer) {
+    clearTimeout(runtime.reconnectTimer);
+    runtime.reconnectTimer = null;
+  }
+}
+
+const MAX_SILENT_RECONNECT_ATTEMPTS = 2;
+
+function scheduleSilentReconnect(reason = "session_closed") {
+  clearReconnectTimer();
+  const state = useHandsFreeVoiceStore.getState();
+  if (!state.active || runtime.yieldingSurface || runtime.paused) return;
+
+  if (runtime.reconnectAttempts >= MAX_SILENT_RECONNECT_ATTEMPTS) {
+    playSoftSleepChime();
+    useHandsFreeVoiceStore.setState({
+      status: "error",
+      error: "Live voice connection closed.",
+    });
+    return;
+  }
+
+  const attempt = runtime.reconnectAttempts + 1;
+  runtime.reconnectAttempts = attempt;
+  const delayMs = attempt === 1 ? 800 : 2000;
+  console.info(
+    `[hands-free-voice] ${reason}; scheduling silent reconnect attempt ${attempt}/${MAX_SILENT_RECONNECT_ATTEMPTS} in ${delayMs}ms`,
+  );
+  useHandsFreeVoiceStore.setState({ status: "connecting", error: "" });
+
+  runtime.reconnectTimer = setTimeout(async () => {
+    runtime.reconnectTimer = null;
+    const latest = useHandsFreeVoiceStore.getState();
+    if (!latest.active || runtime.yieldingSurface || runtime.paused) return;
+    if (
+      runtime.bridge &&
+      !runtime.bridge.closed &&
+      runtime.bridge.readyState === "open"
+    ) {
+      return;
+    }
+    runtime.epoch += 1;
+    const epoch = runtime.epoch;
+    await closeLiveBridge();
+    if (epoch !== runtime.epoch || !useHandsFreeVoiceStore.getState().active) {
+      return;
+    }
+    try {
+      const bridge = await openLiveBridge(epoch);
+      if (!bridge && epoch === runtime.epoch) {
+        scheduleSilentReconnect("reconnect_empty");
+      }
+    } catch (error) {
+      console.warn("[hands-free-voice] silent reconnect failed:", error);
+      if (epoch === runtime.epoch) {
+        scheduleSilentReconnect("reconnect_error");
+      }
+    }
+  }, delayMs);
+}
+
+function attachVisibilityRecovery() {
+  if (
+    runtime.visibilityListenerAttached ||
+    typeof document === "undefined"
+  ) {
+    return;
+  }
+  runtime.visibilityListenerAttached = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    const state = useHandsFreeVoiceStore.getState();
+    if (
+      !state.active ||
+      state.status === "connecting" ||
+      runtime.yieldingSurface ||
+      runtime.paused
+    ) {
+      return;
+    }
+    try {
+      if (runtime.audioContext?.state === "suspended") {
+        runtime.audioContext.resume().catch(() => {});
+      }
+    } catch {
+      // ignore resume errors
+    }
+    if (
+      !runtime.bridge ||
+      runtime.bridge.closed ||
+      runtime.bridge.readyState !== "open"
+    ) {
+      runtime.reconnectAttempts = 0;
+      scheduleSilentReconnect("visibility_return");
+    }
+  });
+}
+
 async function openLiveBridge(epoch) {
+  attachVisibilityRecovery();
+  clearReconnectTimer();
   const cfg = runtime.sessionConfig || {};
   const audioContext = ensureAudioContextUnlocked();
   const abortController = new AbortController();
@@ -1401,6 +1640,10 @@ async function openLiveBridge(epoch) {
     audioContext,
     inputAudioEnabled: true,
     allowBargeIn: true,
+    allowAutoTurns: true,
+    sessionResponseLimit: 0,
+    minimizeThinking: true,
+    enableContextCompression: true,
     initialInstructions: instructions,
     responseInstructionsSuffix: buildHandsFreeResponseInstructionsSuffix({
       targetLang: cfg.targetLang,
@@ -1429,6 +1672,7 @@ async function openLiveBridge(epoch) {
   bridge.setOutputGain?.(useSoundSettings.getState?.().tutorVolume ?? 1);
   runtime.bridge = bridge;
   runtime.turnsSinceReset = 0;
+  runtime.reconnectAttempts = 0;
   useHandsFreeVoiceStore.setState({ status: "listening", error: "" });
   applyMicGate();
   scheduleSilenceDisconnect(SILENCE_AUTO_DISCONNECT_MS);
@@ -1437,6 +1681,7 @@ async function openLiveBridge(epoch) {
 
 async function closeLiveBridge() {
   clearSilenceDisconnectTimer();
+  clearReconnectTimer();
   if (runtime.pendingPromptTimer) {
     clearTimeout(runtime.pendingPromptTimer);
     runtime.pendingPromptTimer = null;
@@ -1504,8 +1749,11 @@ const useHandsFreeVoiceStore = create((set, get) => ({
   },
 
   startSession: async (config = {}) => {
-    // Unlock audio synchronously within the user tap gesture
+    // Unlock audio synchronously within the user tap gesture and play the
+    // gentle wake chime immediately before the mic opens so the chime can
+    // never bleed into Gemini Live's VAD.
     ensureAudioContextUnlocked();
+    playSoftWakeChime();
     void acquireWakeLock();
 
     runtime.epoch += 1;
@@ -1535,37 +1783,52 @@ const useHandsFreeVoiceStore = create((set, get) => ({
       courses: Array.isArray(config.courses) ? config.courses : [],
     };
 
+    runtime.yieldingSurface = config.deferBridgeOpen
+      ? config.initialYieldSurface || "native_voice"
+      : null;
+
+    set({
+      active: true,
+      status: config.deferBridgeOpen ? "yielding" : "connecting",
+      lastCaption: "",
+      error: "",
+      yieldingSurface: runtime.yieldingSurface,
+    });
+
     await closeLiveBridge();
-    if (epoch !== runtime.epoch) return false;
+    if (epoch !== runtime.epoch) {
+      if (runtime.yieldingSurface && get().active) return true;
+      console.warn("[hands-free-voice] startSession superseded before connect", {
+        epoch,
+        currentEpoch: runtime.epoch,
+      });
+      return false;
+    }
 
     if (config.deferBridgeOpen) {
-      set({
-        active: true,
-        status: "yielding",
-        lastCaption: "",
-        error: "",
-        yieldingSurface: config.initialYieldSurface || "native_voice",
-      });
       runtime.yieldingSurface = config.initialYieldSurface || "native_voice";
       return true;
     }
 
-    set({
-      active: true,
-      status: "connecting",
-      lastCaption: "",
-      error: "",
-      yieldingSurface: null,
-    });
-
     try {
       const bridge = await openLiveBridge(epoch);
-      if (!bridge) return false;
-      scheduleAdapterPrompt("session_started", 220);
+      if (!bridge) {
+        if (runtime.yieldingSurface && get().active) return true;
+        console.warn("[hands-free-voice] startSession openLiveBridge returned null", {
+          epoch,
+          currentEpoch: runtime.epoch,
+          active: get().active,
+        });
+        return false;
+      }
+      scheduleAdapterPrompt("session_started", 90);
       return true;
     } catch (error) {
+      if (runtime.yieldingSurface && get().active) {
+        return true;
+      }
       if (epoch !== runtime.epoch) return false;
-      console.warn("[hands-free-voice] startSession failed:", error);
+      console.error("[hands-free-voice] startSession failed:", error);
       await releaseWakeLock();
       set({
         active: false,
@@ -1628,11 +1891,21 @@ const useHandsFreeVoiceStore = create((set, get) => ({
           : "listening",
     });
     if (runtime.paused) {
+      clearReconnectTimer();
       scheduleSilenceDisconnect(PAUSED_AUTO_DISCONNECT_MS, {
         allowWhilePaused: true,
       });
     } else if (!runtime.yieldingSurface) {
-      scheduleSilenceDisconnect(SILENCE_AUTO_DISCONNECT_MS);
+      if (
+        !runtime.bridge ||
+        runtime.bridge.closed ||
+        runtime.bridge.readyState !== "open"
+      ) {
+        runtime.reconnectAttempts = 0;
+        scheduleSilentReconnect("unpaused");
+      } else {
+        scheduleSilenceDisconnect(SILENCE_AUTO_DISCONNECT_MS);
+      }
     }
   },
 
@@ -1649,6 +1922,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
    */
   yieldToNativeVoiceSurface: async (surfaceName, handlers = null) => {
     if (!get().active) return;
+    runtime.epoch += 1;
     if (runtime.resumeTimer) {
       clearTimeout(runtime.resumeTimer);
       runtime.resumeTimer = null;
@@ -1706,6 +1980,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     clearModeTransition();
     clearTransitionWaiter(null);
     set({ status: "connecting", yieldingSurface: null });
+    playSoftWakeChime();
 
     try {
       await handlers?.onReclaim?.();
@@ -1782,6 +2057,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
       const epoch = runtime.epoch;
       runtime.lastPromptedKey = "";
       set({ status: "connecting", yieldingSurface: null });
+    playSoftWakeChime();
       try {
         const bridge = await openLiveBridge(epoch);
         if (bridge) {
@@ -1907,7 +2183,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
       if (nextTop.id === "focus-transition-overlay") {
         emitOrbFeedback("correct");
       }
-      const delayMs = (nextTop.priority || 0) >= 100 ? 60 : 280;
+      const delayMs = (nextTop.priority || 0) >= 100 ? 40 : 110;
       scheduleAdapterPrompt("item_changed", delayMs);
     }
   },
@@ -1926,7 +2202,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
         return;
       }
       if (adapterKey(nextTop) !== runtime.lastPromptedKey) {
-        scheduleAdapterPrompt("item_changed", 280);
+        scheduleAdapterPrompt("item_changed", 110);
       }
     }
   },
@@ -1937,7 +2213,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     if (note) pushRecentEvent(`User tapped: ${note}`);
     const top = getTopAdapter();
     if (top && (!adapterId || top.id === adapterId)) {
-      scheduleAdapterPrompt("user_tapped", 220);
+      scheduleAdapterPrompt("user_tapped", 90);
     }
   },
 

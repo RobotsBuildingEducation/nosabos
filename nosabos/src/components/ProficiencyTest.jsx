@@ -79,6 +79,7 @@ import {
 import { getPreferredTTSVoice, TTS_LANG_TAG } from "../utils/tts";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
+import { detectNativeVoiceEscapeIntent } from "../utils/handsFreeVoice";
 import { submitActionSound, completeSound } from "../constants/sounds";
 import { useThemeStore } from "../useThemeStore";
 import {
@@ -1700,6 +1701,31 @@ export default function ProficiencyTest() {
       (data?.transcript || data?.text)
     ) {
       const text = (data.transcript || data.text || "").trim();
+      if (text && useHandsFreeVoiceStore.getState().active) {
+        const escapeIntent = detectNativeVoiceEscapeIntent(text);
+        if (escapeIntent) {
+          if (escapeIntent.action === "stop_voice") {
+            void stop().finally(() => {
+              void useHandsFreeVoiceStore.getState().stopSession();
+            });
+            return;
+          }
+          if (escapeIntent.action === "pause_voice") {
+            void stop({ preservePause: true }).finally(() => {
+              useHandsFreeVoiceStore.getState().setPaused(true);
+            });
+            return;
+          }
+          if (escapeIntent.action === "navigate" && escapeIntent.destination) {
+            void stop().finally(() => {
+              void useHandsFreeVoiceStore
+                .getState()
+                .resumeAndNavigate(escapeIntent.destination);
+            });
+            return;
+          }
+        }
+      }
       if (text) {
         const confidence = extractTranscriptConfidence(data);
         let turn = currentSpeechTurnRef.current;
@@ -2386,6 +2412,15 @@ Return ONLY valid JSON:
     setUiState("idle");
 
     try {
+      if (useHandsFreeVoiceStore.getState().active) {
+        await useHandsFreeVoiceStore
+          .getState()
+          .yieldToNativeVoiceSurface(
+            "proficiency_test",
+            getHandsFreeYieldHandlers(),
+          );
+        if (connectionEpoch !== connectionEpochRef.current) return;
+      }
       const pc = new RTCPeerConnection();
       pcRef.current = pc;
 
@@ -2536,6 +2571,24 @@ Return ONLY valid JSON:
 
   const handsFreeVoiceActive = useHandsFreeVoiceStore((s) => s.active);
   const handsFreeAutoStartedRef = useRef(false);
+  const handsFreeStopRef = useRef(null);
+  const handsFreeStartRef = useRef(null);
+  handsFreeStopRef.current = stop;
+  handsFreeStartRef.current = start;
+  function getHandsFreeYieldHandlers() {
+    return {
+      onReclaim: async () => {
+        if (aliveRef.current || connectionTransitionRef.current || dcRef.current) {
+          await handsFreeStopRef.current?.({ preservePause: true });
+        }
+      },
+      onResume: async () => {
+        if (!connectionTransitionRef.current && !aliveRef.current) {
+          await handsFreeStartRef.current?.({ resume: true });
+        }
+      },
+    };
+  }
   useEffect(() => {
     if (!handsFreeVoiceActive) {
       handsFreeAutoStartedRef.current = false;
@@ -2545,7 +2598,10 @@ Return ONLY valid JSON:
     (async () => {
       await useHandsFreeVoiceStore
         .getState()
-        .yieldToNativeVoiceSurface("proficiency_test");
+        .yieldToNativeVoiceSurface(
+          "proficiency_test",
+          getHandsFreeYieldHandlers(),
+        );
       if (cancelled || handsFreeAutoStartedRef.current) return;
       handsFreeAutoStartedRef.current = true;
       if (status === "disconnected" && !connectionTransitionRef.current) {

@@ -1950,7 +1950,7 @@ export default function RealTimeTest({
     };
   }
   useEffect(() => {
-    if (!handsFreeVoiceActive) {
+    if (!handsFreeVoiceActive || !isActive) {
       handsFreeAutoStartedRef.current = false;
       return undefined;
     }
@@ -1974,9 +1974,9 @@ export default function RealTimeTest({
         .getState()
         .resumeFromNativeVoiceSurface("realtime_chat");
     };
-    // Intentionally triggers once on mount when Voice-Only Mode enters lesson Chat
+    // Intentionally triggers when Voice-Only Mode enters active lesson Chat tab
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handsFreeVoiceActive]);
+  }, [handsFreeVoiceActive, isActive]);
 
   async function stop({ preservePause = false } = {}) {
     const stopEpoch = ++connectionEpochRef.current;

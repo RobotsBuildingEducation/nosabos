@@ -154,6 +154,7 @@ export function planMemorySlipSrsSync({
   targetLang = "es",
   supportLang = "en",
   cefrLevel = "A1",
+  goalId = "",
   progressMap = {},
   libraryCards = [],
   now = new Date(),
@@ -240,6 +241,7 @@ export function planMemorySlipSrsSync({
     conceptMap.en = supportMeaning;
   }
 
+  const cleanGoalId = typeof goalId === "string" ? goalId.trim().slice(0, 80) : "";
   const card = {
     id: cardId,
     concept: conceptMap,
@@ -248,6 +250,7 @@ export function planMemorySlipSrsSync({
     type: wordCount <= 1 ? "word" : "phrase",
     isMemoryCard: true,
     sourceMode: normalizedMode || "companion",
+    ...(cleanGoalId ? { goalId: cleanGoalId } : {}),
   };
 
   const nowIso = (now instanceof Date ? now : new Date(now)).toISOString();

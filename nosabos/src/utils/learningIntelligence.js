@@ -6,10 +6,11 @@ import { callResponses } from "./llm";
 import { getLocalDayKey } from "./flashcardReview";
 import { pruneDayEntries } from "./userDataSchema";
 import { isGoalLessonReady } from "./lessonProgress";
-import { applyGradedOutcome, generationPerformanceContextFor, initialEloLevelForUser, internalEloForUser, questionWorthForUser, SCORE_SCALE_VERSION } from "./performanceEloModel";
+import { applyGradedOutcome, generationPerformanceContextFor, initialEloLevelForUser, internalEloForUser, SCORE_SCALE_VERSION } from "./performanceEloModel";
 import { assessGeneratedQuestionWorth } from "./questionDifficultyAssessment";
 import {
   activeGoalFor,
+  applySummaryConsolidation,
   changeGoal,
   compactSummary,
   mergeEvidence,
@@ -55,6 +56,7 @@ export async function saveLearningGoal({
   targetLang,
   text,
   status = "active",
+  preserveProgress = null,
 }) {
   const id = globalThis.crypto.randomUUID();
   const lang = languageKey(targetLang);
@@ -62,7 +64,7 @@ export async function saveLearningGoal({
   const result = await runTransaction(database, async (tx) => {
     const data = (await tx.get(ref)).data() || {};
     const previous = data.learningIntelligence?.[lang] || {};
-    const bucket = changeGoal(previous, { text, status, id });
+    const bucket = changeGoal(previous, { text, status, id, preserveProgress });
     const replaced = previous.activeGoal?.id !== bucket.activeGoal?.id;
     const patch = { [`learningIntelligence.${lang}`]: bucket };
     const dayKey = getLocalDayKey(new Date());
@@ -120,6 +122,7 @@ export function recordGradedOutcome({
   support = "independent",
   mode = "lesson",
   concept = "",
+  skillTag = "",
 }) {
   if (typeof success !== "boolean") return Promise.resolve(null);
   const currentUser = useUserStore.getState().user;
@@ -135,9 +138,23 @@ export function recordGradedOutcome({
         scaleVersion: SCORE_SCALE_VERSION } }
       : bucket;
     return applyGradedOutcome(seeded, {
-      id, success, questionLevel, worth, support, mode, concept,
+      id, success, questionLevel, worth, support, mode, concept, skillTag,
     }, initialEloLevelForUser(storedUser, targetLang));
   });
+}
+export function consolidateRepairGuidance({ npub, targetLang, nextGuidance }) {
+  if (!npub || !nextGuidance || typeof nextGuidance !== "object") {
+    return Promise.resolve(null);
+  }
+  return updateBucket(npub, targetLang, (bucket) => ({
+    ...bucket,
+    version: 1,
+    repairSummary: applySummaryConsolidation(
+      bucket.repairSummary,
+      { nextGuidance },
+      "repair",
+    ),
+  }));
 }
 export function repairSummaryFor(user, targetLang) {
   return compactSummary(
@@ -240,7 +257,15 @@ export async function getOrBuildGoalBlueprint({
       return stored.blueprint;
     }
     let candidate = normalizeGoalBlueprint(null, context);
+    let aiSynthesis = null;
     try {
+      const archivedGoals = Array.isArray(bucket.archivedGoals)
+        ? bucket.archivedGoals.slice(0, 3).map(({ text: t, status: s, topDemonstrated }) => ({
+            text: t,
+            status: s,
+            ...(Array.isArray(topDemonstrated) && topDemonstrated.length ? { topDemonstrated } : {}),
+          }))
+        : [];
       const raw = await callResponses({
         input: `Plan ONE daily language Goal task. User data: ${JSON.stringify({
           exactGoal: goal.text,
@@ -250,11 +275,14 @@ export async function getOrBuildGoalBlueprint({
           cefrLevel,
           performance: context.performance,
           goalProgress: compactSummary(bucket.goalProgress, "goal"),
+          ...(archivedGoals.length ? { archivedGoals } : {}),
           recentGoalEvidence: (bucket.dailyGoal?.evidence || []).slice(0, 8),
           recentRepairEvidence: (user.companionMemory?.[lang]?.notes || []).filter(note => note.targetLang === lang && note.expiresAfterDayKey >= dayKey).slice(0, 3),
-        })}. Choose tutor, phonics, flashcards, or lesson for the next missing capability. Use internal Elo and performance evidence to set today's practice challenge and support across all CEFR levels; the curriculum CEFR sets the course objective and is not a difficulty ceiling. Progress from preparation to performance to transfer; avoid repeating demonstrated comfortable exercises. Pronunciation only when it blocks the goal. Lesson permits vocabulary, grammar, reading, stories, realtime at EVERY level. Repair informs support only, never replaces the goal. Objective, scenario, supports, criteria, rationale in ${supportLang}; targetLanguage in ${lang}. Return JSON {mode,objective,scenario,targetLanguage:[strings],supports:[strings],successCriteria:[observable actions],rationale}. Keep it short.`,
+        })}. Choose tutor, phonics, flashcards, or lesson for the next missing capability. Use internal Elo, skillProfile, and performance evidence to set today's practice challenge and support across all CEFR levels; the curriculum CEFR sets the course objective and is not a difficulty ceiling. Progress from preparation to performance to transfer; avoid repeating demonstrated comfortable exercises. Pronunciation only when it blocks the goal. Lesson permits vocabulary, grammar, reading, stories, realtime at EVERY level. Repair informs support only, never replaces the goal. Objective, scenario, supports, criteria, rationale in ${supportLang}; targetLanguage in ${lang}. Return JSON {mode,objective,scenario,targetLanguage:[strings],supports:[strings],successCriteria:[observable actions],rationale,nextGuidance:{target,support,avoid}}. Keep it short.`,
       });
-      candidate = normalizeGoalBlueprint(parseJson(raw), context);
+      const parsed = parseJson(raw);
+      aiSynthesis = parsed;
+      candidate = normalizeGoalBlueprint(parsed, context);
     } catch {
       /* the deterministic Tutor task is a usable floor */
     }
@@ -276,8 +304,12 @@ export async function getOrBuildGoalBlueprint({
           current.dailyGoal.blueprint.goalId === goal.id
         )
           return current;
+        const consolidatedGoalProgress = aiSynthesis?.nextGuidance
+          ? applySummaryConsolidation(current.goalProgress, aiSynthesis, "goal")
+          : current.goalProgress;
         return {
           ...current,
+          ...(consolidatedGoalProgress ? { goalProgress: consolidatedGoalProgress } : {}),
           dailyGoal: {
             blueprint: candidate,
             completed: false,

@@ -7,6 +7,7 @@ import { journeyCopy } from "../utils/voiceJourneyCopy";
 import { JOURNEY_MILESTONES, canRecordJourneyMilestone, isJourneyMilestoneExpired, journeyBaseline, journeySessionCount } from "../utils/voiceJourneyModel";
 import { deleteJourneyRecording, loadJourneyRecording } from "../utils/voiceJourney";
 import JourneyRecordingModal, { JourneyAudio } from "./JourneyRecordingModal";
+import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
 
 export default function VoiceJourney({ npub, targetLang, lang, resource }) {
   const playSound = useSoundSettings((s) => s.playSound);
@@ -17,6 +18,7 @@ export default function VoiceJourney({ npub, targetLang, lang, resource }) {
   const baseline = journeyBaseline(journey);
   const [recordingMilestone, setRecordingMilestone] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [autoPlaySelected, setAutoPlaySelected] = useState(false);
   const [clips, setClips] = useState(null);
   const [loadingClip, setLoadingClip] = useState(null);
   const [clipError, setClipError] = useState("");
@@ -24,9 +26,9 @@ export default function VoiceJourney({ npub, targetLang, lang, resource }) {
   const [deleting, setDeleting] = useState(false);
   const requestRef = useRef(0);
   useEffect(() => () => { requestRef.current += 1; }, []);
-  const listen = async number => {
+  const listen = async (number, { autoPlay = false } = {}) => {
     const request = ++requestRef.current;
-    setSelected(number); setClips(null); setLoadingClip(number); setClipError(""); setConfirmDelete(null);
+    setSelected(number); setAutoPlaySelected(Boolean(autoPlay)); setClips(null); setLoadingClip(number); setClipError(""); setConfirmDelete(null);
     try {
       const current = await loadJourneyRecording(npub, targetLang, number);
       const first = baseline && baseline !== number ? await loadJourneyRecording(npub, targetLang, baseline) : null;
@@ -35,6 +37,58 @@ export default function VoiceJourney({ npub, targetLang, lang, resource }) {
       if (requestRef.current === request) setClipError(err.message === "JOURNEY_SIGNER_UNSUPPORTED" ? "signer" : "error");
     } finally { if (requestRef.current === request) setLoadingClip(null); }
   };
+
+  const listenRef = useRef(listen);
+  listenRef.current = listen;
+
+  useEffect(() => {
+    if (loading || !journey || typeof window === "undefined") return undefined;
+    const handleAction = (detail) => {
+      if (!detail || typeof detail !== "object") return;
+      if (detail.action === "record_journey") {
+        if (window.__nosabosPendingMemoryAction?.action === "record_journey") {
+          window.__nosabosPendingMemoryAction = null;
+        }
+        const requested = Number(detail.milestone);
+        const target =
+          Number.isInteger(requested) && canRecordJourneyMilestone(journey, requested)
+            ? requested
+            : JOURNEY_MILESTONES.find((n) => canRecordJourneyMilestone(journey, n));
+        if (target) {
+          requestRef.current += 1;
+          setSelected(null);
+          setClips(null);
+          const voiceState = useHandsFreeVoiceStore.getState();
+          if (voiceState.active && !voiceState.paused) {
+            voiceState.pauseSession?.();
+          }
+          setRecordingMilestone(target);
+        }
+      } else if (detail.action === "play_journey") {
+        if (window.__nosabosPendingMemoryAction?.action === "play_journey") {
+          window.__nosabosPendingMemoryAction = null;
+        }
+        const recordings = journey.recordings || {};
+        const savedMilestones = JOURNEY_MILESTONES.filter((n) => Boolean(recordings[n]));
+        const requested = Number(detail.milestone);
+        const target =
+          Number.isInteger(requested) && recordings[requested]
+            ? requested
+            : savedMilestones[savedMilestones.length - 1];
+        if (target) {
+          void listenRef.current(target, { autoPlay: true });
+        }
+      }
+    };
+    const pending = window.__nosabosPendingMemoryAction;
+    if (pending && (pending.action === "record_journey" || pending.action === "play_journey")) {
+      window.__nosabosPendingMemoryAction = null;
+      handleAction(pending);
+    }
+    const onEvent = (event) => handleAction(event?.detail);
+    window.addEventListener("nosabos:memory-action", onEvent);
+    return () => window.removeEventListener("nosabos:memory-action", onEvent);
+  }, [loading, journey]);
   const remove = async number => {
     setDeleting(true); setClipError("");
     try {
@@ -115,7 +169,7 @@ export default function VoiceJourney({ npub, targetLang, lang, resource }) {
             {active && clips && <VStack align="stretch" spacing={4} pt={5}>
               <Text fontSize="sm">{clips.current.prompt}</Text>
               {clips.first && <><Text fontSize="xs" color="var(--app-text-muted)">{t("compare")}</Text><JourneyAudio blob={clips.first.blob} label={t("first")} lang={lang} /><Badge alignSelf="start" whiteSpace="normal">{t(clips.first.support === "hints" ? "hints" : "independent")}</Badge></>}
-              <JourneyAudio blob={clips.current.blob} label={t("session", { n: number })} lang={lang} />
+              <JourneyAudio blob={clips.current.blob} label={t("session", { n: number })} lang={lang} autoPlay={autoPlaySelected && active} />
               <Badge alignSelf="start" whiteSpace="normal">{t(clips.current.support === "hints" ? "hints" : "independent")}</Badge>
             </VStack>}
             {active && clipError && <Text mt={3} fontSize="sm" role="alert">{t(clipError)}</Text>}

@@ -9,6 +9,12 @@ import {
   createTutorVoiceEnvelope,
   waveformRms,
 } from "../utils/tutorVoiceEnvelope";
+import {
+  STATIC_LISTENING_SWIRL_FRAME,
+  SWIRL_CENTER,
+  SWIRL_VIEWBOX_SIZE,
+  computeListeningSwirlFrame,
+} from "../utils/listeningSwirlGeometry";
 
 // Classic 4-bar sound wave silhouette (short, tall, medium-tall, short)
 const RESTING_SCALES = [0.42, 0.92, 0.68, 0.38];
@@ -104,7 +110,8 @@ export default function TopBarVoiceWaveIcon({
     () => getLiveAssistantSpeechSnapshot().active,
   );
   const barRefs = useRef([]);
-  const swirlWrapRef = useRef(null);
+  const swirlPathRefs = useRef([]);
+  const swirlCoreRef = useRef(null);
   const smoothRef = useRef([...RESTING_SCALES]);
   const freqCacheRef = useRef(null);
 
@@ -228,48 +235,69 @@ export default function TopBarVoiceWaveIcon({
     };
   }, [visualMode, voiceActive]);
 
-  // Subtle mic-reactive breath + spin boost on the listening swirl
+  // 60fps fluid inward-flowing swirl driver for listening state (zero React re-renders)
   useEffect(() => {
-    const el = swirlWrapRef.current;
-    if (!el) return undefined;
+    const applyFrame = (frame) => {
+      for (let i = 0; i < frame.ribbons.length; i += 1) {
+        const pathEl = swirlPathRefs.current[i];
+        if (!pathEl) continue;
+        const ribbon = frame.ribbons[i];
+        pathEl.setAttribute("d", ribbon.d);
+        pathEl.setAttribute("fill-opacity", ribbon.opacity.toFixed(3));
+      }
+      const coreEl = swirlCoreRef.current;
+      if (coreEl) {
+        coreEl.setAttribute("r", frame.core.r.toFixed(2));
+        coreEl.setAttribute("fill-opacity", frame.core.opacity.toFixed(3));
+      }
+    };
+
+    if (visualMode !== "listening") {
+      return undefined;
+    }
+
     const reduceMotion =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
 
-    if (visualMode !== "listening" || reduceMotion) {
-      el.style.transform = "";
+    if (reduceMotion) {
+      applyFrame(STATIC_LISTENING_SWIRL_FRAME);
       return undefined;
     }
 
     const micEnvelope = createTutorVoiceEnvelope({ microphone: true });
     let rafId = 0;
     let prevNow = null;
-    let angle = 0;
+    let flow = 0.24;
+    let drift = -0.35;
     let smoothMic = 0;
 
     const tick = (now) => {
       const dt = prevNow == null ? 16 : Math.min(50, now - prevNow);
       prevNow = now;
+      const dtSec = dt / 1000;
 
       const graph = getHandsFreeAudioGraph();
       const rawMic = graph
-        ? micEnvelope(sampleAnalyserRms(graph.micAnalyser, graph.micFloatBuffer), dt)
+        ? micEnvelope(
+            sampleAnalyserRms(graph.micAnalyser, graph.micFloatBuffer),
+            dt,
+          )
         : micEnvelope(0, dt);
       smoothMic += (rawMic - smoothMic) * (rawMic > smoothMic ? 0.3 : 0.12);
 
-      // Gentle steady swirl (~150 deg/s at rest, accelerating softly when you speak)
-      const degPerSec = 145 + smoothMic * 180;
-      angle = (angle + (degPerSec * dt) / 1000) % 360;
-      const scale = 1 + 0.03 * Math.sin(now * 0.004) + smoothMic * 0.14;
-      el.style.transform = `rotate(${angle.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
+      // Ribbons glide continuously inward along curving vortex channels,
+      // accelerating softly and plumping when the learner speaks.
+      flow += (0.44 + smoothMic * 0.52) * dtSec;
+      drift = (drift + (0.42 + smoothMic * 0.55) * dtSec) % (Math.PI * 2);
 
+      applyFrame(computeListeningSwirlFrame({ flow, drift, mic: smoothMic }));
       rafId = requestAnimationFrame(tick);
     };
 
     rafId = requestAnimationFrame(tick);
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
-      el.style.transform = "";
     };
   }, [visualMode]);
 
@@ -320,7 +348,6 @@ export default function TopBarVoiceWaveIcon({
   if (visualMode === "listening") {
     return (
       <Box
-        ref={swirlWrapRef}
         w={`${numSize}px`}
         h={`${numSize}px`}
         display="inline-flex"
@@ -328,45 +355,32 @@ export default function TopBarVoiceWaveIcon({
         justifyContent="center"
         color={color}
         aria-hidden="true"
-        style={{ willChange: "transform" }}
       >
         <svg
           width={numSize}
           height={numSize}
-          viewBox="0 0 24 24"
-          fill="none"
+          viewBox={`0 0 ${SWIRL_VIEWBOX_SIZE} ${SWIRL_VIEWBOX_SIZE}`}
+          fill="currentColor"
           xmlns="http://www.w3.org/2000/svg"
-          style={{ display: "block" }}
+          style={{ display: "block", overflow: "visible" }}
         >
-          {/* Twin spiral swirl arms */}
-          <path
-            d="M12 3.25C16.83 3.25 20.75 7.17 20.75 12C20.75 14.55 19.65 16.84 17.9 18.43"
-            stroke="currentColor"
-            strokeWidth="2.3"
-            strokeLinecap="round"
+          {STATIC_LISTENING_SWIRL_FRAME.ribbons.map((ribbon, i) => (
+            <path
+              key={i}
+              ref={(el) => {
+                swirlPathRefs.current[i] = el;
+              }}
+              d={ribbon.d}
+              fillOpacity={ribbon.opacity.toFixed(3)}
+            />
+          ))}
+          <circle
+            ref={swirlCoreRef}
+            cx={SWIRL_CENTER}
+            cy={SWIRL_CENTER}
+            r={STATIC_LISTENING_SWIRL_FRAME.core.r.toFixed(2)}
+            fillOpacity={STATIC_LISTENING_SWIRL_FRAME.core.opacity.toFixed(3)}
           />
-          <path
-            d="M12 20.75C7.17 20.75 3.25 16.83 3.25 12C3.25 9.45 4.35 7.16 6.1 5.57"
-            stroke="currentColor"
-            strokeWidth="2.3"
-            strokeLinecap="round"
-            opacity="0.82"
-          />
-          <path
-            d="M12 7.25C14.62 7.25 16.75 9.38 16.75 12"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            opacity="0.65"
-          />
-          <path
-            d="M12 16.75C9.38 16.75 7.25 14.62 7.25 12"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            opacity="0.55"
-          />
-          <circle cx="12" cy="12" r="1.75" fill="currentColor" />
         </svg>
       </Box>
     );

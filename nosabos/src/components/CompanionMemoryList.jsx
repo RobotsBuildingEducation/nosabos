@@ -15,7 +15,8 @@ import {
   getCompanionNotes,
   getCompanionDayKey,
   getOrBuildMemorySummary,
-  getYesterdayKey,
+  getPriorSessionNotes,
+  isNoteDueForVerification,
   MEMORY_STATUS,
   memoryNoteMatchesSupportLanguage,
 } from "../utils/companionMemory";
@@ -110,17 +111,26 @@ const SOURCE_LABELS = {
 // Status → accent color (works on both themes via rgba).
 const STATUS_ACCENT = {
   captured: { fg: "#2563EB", bg: "rgba(37, 99, 235, 0.14)" },
+  queued_for_repair: { fg: "#D97706", bg: "rgba(217, 119, 6, 0.15)" },
   used_in_quest: { fg: "#7C3AED", bg: "rgba(124, 58, 237, 0.14)" },
   reinforced: { fg: "#0d9488", bg: "rgba(13, 148, 136, 0.16)" },
   expiring: { fg: "#C2620E", bg: "rgba(194, 98, 14, 0.16)" },
 };
 
 // Resolve the display status for one note relative to today.
-function resolveStatus(note, isYesterday) {
-  if (note.status === MEMORY_STATUS.reinforced) return "reinforced";
+function resolveStatus(note, isPriorSession, todayKey) {
+  if (note.status === MEMORY_STATUS.reinforced) {
+    return isNoteDueForVerification(note, todayKey)
+      ? "queued_for_repair"
+      : "reinforced";
+  }
   if (note.status === MEMORY_STATUS.usedInQuest) return "used_in_quest";
-  // Yesterday's leftovers that weren't reinforced will be pruned tonight.
-  if (isYesterday) return "expiring";
+  if (isPriorSession) {
+    if (note.expiresAfterDayKey && note.expiresAfterDayKey <= todayKey) {
+      return "expiring";
+    }
+    return "queued_for_repair";
+  }
   return "captured";
 }
 
@@ -145,8 +155,8 @@ function MemoryField({ label, value, labelColor, valueColor }) {
   );
 }
 
-function MemoryCard({ note, lang, isYesterday }) {
-  const statusKey = resolveStatus(note, isYesterday);
+function MemoryCard({ note, lang, isYesterday, todayKey }) {
+  const statusKey = resolveStatus(note, isYesterday, todayKey);
   const accent = STATUS_ACCENT[statusKey] || STATUS_ACCENT.captured;
   const sourceLabel =
     memoryCopy(lang, SOURCE_LABELS[note.sourceMode] || { en: note.sourceMode }) ||
@@ -275,15 +285,14 @@ function SectionHeading({ children }) {
 export default function CompanionMemoryList({ targetLang = "es", lang = "en" }) {
   const user = useUserStore((s) => s.user);
 
+  const todayKey = getCompanionDayKey();
   const { todays, yesterdays } = useMemo(() => {
     const all = getCompanionNotes(user, targetLang);
-    const todayKey = getCompanionDayKey();
-    const yKey = getYesterdayKey();
     return {
       todays: all.filter((n) => n.createdDayKey === todayKey),
-      yesterdays: all.filter((n) => n.createdDayKey === yKey),
+      yesterdays: getPriorSessionNotes(user, targetLang),
     };
-  }, [user, targetLang]);
+  }, [user, targetLang, todayKey]);
 
   const hasAny = todays.length > 0 || yesterdays.length > 0;
   useEffect(() => {
@@ -389,7 +398,12 @@ export default function CompanionMemoryList({ targetLang = "es", lang = "en" }) 
               </SectionHeading>
               <VStack align="stretch" spacing={2}>
                 {todays.map((note) => (
-                  <MemoryCard key={note.id} note={note} lang={lang} />
+                  <MemoryCard
+                    key={note.id}
+                    note={note}
+                    lang={lang}
+                    todayKey={todayKey}
+                  />
                 ))}
               </VStack>
             </Box>
@@ -406,6 +420,7 @@ export default function CompanionMemoryList({ targetLang = "es", lang = "en" }) 
                     note={note}
                     lang={lang}
                     isYesterday
+                    todayKey={todayKey}
                   />
                 ))}
               </VStack>

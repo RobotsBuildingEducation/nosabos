@@ -54,7 +54,7 @@ const imports = {
   "./flashcardReview": "const { getLocalDayKey } = globalThis.__astraTest;",
   "./userDataSchema": "const { pruneDayEntries } = globalThis.__astraTest;",
   "./lessonProgress": "const { isGoalLessonReady } = globalThis.__astraTest;",
-  "./learningIntelligenceModel": "const { activeGoalFor, changeGoal, compactSummary, mergeEvidence, languageKey, normalizeGoalBlueprint, goalInstructions, GOAL_SURFACES, buildGoalLesson, goalModesFor, goalModeTarget, nextGoalMode } = globalThis.__astraTest.model;",
+  "./learningIntelligenceModel": "const { activeGoalFor, applySummaryConsolidation, changeGoal, compactSummary, mergeEvidence, languageKey, normalizeGoalBlueprint, goalInstructions, GOAL_SURFACES, buildGoalLesson, goalModesFor, goalModeTarget, nextGoalMode } = globalThis.__astraTest.model;",
   "./performanceEloModel": "const { applyGradedOutcome, initialEloLevelForUser, generationPerformanceContextFor, internalEloForUser, questionWorthForUser, SCORE_SCALE_VERSION } = globalThis.__astraTest.eloModel;",
   "./questionDifficultyAssessment": "const assessGeneratedQuestionWorth = async ({ user, targetLang, questionLevel }) => globalThis.__astraTest.eloModel.questionWorthForUser(user, targetLang, questionLevel);",
 };
@@ -296,4 +296,31 @@ test("goalDailyActivity prunes stale days outside the 14-day retention window", 
   await setGoal("Order coffee");
   assert.equal(databaseUser.progress.goalDailyActivity.es["2020-01-01"], undefined);
   assert.equal(databaseUser.progress.goalDailyActivity.es[day], 0);
+});
+
+test("goal blueprint receives archived goals and folds AI nextGuidance into goalProgress in one transaction", async () => {
+  reset();
+  await setGoal("Talk with my grandmother about her childhood");
+  await setGoal("Lead Spanish client meetings at work");
+  answer = JSON.stringify({
+    mode: "tutor",
+    objective: "Open a client check-in politely",
+    scenario: "Start a quarterly review call",
+    targetLanguage: ["Gracias por conectarse hoy"],
+    supports: ["Model opening line once"],
+    successCriteria: ["Greet the client and state the agenda"],
+    rationale: "Builds real meeting fluency",
+    nextGuidance: {
+      target: "Handle client follow-up questions",
+      support: "Light phrasing cues",
+      avoid: "Rehearsing basic greetings again",
+    },
+  });
+  await blueprint();
+  assert.match(prompts[0], /archivedGoals/);
+  assert.match(prompts[0], /grandmother/);
+  assert.match(
+    databaseUser.learningIntelligence.es.goalProgress.nextGoalGuidance.target,
+    /follow-up questions/,
+  );
 });

@@ -2517,7 +2517,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       "Act as a language practice partner for free-form conversation.",
       strict,
       proficiencyHint,
-      `Live performance context: ${JSON.stringify(generationPerformanceContextFor(useUserStore.getState().user, tLang))}. Keep the same conversation topic and personality while adjusting complexity to the suggested question level.`,
+      `Live performance context: ${JSON.stringify(generationPerformanceContextFor(useUserStore.getState().user, tLang, { mode: "conversation" }))}. Keep the same conversation topic and personality while adjusting complexity to the suggested question level.`,
       adultBeginnerTone,
       pronunciationInstructions,
       customSubjectsContext,

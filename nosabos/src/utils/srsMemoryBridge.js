@@ -87,6 +87,7 @@ export async function syncCompanionSlipToSrs({
   concept = "",
   expectedAnswer = "",
   cefrLevel = null,
+  goalId = "",
   now = new Date(),
 } = {}) {
   const cleanNpub = typeof npub === "string" ? npub.trim() : "";
@@ -113,6 +114,7 @@ export async function syncCompanionSlipToSrs({
     targetLang: langKey,
     supportLang,
     cefrLevel: resolvedLevel,
+    goalId,
     progressMap,
     libraryCards,
     now,

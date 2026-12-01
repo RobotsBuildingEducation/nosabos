@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   buildAdapterStatePrompt,
+  compactVoiceSnapshot,
   buildHandsFreeLiveTools,
   buildHandsFreeResponseInstructionsSuffix,
   buildHandsFreeSystemInstructions,
@@ -12,11 +13,13 @@ import {
   handsFreeCopy,
   isAffirmativeVoiceConfirmation,
   isSkipVoiceCommand,
+  resolveImmersionTaskIndices,
   resolveVoiceCategory,
   resolveVoiceChoiceIndex,
   resolveVoiceChoiceIndices,
   resolveVoiceDelightResponse,
   resolveVoiceDestination,
+  resolveVoiceFlashcardRating,
   resolveVoiceMorphologyPieces,
   resolveVoicePairMatch,
   resolveVoicePairMatches,
@@ -59,6 +62,7 @@ test("buildHandsFreeLiveTools builds all Phase 1 + Phase 2 function declarations
     "manage_session_timer",
     "get_progress_summary",
     "list_saved_notes",
+    "manage_immersion_tasks",
   ]);
 });
 
@@ -364,6 +368,26 @@ test("detectVoiceNavigationIntent catches explicit task switches and ignores ord
   );
   assert.equal(detectVoiceNavigationIntent("open help chat"), "help");
   assert.equal(detectVoiceNavigationIntent("open the assistant"), "help");
+  assert.equal(detectVoiceNavigationIntent("show me my daily activity"), "activity");
+  assert.equal(detectVoiceNavigationIntent("show me my heat map"), "activity");
+  assert.equal(detectVoiceNavigationIntent("show activity"), "activity");
+  assert.equal(detectVoiceNavigationIntent("go back to the companion"), "companion");
+  assert.equal(detectVoiceNavigationIntent("show my companion"), "companion");
+  assert.equal(detectVoiceNavigationIntent("edit my companion"), "edit_companion");
+  assert.equal(detectVoiceNavigationIntent("edit pet"), "edit_companion");
+  assert.equal(detectVoiceNavigationIntent("customize my pet"), "edit_companion");
+  assert.equal(detectVoiceNavigationIntent("rename my companion to Taco"), "");
+  assert.equal(detectVoiceNavigationIntent("open goal manager"), "daily_goal");
+  assert.equal(detectVoiceNavigationIntent("show me my achievements"), "achievements");
+  assert.equal(detectVoiceNavigationIntent("open achievements"), "achievements");
+  assert.equal(detectVoiceNavigationIntent("open my notes"), "notes");
+  assert.equal(detectVoiceNavigationIntent("open repairs"), "repairs");
+  assert.equal(detectVoiceNavigationIntent("open memory drawer"), "repairs");
+  assert.equal(detectVoiceNavigationIntent("open my journey"), "journey");
+  assert.equal(detectVoiceNavigationIntent("open the activity menu"), "menu");
+  assert.equal(detectVoiceNavigationIntent("skip to the next activity"), "next_task");
+  assert.equal(detectVoiceNavigationIntent("close achievements"), "close_overlays");
+  assert.equal(detectVoiceNavigationIntent("hide activity"), "close_overlays");
   assert.equal(detectVoiceNavigationIntent("close teams"), "close_overlays");
   assert.equal(detectVoiceNavigationIntent("close the menu"), "close_overlays");
   assert.equal(
@@ -473,4 +497,120 @@ test("buildHandsFreeResponseInstructionsSuffix enforces native target-language c
     targetLang: "es",
   });
   assert.match(sameLang, /clearly and naturally in Spanish/);
+});
+
+test("resolveVoiceFlashcardRating maps open-ended conversational feelings into SRS ratings", () => {
+  assert.equal(resolveVoiceFlashcardRating("easy"), "easy");
+  assert.equal(resolveVoiceFlashcardRating("super easy, piece of cake"), "easy");
+  assert.equal(resolveVoiceFlashcardRating("I knew it right away"), "easy");
+  assert.equal(resolveVoiceFlashcardRating("pan comido"), "easy");
+
+  assert.equal(resolveVoiceFlashcardRating("pretty good, felt solid"), "good");
+  assert.equal(resolveVoiceFlashcardRating("I got it comfortably"), "good");
+  assert.equal(resolveVoiceFlashcardRating("muy bien"), "good");
+
+  assert.equal(resolveVoiceFlashcardRating("kinda tough, took me a second"), "hard");
+  assert.equal(resolveVoiceFlashcardRating("not that easy"), "hard");
+  assert.equal(resolveVoiceFlashcardRating("me costó un poco"), "hard");
+
+  assert.equal(resolveVoiceFlashcardRating("totally blanked on that one"), "again");
+  assert.equal(resolveVoiceFlashcardRating("let's see it again soon"), "again");
+  assert.equal(resolveVoiceFlashcardRating("se me olvidó"), "again");
+
+  assert.equal(resolveVoiceFlashcardRating("", "hard"), "hard");
+  assert.equal(resolveVoiceFlashcardRating("hmm", "again"), "again");
+});
+
+test("resolveImmersionTaskIndices maps indices, ordinals, keywords, and 'all'", () => {
+  const tasks = [
+    { title: "Listen to a Spanish podcast", description: "5 minutes on your walk" },
+    { title: "Label 3 kitchen items", description: "Say each word aloud" },
+    { title: "Text a friend in Spanish", description: "Send one short greeting" },
+  ];
+  assert.deepEqual(resolveImmersionTaskIndices({ taskIndex: 1 }, tasks), [1]);
+  assert.deepEqual(resolveImmersionTaskIndices({ taskIndices: [2, 0] }, tasks), [0, 2]);
+  assert.deepEqual(resolveImmersionTaskIndices({ taskQuery: "all of them" }, tasks), [0, 1, 2]);
+  assert.deepEqual(resolveImmersionTaskIndices({ taskQuery: "the first and third" }, tasks), [0, 2]);
+  assert.deepEqual(resolveImmersionTaskIndices({ taskQuery: "the podcast one" }, tasks), [0]);
+  assert.deepEqual(resolveImmersionTaskIndices({ taskQuery: "kitchen items" }, tasks), [1]);
+  assert.deepEqual(resolveImmersionTaskIndices({ taskQuery: "the last one" }, tasks), [2]);
+});
+
+test("Phase 2 complete destinations: goals, start_repair, start_goal, settings sub-tabs, and compound bypasses", () => {
+  assert.equal(detectVoiceNavigationIntent("open my goals"), "goals");
+  assert.equal(detectVoiceNavigationIntent("go to goals"), "goals");
+  assert.equal(detectVoiceNavigationIntent("open daily goal"), "daily_goal");
+  assert.equal(detectVoiceNavigationIntent("open goal manager"), "daily_goal");
+
+  assert.equal(detectVoiceNavigationIntent("start repair"), "start_repair");
+  assert.equal(detectVoiceNavigationIntent("start my repair course"), "start_repair");
+  assert.equal(detectVoiceNavigationIntent("open repairs"), "repairs");
+
+  assert.equal(detectVoiceNavigationIntent("start my goal"), "start_goal");
+  assert.equal(detectVoiceNavigationIntent("practice my goal course"), "start_goal");
+
+  assert.equal(detectVoiceNavigationIntent("open my account settings"), "settings_account");
+  assert.equal(detectVoiceNavigationIntent("go to account tab"), "settings_account");
+  assert.equal(detectVoiceNavigationIntent("open subscription"), "settings_subscription");
+  assert.equal(detectVoiceNavigationIntent("show my billing"), "settings_subscription");
+  assert.equal(detectVoiceNavigationIntent("open settings"), "settings");
+
+  // Compound / parameterized intents must bypass fast nav and go to Gemini control_app
+  assert.equal(detectVoiceNavigationIntent("delete my last note"), "");
+  assert.equal(detectVoiceNavigationIntent("play my last note"), "");
+  assert.equal(detectVoiceNavigationIntent("record voice journey"), "");
+  assert.equal(detectVoiceNavigationIntent("change tutor voice to John"), "");
+  assert.equal(detectVoiceNavigationIntent("switch to A2 lessons"), "");
+  // Ordinary target-language practice sentences must NOT match
+  assert.equal(detectVoiceNavigationIntent("I practice reading every day"), "");
+
+  // Schema check for expanded control_app
+  const fakeSchema = {
+    object: (cfg) => ({ type: "object", ...cfg }),
+    string: (cfg) => ({ type: "string", ...cfg }),
+    integer: (cfg) => ({ type: "integer", ...cfg }),
+    boolean: (cfg) => ({ type: "boolean", ...cfg }),
+    array: (cfg) => ({ type: "array", ...cfg }),
+  };
+  const tools = buildHandsFreeLiveTools(fakeSchema);
+  const controlTool = tools.functionDeclarations.find((d) => d.name === "control_app");
+  assert.ok(controlTool);
+  for (const prop of [
+    "supportLang",
+    "level",
+    "mode",
+    "goalText",
+    "voice",
+    "persona",
+    "pauseMs",
+    "noteIndex",
+    "noteQuery",
+    "journeyAction",
+    "milestone",
+  ]) {
+    assert.ok(controlTool.parameters.properties[prop], `Missing control_app prop: ${prop}`);
+    assert.ok(
+      controlTool.parameters.optionalProperties.includes(prop),
+      `Missing control_app optional prop: ${prop}`,
+    );
+  }
+});
+
+test("compactVoiceSnapshot strips empty/null boilerplate while keeping meaningful state", () => {
+  const compacted = compactVoiceSnapshot({
+    prompt: "Translate hello",
+    hint: "",
+    error: null,
+    unused: undefined,
+    emptyList: [],
+    count: 0,
+    isCorrect: false,
+    options: [{ index: 0, label: "Hola", extra: "" }],
+  });
+  assert.deepEqual(compacted, {
+    prompt: "Translate hello",
+    count: 0,
+    isCorrect: false,
+    options: [{ index: 0, label: "Hola" }],
+  });
 });

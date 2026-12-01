@@ -349,7 +349,7 @@ function useSharedProgress(preparation = null) {
 --------------------------- */
 function difficultyHint(cefrLevel, targetLang, curriculumCefrLevel) {
   return `${getCEFRPromptHint(cefrLevel)} Live performance memory: ${JSON.stringify(
-    generationPerformanceContextFor(useUserStore.getState().user, targetLang, { curriculumCefrLevel }),
+    generationPerformanceContextFor(useUserStore.getState().user, targetLang, { curriculumCefrLevel, mode: "grammar" }),
   )}. Keep the lesson topic, but adapt question complexity and support to this evidence.`;
 }
 

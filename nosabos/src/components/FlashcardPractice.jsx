@@ -1142,7 +1142,7 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
           priority: 80,
           itemKey: `flashcard:${card.id}`,
           hostingStyle:
-            "Ask the learner to translate this flashcard prompt aloud into the target language. When they speak a translation, call submit_answer. If correct, confirm concisely and invite them to say 'next' (or call grade_flashcard with the suggestedRating once ready). If wrong or unsure, call reveal_answer to flip the card, share the translation, and offer to explain ('explain') or move on (call grade_flashcard('again')).",
+            "Ask the learner to translate this flashcard prompt aloud into the target language. When they speak a translation, call submit_answer. After submit_answer returns, NEVER robotically list the four rating buttons ('Again, Hard, Good, Easy') aloud! Instead: if correct, celebrate warmly in 1 brief phrase and naturally ask how that card felt (e.g. 'Nice! How did that one feel?' or 'Spot on — did that come easily?'), then STOP and wait for their open-ended reply; if wrong or unsure, share the revealed translation gently (with authentic native target pronunciation) and ask naturally how it felt or if they'd like to hear why before reviewing it again. Based on their natural reply, intelligently map their feeling to grade_flashcard: 'easy' (effortless, instant, piece of cake), 'good' (solid, comfortable, got it), 'hard' (tricky, hesitated, took effort), or 'again' (blanked, missed, wants to see it again soon). If they simply say 'next' or 'keep going', call grade_flashcard with suggestedRating (or 'good' if correct, 'again' if wrong).",
           snapshot: {
             cardNumber: (Number(dailyReviewed) || 0) + 1,
             dailyGoal: Number(dailyTarget) || 5,
@@ -1192,6 +1192,9 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
                 xpEarned: graded.xpEarned,
                 suggestedRating: graded.suggestedRating,
                 revealedTranslation: revealed || undefined,
+                instruction: graded.correct
+                  ? "Celebrate warmly in 1 brief phrase and naturally ask how that card felt (e.g. 'Nice! How did that one feel?' or 'Did that come easily?'). Do NOT list the button names ('Again, Hard, Good, Easy') and do NOT call grade_flashcard yet — wait for their reply, then map their feeling to grade_flashcard."
+                  : "Share the revealed translation gently (pronouncing it in authentic native target accent), and ask naturally if they'd like a quick explanation or if we should review it again soon. Do NOT list the four rating button names — wait for their reply, then call request_explanation or grade_flashcard.",
               };
             },
             reveal: async () => {

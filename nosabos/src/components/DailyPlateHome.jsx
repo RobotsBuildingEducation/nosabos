@@ -172,6 +172,49 @@ export default function DailyPlateHome({
   }, [isAchievementModalOpen]);
 
   useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const applyPlateViewAction = (action) => {
+      if (action === "show_activity") {
+        setIsAchievementModalOpen(false);
+        setShowActivity(true);
+      } else if (action === "hide_activity") {
+        setShowActivity(false);
+      } else if (action === "edit_companion") {
+        setIsAchievementModalOpen(false);
+        setShowActivity(false);
+      } else if (action === "open_achievements") {
+        setAchievementModalMounted(true);
+        setIsAchievementModalOpen(true);
+      } else if (action === "close_overlays") {
+        setIsAchievementModalOpen(false);
+        setShowActivity(false);
+      }
+    };
+    if (window.__nosabosPendingPlateAction) {
+      const pending = window.__nosabosPendingPlateAction;
+      window.__nosabosPendingPlateAction = null;
+      applyPlateViewAction(pending);
+      if (pending === "edit_companion") {
+        setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent("nosabos:daily-plate-view", {
+              detail: { action: "edit_companion" },
+            }),
+          );
+        }, 50);
+      }
+    }
+    const handlePlateView = (event) => {
+      const action = event?.detail?.action;
+      if (action) applyPlateViewAction(action);
+    };
+    window.addEventListener("nosabos:daily-plate-view", handlePlateView);
+    return () => {
+      window.removeEventListener("nosabos:daily-plate-view", handlePlateView);
+    };
+  }, []);
+
+  useEffect(() => {
     const syncDay = () => {
       const current = new Date();
       setNow((prev) =>
@@ -573,19 +616,31 @@ export default function DailyPlateHome({
     onStartPractice?.({ voiceOnly: voiceOnlyActive });
   };
 
+  const immersionTaskItems = Array.isArray(immersion?.tasks)
+    ? immersion.tasks.map((task, idx) => ({
+        index: idx,
+        title: typeof task === "string" ? task : task?.title || "",
+        description: typeof task === "string" ? "" : task?.description || "",
+        completed: Boolean(immersion?.completed?.[idx]),
+      }))
+    : [];
+
   useHandsFreeVoiceAdapter({
     id: "daily-plate-home",
     courseKind: "home",
     priority: 10,
     itemKey: `home:${isCleared ? "cleared" : tasksLocked ? "bubble" : "ready"}:${courses.map((c) => `${c.kind}:${c.count}/${c.target}`).join("|")}`,
     hostingStyle: isCleared
-      ? "Let the learner know Today's Focus is already cleared in 1 short upbeat sentence, and ask what they'd like to do next (lessons, flashcards, stories, tutor, RPG game, notes, etc. — use navigate_app)."
+      ? tasksLocked
+        ? "Briefly share the companion's message in 1 warm sentence and invite the learner to say 'Continue' to dismiss it (call next_item when they say continue/okay). Today's Focus is already cleared."
+        : "Let the learner know Today's Focus is already cleared in 1 short upbeat sentence, and ask what they'd like to do next (lessons, flashcards, stories, tutor, immersion tasks, RPG game, notes, etc. — use navigate_app or manage_immersion_tasks)."
       : tasksLocked
-        ? "Briefly share the companion's greeting note and today's Focus lineup in 1-2 short warm sentences, then ask if they're ready to get started. When they confirm, call start_daily_focus."
-        : "Briefly tell the learner today's Focus lineup and which course is first, then ask if they are ready. When they confirm (e.g. 'let's get started', 'yes', 'ready'), call start_daily_focus. If they ask to go to another mode instead, call navigate_app.",
+        ? "Briefly share the companion's daily greeting note in 1-2 short warm sentences, then invite them to say 'Continue' to unlock today's tasks (call next_item to press the companion's Continue button!). Only call start_daily_focus if they explicitly ask to jump straight into Today's Focus courses right away. If they ask about or want to check off/uncheck their Daily Immersion Tasks checklist, call manage_immersion_tasks directly."
+        : "Briefly tell the learner today's Focus lineup and which course is first, then ask if they are ready. When they confirm they want to start Today's Focus courses (e.g. 'let's get started', 'yes', 'ready'), call start_daily_focus. If they ask about or want to check off/uncheck any or all of their real-world Daily Immersion Tasks checklist, call manage_immersion_tasks directly (NEVER call start_daily_focus for immersion tasks!). If they ask to go to another mode instead, call navigate_app.",
     snapshot: {
       isCleared,
       tasksLocked,
+      hasContinueButton: showBubble,
       companionMessage: showBubble ? bubbleText : "",
       nextCourse: nextCourse?.kind || "",
       courses: courses.map((c) => ({
@@ -595,9 +650,14 @@ export default function DailyPlateHome({
         target: c.target,
         done: c.done,
       })),
+      immersionTasks: immersionTaskItems,
+      immersionStatus: immersion?.status || "",
+      immersionRewarded: Boolean(immersion?.rewarded),
     },
     allowedTools: [
+      ...(showBubble ? ["next_item"] : []),
       ...(!isCleared ? ["start_daily_focus"] : []),
+      "manage_immersion_tasks",
       "navigate_app",
       "get_progress_summary",
       "list_saved_notes",
@@ -613,6 +673,12 @@ export default function DailyPlateHome({
       nextItem: async () => {
         if (showBubble) {
           dismissBubble();
+          return {
+            ok: true,
+            dismissedBubble: true,
+            tasksUnlocked: !hasPendingOnboardingModals,
+            message: "Continued past your companion's daily message.",
+          };
         }
         if (!isCleared) {
           await Promise.resolve(onStartPractice?.({ voiceOnly: true }));

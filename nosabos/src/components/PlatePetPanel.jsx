@@ -586,6 +586,27 @@ export default function PlatePetPanel({
     customizeModal.onOpen();
   };
 
+  const openCustomizeRef = useRef(openCustomizeModal);
+  openCustomizeRef.current = openCustomizeModal;
+  const closeCustomizeRef = useRef(customizeModal.onClose);
+  closeCustomizeRef.current = customizeModal.onClose;
+
+  useEffect(() => {
+    if (!canCustomize || typeof window === "undefined") return undefined;
+    const handlePlateView = (event) => {
+      const action = event?.detail?.action;
+      if (action === "edit_companion") {
+        openCustomizeRef.current?.();
+      } else if (action === "close_overlays") {
+        closeCustomizeRef.current?.();
+      }
+    };
+    window.addEventListener("nosabos:daily-plate-view", handlePlateView);
+    return () => {
+      window.removeEventListener("nosabos:daily-plate-view", handlePlateView);
+    };
+  }, [canCustomize]);
+
   const submitCustomize = () => {
     const name = draftName.trim().slice(0, NAME_MAX_LENGTH);
     const type = getEffectivePetType(draftPetType, safeCompanionLevel);

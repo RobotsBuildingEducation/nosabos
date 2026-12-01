@@ -320,7 +320,73 @@ const VOICE_DESTINATION_ALIASES = {
     "siguiente curso",
     "siguiente actividad",
   ],
-  home: ["home", "daily", "daily focus", "today", "todays focus", "plate", "inicio", "enfoque", "foco"],
+  activity: [
+    "daily activity",
+    "activity heatmap",
+    "heatmap",
+    "heat map",
+    "activity calendar",
+    "streak calendar",
+    "activity",
+    "actividad diaria",
+    "mapa de calor",
+    "actividad",
+  ],
+  achievements: [
+    "achievements",
+    "achievement",
+    "badges",
+    "trophies",
+    "logros",
+    "medallas",
+    "trofeos",
+  ],
+  start_repair: [
+    "start repair",
+    "start repairs",
+    "do repair",
+    "practice repair",
+    "repair task",
+    "repair course",
+    "repair session",
+    "empezar reparacion",
+    "practicar reparacion",
+  ],
+  start_goal: [
+    "start goal",
+    "start my goal",
+    "do goal",
+    "practice goal",
+    "goal task",
+    "goal course",
+    "goal session",
+    "empezar meta",
+    "practicar meta",
+  ],
+  repairs: [
+    "repairs",
+    "repair tab",
+    "repair list",
+    "memory",
+    "memory drawer",
+    "slips",
+    "weak spots",
+    "reparaciones",
+    "memoria",
+  ],
+  goals: [
+    "goals",
+    "goals tab",
+    "learning goal",
+    "learning goals",
+    "my goal",
+    "my goals",
+    "personal goal",
+    "metas",
+    "mi meta",
+    "mis metas",
+  ],
+  home: ["home", "daily focus", "today", "todays focus", "plate", "inicio", "enfoque", "foco"],
   start_daily_focus: ["start daily", "start tasks", "daily tasks", "empezar tareas", "comenzar tareas"],
   next_lesson: ["next lesson", "start lesson", "my lesson", "siguiente leccion", "empezar leccion"],
   lessons: ["lessons", "lesson", "skill tree", "path", "lecciones", "leccion", "arbol", "camino"],
@@ -337,9 +403,60 @@ const VOICE_DESTINATION_ALIASES = {
   notes: ["notes", "notebook", "bookmarks", "saved notes", "notas", "cuaderno"],
   journey: ["journey", "voice journey", "milestones", "camino de voz", "trayectoria"],
   teams: ["teams", "team", "teams drawer", "team drawer", "equipos", "equipo"],
-  settings: ["settings", "preferences", "account settings", "configuracion", "ajustes"],
+  settings_account: [
+    "account",
+    "account settings",
+    "my account",
+    "account tab",
+    "cuenta",
+    "mi cuenta",
+    "configuracion de cuenta",
+  ],
+  settings_subscription: [
+    "subscription",
+    "subscription settings",
+    "my subscription",
+    "subscription tab",
+    "billing",
+    "membership",
+    "patreon",
+    "suscripcion",
+    "mi suscripcion",
+    "membresia",
+  ],
+  settings: ["settings", "preferences", "configuracion", "ajustes"],
   help: ["help", "help chat", "assistant", "support", "assistant chat", "ayuda", "asistente", "soporte"],
-  daily_goal: ["daily goal", "goal manager", "companion", "pet", "meta diaria", "gestor de metas"],
+  edit_companion: [
+    "edit companion",
+    "edit pet",
+    "customize companion",
+    "customize pet",
+    "companion editor",
+    "pet editor",
+    "editar companero",
+    "editar mascota",
+    "personalizar companero",
+    "personalizar mascota",
+  ],
+  companion: [
+    "companion",
+    "my companion",
+    "back to companion",
+    "show companion",
+    "view companion",
+    "pet",
+    "companero",
+    "mascota",
+  ],
+  daily_goal: [
+    "daily goal",
+    "goal manager",
+    "goal modal",
+    "daily xp goal",
+    "xp goal",
+    "meta diaria",
+    "gestor de metas",
+  ],
   session_timer: ["session timer", "focus timer", "timer modal", "temporizador"],
   menu: ["menu", "activity menu", "bottom menu", "main menu"],
   modes: ["modes", "mode menu", "switch mode", "modos"],
@@ -364,13 +481,24 @@ export function resolveVoiceDestination(raw = "") {
 }
 
 const EXPLICIT_NAV_DEST_PATTERNS = [
+  ["next_task", /\b(next task(?: mode)?|next mode|next course|next activity|this task|this mode|the task|siguiente tarea|proxima tarea|siguiente modo|siguiente curso|siguiente actividad)\b/],
+  ["activity", /\b(daily activity|activity heatmap|activity calendar|heat\s*map|streak calendar|(?:my )?activity(?!\s+menu)|actividad diaria|mapa de calor|(?:mi )?actividad)\b/],
+  ["achievements", /\b(achievements?|badges?|trophies|logros?|medallas?|trofeos?)\b/],
+  ["start_repair", /\b((?:start|do|practice|launch|begin|run|empezar|practicar|hacer)\s+(?:my |the )?repairs?(?:\s+(?:task|course|session))?|repair\s+(?:task|course|session))\b/],
+  ["start_goal", /\b((?:start|do|practice|launch|begin|run|empezar|practicar|hacer)\s+(?:my |the )?(?:learning |personal )?goal(?:\s+(?:task|course|session))?|(?:learning |personal )?goal\s+(?:task|course|session))\b/],
+  ["repairs", /\b(repairs?(?: tab| drawer| list)?|memory(?: drawer| tab)?|my slips|weak spots|reparaciones|memoria)\b/],
   ["teams", /\b(teams?(?: drawer| tab| panel)?|equipos?)\b/],
+  ["settings_account", /\b(account(?:\s+settings|\s+tab)?|my\s+account|mi\s+cuenta|configuracion\s+de\s+cuenta)\b/],
+  ["settings_subscription", /\b(subscription(?:\s+settings|\s+tab)?|my\s+subscription|billing|membership|patreon|suscripcion|membresia)\b/],
   ["settings", /\b(settings|preferences|ajustes|configuracion)\b/],
   ["help", /\b(help(?: chat)?|assistant(?: chat)?|support(?: chat)?|ayuda|asistente|soporte)\b/],
-  ["daily_goal", /\b(daily goal|goal manager|companion|pet modal|meta diaria|gestor de metas)\b/],
+  ["daily_goal", /\b(daily goal|goal manager|goal modal|daily xp goal|xp goal|meta diaria|gestor de metas)\b/],
+  ["goals", /\b((?:learning |personal |my )?goals?(?:\s+tab)?|mis\s+metas|mi\s+meta|metas)\b/],
+  ["edit_companion", /\b((?:edit|customize|personalize|editar|personalizar)\s+(?:my |the )?(?:companion|pet|companero|mascota)|(?:companion|pet)\s+(?:editor|customization))\b/],
+  ["companion", /\b((?:my |the )?companion|(?:my |the )?pet|companero|mascota)\b/],
   ["session_timer", /\b((?:session |focus )?timer(?: modal)?|temporizador)\b/],
   ["journey", /\b((?:voice )?journey|trayectoria)\b/],
-  ["notes", /\b(saved notes|notes(?: drawer)?|notebook|notas|cuaderno)\b/],
+  ["notes", /\b(saved notes|my notes|notes(?: drawer| tab)?|notebook|notas|cuaderno)\b/],
   ["flashcards", /\b(flash\s*cards?|flashcards?|tarjetas|repaso)\b/],
   ["next_lesson", /\b(next lesson|start (?:my |the )?lesson|siguiente leccion|empezar leccion)\b/],
   ["lessons", /\b(lessons?|skill tree|lecciones?)\b/],
@@ -381,10 +509,9 @@ const EXPLICIT_NAV_DEST_PATTERNS = [
   ["vocabulary", /\b(vocabulary|vocab|vocabulario)\b/],
   ["grammar", /\b(grammar(?: book)?|gramatica)\b/],
   ["reading", /\b(reading|history|lectura)\b/],
-  ["proficiency", /\b(proficiency(?: test)?|placement test|prueba de nivel)\b/],
+  ["proficiency", /\b(proficiency(?: test| modal| level)?|placement(?: test| modal)?|find my level|prueba de nivel)\b/],
   ["citizenship", /\b(citizenship|civics|ciudadania)\b/],
   ["home", /\b(home|daily focus|todays focus|today s focus|inicio|enfoque diario)\b/],
-  ["next_task", /\b(next task(?: mode)?|next mode|next course|next activity|this task|this mode|the task|siguiente tarea|proxima tarea|siguiente modo|siguiente curso|siguiente actividad)\b/],
   ["modes", /\b(modes?(?: menu)?|modos)\b/],
   ["menu", /\b((?:the |activity |bottom |main )?menu)\b/],
 ];
@@ -414,7 +541,7 @@ export function detectVoiceNavigationIntent(transcript = "") {
   // "open the assistant and ask how are you and read the response"). Let Gemini
   // Live execute the full intent directly via control_app / manage_session_timer.
   if (
-    /\b(change|set|update|adjust|ask|tell|pause|resume|reset|save|mute|unmute|volume|read|reply|response|answer|dark|light|minutes?|mins?|xp|cambiar|pon|poner|pregunt|pausa|reanudar|reiniciar|guardar|leer)\b/.test(
+    /\b(change|set|update|adjust|rename|name it|call it|ask|tell|pause|resume|reset|save|mute|unmute|volume|read|reply|response|answer|dark|light|minutes?|mins?|xp|delete|remove|clear|play|record|listen to|persona|personality|tutor voice|support language|app language|translations?|pronunciation|a1|a2|b1|b2|c1|c2|pre a1|cambiar|pon|poner|renombrar|llamalo|pregunt|pausa|reanudar|reiniciar|guardar|leer|borrar|eliminar|reproducir|grabar)\b/.test(
       norm,
     ) ||
     /\b\d+\b/.test(norm)
@@ -424,7 +551,7 @@ export function detectVoiceNavigationIntent(transcript = "") {
 
   // Close drawer / menu / modal commands
   if (
-    /^(please )?(close|dismiss|hide|cerrar|cierra) (the )?(menu|drawer|modal|teams|teams drawer|settings|notes|help|help chat|goal manager|daily goal|timer|this|it)$/.test(
+    /^(please )?(close|dismiss|hide|cerrar|cierra) (the )?(menu|drawer|modal|teams|teams drawer|settings|account|subscription|notes|repairs|goals|memory|journey|activity|heatmap|heat map|achievements|help|help chat|goal manager|daily goal|timer|this|it)$/.test(
       norm,
     )
   ) {
@@ -445,9 +572,12 @@ export function detectVoiceNavigationIntent(transcript = "") {
   }
 
   // Must contain a clear navigation / task-switch verb phrase so ordinary
-  // target-language sentences ("I like stories", "my tutor is nice") never match.
+  // target-language sentences ("I like stories", "I practice reading every day") never match.
   const hasNavVerb =
-    /\b(go to|go back to|switch to|move to|move on to|jump to|head to|take me to|bring me to|open|show(?: me)?|pull up|launch|skip (?:this |it |that )?(?:and |to )?(?:go to |move to |do |start )?|let s do|lets do|ir a|vamos a|cambia a|cambiar a|abre|abrir|muestra|llevame a|saltar a|salta a|pasar a|pasa a)\b/.test(
+    /\b(go to|go back to|switch to|move to|move on to|jump to|head to|take me to|bring me to|open|show(?: me)?|pull up|launch|edit|customize|personalize|skip (?:this |it |that )?(?:and |to )?(?:go to |move to |do |start )?|let s (?:do|start|practice)|lets (?:do|start|practice)|ir a|vamos a|cambia a|cambiar a|abre|abrir|muestra|llevame a|editar|personalizar|saltar a|salta a|pasar a|pasa a)\b/.test(
+      norm,
+    ) ||
+    /^(?:please\s+)?(?:start|do|practice|begin|empezar|practicar)\s+(?:my\s+|the\s+)?(?:repair|goal|daily|next\s+lesson|placement|proficiency)\b/.test(
       norm,
     );
 
@@ -542,7 +672,7 @@ export function buildHandsFreeLiveTools(Schema) {
       {
         name: "start_daily_focus",
         description:
-          "Start or resume Today's Focus from the home screen once the learner says they are ready.",
+          "Start or resume Today's Focus study courses (Repair, Flashcards, Lessons, Tutor, etc.) from the home screen ONLY when the learner says they are ready to start practicing. NEVER call this when the learner asks to check off, uncheck, or read their real-world Daily Immersion Tasks checklist — use manage_immersion_tasks for that!",
         parameters: Schema.object({
           properties: {},
           optionalProperties: [],
@@ -684,12 +814,12 @@ export function buildHandsFreeLiveTools(Schema) {
       {
         name: "grade_flashcard",
         description:
-          "Record the spaced-repetition rating for the active flashcard and move to the next card. Call this after the learner answered or revealed a flashcard and is ready to move on.",
+          "Record the spaced-repetition mastery rating for the active flashcard and move to the next card. NEVER robotically list the four button names ('Again, Hard, Good, Easy') aloud — instead ask naturally how the card felt (e.g. 'How did that one feel?' or 'Did that come easily?') and intelligently map their open-ended response to the closest rating ('again', 'hard', 'good', or 'easy').",
         parameters: Schema.object({
           properties: {
             rating: Schema.string({
               description:
-                "One of: 'again' (missed/needed answer), 'hard', 'good' (correct), or 'easy' (instant/effortless).",
+                "Mapped mastery rating: 'again' (blanked, missed, forgot, or wants to review it again soon), 'hard' (tricky, hesitated, took effort, barely got it), 'good' (solid, felt fine, got it comfortably), or 'easy' (instant, effortless, piece of cake, knew it right away).",
             }),
           },
           optionalProperties: [],
@@ -774,12 +904,12 @@ export function buildHandsFreeLiveTools(Schema) {
       {
         name: "navigate_app",
         description:
-          "Open or navigate to ANY screen, drawer, menu, or modal in Nosabos (e.g. 'open the menu', 'open teams drawer', 'open settings', 'open daily goal', 'open session timer', 'open help chat', 'open notes', 'open journey', 'close drawer', 'skip this and go to the next task', 'open flashcards', 'go to stories', 'start my next lesson', 'open tutor', 'open citizenship guide', 'go home', 'go back').",
+          "Open or navigate to ANY screen, drawer, tab, menu, or modal in Nosabos. Note the distinct destinations: 'activity' (Daily Activity heatmap on Daily Focus), 'companion' (flip back to the Companion view on Daily Focus), 'edit_companion' (open the Edit Companion / Customize Pet modal), 'achievements' (Achievements modal), 'daily_goal' (Daily XP Goal Manager modal), 'repairs' (Repairs tab in Memory drawer), 'goals' (Personal Learning Goals tab in Memory drawer), 'notes' (Notes tab in Memory drawer), 'journey' (Voice Journey tab in Memory drawer), 'start_repair' (launch the Repair Focus course directly), 'start_goal' (launch the Learning Goal Focus course directly), 'settings' (Settings General tab), 'settings_account' (Settings Account tab), 'settings_subscription' (Settings Subscription tab), 'proficiency' (open Proficiency Placement modal to choose beginner, self-assess level, or take placement test), plus 'menu', 'modes', 'teams', 'session_timer', 'help', 'close_overlays', 'next_task', 'flashcards', 'stories', 'next_lesson', 'lessons', 'tutor', 'conversations', 'phonics', 'citizenship', 'home', 'back'.",
         parameters: Schema.object({
           properties: {
             destination: Schema.string({
               description:
-                "One of: 'next_task', 'home', 'start_daily_focus', 'lessons', 'next_lesson', 'flashcards', 'tutor', 'conversations', 'phonics', 'vocabulary', 'grammar', 'reading', 'stories', 'chat', 'game', 'notes', 'journey', 'teams', 'settings', 'help', 'daily_goal', 'session_timer', 'menu', 'modes', 'close_overlays', 'proficiency', 'citizenship', 'back'.",
+                "One of: 'next_task', 'home', 'start_daily_focus', 'start_repair', 'start_goal', 'activity', 'companion', 'edit_companion', 'achievements', 'repairs', 'goals', 'notes', 'journey', 'lessons', 'next_lesson', 'flashcards', 'tutor', 'conversations', 'phonics', 'vocabulary', 'grammar', 'reading', 'stories', 'chat', 'game', 'teams', 'settings', 'settings_account', 'settings_subscription', 'help', 'daily_goal', 'session_timer', 'menu', 'modes', 'close_overlays', 'proficiency', 'citizenship', 'back'.",
             }),
           },
           optionalProperties: [],
@@ -788,28 +918,79 @@ export function buildHandsFreeLiveTools(Schema) {
       {
         name: "control_app",
         description:
-          "Perform core app actions and change settings hands-free: switch light/dark theme, toggle sound effects, adjust voice/tutor volume, update daily XP goal, switch target learning language, send a question to Help Chat, or close any open drawer/modal/menu.",
+          "Perform app actions, change ANY setting hands-free, manage personal learning goals, switch unlocked CEFR levels, inspect/play/delete Memory items, read Achievements progress, or control Voice Journey recording/playback.",
         parameters: Schema.object({
           properties: {
             action: Schema.string({
               description:
-                "One of: 'set_theme', 'set_sound_effects', 'set_volume', 'set_daily_goal', 'set_target_language', 'ask_help', 'close_overlays'.",
+                "One of: 'set_theme', 'set_sound_effects', 'set_volume', 'set_daily_goal', 'customize_companion', 'set_target_language', 'set_support_language', 'set_proficiency_level', 'set_cefr_level', 'set_learning_goal', 'clear_learning_goal', 'get_learning_goal', 'set_tutor_voice', 'set_tutor_persona', 'set_translations', 'set_pronunciation_practice', 'set_pause_time', 'list_repairs', 'delete_note', 'play_note_audio', 'list_achievements', 'voice_journey', 'ask_help', 'close_overlays'.",
             }),
             theme: Schema.string({
               description: "For set_theme: 'light', 'dark', or 'toggle'.",
             }),
             enabled: Schema.boolean({
-              description: "For set_sound_effects: true to enable, false to mute.",
+              description:
+                "For set_sound_effects, set_translations, or set_pronunciation_practice: true to enable, false to disable.",
             }),
             volume: Schema.integer({
-              description: "For set_volume: percentage 0 to 100 (or up/down mapped to a sensible value).",
+              description: "For set_volume: percentage 0 to 100.",
             }),
             dailyGoalXp: Schema.integer({
               description: "For set_daily_goal: new daily XP goal (e.g. 100, 150, 200, 300).",
             }),
+            petName: Schema.string({
+              description: "For customize_companion: new custom name for the companion (e.g. 'Taco', 'Luna').",
+            }),
+            petType: Schema.string({
+              description: "For customize_companion: unlocked companion type ('ghost', 'alien', 'robot', 'slime', 'dog', 'axolotl').",
+            }),
             targetLang: Schema.string({
               description:
                 "For set_target_language: ISO code such as 'es', 'en', 'pt', 'fr', 'it', 'de', 'ja', 'zh', 'ru', 'ar', 'hi', 'nl', 'pl', 'el', 'ga', 'nah', 'yua'.",
+            }),
+            supportLang: Schema.string({
+              description:
+                "For set_support_language: app/UI support language ISO code ('en', 'es', 'pt', 'fr', 'it', 'de', 'ja', 'zh', 'ru', 'ar', 'hi').",
+            }),
+            level: Schema.string({
+              description:
+                "For set_proficiency_level or set_cefr_level: CEFR level ('Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2').",
+            }),
+            mode: Schema.string({
+              description:
+                "Optional for set_cefr_level: 'lessons', 'flashcards', or 'both' (defaults to active surface or both).",
+            }),
+            goalText: Schema.string({
+              description:
+                "For set_learning_goal: the learner's personal learning goal (e.g. 'order food confidently in Madrid' or 'prepare for a job interview').",
+            }),
+            voice: Schema.string({
+              description:
+                "For set_tutor_voice: tutor voice name ('Naomi'/'Vindemiatrix', 'John'/'Enceladus', 'Zephyr', 'Michael'/'Charon').",
+            }),
+            persona: Schema.string({
+              description:
+                "For set_tutor_persona: custom tutor personality description (e.g. 'patient encouraging friend', 'strict grammar coach').",
+            }),
+            pauseMs: Schema.integer({
+              description:
+                "For set_pause_time: tutor response pause time in milliseconds (200-4000, or 1-4 seconds).",
+            }),
+            noteIndex: Schema.integer({
+              description:
+                "Optional for delete_note or play_note_audio: 0-based index of the note (0 = most recent / last saved note).",
+            }),
+            noteQuery: Schema.string({
+              description:
+                "Optional for delete_note or play_note_audio: phrase or title keyword matching the note.",
+            }),
+            journeyAction: Schema.string({
+              description:
+                "For voice_journey: 'list' (check milestones & session count), 'record' (open recording modal for an unlocked ready milestone), or 'play' (play a saved milestone recording).",
+            }),
+            milestone: Schema.integer({
+              description:
+                "Optional for voice_journey: milestone session number (e.g. 1, 5, 10, 25, 50, 100, 150).",
             }),
             message: Schema.string({
               description: "For ask_help: the question to open and send in Help Chat.",
@@ -820,7 +1001,20 @@ export function buildHandsFreeLiveTools(Schema) {
             "enabled",
             "volume",
             "dailyGoalXp",
+            "petName",
+            "petType",
             "targetLang",
+            "supportLang",
+            "level",
+            "mode",
+            "goalText",
+            "voice",
+            "persona",
+            "pauseMs",
+            "noteIndex",
+            "noteQuery",
+            "journeyAction",
+            "milestone",
             "message",
           ],
         }),
@@ -863,6 +1057,35 @@ export function buildHandsFreeLiveTools(Schema) {
         parameters: Schema.object({
           properties: {},
           optionalProperties: [],
+        }),
+      },
+      {
+        name: "manage_immersion_tasks",
+        description:
+          "Read, check off, uncheck, or complete all items in the learner's real-world Daily Immersion Tasks checklist (separate from Today's Focus study courses). Call this immediately whenever the learner asks what their immersion tasks are, asks to check off one or more immersion items (by number or topic), or asks to check off / complete all immersion tasks.",
+        parameters: Schema.object({
+          properties: {
+            action: Schema.string({
+              description:
+                "One of: 'list' (read current immersion tasks and completion status), 'check' (check off specific task(s)), 'uncheck' (uncheck specific task(s)), 'toggle' (toggle a specific task), 'check_all' (check off every immersion task and claim the XP reward), or 'uncheck_all' (uncheck all tasks if not yet locked).",
+            }),
+            taskIndex: Schema.integer({
+              description:
+                "Optional 0-based index of a single immersion task (0 for the first task, 1 for the second, etc.).",
+            }),
+            taskIndices: Schema.array({
+              items: Schema.integer({
+                description: "0-based index of an immersion task.",
+              }),
+              description:
+                "Optional array of 0-based indices when checking/unchecking multiple immersion tasks at once.",
+            }),
+            taskQuery: Schema.string({
+              description:
+                "Optional keyword or phrase from the learner describing which immersion task(s) they meant (e.g. 'podcast', 'music', 'first one').",
+            }),
+          },
+          optionalProperties: ["taskIndex", "taskIndices", "taskQuery"],
         }),
       },
     ],
@@ -919,7 +1142,7 @@ export function buildHandsFreeSystemInstructions({
     "- NEVER call next_item in the same turn or immediately after submit_answer. After submit_answer returns { correct: true }, celebrate warmly in 1 brief sentence (e.g. 'Spot on! Nice work.') and ask 'Ready for the next one?' (or similar), then STOP speaking and wait for the learner to confirm before calling next_item.",
     "- After submit_answer returns { correct: false }, give warm, concise feedback without dumping a lecture, offer 'Want me to explain why, try again, or move on?', and STOP speaking to wait for the learner.",
     "- Respect universal learner voice verbs anytime: 'repeat' / 'slower' (just repeat clearly/slower, no tool needed), 'I need help' / 'hint' (call request_hint and read the generated assistant text aloud naturally without inventing separate advice), 'explain' / 'why' (call request_explanation and read the generated explanation aloud naturally), 'save that' / 'bookmark' (call bookmark_current_item), 'skip' (call skip_item for one question, or navigate_app('next_task') when they want to skip the whole task/mode), 'next' / 'ready' (call next_item or advance_to_next_course), 'pause' (call pause_or_end_voice_mode('pause')), 'stop voice mode' (call pause_or_end_voice_mode('end')).",
-    "- FULL APP-WIDE VOICE CONTROL & INTENT-FIRST UX: The entire Nosabos app is operable by voice! Act directly on the learner's END INTENT rather than mimicking manual clicking steps: if they say 'open the daily goal modal and change my XP to 400' or 'set my daily goal to 400', call control_app('set_daily_goal', { dailyGoalXp: 400 }) directly so it saves and closes cleanly in one step! If they say 'open the session timer, set it to 20 minutes, then pause it' or 'set my timer to 30 minutes', call manage_session_timer('start', { minutes: 20, startPaused: true }) or manage_session_timer('start', { minutes: 30 }) directly! If they say 'open menu, then assistant, ask how are you and read the response' or 'ask the assistant ...', call control_app('ask_help', { message: 'How are you?' }) directly — it closes any open menu, opens the assistant drawer, sends the question, and returns the assistant's reply for you to read aloud naturally! Only open a bare modal via navigate_app('daily_goal') or navigate_app('session_timer') when they ONLY want to look at it without requesting a change. Anywhere in the app, also honor navigate_app (menu, modes, teams, settings, notes, journey, help, next_task, flashcards, lessons, stories, tutor, citizenship, home, back, close_overlays), control_app (theme, sound effects, volume, daily goal, target language, ask_help), get_progress_summary, list_saved_notes, and manage_session_timer.",
+    "- FULL APP-WIDE VOICE CONTROL & INTENT-FIRST UX: The entire Nosabos app is operable by voice! Act directly on the learner's END INTENT rather than mimicking manual clicking steps: if they say 'set my daily goal to 400', call control_app('set_daily_goal', { dailyGoalXp: 400 }) directly; if they say 'change my personal learning goal to ordering food in Tokyo' or 'clear my goal', call control_app('set_learning_goal' / 'clear_learning_goal'); if they ask to change ANY setting (support/app language, target learning language, proficiency level, unlocked CEFR level on lessons/flashcards, tutor voice Naomi/John/Zephyr/Michael, tutor personality, volume, theme, sound effects, translations on/off, pronunciation practice on/off, pause time), call control_app directly! If they say 'open my account settings' or 'open subscription', call navigate_app('settings_account' or 'settings_subscription'). If they say 'start repair' or 'start my goal course', call navigate_app('start_repair' or 'start_goal'). If they want to hear their Repairs list, delete/play a saved Note, hear their Achievements progress, or list/record/play a Voice Journey milestone, call control_app('list_repairs' / 'delete_note' / 'play_note_audio' / 'list_achievements' / 'voice_journey'). If they say 'open the session timer, set it to 20 minutes, then pause it', call manage_session_timer('start', { minutes: 20, startPaused: true }); if they say 'ask the assistant ...', call control_app('ask_help', { message }) and read the reply aloud; if they ask about or want to check off/uncheck any or all real-world Daily Immersion Tasks, call manage_immersion_tasks directly (NEVER call start_daily_focus for immersion tasks!). Anywhere in the app, honor navigate_app, control_app, manage_immersion_tasks, get_progress_summary, list_saved_notes, and manage_session_timer.",
     "- If the learner asks a quick follow-up question about grammar, pronunciation, or vocabulary before moving on, answer briefly in 1-2 sentences, then invite them to continue.",
   ].join("\n");
 }
@@ -928,16 +1151,38 @@ export const GLOBAL_VOICE_TOOLS = [
   "navigate_app",
   "control_app",
   "manage_session_timer",
+  "manage_immersion_tasks",
   "get_progress_summary",
   "list_saved_notes",
 ];
+
+export function compactVoiceSnapshot(value) {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => compactVoiceSnapshot(item))
+      .filter((item) => item !== undefined);
+  }
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v === undefined || v === null || v === "") continue;
+      if (Array.isArray(v) && v.length === 0) continue;
+      const compacted = compactVoiceSnapshot(v);
+      if (compacted !== undefined) {
+        out[k] = compacted;
+      }
+    }
+    return out;
+  }
+  return value;
+}
 
 export function buildAdapterStatePrompt(
   adapter,
   { reason = "item_changed", timerNotice = null, targetLang = "", supportLang = "" } = {},
 ) {
   if (!adapter) return "";
-  const safeSnapshot = adapter.snapshot || {};
+  const safeSnapshot = compactVoiceSnapshot(adapter.snapshot || {});
   const mergedTools = [
     ...new Set([
       ...(Array.isArray(adapter.allowedTools) ? adapter.allowedTools : []),
@@ -1533,4 +1778,161 @@ export function resolveVoiceDelightResponse(
         partialMessage: "Unsupported question variant.",
       };
   }
+}
+
+/**
+ * Maps either a canonical spaced-repetition rating ('again' | 'hard' | 'good' |
+ * 'easy') OR an open-ended conversational feeling (English, Spanish, etc.) into
+ * the canonical flashcard mastery button rating.
+ */
+export function resolveVoiceFlashcardRating(input = "", fallback = "good") {
+  const safeFallback = ["again", "hard", "good", "easy"].includes(
+    String(fallback || "").toLowerCase(),
+  )
+    ? String(fallback).toLowerCase()
+    : "good";
+  const norm = normalizeVoiceText(input);
+  if (!norm) return safeFallback;
+
+  if (["again", "hard", "good", "easy"].includes(norm)) return norm;
+
+  // Negated easy ("not easy", "no fue fácil") -> hard
+  if (
+    /\b(not (?:that |so |very )?easy|wasnt easy|wasn t easy|no fue facil|no tan facil)\b/.test(
+      norm,
+    )
+  ) {
+    return "hard";
+  }
+
+  // Missed / blanked / review again
+  if (
+    /\b(again|retry|repeat|redo|blanked|forgot|missed|no idea|didnt know|didn t know|dont know|don t know|clueless|lost|stumped|wrong|show me again|review again|see it again|otra vez|de nuevo|repasar|no supe|se me olvido|olvide|mal)\b/.test(
+      norm,
+    )
+  ) {
+    return "again";
+  }
+
+  // Effortless / instant / super easy
+  if (
+    /\b(easy|super easy|very easy|too easy|effortless|piece of cake|breeze|instant|immediately|right away|knew it|nailed it|simple|no problem|light work|facil|facilisimo|muy facil|pan comido|rapido|al instante|facile|einfach)\b/.test(
+      norm,
+    )
+  ) {
+    return "easy";
+  }
+
+  // Tricky / struggled / took a second
+  if (
+    /\b(hard|tough|tricky|difficult|challenging|struggled|hesitated|barely|almost|shaky|unsure|took a second|took a moment|took me a|had to think|rough|kinda hard|a bit hard|little hard|dificil|complicado|casi|me costo|duro|difficile|schwer)\b/.test(
+      norm,
+    )
+  ) {
+    return "hard";
+  }
+
+  // Solid / comfortable / fine / good
+  if (
+    /\b(good|pretty good|solid|fine|okay|ok|decent|comfortable|got it|felt good|not bad|normal|alright|all right|bien|muy bien|bueno|normal|bon|gut)\b/.test(
+      norm,
+    )
+  ) {
+    return "good";
+  }
+
+  return safeFallback;
+}
+
+/**
+ * Resolves 0-based Daily Immersion Task indices from structured arguments
+ * (`taskIndex`, `taskIndices`) or natural language (`taskQuery`, e.g.
+ * "first one", "all", "podcast", "1 and 3").
+ */
+export function resolveImmersionTaskIndices(
+  { taskIndex, taskIndices, taskQuery } = {},
+  tasks = [],
+) {
+  if (!Array.isArray(tasks) || tasks.length === 0) return [];
+  const resolved = new Set();
+
+  if (Array.isArray(taskIndices)) {
+    for (const rawIdx of taskIndices) {
+      const idx = Number(rawIdx);
+      if (Number.isInteger(idx) && idx >= 0 && idx < tasks.length) {
+        resolved.add(idx);
+      }
+    }
+  }
+  if (Number.isInteger(taskIndex) && taskIndex >= 0 && taskIndex < tasks.length) {
+    resolved.add(taskIndex);
+  }
+  if (resolved.size > 0) return [...resolved].sort((a, b) => a - b);
+
+  const norm = normalizeVoiceText(taskQuery || "");
+  if (!norm) return [];
+  if (/\b(all|every|everything|todos|todas)\b/.test(norm)) {
+    return tasks.map((_, i) => i);
+  }
+
+  // Ordinal / number references ("first", "second", "number 2", "1 and 3")
+  const ordinalPairs = [
+    [0, /\b(first|1st|(?:number|task|item)\s+one|1|primero|primera|uno)\b/],
+    [1, /\b(second|2nd|two|2|segundo|segunda|dos)\b/],
+    [2, /\b(third|3rd|three|3|tercero|tercera|tres)\b/],
+    [3, /\b(fourth|4th|four|4|cuarto|cuarta|cuatro|goal)\b/],
+  ];
+  for (const [idx, regex] of ordinalPairs) {
+    if (idx < tasks.length && regex.test(norm)) {
+      resolved.add(idx);
+    }
+  }
+  if (/\b(last|final|ultimo|ultima)\b/.test(norm)) {
+    resolved.add(tasks.length - 1);
+  }
+  if (resolved.size > 0) return [...resolved].sort((a, b) => a - b);
+
+  // Keyword overlap against each task's title + description
+  const queryWords = norm
+    .split(" ")
+    .filter(
+      (w) =>
+        w.length >= 3 &&
+        ![
+          "the",
+          "task",
+          "tasks",
+          "item",
+          "items",
+          "immersion",
+          "check",
+          "off",
+          "mark",
+          "done",
+          "complete",
+          "one",
+          "about",
+        ].includes(w),
+    );
+  if (!queryWords.length) return [];
+
+  let bestIdx = -1;
+  let bestScore = 0;
+  tasks.forEach((task, idx) => {
+    const haystack = normalizeVoiceText(
+      typeof task === "string"
+        ? task
+        : `${task?.title || ""} ${task?.description || ""}`,
+    );
+    if (!haystack) return;
+    let score = 0;
+    for (const w of queryWords) {
+      if (haystack.includes(w)) score += 1;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = idx;
+    }
+  });
+  return bestIdx >= 0 ? [bestIdx] : [];
 }

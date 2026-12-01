@@ -88,6 +88,7 @@ const MANUAL_RESPONSE_START_TIMEOUT_MS = Math.max(
 );
 
 const AUDIO_WORKLET_NAME = "nosabos-gemini-live-audio";
+const registeredWorkletContexts = new WeakSet();
 const AUDIO_WORKLET_SOURCE = `
 class NosabosGeminiLiveAudio extends AudioWorkletProcessor {
   constructor(options) {
@@ -211,10 +212,24 @@ function buildLiveGenerationConfig({
   voice = DEFAULT_GEMINI_LIVE_VOICE,
   includeSpeechConfig = true,
   inputLanguageCodes = null,
+  minimizeThinking = false,
+  enableContextCompression = false,
 } = {}) {
   const generationConfig = {
     responseModalities: [ResponseModality.AUDIO],
   };
+
+  if (minimizeThinking) {
+    generationConfig.thinkingConfig = GEMINI_LIVE_MODEL.includes("3.1")
+      ? { thinkingLevel: "minimal" }
+      : { thinkingBudget: 0 };
+  }
+
+  if (enableContextCompression) {
+    generationConfig.contextWindowCompression = {
+      slidingWindow: {},
+    };
+  }
 
   if (includeSpeechConfig) {
     generationConfig.speechConfig = {
@@ -285,10 +300,24 @@ async function connectLiveSession({
   inputLanguageCodes = null,
   tools = null,
   systemInstruction = null,
+  minimizeThinking = false,
+  enableContextCompression = false,
 } = {}) {
   const ai = await getGeminiLiveAI();
   signal?.throwIfAborted();
   const configs = [
+    ...(minimizeThinking || enableContextCompression
+      ? [
+          buildLiveGenerationConfig({
+            includeTranscriptions,
+            includeSpeechConfig: true,
+            voice,
+            inputLanguageCodes,
+            minimizeThinking,
+            enableContextCompression,
+          }),
+        ]
+      : []),
     buildLiveGenerationConfig({
       includeTranscriptions,
       includeSpeechConfig: true,
@@ -337,6 +366,7 @@ async function connectLiveSession({
     }
   }
 
+  console.error("[gemini-live] connectLiveSession failed across all configs:", firstError);
   throw firstError || new Error("Could not connect to Gemini Live.");
 }
 
@@ -502,6 +532,10 @@ export async function createGeminiLiveRealtimeBridge({
   audioElement = null,
   inputAudioEnabled = true,
   allowBargeIn = false,
+  allowAutoTurns = false,
+  sessionResponseLimit = SESSION_RESPONSE_LIMIT,
+  minimizeThinking = false,
+  enableContextCompression = false,
   initialInstructions = "",
   responseInstructionsSuffix = "",
   voice = DEFAULT_GEMINI_LIVE_VOICE,
@@ -515,6 +549,10 @@ export async function createGeminiLiveRealtimeBridge({
     audioElement,
     inputAudioEnabled,
     allowBargeIn,
+    allowAutoTurns,
+    sessionResponseLimit,
+    minimizeThinking,
+    enableContextCompression,
     initialInstructions,
     responseInstructionsSuffix,
     voice,
@@ -526,6 +564,7 @@ export async function createGeminiLiveRealtimeBridge({
   });
   bridge.signal = signal;
   bridge.audioContext = audioContext;
+  bridge.ownsAudioContext = !audioContext;
   const abort = () => { void bridge.close(); };
   if (signal?.aborted) {
     await bridge.close();
@@ -547,6 +586,10 @@ class GeminiLiveRealtimeBridge {
     audioElement,
     inputAudioEnabled,
     allowBargeIn = false,
+    allowAutoTurns = false,
+    sessionResponseLimit = SESSION_RESPONSE_LIMIT,
+    minimizeThinking = false,
+    enableContextCompression = false,
     initialInstructions,
     responseInstructionsSuffix,
     voice,
@@ -558,8 +601,20 @@ class GeminiLiveRealtimeBridge {
   }) {
     this.audioElement = audioElement;
     this.allowBargeIn = Boolean(allowBargeIn);
-    this.bargeInSpeechFrames = 0;
+    this.allowAutoTurns = Boolean(allowAutoTurns);
+    this.sessionResponseLimit = Math.max(
+      0,
+      Number.isFinite(Number(sessionResponseLimit))
+        ? Number(sessionResponseLimit)
+        : SESSION_RESPONSE_LIMIT,
+    );
+    this.minimizeThinking = Boolean(minimizeThinking);
+    this.enableContextCompression = Boolean(enableContextCompression);
+    this.autoTurnCanceledByClient = false;
+    this.bargeInSpeechMs = 0;
+    this.bargeInSilenceMs = 0;
     this.bargeInResponseId = null;
+    this.playbackStartedAt = 0;
     this.instructions = initialInstructions || "";
     this.responseInstructionsSuffix = String(
       responseInstructionsSuffix || "",
@@ -626,14 +681,26 @@ class GeminiLiveRealtimeBridge {
       throw new Error("Microphone access is not supported in this browser.");
     }
 
-    const session = await this.connectLiveSession();
+    let session = null;
+    const sessionPromise = this.connectLiveSession().then((s) => {
+      session = s;
+      return s;
+    });
+    try {
+      await Promise.all([sessionPromise, this.setupAudio()]);
+    } catch (err) {
+      if (session) {
+        await session.close?.().catch?.(() => {});
+      } else {
+        sessionPromise.then((s) => s?.close?.().catch?.(() => {})).catch(() => {});
+      }
+      throw err;
+    }
     if (this.closed) {
-      await session.close();
+      await session?.close?.().catch?.(() => {});
       throw new DOMException("Connection canceled.", "AbortError");
     }
     this.session = session;
-    await this.setupAudio();
-    if (this.closed) throw new DOMException("Connection canceled.", "AbortError");
     this.readyState = "open";
     // Billing visibility: which model/backend this session bills against.
     console.info(
@@ -672,12 +739,20 @@ class GeminiLiveRealtimeBridge {
       inputLanguageCodes: this.inputLanguageCodes,
       tools: this.tools,
       systemInstruction: systemInstruction || null,
+      minimizeThinking: this.minimizeThinking,
+      enableContextCompression: this.enableContextCompression,
     });
   }
 
   async setupAudio() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
-    const ctx = this.audioContext || new Ctx();
+    const ctx =
+      this.audioContext && this.audioContext.state !== "closed"
+        ? this.audioContext
+        : new Ctx();
+    if (ctx !== this.audioContext) {
+      this.ownsAudioContext = true;
+    }
     this.audioContext = ctx;
     if (ctx.state === "suspended") await ctx.resume();
     if (this.closed) throw new DOMException("Connection canceled.", "AbortError");
@@ -706,14 +781,17 @@ class GeminiLiveRealtimeBridge {
     this.mediaStream = mediaStream;
     this.applyInputAudioEnabled();
 
-    const workletBlob = new Blob([AUDIO_WORKLET_SOURCE], {
-      type: "application/javascript",
-    });
-    const workletUrl = URL.createObjectURL(workletBlob);
-    try {
-      await ctx.audioWorklet.addModule(workletUrl);
-    } finally {
-      URL.revokeObjectURL(workletUrl);
+    if (!registeredWorkletContexts.has(ctx)) {
+      const workletBlob = new Blob([AUDIO_WORKLET_SOURCE], {
+        type: "application/javascript",
+      });
+      const workletUrl = URL.createObjectURL(workletBlob);
+      try {
+        await ctx.audioWorklet.addModule(workletUrl);
+        registeredWorkletContexts.add(ctx);
+      } finally {
+        URL.revokeObjectURL(workletUrl);
+      }
     }
     if (this.closed) throw new DOMException("Connection canceled.", "AbortError");
 
@@ -816,6 +894,7 @@ class GeminiLiveRealtimeBridge {
     }
 
     if (payload?.type === "response.cancel") {
+      this.autoTurnCanceledByClient = true;
       this.pendingManualResponses = [];
       this.pendingResponses = [];
       this.finishActiveResponse("response.canceled");
@@ -1020,6 +1099,10 @@ class GeminiLiveRealtimeBridge {
     // serverContent. Surface them to the consumer (Tutor) before the
     // serverContent early-return below would silently drop them.
     if (message?.type === "toolCall" && Array.isArray(message.functionCalls)) {
+      this.bargeInResponseId = null;
+      if (this.allowAutoTurns) {
+        this.inputTranscript = "";
+      }
       const response = this.activeResponse || this.pendingResponses[0];
       if (response?.metadata?.kind === "pause_resume") {
         // Resuming speech is not a new learner attempt. Enforce this locally
@@ -1090,24 +1173,39 @@ class GeminiLiveRealtimeBridge {
       this.pendingManualResponses.length === 0;
     let beganSuppressingAutoTurn = false;
 
-    if (isUnrequestedOutput) {
-      // Gemini's default automatic VAD has already started an unsolicited model
-      // turn. Gate manual dispatch BEFORE delivering the transcript: the transcript
-      // callback synchronously queues the app-directed Tutor response, and setting
-      // this afterward lets that second request interrupt/overlap the automatic one.
-      this.suppressAutoTurn = true;
-      beganSuppressingAutoTurn = true;
-      if (this.inputTranscript.trim()) {
-        await this.finalizeInputTranscript();
+    if (this.allowAutoTurns) {
+      if (
+        (isUnrequestedOutput || (hasModelTurn && !this.activeResponse)) &&
+        this.inputTranscript.trim()
+      ) {
+        this.autoTurnCanceledByClient = false;
+        await this.finalizeInputTranscript({ hasModelOutput: true });
+        if (this.autoTurnCanceledByClient) {
+          this.autoTurnCanceledByClient = false;
+          this.suppressAutoTurn = true;
+          beganSuppressingAutoTurn = true;
+        }
       }
-    }
+    } else {
+      if (isUnrequestedOutput) {
+        // Gemini's default automatic VAD has already started an unsolicited model
+        // turn. Gate manual dispatch BEFORE delivering the transcript: the transcript
+        // callback synchronously queues the app-directed Tutor response, and setting
+        // this afterward lets that second request interrupt/overlap the automatic one.
+        this.suppressAutoTurn = true;
+        beganSuppressingAutoTurn = true;
+        if (this.inputTranscript.trim()) {
+          await this.finalizeInputTranscript({ hasModelOutput: false });
+        }
+      }
 
-    if (hasModelTurn && this.inputTranscript.trim() && !this.activeResponse) {
-      // Same ordering guarantee for payload shapes where modelTurn is the first
-      // indication that Gemini began its automatic response.
-      this.suppressAutoTurn = true;
-      beganSuppressingAutoTurn = true;
-      await this.finalizeInputTranscript();
+      if (hasModelTurn && this.inputTranscript.trim() && !this.activeResponse) {
+        // Same ordering guarantee for payload shapes where modelTurn is the first
+        // indication that Gemini began its automatic response.
+        this.suppressAutoTurn = true;
+        beganSuppressingAutoTurn = true;
+        await this.finalizeInputTranscript({ hasModelOutput: false });
+      }
     }
 
     if (beganSuppressingAutoTurn) {
@@ -1185,7 +1283,7 @@ class GeminiLiveRealtimeBridge {
     }
 
     if (serverContent.turnComplete && this.inputTranscript.trim()) {
-      await this.finalizeInputTranscript();
+      await this.finalizeInputTranscript({ hasModelOutput: false });
     }
   }
 
@@ -1246,32 +1344,40 @@ class GeminiLiveRealtimeBridge {
         this.lastLocalSpeechActivityAt = now;
         void this.emit({ type: "input_audio_buffer.local_speech_active" });
       }
-      if (this.responseTimer) {
-        clearTimeout(this.responseTimer);
-        this.responseTimer = null;
-      }
-      if (this.responseBuffer.length > 0) {
-        console.log(
-          `[gemini-live] User started speaking, discarding ${this.responseBuffer.length} buffered items`,
-        );
-        this.responseBuffer = [];
+      if (this.scheduledSources.size === 0) {
+        if (this.responseTimer) {
+          clearTimeout(this.responseTimer);
+          this.responseTimer = null;
+        }
+        if (this.responseBuffer.length > 0) {
+          console.log(
+            `[gemini-live] User started speaking, discarding ${this.responseBuffer.length} buffered items`,
+          );
+          this.responseBuffer = [];
+        }
       }
     }
 
-    // Smart local barge-in (opt-in for Voice-Only Mode): when the tutor is
-    // actively playing audio, cut local playback immediately once 2 consecutive
-    // frames cross an elevated speech threshold (protecting against brief taps
-    // or quiet speakerphone echo) while continuing to stream full PCM upstream
-    // so Gemini's server-side VAD/ASR hears the very first syllable.
+    // Smart local barge-in (opt-in for Voice-Only Mode): wait ~350ms after
+    // playback starts so browser AEC converges on the assistant's audio, then
+    // cut local playback only after >= 180ms of sustained speech above an
+    // elevated threshold (preventing 5ms echo transients from clipping greetings
+    // while still letting the learner interrupt naturally mid-sentence).
     if (this.allowBargeIn && this.scheduledSources.size > 0) {
+      const frameMs = getPcm16DurationMs(buffer);
+      const playbackElapsedMs = this.playbackStartedAt
+        ? now - this.playbackStartedAt
+        : 0;
       const bargeInThreshold = Math.max(
-        INPUT_SILENCE_RMS_THRESHOLD * 3.5,
-        0.025,
+        INPUT_SILENCE_RMS_THRESHOLD * 6.5,
+        0.045,
       );
-      if (rms >= bargeInThreshold) {
-        this.bargeInSpeechFrames += 1;
-        if (this.bargeInSpeechFrames >= 2) {
-          this.bargeInSpeechFrames = 0;
+      if (playbackElapsedMs >= 350 && rms >= bargeInThreshold) {
+        this.bargeInSpeechMs += frameMs;
+        this.bargeInSilenceMs = 0;
+        if (this.bargeInSpeechMs >= 180) {
+          this.bargeInSpeechMs = 0;
+          this.bargeInSilenceMs = 0;
           this.bargeInResponseId = this.activeResponse?.id || "__pending__";
           if (this.responseTimer) {
             clearTimeout(this.responseTimer);
@@ -1281,11 +1387,16 @@ class GeminiLiveRealtimeBridge {
           this.interruptPlayback();
           void this.emit({ type: "input_audio_buffer.barge_in" });
         }
-      } else {
-        this.bargeInSpeechFrames = 0;
+      } else if (this.bargeInSpeechMs > 0) {
+        this.bargeInSilenceMs += frameMs;
+        if (this.bargeInSilenceMs >= 80) {
+          this.bargeInSpeechMs = 0;
+          this.bargeInSilenceMs = 0;
+        }
       }
     } else {
-      this.bargeInSpeechFrames = 0;
+      this.bargeInSpeechMs = 0;
+      this.bargeInSilenceMs = 0;
     }
 
     // Gemini Live's automatic VAD is designed for a continuous audio stream.
@@ -1378,15 +1489,17 @@ class GeminiLiveRealtimeBridge {
     );
   }
 
-  async finalizeInputTranscript() {
+  async finalizeInputTranscript({ hasModelOutput = false } = {}) {
     const transcript = this.inputTranscript.replace(/\s+/g, " ").trim();
     this.inputTranscript = "";
+    this.bargeInResponseId = null;
     if (!transcript) return;
     await this.emit({ type: "input_audio_buffer.speech_stopped" });
     await this.emit({ type: "input_audio_buffer.committed" });
     await this.emit({
       type: "conversation.item.input_audio_transcription.completed",
       transcript,
+      hasModelOutput: Boolean(hasModelOutput),
     });
   }
 
@@ -1410,8 +1523,17 @@ class GeminiLiveRealtimeBridge {
       source.connect(this.playbackAnalyser);
       source.onended = () => {
         this.scheduledSources.delete(source);
+        if (this.scheduledSources.size === 0) {
+          this.playbackStartedAt = 0;
+        }
         this.checkAndFinalizeResponse();
       };
+      if (this.scheduledSources.size === 0) {
+        this.playbackStartedAt =
+          typeof performance !== "undefined" && performance.now
+            ? performance.now()
+            : Date.now();
+      }
       this.scheduledSources.add(source);
       if (this.audioContext.state === "suspended") {
         this.audioContext.resume().catch(() => {});
@@ -1490,6 +1612,7 @@ class GeminiLiveRealtimeBridge {
 
   interruptPlayback() {
     this.savedPlayback = null;
+    this.playbackStartedAt = 0;
     for (const source of this.scheduledSources) {
       try {
         source.stop(0);
@@ -1562,8 +1685,8 @@ class GeminiLiveRealtimeBridge {
     if (type === "response.done") {
       this.completedResponsesSinceReset += 1;
       if (
-        SESSION_RESPONSE_LIMIT > 0 &&
-        this.completedResponsesSinceReset >= SESSION_RESPONSE_LIMIT
+        this.sessionResponseLimit > 0 &&
+        this.completedResponsesSinceReset >= this.sessionResponseLimit
       ) {
         this.resetPending = true;
         this.resetLiveSessionSoon();
@@ -1684,10 +1807,12 @@ class GeminiLiveRealtimeBridge {
     } catch {
       // The WebSocket may already be closed by the server.
     }
-    try {
-      await this.audioContext?.close?.();
-    } catch {
-      // The context may already be closed by the Tutor cleanup.
+    if (this.ownsAudioContext !== false) {
+      try {
+        await this.audioContext?.close?.();
+      } catch {
+        // The context may already be closed by the Tutor cleanup.
+      }
     }
   }
 

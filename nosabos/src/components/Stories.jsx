@@ -955,7 +955,7 @@ function SpeakingStoryMode({
         tutorialPracticeLevel: lessonContent?.tutorialPracticeLevel,
         scenarioDirective: plan.isTutorial && !lessonContent?.tutorialPracticeLevel ? "Tutorial: a tiny greeting encounter only." : plan.objective,
         curriculumContext: [focusedLessonPrompt(lessonContent),
-          `Live performance memory: ${JSON.stringify(generationPerformanceContextFor(user, targetLang, { curriculumCefrLevel }))}. Adapt sentence complexity and support while keeping the story's topic and characters.`,
+          `Live performance memory: ${JSON.stringify(generationPerformanceContextFor(user, targetLang, { curriculumCefrLevel, mode: "stories" }))}. Adapt sentence complexity and support while keeping the story's topic and characters.`,
           buildStoryDiversityPrompt(plan)].filter(Boolean).join("\n"),
       });
 
@@ -2439,7 +2439,7 @@ export async function buildLessonPreparationRecipe(context, options) {
         tutorialPracticeLevel: lessonContent?.tutorialPracticeLevel,
         scenarioDirective: plan.isTutorial && !lessonContent?.tutorialPracticeLevel ? "Tutorial: a tiny greeting encounter only." : plan.objective,
         curriculumContext: [focusedLessonPrompt(lessonContent),
-          `Live performance memory: ${JSON.stringify(generationPerformanceContextFor(user, targetLang, { curriculumCefrLevel: options.curriculumCefrLevel }))}. Adapt sentence complexity and support while keeping the story's topic and characters.`,
+          `Live performance memory: ${JSON.stringify(generationPerformanceContextFor(user, targetLang, { curriculumCefrLevel: options.curriculumCefrLevel, mode: "stories" }))}. Adapt sentence complexity and support while keeping the story's topic and characters.`,
           buildStoryDiversityPrompt(plan)].filter(Boolean).join("\n"),
       });
   return { prompt, generationConfig: { temperature: 0.7 }, metadata: { storyPlan: plan, speakingStory: true } };

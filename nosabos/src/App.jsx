@@ -5,7 +5,21 @@ import usePiyaliAchievements from "./hooks/usePiyaliAchievements.js";
 import useAccountSnapshot from "./hooks/useAccountSnapshot.js";
 import { awardPiyaliFlashcardProgress } from "./utils/piyaliFlashcardAchievements.js";
 import AchievementUnlockFallback from "./components/AchievementUnlockFallback.jsx";
-import { awardProgressionAchievements } from "./utils/achievements.js";
+import {
+  awardProgressionAchievements,
+  getStoredAchievements,
+  resolveEffectiveIdentity,
+} from "./utils/achievements.js";
+import {
+  SORTED_ACHIEVEMENTS,
+  normalizeAchievementLocale,
+} from "./achievements/catalog.js";
+import { localizeAchievement } from "./achievements/copy.js";
+import {
+  JOURNEY_MILESTONES,
+  canRecordJourneyMilestone,
+  journeySessionCount,
+} from "./utils/voiceJourneyModel";
 import GoalLessonCompletion from "./components/GoalLessonCompletion";
 import {
   getGoalPreparationXp,
@@ -27,6 +41,7 @@ import {
   GOAL_SURFACES,
   resetGoalTask,
   currentGoalFocus,
+  saveLearningGoal,
 } from "./utils/learningIntelligence";
 // src/App.jsx
 import React, {
@@ -204,7 +219,10 @@ import useRepairFocusStore from "./hooks/useRepairFocusStore";
 import useHandsFreeVoiceStore, {
   useHandsFreeVoiceAdapter,
 } from "./hooks/useHandsFreeVoiceStore";
-import { handsFreeCopy } from "./utils/handsFreeVoice";
+import {
+  handsFreeCopy,
+  resolveImmersionTaskIndices,
+} from "./utils/handsFreeVoice";
 import { subscribeToTeamInvites } from "./utils/teamInvites";
 import { GAME_LOADING_MESSAGES } from "./utils/gameLoadingMessages";
 import DailyPlateHome from "./components/DailyPlateHome";
@@ -242,14 +260,15 @@ import {
 import { needsIntroTutorial } from "./utils/introTutorial";
 import {
   buildEphemeralRepairLesson,
+  cleanMemoryConceptForSupportLanguage,
   completeRepairLesson,
   getBlueprintCarryOverKinds,
+  getCompanionNotes,
   getNextRepairStep,
   getReusableMemory,
   hydrateCompanionBucket,
   hydrateQuestDays,
   getStoredRepairPlan,
-  getTodaysCapturedNotes,
   getTomorrowKey,
   getYesterdayKey,
   pruneCompanionMemory,
@@ -360,10 +379,12 @@ import {
 } from "./utils/dailyGoalPet";
 import {
   DEFAULT_PET_TYPE,
+  PET_TYPES,
   getCompanionLevelFromXp,
   getEffectivePetType,
   getNewlyUnlockedPetTypes,
   getPetUnlockLevel,
+  isPetTypeUnlocked,
   normalizePetType,
 } from "./utils/petTypes";
 import { normalizeThemeMode, useThemeStore } from "./useThemeStore";
@@ -1332,6 +1353,8 @@ function TopBar({
   onPatreonReplace,
   onPatreonCancelReplacement,
   openSubscriptionTab = false,
+  initialSettingsTab = 0,
+  settingsTabNonce = 0,
   onSubscriptionSurfaceOpen,
   onOpenProficiencyModal,
   onStartVoiceMode,
@@ -1627,11 +1650,15 @@ function TopBar({
 
   useEffect(() => {
     if (settingsOpen) {
-      const nextIndex = openSubscriptionTab ? 2 : 0;
+      const nextIndex = openSubscriptionTab
+        ? 2
+        : Number.isInteger(initialSettingsTab)
+          ? Math.max(0, Math.min(2, initialSettingsTab))
+          : 0;
       setSettingsTabIndex(nextIndex);
       if (nextIndex === 2) subscriptionSurfaceOpenRef.current?.();
     }
-  }, [openSubscriptionTab, settingsOpen]);
+  }, [openSubscriptionTab, initialSettingsTab, settingsTabNonce, settingsOpen]);
 
   /* ---------------------------
      Daily goal HUD (left side)
@@ -3198,6 +3225,9 @@ export default function App() {
     if (notesOpen) setNotesDrawerMounted(true);
   }, [notesOpen]);
   const [memoryInitialTab, setMemoryInitialTab] = useState("repairs");
+  const [memoryTabNonce, setMemoryTabNonce] = useState(0);
+  const [settingsInitialTab, setSettingsInitialTab] = useState(0);
+  const [settingsTabNonce, setSettingsTabNonce] = useState(0);
   const [tasksTickNow, setTasksTickNow] = useState(() => Date.now());
   const [pendingTeamInviteCount, setPendingTeamInviteCount] = useState(0);
   const [hasUnseenTeamInvite, setHasUnseenTeamInvite] = useState(false);
@@ -6474,6 +6504,7 @@ export default function App() {
 
       // Set active lesson and persist it
       setActiveLesson(enrichedLesson);
+      setLessonModuleNonce((nonce) => nonce + 1);
       if (typeof window !== "undefined") {
         localStorage.setItem("activeLesson", JSON.stringify(enrichedLesson));
       }
@@ -8351,6 +8382,7 @@ export default function App() {
   const handleSettingsClose = useCallback(() => {
     clearPatreonDrawerReturn();
     setSubscriptionDrawerRequested(false);
+    setSettingsInitialTab(0);
     setDrawerPatreonResult("");
     setSettingsOpen(false);
   }, []);
@@ -9963,11 +9995,12 @@ export default function App() {
     if (isLoadingApp || !user || !activeNpub || !plateLangKey || !plateDayKey)
       return;
     if (!plateSnapshot.isCleared) return;
+    const tomorrow = new Date(Date.now() + 86_400_000);
     const tomorrowKey = getTomorrowKey();
     if (!tomorrowKey) return;
     const currentUser = useUserStore.getState?.()?.user || user;
     if (!shouldRunDailyBatch(currentUser, plateLangKey, tomorrowKey)) return;
-    const sourceNotes = getTodaysCapturedNotes(currentUser, plateLangKey);
+    const sourceNotes = getReusableMemory(currentUser, plateLangKey, tomorrow);
     if (!sourceNotes.length && !goalToday) return;
     const onceKey = `${plateLangKey}:${tomorrowKey}`;
     if (blueprintCompletionRef.current === onceKey) return;
@@ -9981,6 +10014,7 @@ export default function App() {
       todayCleared: true,
       carryOverKinds: [],
       cefrLevel: repairLessonCefrLevel,
+      now: tomorrow,
     });
   }, [
     isLoadingApp,
@@ -10294,7 +10328,7 @@ export default function App() {
               supportLang: appLanguage,
               npub: activeNpub,
             });
-            void handleStartLessonRef.current?.(ephemeral);
+            await handleStartLessonRef.current?.(ephemeral);
             return;
           }
         }
@@ -10447,7 +10481,7 @@ export default function App() {
 
   const handleStartGlobalVoiceMode = useCallback(async () => {
     const store = useHandsFreeVoiceStore.getState();
-    if (store.active) return;
+    if (store.active || store.status === "connecting") return;
     const onNativeVoiceSurface =
       (viewMode === "skillTree" &&
         (pathMode === "tutor" || pathMode === "conversations")) ||
@@ -10506,11 +10540,20 @@ export default function App() {
     setTeamsOpen(false);
     setNotesOpen(false);
     setSettingsOpen(false);
+    setSettingsInitialTab(0);
     helpChatDisclosure.onClose();
     setDailyGoalOpen(false);
     setTimerModalOpen(false);
     setProficiencyTestOpen(false);
     setTimeUpOpen(false);
+    if (typeof window !== "undefined") {
+      window.__nosabosPendingPlateAction = null;
+      window.dispatchEvent(
+        new CustomEvent("nosabos:daily-plate-view", {
+          detail: { action: "close_overlays" },
+        }),
+      );
+    }
   };
 
   const globalVoiceNavRef = useRef({});
@@ -10521,37 +10564,64 @@ export default function App() {
           new CustomEvent("nosabos:activity-menu", { detail: { action: "close" } }),
         );
       }
+      const wasFlashcardPracticeOpen = Boolean(
+        useModalStore.getState().flashcardPracticeOpen,
+      );
+      const wasRepairActive = Boolean(
+        repairModalOpen ||
+          useRepairFocusStore.getState().focus ||
+          (viewMode === "lesson" && activeLesson?.isRepair),
+      );
+      const wasGoalActive = Boolean(
+        useGoalFocusStore.getState().focus ||
+          (viewMode === "lesson" && activeLesson?.isGoal),
+      );
       if (
         destination !== "menu" &&
         destination !== "modes" &&
         destination !== "teams" &&
         destination !== "settings" &&
+        destination !== "settings_account" &&
+        destination !== "settings_subscription" &&
         destination !== "notes" &&
+        destination !== "repairs" &&
+        destination !== "goals" &&
         destination !== "journey" &&
+        destination !== "activity" &&
+        destination !== "companion" &&
+        destination !== "edit_companion" &&
+        destination !== "achievements" &&
         destination !== "help" &&
         destination !== "daily_goal" &&
         destination !== "session_timer" &&
         destination !== "close_overlays"
       ) {
         useModalStore.getState().closeFlashcardPractice?.();
+        setRepairModalOpen(false);
+        setPlateCelebration(null);
       }
       switch (destination) {
         case "next_task": {
           const courses = Array.isArray(plateSnapshot.courses)
             ? plateSnapshot.courses
             : [];
-          const currentCourseKind =
-            viewMode === "lesson"
-              ? "learn"
-              : pathMode === "tutor"
-                ? "speak"
-                : pathMode === "conversations"
-                  ? "conversation"
-                  : pathMode === "flashcards"
-                    ? "review"
-                    : pathMode === "path"
-                      ? "learn"
-                      : null;
+          const currentCourseKind = wasRepairActive
+            ? "repair"
+            : wasGoalActive
+              ? "goal"
+              : wasFlashcardPracticeOpen || pathMode === "flashcards"
+                ? "review"
+                : viewMode === "lesson"
+                  ? "learn"
+                  : pathMode === "tutor"
+                    ? "speak"
+                    : pathMode === "conversations"
+                      ? "conversation"
+                      : pathMode === "alphabet"
+                        ? "phonics"
+                        : pathMode === "path"
+                          ? "learn"
+                          : null;
           const currentIdx = currentCourseKind
             ? courses.findIndex((c) => c.kind === currentCourseKind)
             : -1;
@@ -10581,17 +10651,47 @@ export default function App() {
             await navigateToPlateCourse(nextCourse);
             return { ok: true, destination: nextCourse };
           }
+          useGoalFocusStore.getState().clearFocus();
+          useRepairFocusStore.getState().clearFocus();
           setFocusPreviewDoneKinds([]);
           goToSkillTreeMode("plate");
           return { ok: true, destination: "home" };
         }
         case "home":
+          useGoalFocusStore.getState().clearFocus();
+          useRepairFocusStore.getState().clearFocus();
           setFocusPreviewDoneKinds([]);
           goToSkillTreeMode("plate");
           return { ok: true, destination: "home" };
         case "start_daily_focus":
           await handleStartDailyPractice({ voiceOnly: true });
           return { ok: true, destination: "start_daily_focus" };
+        case "start_repair": {
+          const hasRepairCourse =
+            (plateSnapshot.courses || []).some((c) => c.kind === "repair") ||
+            getCompanionNotes(user, resolvedTargetLang).length > 0;
+          if (!hasRepairCourse) {
+            return {
+              ok: false,
+              error:
+                "You don't have any saved repairs queued right now. Your companion captures weak spots as you practice!",
+            };
+          }
+          await navigateToPlateCourse("repair");
+          return { ok: true, destination: "start_repair" };
+        }
+        case "start_goal": {
+          const goal = activeGoalFor(user, resolvedTargetLang);
+          if (!goal?.text) {
+            return {
+              ok: false,
+              error:
+                "You don't have a personal learning goal set yet. Tell me what you want to work toward and I'll set it for you!",
+            };
+          }
+          await navigateToPlateCourse("goal");
+          return { ok: true, destination: "start_goal" };
+        }
         case "lessons":
           goToSkillTreeMode("path");
           return { ok: true, destination: "lessons" };
@@ -10626,19 +10726,160 @@ export default function App() {
           return { ok: true, destination: targetTab };
         }
         case "notes":
-          setMemoryInitialTab("repairs");
+          setMemoryInitialTab("notes");
+          setMemoryTabNonce((n) => n + 1);
           setNotesOpen(true);
-          return { ok: true, destination: "notes", message: "Opened your Notes drawer." };
+          return { ok: true, destination: "notes", message: "Opened your Notes tab." };
+        case "repairs":
+          setMemoryInitialTab("repairs");
+          setMemoryTabNonce((n) => n + 1);
+          setNotesOpen(true);
+          return { ok: true, destination: "repairs", message: "Opened your Repairs tab." };
+        case "goals": {
+          const goal = activeGoalFor(user, resolvedTargetLang);
+          setMemoryInitialTab(goal?.text ? "goals" : "repairs");
+          setMemoryTabNonce((n) => n + 1);
+          setNotesOpen(true);
+          if (goal?.text) {
+            return {
+              ok: true,
+              destination: "goals",
+              hasGoal: true,
+              goalText: goal.text,
+              message: `Opened your Goals tab. Your active learning goal is: "${goal.text}".`,
+            };
+          }
+          return {
+            ok: true,
+            destination: "goals",
+            hasGoal: false,
+            message: "You don't have a personal learning goal set yet.",
+            instruction:
+              "Let the learner know they don't have a personal learning goal set yet and invite them to say what they want to work toward so you can set it using control_app('set_learning_goal').",
+          };
+        }
         case "journey":
           setMemoryInitialTab("journey");
+          setMemoryTabNonce((n) => n + 1);
           setNotesOpen(true);
-          return { ok: true, destination: "journey", message: "Opened your Voice Journey." };
+          return { ok: true, destination: "journey", message: "Opened your Voice Journey tab." };
+        case "activity": {
+          closeAllVoiceOverlays();
+          useModalStore.getState().closeFlashcardPractice?.();
+          const alreadyOnPlate = viewMode === "skillTree" && pathMode === "plate";
+          if (!alreadyOnPlate) {
+            if (typeof window !== "undefined") {
+              window.__nosabosPendingPlateAction = "show_activity";
+            }
+            goToSkillTreeMode("plate");
+          } else if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent("nosabos:daily-plate-view", {
+                detail: { action: "show_activity" },
+              }),
+            );
+          }
+          return {
+            ok: true,
+            destination: "activity",
+            message: "Showing your Daily Activity heatmap.",
+          };
+        }
+        case "companion": {
+          closeAllVoiceOverlays();
+          useModalStore.getState().closeFlashcardPractice?.();
+          const alreadyOnPlate = viewMode === "skillTree" && pathMode === "plate";
+          if (!alreadyOnPlate) {
+            if (typeof window !== "undefined") {
+              window.__nosabosPendingPlateAction = "hide_activity";
+            }
+            goToSkillTreeMode("plate");
+          } else if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent("nosabos:daily-plate-view", {
+                detail: { action: "hide_activity" },
+              }),
+            );
+          }
+          return {
+            ok: true,
+            destination: "companion",
+            message: "Switched back to your companion view.",
+          };
+        }
+        case "edit_companion": {
+          closeAllVoiceOverlays();
+          useModalStore.getState().closeFlashcardPractice?.();
+          const alreadyOnPlate = viewMode === "skillTree" && pathMode === "plate";
+          if (!alreadyOnPlate) {
+            if (typeof window !== "undefined") {
+              window.__nosabosPendingPlateAction = "edit_companion";
+            }
+            goToSkillTreeMode("plate");
+          } else if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent("nosabos:daily-plate-view", {
+                detail: { action: "edit_companion" },
+              }),
+            );
+          }
+          return {
+            ok: true,
+            destination: "edit_companion",
+            message: "Opened the Edit Companion modal.",
+          };
+        }
+        case "achievements": {
+          closeAllVoiceOverlays();
+          useModalStore.getState().closeFlashcardPractice?.();
+          const alreadyOnPlate = viewMode === "skillTree" && pathMode === "plate";
+          if (!alreadyOnPlate) {
+            if (typeof window !== "undefined") {
+              window.__nosabosPendingPlateAction = "open_achievements";
+            }
+            goToSkillTreeMode("plate");
+          } else if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent("nosabos:daily-plate-view", {
+                detail: { action: "open_achievements" },
+              }),
+            );
+          }
+          return {
+            ok: true,
+            destination: "achievements",
+            message: "Opened your Achievements.",
+          };
+        }
         case "teams":
           setTeamsOpen(true);
           return { ok: true, destination: "teams", message: "Opened the Teams drawer." };
         case "settings":
+          setSubscriptionDrawerRequested(false);
+          setSettingsInitialTab(0);
+          setSettingsTabNonce((n) => n + 1);
           setSettingsOpen(true);
           return { ok: true, destination: "settings", message: "Opened Settings." };
+        case "settings_account":
+          setSubscriptionDrawerRequested(false);
+          setSettingsInitialTab(1);
+          setSettingsTabNonce((n) => n + 1);
+          setSettingsOpen(true);
+          return {
+            ok: true,
+            destination: "settings_account",
+            message: "Opened Account settings.",
+          };
+        case "settings_subscription":
+          setSubscriptionDrawerRequested(false);
+          setSettingsInitialTab(2);
+          setSettingsTabNonce((n) => n + 1);
+          setSettingsOpen(true);
+          return {
+            ok: true,
+            destination: "settings_subscription",
+            message: "Opened Subscription settings.",
+          };
         case "help":
           helpChatDisclosure.onOpen();
           return { ok: true, destination: "help", message: "Opened Help Chat." };
@@ -10753,6 +10994,47 @@ export default function App() {
             message: `Set volume to ${pct}%.`,
           };
         }
+        case "customize_companion": {
+          const currentName = String(user?.dailyGoalPetName || "").trim();
+          const nextName =
+            typeof args.petName === "string" && args.petName.trim()
+              ? args.petName.trim().slice(0, 24)
+              : currentName;
+          let nextType = dailyGoalPetType;
+          if (typeof args.petType === "string" && args.petType.trim()) {
+            const requestedRaw = args.petType.trim().toLowerCase();
+            if (!PET_TYPES.includes(requestedRaw)) {
+              return {
+                ok: false,
+                error: `Unknown companion type '${args.petType}'. Available types: ${PET_TYPES.join(", ")}.`,
+              };
+            }
+            if (!isPetTypeUnlocked(requestedRaw, companionLevel)) {
+              const needed = getPetUnlockLevel(requestedRaw);
+              const unlocked = PET_TYPES.filter((t) =>
+                isPetTypeUnlocked(t, companionLevel),
+              );
+              return {
+                ok: false,
+                locked: true,
+                error: `${requestedRaw} unlocks at Companion Level ${needed} (currently Level ${companionLevel}). Unlocked companions right now: ${unlocked.join(", ")}.`,
+              };
+            }
+            nextType = normalizePetType(requestedRaw);
+          }
+          handleCustomizePet({ name: nextName, petType: nextType });
+          closeAllVoiceOverlays();
+          return {
+            ok: true,
+            action: "customize_companion",
+            petName: nextName,
+            petType: nextType,
+            message:
+              nextName && nextName !== currentName
+                ? `Updated your companion to ${nextName} (${nextType}).`
+                : `Updated your companion to ${nextType}.`,
+          };
+        }
         case "set_daily_goal": {
           const xp = Math.max(
             10,
@@ -10767,18 +11049,635 @@ export default function App() {
           };
         }
         case "set_target_language": {
-          const code = String(args.targetLang || "")
+          const langAliases = {
+            english: "en",
+            spanish: "es",
+            espanol: "es",
+            portuguese: "pt",
+            french: "fr",
+            italian: "it",
+            german: "de",
+            japanese: "ja",
+            chinese: "zh",
+            mandarin: "zh",
+            russian: "ru",
+            arabic: "ar",
+            hindi: "hi",
+            dutch: "nl",
+            polish: "pl",
+            greek: "el",
+            irish: "ga",
+            nahuatl: "nah",
+            maya: "yua",
+            "yucatec maya": "yua",
+          };
+          const rawCode = String(args.targetLang || "")
             .trim()
             .toLowerCase();
+          const code = langAliases[rawCode] || rawCode;
           if (!code) {
             return { ok: false, error: "Specify a target language code." };
           }
-          await saveGlobalSettings({ targetLang: code });
+          void saveGlobalSettings({ targetLang: code }).catch((err) =>
+            console.warn("[hands-free-voice] target language sync failed:", err),
+          );
           return {
             ok: true,
             action: "set_target_language",
             targetLang: code,
             message: `Switched your learning language to ${code}.`,
+          };
+        }
+        case "set_support_language": {
+          const supportAliases = {
+            english: "en",
+            spanish: "es",
+            espanol: "es",
+            portuguese: "pt",
+            french: "fr",
+            italian: "it",
+            german: "de",
+            japanese: "ja",
+            chinese: "zh",
+            mandarin: "zh",
+            russian: "ru",
+            arabic: "ar",
+            hindi: "hi",
+          };
+          const rawSupport = String(args.supportLang || "")
+            .trim()
+            .toLowerCase();
+          const mapped = supportAliases[rawSupport] || rawSupport;
+          if (!mapped) {
+            return { ok: false, error: "Specify a support/app language." };
+          }
+          const normalized = normalizeSupportLanguage(
+            mapped,
+            DEFAULT_SUPPORT_LANGUAGE,
+          );
+          onSupportLangChange(normalized);
+          void saveGlobalSettings({ supportLang: normalized }).catch((err) =>
+            console.warn("[hands-free-voice] support language sync failed:", err),
+          );
+          useHandsFreeVoiceStore
+            .getState()
+            .updateSessionContext?.({ supportLang: normalized });
+          return {
+            ok: true,
+            action: "set_support_language",
+            supportLang: normalized,
+            message: `Switched the app and support language to ${normalized}.`,
+          };
+        }
+        case "set_proficiency_level": {
+          const rawLvl = String(args.level || "").trim();
+          const lower = rawLvl.toLowerCase().replace(/[\s_]+/g, "-");
+          const levelMap = {
+            "pre-a1": "Pre-A1",
+            prea1: "Pre-A1",
+            "complete-beginner": "Pre-A1",
+            "completely-new": "Pre-A1",
+            a1: "A1",
+            beginner: "A1",
+            a2: "A2",
+            elementary: "A2",
+            b1: "B1",
+            intermediate: "B1",
+            b2: "B2",
+            "upper-intermediate": "B2",
+            c1: "C1",
+            advanced: "C1",
+            c2: "C2",
+            mastery: "C2",
+            proficient: "C2",
+          };
+          const normalizedLevel =
+            levelMap[lower] ||
+            CEFR_LEVELS.find((l) => l.toLowerCase() === lower) ||
+            migrateToCEFRLevel(rawLvl);
+          if (!normalizedLevel || !ELO_LEVELS.includes(normalizedLevel)) {
+            return {
+              ok: false,
+              error: `Choose one of: ${CEFR_LEVELS.join(", ")}.`,
+            };
+          }
+          await handleProficiencyStartAtLevel({
+            level: normalizedLevel,
+            rating: normalizedLevel === "Pre-A1" ? 0 : undefined,
+            selectedIds: [],
+            source: normalizedLevel === "Pre-A1" ? "completely_new" : "voice",
+          });
+          setProficiencyTestOpen(false);
+          return {
+            ok: true,
+            action: "set_proficiency_level",
+            level: normalizedLevel,
+            message: `Updated your proficiency level to ${normalizedLevel}.`,
+          };
+        }
+        case "set_cefr_level": {
+          const rawLvl = String(args.level || "").trim();
+          const lower = rawLvl.toLowerCase().replace(/[\s_]+/g, "-");
+          const normalizedLevel =
+            lower === "prea1" || lower === "pre-a1"
+              ? "Pre-A1"
+              : CEFR_LEVELS.find((l) => l.toLowerCase() === lower) ||
+                migrateToCEFRLevel(rawLvl);
+          const targetIdx = CEFR_LEVELS.indexOf(normalizedLevel);
+          if (targetIdx < 0) {
+            return {
+              ok: false,
+              error: `Unknown CEFR level '${rawLvl}'. Valid levels: ${CEFR_LEVELS.join(", ")}.`,
+            };
+          }
+          const modeReq = String(args.mode || "").trim().toLowerCase();
+          const targetMode =
+            modeReq === "lessons" || modeReq === "flashcards" || modeReq === "both"
+              ? modeReq
+              : pathMode === "flashcards"
+                ? "flashcards"
+                : pathMode === "path"
+                  ? "lessons"
+                  : "both";
+          const maxLessonIdx = isTestUnlockActive
+            ? CEFR_LEVELS.length - 1
+            : CEFR_LEVELS.indexOf(currentLessonLevel);
+          const maxFlashcardIdx = isTestUnlockActive
+            ? CEFR_LEVELS.length - 1
+            : CEFR_LEVELS.indexOf(currentFlashcardLevel);
+          const lessonUnlocked = targetIdx <= maxLessonIdx;
+          const flashcardUnlocked = targetIdx <= maxFlashcardIdx;
+          const unlockedForLessons = CEFR_LEVELS.slice(0, maxLessonIdx + 1);
+          const unlockedForFlashcards = CEFR_LEVELS.slice(0, maxFlashcardIdx + 1);
+
+          if (targetMode === "lessons") {
+            if (!lessonUnlocked) {
+              return {
+                ok: false,
+                locked: true,
+                unlockedLevels: unlockedForLessons,
+                error: `${normalizedLevel} lessons are still locked. Your unlocked lesson levels right now are ${unlockedForLessons.join(", ")}. You can also take the placement check to unlock higher levels.`,
+              };
+            }
+            handleLessonLevelChange(normalizedLevel);
+            return {
+              ok: true,
+              action: "set_cefr_level",
+              level: normalizedLevel,
+              mode: "lessons",
+              message: `Switched your lessons view to ${normalizedLevel}.`,
+            };
+          }
+          if (targetMode === "flashcards") {
+            if (!flashcardUnlocked) {
+              return {
+                ok: false,
+                locked: true,
+                unlockedLevels: unlockedForFlashcards,
+                error: `${normalizedLevel} flashcards are still locked. Your unlocked flashcard levels right now are ${unlockedForFlashcards.join(", ")}.`,
+              };
+            }
+            handleFlashcardLevelChange(normalizedLevel);
+            return {
+              ok: true,
+              action: "set_cefr_level",
+              level: normalizedLevel,
+              mode: "flashcards",
+              message: `Switched your flashcards view to ${normalizedLevel}.`,
+            };
+          }
+          if (!lessonUnlocked && !flashcardUnlocked) {
+            return {
+              ok: false,
+              locked: true,
+              unlockedLevels: unlockedForLessons,
+              error: `${normalizedLevel} is still locked. Your unlocked levels right now are ${unlockedForLessons.join(", ")}.`,
+            };
+          }
+          if (lessonUnlocked) handleLessonLevelChange(normalizedLevel);
+          if (flashcardUnlocked) handleFlashcardLevelChange(normalizedLevel);
+          return {
+            ok: true,
+            action: "set_cefr_level",
+            level: normalizedLevel,
+            mode: "both",
+            message: `Switched to ${normalizedLevel}.`,
+          };
+        }
+        case "set_learning_goal": {
+          const goalText = String(args.goalText || args.message || "")
+            .trim()
+            .slice(0, 180);
+          if (!goalText) {
+            return {
+              ok: false,
+              error: "Tell me what personal learning goal you'd like to set.",
+            };
+          }
+          const npub = resolveNpub();
+          if (!npub) {
+            return { ok: false, error: "Sign in to save a personal learning goal." };
+          }
+          await saveLearningGoal({
+            npub,
+            targetLang: resolvedTargetLang,
+            text: goalText,
+            status: "active",
+          });
+          return {
+            ok: true,
+            action: "set_learning_goal",
+            goalText,
+            message: `Saved your personal learning goal: "${goalText}".`,
+          };
+        }
+        case "clear_learning_goal": {
+          const npub = resolveNpub();
+          if (!npub) {
+            return { ok: false, error: "Sign in to manage your learning goal." };
+          }
+          await saveLearningGoal({
+            npub,
+            targetLang: resolvedTargetLang,
+            text: "",
+            status: "completed",
+          });
+          return {
+            ok: true,
+            action: "clear_learning_goal",
+            message: "Cleared your personal learning goal.",
+          };
+        }
+        case "get_learning_goal": {
+          const goal = activeGoalFor(user, resolvedTargetLang);
+          if (!goal?.text) {
+            return {
+              ok: true,
+              action: "get_learning_goal",
+              hasGoal: false,
+              message: "You don't have a personal learning goal set yet.",
+            };
+          }
+          return {
+            ok: true,
+            action: "get_learning_goal",
+            hasGoal: true,
+            goalText: goal.text,
+            status: goal.status || "active",
+            message: `Your current personal learning goal is: "${goal.text}".`,
+          };
+        }
+        case "set_tutor_voice": {
+          const requested = String(args.voice || "").trim();
+          const options = getTutorVoiceOptions();
+          if (!requested) {
+            return {
+              ok: false,
+              availableVoices: options.map((o) => `${o.label} (${o.description})`),
+              error: `Specify a tutor voice. Available voices: ${options.map((o) => o.label).join(", ")}.`,
+            };
+          }
+          const normalized = normalizeTutorVoice(requested);
+          const option = getTutorVoiceOption(normalized);
+          void saveGlobalSettings({ tutorVoice: normalized }).catch((err) =>
+            console.warn("[hands-free-voice] tutor voice sync failed:", err),
+          );
+          useHandsFreeVoiceStore
+            .getState()
+            .updateSessionContext?.({ voice: normalized });
+          return {
+            ok: true,
+            action: "set_tutor_voice",
+            voice: option?.label || normalized,
+            voiceId: normalized,
+            message: `Switched your tutor voice to ${option?.label || normalized}.`,
+          };
+        }
+        case "set_tutor_persona": {
+          const persona = String(args.persona || args.message || "")
+            .trim()
+            .slice(0, 240);
+          if (!persona) {
+            return {
+              ok: false,
+              error: "Describe the personality you want for your tutor.",
+            };
+          }
+          void saveGlobalSettings({ tutorVoicePersona: persona }).catch((err) =>
+            console.warn("[hands-free-voice] tutor persona sync failed:", err),
+          );
+          return {
+            ok: true,
+            action: "set_tutor_persona",
+            persona,
+            message: `Updated your tutor personality to: ${persona}.`,
+          };
+        }
+        case "set_translations": {
+          const nextEnabled =
+            typeof args.enabled === "boolean"
+              ? args.enabled
+              : !showTranslationsEnabled;
+          void saveGlobalSettings({ showTranslations: nextEnabled }).catch((err) =>
+            console.warn("[hands-free-voice] translations sync failed:", err),
+          );
+          return {
+            ok: true,
+            action: "set_translations",
+            enabled: nextEnabled,
+            message: nextEnabled
+              ? "Turned translations on."
+              : "Turned translations off.",
+          };
+        }
+        case "set_pronunciation_practice": {
+          const currentPron = Boolean(user?.progress?.practicePronunciation);
+          const nextEnabled =
+            typeof args.enabled === "boolean" ? args.enabled : !currentPron;
+          void saveGlobalSettings({ practicePronunciation: nextEnabled }).catch(
+            (err) =>
+              console.warn(
+                "[hands-free-voice] pronunciation practice sync failed:",
+                err,
+              ),
+          );
+          return {
+            ok: true,
+            action: "set_pronunciation_practice",
+            enabled: nextEnabled,
+            message: nextEnabled
+              ? "Turned pronunciation practice on."
+              : "Turned pronunciation practice off.",
+          };
+        }
+        case "set_pause_time": {
+          const rawVal = Number(args.pauseMs);
+          if (!Number.isFinite(rawVal) || rawVal <= 0) {
+            return {
+              ok: false,
+              error: "Specify a pause duration between 200 and 4000 milliseconds (or 1 to 4 seconds).",
+            };
+          }
+          const ms = rawVal <= 10 ? Math.round(rawVal * 1000) : Math.round(rawVal);
+          const clamped = Math.max(200, Math.min(4000, Math.round(ms / 100) * 100));
+          void saveGlobalSettings({ pauseMs: clamped }).catch((err) =>
+            console.warn("[hands-free-voice] pause time sync failed:", err),
+          );
+          return {
+            ok: true,
+            action: "set_pause_time",
+            pauseMs: clamped,
+            message: `Set tutor pause time to ${(clamped / 1000).toFixed(1)} seconds.`,
+          };
+        }
+        case "list_repairs": {
+          const repairs = getCompanionNotes(user, resolvedTargetLang) || [];
+          return {
+            ok: true,
+            action: "list_repairs",
+            count: repairs.length,
+            repairs: repairs.slice(0, 8).map((note) => ({
+              concept: cleanMemoryConceptForSupportLanguage(
+                note.concept,
+                appLanguage,
+              ),
+              correction: note.correction || note.expectedAnswer || "",
+              tip: [note.mistake, note.tip].filter(Boolean).join(" "),
+              status: note.status || "captured",
+              sourceMode: note.sourceMode || "",
+            })),
+            message:
+              repairs.length === 0
+                ? "You have no saved repairs right now — clean slate!"
+                : `Found ${repairs.length} saved repair item(s).`,
+          };
+        }
+        case "delete_note": {
+          const allNotes = useNotesStore.getState().notes || [];
+          const langNotes = allNotes.filter(
+            (n) => !n.targetLang || n.targetLang === resolvedTargetLang,
+          );
+          if (!langNotes.length) {
+            return { ok: false, error: "You don't have any saved notes to delete." };
+          }
+          let target = null;
+          if (typeof args.noteQuery === "string" && args.noteQuery.trim()) {
+            const q = args.noteQuery.trim().toLowerCase();
+            target = langNotes.find((n) => {
+              const title =
+                typeof n.lessonTitle === "string"
+                  ? n.lessonTitle
+                  : n.lessonTitle?.[appLanguage] || n.lessonTitle?.en || "";
+              return (
+                title.toLowerCase().includes(q) ||
+                String(n.example || "").toLowerCase().includes(q) ||
+                String(n.summary || "").toLowerCase().includes(q)
+              );
+            });
+          }
+          if (!target) {
+            const idx = Number.isInteger(Number(args.noteIndex))
+              ? Math.max(0, Math.min(langNotes.length - 1, Number(args.noteIndex)))
+              : 0;
+            target = langNotes[idx];
+          }
+          useNotesStore.getState().removeNote(target.id);
+          const title =
+            typeof target.lessonTitle === "string"
+              ? target.lessonTitle
+              : target.lessonTitle?.[appLanguage] || target.lessonTitle?.en || "Note";
+          return {
+            ok: true,
+            action: "delete_note",
+            deletedTitle: title,
+            deletedExample: target.example || "",
+            remainingCount: Math.max(0, langNotes.length - 1),
+            message: `Deleted your note "${target.example || title}".`,
+          };
+        }
+        case "play_note_audio": {
+          const allNotes = useNotesStore.getState().notes || [];
+          const langNotes = allNotes.filter(
+            (n) => !n.targetLang || n.targetLang === resolvedTargetLang,
+          );
+          if (!langNotes.length) {
+            return { ok: false, error: "You don't have any saved notes to play." };
+          }
+          let target = null;
+          if (typeof args.noteQuery === "string" && args.noteQuery.trim()) {
+            const q = args.noteQuery.trim().toLowerCase();
+            target = langNotes.find((n) => {
+              const title =
+                typeof n.lessonTitle === "string"
+                  ? n.lessonTitle
+                  : n.lessonTitle?.[appLanguage] || n.lessonTitle?.en || "";
+              return (
+                title.toLowerCase().includes(q) ||
+                String(n.example || "").toLowerCase().includes(q) ||
+                String(n.summary || "").toLowerCase().includes(q)
+              );
+            });
+          }
+          if (!target) {
+            const idx = Number.isInteger(Number(args.noteIndex))
+              ? Math.max(0, Math.min(langNotes.length - 1, Number(args.noteIndex)))
+              : 0;
+            target = langNotes[idx];
+          }
+          setNotesDrawerMounted(true);
+          setMemoryInitialTab("notes");
+          setMemoryTabNonce((n) => n + 1);
+          setNotesOpen(true);
+          const payload = { action: "play_note", noteId: target.id };
+          if (typeof window !== "undefined") {
+            window.__nosabosPendingMemoryAction = payload;
+            window.dispatchEvent(
+              new CustomEvent("nosabos:memory-action", { detail: payload }),
+            );
+          }
+          return {
+            ok: true,
+            action: "play_note_audio",
+            example: target.example || "",
+            message: `Playing audio for "${target.example || "your saved note"}".`,
+            instruction:
+              "Keep your confirmation very short (e.g. 'Playing that note now.') so the note audio can play clearly.",
+          };
+        }
+        case "list_achievements": {
+          const { npub: effectiveNpub } = resolveEffectiveIdentity(activeNpub);
+          const unlockedMap = getStoredAchievements(effectiveNpub) || {};
+          const locale = normalizeAchievementLocale(appLanguage);
+          const piyaliItems = SORTED_ACHIEVEMENTS.filter(
+            (item) => item.source === "nosabos" || item.source === "shared",
+          );
+          const unlockedItems = piyaliItems
+            .filter((item) => Boolean(unlockedMap[item.id]))
+            .sort(
+              (a, b) =>
+                (unlockedMap[b.id]?.unlockedAt || 0) -
+                (unlockedMap[a.id]?.unlockedAt || 0),
+            );
+          const pct = piyaliItems.length
+            ? Math.round((unlockedItems.length / piyaliItems.length) * 100)
+            : 0;
+          return {
+            ok: true,
+            action: "list_achievements",
+            unlockedCount: unlockedItems.length,
+            totalCount: piyaliItems.length,
+            percentComplete: pct,
+            recentUnlocked: unlockedItems.slice(0, 6).map((item) => {
+              const loc = localizeAchievement(item, locale);
+              return loc.title || item.id;
+            }),
+            message: `You've unlocked ${unlockedItems.length} of ${piyaliItems.length} achievements (${pct}%).`,
+          };
+        }
+        case "voice_journey": {
+          const jAction = String(args.journeyAction || "list")
+            .trim()
+            .toLowerCase();
+          const journey = journeyResource?.data || {};
+          const sessionCount = journeySessionCount(journey);
+          const recordings = journey.recordings || {};
+          const savedMilestones = JOURNEY_MILESTONES.filter((n) =>
+            Boolean(recordings[n]),
+          );
+          const readyMilestones = JOURNEY_MILESTONES.filter((n) =>
+            canRecordJourneyMilestone(journey, n),
+          );
+          const nextLocked =
+            JOURNEY_MILESTONES.find((n) => n > sessionCount) || null;
+
+          if (jAction === "list") {
+            return {
+              ok: true,
+              action: "voice_journey",
+              journeyAction: "list",
+              sessionCount,
+              savedMilestones,
+              readyToRecordMilestones: readyMilestones,
+              nextLockedMilestone: nextLocked,
+              message: `You have ${sessionCount} Voice Journey session(s), ${savedMilestones.length} saved recording(s), and ${readyMilestones.length} milestone(s) ready to record.`,
+            };
+          }
+
+          if (jAction === "record") {
+            const requested = Number(args.milestone);
+            const target =
+              Number.isInteger(requested) &&
+              canRecordJourneyMilestone(journey, requested)
+                ? requested
+                : readyMilestones[0];
+            if (!target) {
+              return {
+                ok: false,
+                sessionCount,
+                nextLockedMilestone: nextLocked,
+                error: nextLocked
+                  ? `No Voice Journey milestone is ready to record right now. Reach ${nextLocked} sessions (currently at ${sessionCount}) to unlock the next recording milestone.`
+                  : "All unlocked Voice Journey milestones are already recorded.",
+              };
+            }
+            setNotesDrawerMounted(true);
+            setMemoryInitialTab("journey");
+            setMemoryTabNonce((n) => n + 1);
+            setNotesOpen(true);
+            const payload = { action: "record_journey", milestone: target };
+            if (typeof window !== "undefined") {
+              window.__nosabosPendingMemoryAction = payload;
+              window.dispatchEvent(
+                new CustomEvent("nosabos:memory-action", { detail: payload }),
+              );
+            }
+            return {
+              ok: true,
+              action: "voice_journey",
+              journeyAction: "record",
+              milestone: target,
+              message: `Opened the Voice Journey recorder for Milestone ${target}. Voice mode will pause while you record.`,
+            };
+          }
+
+          if (jAction === "play") {
+            const requested = Number(args.milestone);
+            const target =
+              Number.isInteger(requested) && recordings[requested]
+                ? requested
+                : savedMilestones[savedMilestones.length - 1];
+            if (!target) {
+              return {
+                ok: false,
+                error:
+                  "You haven't recorded any Voice Journey milestone clips yet.",
+              };
+            }
+            setNotesDrawerMounted(true);
+            setMemoryInitialTab("journey");
+            setMemoryTabNonce((n) => n + 1);
+            setNotesOpen(true);
+            const payload = { action: "play_journey", milestone: target };
+            if (typeof window !== "undefined") {
+              window.__nosabosPendingMemoryAction = payload;
+              window.dispatchEvent(
+                new CustomEvent("nosabos:memory-action", { detail: payload }),
+              );
+            }
+            return {
+              ok: true,
+              action: "voice_journey",
+              journeyAction: "play",
+              milestone: target,
+              message: `Playing your Session ${target} Voice Journey recording.`,
+              instruction:
+                "Keep your confirmation very short (e.g. 'Playing your milestone recording.') so the clip plays clearly.",
+            };
+          }
+
+          return {
+            ok: false,
+            error: "Specify journeyAction: 'list', 'record', or 'play'.",
           };
         }
         case "ask_help": {
@@ -10958,6 +11857,115 @@ export default function App() {
         message: "Focus timer cleared.",
       };
     },
+    manageImmersionTasks: async (args = {}) => {
+      const action = String(args.action || "list").toLowerCase().trim();
+      const tasks = Array.isArray(dailyImmersion?.tasks)
+        ? dailyImmersion.tasks
+        : [];
+      const completed = Array.isArray(dailyImmersion?.completed)
+        ? dailyImmersion.completed
+        : [];
+      const serializeTasks = (compArr = completed) =>
+        tasks.map((task, idx) => ({
+          index: idx,
+          title: typeof task === "string" ? task : task?.title || "",
+          description: typeof task === "string" ? "" : task?.description || "",
+          completed: Boolean(compArr[idx]),
+        }));
+
+      if (action === "list") {
+        if (dailyImmersion?.awaitingPlacement) {
+          return {
+            ok: true,
+            status: "awaiting_placement",
+            tasks: [],
+            message:
+              "Daily Immersion tasks unlock right after completing your quick placement check.",
+          };
+        }
+        return {
+          ok: true,
+          status: dailyImmersion?.status || "ready",
+          tasks: serializeTasks(),
+          completedCount: completed.filter(Boolean).length,
+          totalCount: tasks.length,
+          rewarded: Boolean(dailyImmersion?.rewarded),
+        };
+      }
+
+      if (action === "check_all" || action === "complete_all") {
+        const res = await dailyImmersion?.setTasksCompleted?.("all", true);
+        if (!res?.ok) return res || { ok: false, error: "Could not update immersion tasks." };
+        return {
+          ...res,
+          action: "check_all",
+          tasks: serializeTasks(tasks.map(() => true)),
+          message: res.alreadyCompletedAll
+            ? "All of today's immersion tasks were already checked off."
+            : res.xpAwarded > 0
+              ? `Checked off all ${res.totalCount} immersion tasks and claimed +${res.xpAwarded} XP!`
+              : `Checked off all ${res.totalCount} immersion tasks!`,
+          instruction:
+            "Confirm warmly in 1 concise sentence that all immersion tasks are checked off (mention the bonus XP if xpAwarded > 0) and ask what they'd like to do next — do NOT call start_daily_focus.",
+        };
+      }
+
+      if (action === "uncheck_all" || action === "clear_all") {
+        const res = await dailyImmersion?.setTasksCompleted?.("all", false);
+        if (!res?.ok) return res || { ok: false, error: "Could not update immersion tasks." };
+        return {
+          ...res,
+          action: "uncheck_all",
+          message: res.alreadyCompletedAll
+            ? "Today's immersion tasks are already completed and rewarded, so they stay locked in."
+            : "Unchecked all immersion tasks.",
+        };
+      }
+
+      const indices = resolveImmersionTaskIndices(args, tasks);
+      if (!indices.length) {
+        return {
+          ok: false,
+          tasks: serializeTasks(),
+          error:
+            "Couldn't tell which immersion task you meant. Ask which task by number or title, or offer to check them all off.",
+        };
+      }
+
+      if (action === "toggle" && indices.length === 1) {
+        const nextDone = !Boolean(completed[indices[0]]);
+        const res = await dailyImmersion?.setTasksCompleted?.(indices, nextDone);
+        if (!res?.ok) return res || { ok: false, error: "Could not toggle immersion task." };
+        const title = tasks[indices[0]]?.title || `task ${indices[0] + 1}`;
+        return {
+          ...res,
+          action: "toggle",
+          message: nextDone
+            ? `Checked off "${title}".`
+            : `Unchecked "${title}".`,
+          instruction:
+            "Confirm briefly in 1 friendly sentence and ask what they'd like to do next — do NOT call start_daily_focus.",
+        };
+      }
+
+      const done = action !== "uncheck";
+      const res = await dailyImmersion?.setTasksCompleted?.(indices, done);
+      if (!res?.ok) return res || { ok: false, error: "Could not update immersion tasks." };
+      const titles = indices
+        .map((i) => tasks[i]?.title || `task ${i + 1}`)
+        .join(", ");
+      return {
+        ...res,
+        action: done ? "check" : "uncheck",
+        message: done
+          ? res.xpAwarded > 0
+            ? `Checked off ${titles} — all immersion tasks complete (+${res.xpAwarded} XP)!`
+            : `Checked off ${titles} (${res.completedCount}/${res.totalCount} done).`
+          : `Unchecked ${titles}.`,
+        instruction:
+          "Confirm briefly in 1 friendly sentence and ask what they'd like to do next — do NOT call start_daily_focus.",
+      };
+    },
   };
 
   useHandsFreeVoiceAdapter(
@@ -10994,6 +12002,179 @@ export default function App() {
       : null,
   );
 
+  useHandsFreeVoiceAdapter(
+    showCompletionModal
+      ? {
+          id: "lesson-complete-modal",
+          courseKind: "celebration",
+          priority: 122,
+          itemKey: `lesson-complete:${completedLessonData?.lessonId || "lesson"}:${completedLessonData?.xpEarned || 0}`,
+          hostingStyle:
+            "Warmly celebrate completing the lesson in 1 upbeat sentence (mentioning the lesson title and XP earned), then ask if they're ready to continue. Call next_item (or skip_item) to close the completion screen and continue.",
+          snapshot: {
+            lessonTitle:
+              completedLessonData?.title?.[appLanguage] ||
+              completedLessonData?.title?.en ||
+              "",
+            xpEarned: completedLessonData?.xpEarned || 0,
+            totalXp: completedLessonData?.totalXp || userProgress?.totalXp || 0,
+          },
+          allowedTools: [
+            "next_item",
+            "skip_item",
+            "submit_answer",
+            "navigate_app",
+            "pause_or_end_voice_mode",
+          ],
+          handlers: {
+            nextItem: async () => {
+              handleCloseCompletionModal();
+              return { ok: true, message: "Closed lesson completion modal." };
+            },
+            skipItem: async () => {
+              handleCloseCompletionModal();
+              return { ok: true, message: "Closed lesson completion modal." };
+            },
+            submitAnswer: async () => {
+              handleCloseCompletionModal();
+              return { ok: true, message: "Closed lesson completion modal." };
+            },
+          },
+        }
+      : null,
+  );
+
+  useHandsFreeVoiceAdapter(
+    showProficiencyCompletionModal
+      ? {
+          id: "proficiency-complete-modal",
+          courseKind: "celebration",
+          priority: 124,
+          itemKey: `proficiency-complete:${completedProficiencyData?.level || "level"}:${completedProficiencyData?.nextLevel || "all"}`,
+          hostingStyle:
+            "Warmly celebrate completing the entire CEFR proficiency level in 1-2 enthusiastic sentences (mentioning the completed level and the newly unlocked next level if any), then ask if they're ready to move on. Call next_item (or skip_item) to continue.",
+          snapshot: {
+            completedLevel: completedProficiencyData?.level || "",
+            nextLevel: completedProficiencyData?.nextLevel || null,
+          },
+          allowedTools: [
+            "next_item",
+            "skip_item",
+            "submit_answer",
+            "navigate_app",
+            "pause_or_end_voice_mode",
+          ],
+          handlers: {
+            nextItem: async () => {
+              handleCloseProficiencyCompletionModal();
+              return { ok: true, message: "Continued to the next level." };
+            },
+            skipItem: async () => {
+              handleCloseProficiencyCompletionModal();
+              return { ok: true, message: "Continued to the next level." };
+            },
+            submitAnswer: async () => {
+              handleCloseProficiencyCompletionModal();
+              return { ok: true, message: "Continued to the next level." };
+            },
+          },
+        }
+      : null,
+  );
+
+  useHandsFreeVoiceAdapter(
+    celebrateOpen
+      ? {
+          id: "daily-goal-celebration",
+          courseKind: "celebration",
+          priority: 125,
+          itemKey: `daily-goal-complete:${dailyGoalTarget || 0}:${celebrationPetHealth || 0}`,
+          hostingStyle:
+            "Warmly celebrate that the learner just hit today's daily XP goal in 1 upbeat sentence (mentioning their XP target and companion health boost if relevant), then ask if they're ready to keep learning. Call next_item (or skip_item) to dismiss the celebration and continue seamlessly.",
+          snapshot: {
+            dailyGoalXp: dailyGoalTarget || 0,
+            petName: user?.dailyGoalPetName || "",
+            petHealth: celebrationPetHealth,
+            petDelta: celebrationPetDelta,
+          },
+          allowedTools: [
+            "next_item",
+            "skip_item",
+            "navigate_app",
+            "pause_or_end_voice_mode",
+          ],
+          handlers: {
+            nextItem: async () => {
+              handleCloseDailyGoalModal();
+              return { ok: true, message: "Closed daily goal celebration." };
+            },
+            skipItem: async () => {
+              handleCloseDailyGoalModal();
+              return { ok: true, message: "Closed daily goal celebration." };
+            },
+          },
+        }
+      : null,
+  );
+
+  useHandsFreeVoiceAdapter(
+    companionUnlockModal
+      ? {
+          id: "companion-unlock-celebration",
+          courseKind: "celebration",
+          priority: 130,
+          itemKey: `companion-unlock:${companionUnlockModal?.type || companionUnlockModal?.name || "companion"}`,
+          hostingStyle:
+            "Warmly celebrate that the learner just unlocked a new companion in 1 upbeat sentence (naming the companion), and ask if they'd like to equip it now or keep going with their current companion. Call submit_answer (with answer 'equip') if they want to switch to the new companion, or call next_item if they want to keep going without switching.",
+          snapshot: {
+            companionName: companionUnlockModal?.name || "",
+            companionType: companionUnlockModal?.type || "",
+            unlockLevel:
+              companionUnlockModal?.unlockLevel || companionLevel || 1,
+          },
+          allowedTools: [
+            "submit_answer",
+            "next_item",
+            "skip_item",
+            "navigate_app",
+            "pause_or_end_voice_mode",
+          ],
+          handlers: {
+            submitAnswer: async (payload = {}) => {
+              const raw = String(payload.answer || "").toLowerCase();
+              if (
+                /\b(keep|no|skip|later|dismiss|continue|next|seguir|despues|luego)\b/.test(
+                  raw,
+                )
+              ) {
+                handleCloseCompanionUnlockModal();
+                return {
+                  ok: true,
+                  equipped: false,
+                  message: "Kept current companion and continued.",
+                };
+              }
+              handleEquipCompanionUnlock();
+              return {
+                ok: true,
+                equipped: true,
+                companionName: companionUnlockModal?.name || "",
+                message: `Equipped ${companionUnlockModal?.name || "the new companion"}!`,
+              };
+            },
+            nextItem: async () => {
+              handleCloseCompanionUnlockModal();
+              return { ok: true, message: "Closed companion unlock modal." };
+            },
+            skipItem: async () => {
+              handleCloseCompanionUnlockModal();
+              return { ok: true, message: "Closed companion unlock modal." };
+            },
+          },
+        }
+      : null,
+  );
+
   useEffect(() => {
     useHandsFreeVoiceStore.getState().registerGlobalHandlers({
       navigateApp: (dest) => globalVoiceNavRef.current?.navigateApp?.(dest),
@@ -11003,6 +12184,8 @@ export default function App() {
       listSavedNotes: () => globalVoiceNavRef.current?.listSavedNotes?.(),
       manageSessionTimer: (args) =>
         globalVoiceNavRef.current?.manageSessionTimer?.(args),
+      manageImmersionTasks: (args) =>
+        globalVoiceNavRef.current?.manageImmersionTasks?.(args),
     });
   }, []);
 
@@ -12121,6 +13304,8 @@ export default function App() {
           onPatreonReplace={handlePatreonDrawerReplacement}
           onPatreonCancelReplacement={handlePatreonDrawerCancelReplacement}
           openSubscriptionTab={subscriptionDrawerRequested}
+          initialSettingsTab={settingsInitialTab}
+          settingsTabNonce={settingsTabNonce}
           onSubscriptionSurfaceOpen={handlePatreonSubscriptionSurfaceOpen}
           onOpenProficiencyModal={() => {
             setProficiencyModalDismissible(true);
@@ -12214,6 +13399,7 @@ export default function App() {
               targetLang={resolvedTargetLang}
               npub={activeNpub}
               initialTab={memoryInitialTab}
+              tabSwitchKey={memoryTabNonce}
               journeyResource={journeyResource}
             />
           </Suspense>
