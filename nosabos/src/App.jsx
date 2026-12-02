@@ -230,6 +230,7 @@ import useHandsFreeVoiceStore, {
 import {
   canonicalControlAction,
   handsFreeCopy,
+  isHandsFreeVoiceAvailable,
   isVoiceRestingStatus,
   normalizeSpokenCefrLevel,
   resolveImmersionTaskIndices,
@@ -2215,10 +2216,7 @@ function TopBar({
 
               {/* RIGHT: Global Voice Orchestrator controls — hidden on live/production;
                   kept available on localhost for testing before shipping. */}
-              {typeof window !== "undefined" &&
-                (window.location.hostname === "localhost" ||
-                  window.location.hostname === "127.0.0.1" ||
-                  window.location.hostname === "::1") && (
+              {isHandsFreeVoiceAvailable() && (
                 <HStack spacing={2} flexShrink={0} align="center">
                 {voiceActive ? (
                   voiceStatus === "yielding" ? (

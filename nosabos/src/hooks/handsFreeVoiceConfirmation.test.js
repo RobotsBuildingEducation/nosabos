@@ -6,6 +6,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
+globalThis.location = new URL("http://localhost");
+
 const handsFreeVoiceUrl = new URL("../utils/handsFreeVoice.js", import.meta.url).href;
 
 const harness = {

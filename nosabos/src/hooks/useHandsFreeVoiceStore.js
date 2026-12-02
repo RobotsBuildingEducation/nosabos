@@ -22,6 +22,7 @@ import {
   describeControlActionForConfirmation,
   normalizeSpokenCefrLevel,
   isClarifyingVoiceQuestion,
+  isHandsFreeVoiceAvailable,
   isExplicitVoiceConsent,
   isExplicitVoiceRefusal,
   buildAdapterStatePrompt,
@@ -2534,6 +2535,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
   },
 
   startSession: async (config = {}) => {
+    if (!isHandsFreeVoiceAvailable()) return false;
     // Unlock audio synchronously within the user tap gesture and play the
     // gentle wake chime immediately before the mic opens so the chime can
     // never bleed into Gemini Live's VAD.

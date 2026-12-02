@@ -6,6 +6,10 @@
 
 import { buildVoicePersonaPolicy } from "./voicePersonaPrompt.js";
 
+export function isHandsFreeVoiceAvailable() {
+  return ["localhost", "127.0.0.1", "[::1]", "::1"].includes(globalThis.location?.hostname);
+}
+
 function pickCopy(lang, copy) {
   if (!copy || typeof copy !== "object") return "";
   const normalized =
