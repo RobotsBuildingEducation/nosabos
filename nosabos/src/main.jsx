@@ -73,6 +73,8 @@ const LinksPage = lazyPage("links", () => import("./components/LinksPage.jsx"));
 const ProficiencyTest = lazyPage("proficiency", () => import("./components/ProficiencyTest.jsx"));
 const SquirclePlayground = lazyPage("squircle", () => import("./components/SquirclePlayground.jsx"));
 const OrbingPlayground = lazyPage("orbing", () => import("./components/orbing/OrbingPlayground.jsx"));
+// TEMP: code-switching pronunciation A/B for the hands-free voice host.
+const VoiceTestPage = lazyPage("voicetest", () => import("./features/voiceTest/VoiceTestPage.jsx"));
 const CitizenshipGuide = lazyPage("citizenship", () => import("./components/CitizenshipGuide.jsx"));
 const PatreonOAuthDrawerReturn = lazyPage("patreon-return", () => import("./components/PatreonOAuthDrawerReturn.jsx"));
 
@@ -168,6 +170,7 @@ createRoot(document.getElementById("root")).render(
               />
               <Route path="/links" element={<LinksPage />} />
               <Route path="/squircle" element={<SquirclePlayground />} />
+              <Route path="/voicetest" element={<VoiceTestPage />} />
               <Route path="/citizenship" element={<CitizenshipGuide />} />
             </Routes>
           </Suspense>

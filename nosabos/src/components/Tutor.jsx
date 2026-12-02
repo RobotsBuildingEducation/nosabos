@@ -6709,6 +6709,8 @@ export default function Tutor({
               audioElement: audioRef.current,
               inputAudioEnabled: !resumeMuted && !resumeSpeech,
               allowBargeIn: useHandsFreeVoiceStore.getState().active,
+              // Lowest thinking the model allows (3.8 extended thinking → "low").
+              minimizeThinking: true,
               initialInstructions: buildLanguageInstructions(),
               responseInstructionsSuffix:
                 buildTutorResponseInstructionsSuffix(),
