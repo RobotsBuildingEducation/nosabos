@@ -10844,14 +10844,12 @@ export default function App() {
           }
           useGoalFocusStore.getState().clearFocus();
           useRepairFocusStore.getState().clearFocus();
-          setFocusPreviewDoneKinds([]);
           goToSkillTreeMode("plate");
           return { ok: true, destination: "home" };
         }
         case "home":
           useGoalFocusStore.getState().clearFocus();
           useRepairFocusStore.getState().clearFocus();
-          setFocusPreviewDoneKinds([]);
           goToSkillTreeMode("plate");
           return { ok: true, destination: "home" };
         case "start_daily_focus":
@@ -12155,7 +12153,6 @@ export default function App() {
       viewMode,
       pathMode,
       currentTab,
-      randomMode,
       activeLessonId: activeLesson?.id || "",
       activeLessonTitle:
         typeof activeLesson?.title === "string"
@@ -12171,7 +12168,7 @@ export default function App() {
         return {
           ok: true,
           recovered: true,
-          message: `Reloaded ${viewMode === "lesson" ? currentTab || "lesson" : randomMode || "practice"} screen.`,
+          message: `Reloaded ${currentTab || viewMode} screen.`,
         };
       }
       return {

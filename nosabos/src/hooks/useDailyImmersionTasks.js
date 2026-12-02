@@ -192,18 +192,19 @@ export default function useDailyImmersionTasks({
         source: "immersion",
         idempotencyKey: `daily-immersion:${targetLang}:${dayKey}`,
       });
+      if (!result) throw new Error("Immersion XP could not be confirmed.");
       const next = {
         ...completedBatch,
         rewarded: true,
         rewardedAt: completedBatch?.rewardedAt || new Date().toISOString(),
       };
       await persist(next, expectedScope);
-      if (scopeRef.current === expectedScope) {
+      if (scopeRef.current === expectedScope && result.amount > 0) {
         if (!options.alreadyCelebrated) {
           setRewardJustAwarded(true);
           void playSound(sparkleSound);
         }
-        onRewardClaimed?.(REAL_WORLD_TASKS_REWARD_XP);
+        onRewardClaimed?.(result.amount);
       }
       return result;
     } catch (cause) {
@@ -317,20 +318,20 @@ export default function useDailyImmersionTasks({
       ? { ...batch, completed, rewarded: true, rewardedAt: new Date().toISOString() }
       : { ...batch, completed };
 
+    let xpAwarded = 0;
+    if (!npub) return { ok: false, error: "No learner account is available." };
     if (changedCount > 0 || isCompletingAll) {
-      patchUser?.({ realWorldTasks: next });
-      if (isCompletingAll) {
-        setRewardJustAwarded(true);
-        void playSound(sparkleSound);
-      }
       try {
         if (isCompletingAll) {
-          await awardCompletion(next, scopeRef.current, { alreadyCelebrated: true });
+          const award = await awardCompletion(next, scopeRef.current);
+          if (!award) return { ok: false, error: "The immersion reward is still pending." };
+          xpAwarded = award.amount;
         } else {
           await persist(next);
         }
       } catch (cause) {
         console.error("Could not save immersion progress:", cause);
+        return { ok: false, error: "Could not confirm the immersion task save. Please retry." };
       }
     }
 
@@ -340,9 +341,9 @@ export default function useDailyImmersionTasks({
       completedCount: completed.filter(Boolean).length,
       totalCount: state.tasks.length,
       allCompleted,
-      xpAwarded: isCompletingAll ? REAL_WORLD_TASKS_REWARD_XP : 0,
+      xpAwarded,
     };
-  }, [batch, pending, claiming, state, awaitingPlacement, patchUser, persist, awardCompletion, playSound]);
+  }, [batch, pending, claiming, state, awaitingPlacement, npub, persist, awardCompletion]);
 
   const retryReward = useCallback(() => {
     if (!batch || state.status !== "ready" || !state.completed.length ||

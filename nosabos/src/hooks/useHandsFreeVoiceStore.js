@@ -578,9 +578,11 @@ async function attemptScreenSelfRecovery(reason = "stalled") {
 
   if (canAutoRecover && recoverFn) {
     runtime.stallRecoveryAttempts += 1;
-    pushRecentEvent(`Auto-recovered screen (${reason})`);
+    let recovered = false;
     try {
-      await Promise.resolve(recoverFn());
+      const result = await recoverFn();
+      recovered = result?.ok !== false && result?.recovered !== false;
+      if (recovered) pushRecentEvent(`Requested screen recovery (${reason})`);
     } catch (error) {
       console.warn("[hands-free-voice] screen self-recovery failed:", error);
     }
@@ -606,7 +608,7 @@ async function attemptScreenSelfRecovery(reason = "stalled") {
         { kind: "screen_health_alert", reason },
       );
     }, STALL_POST_RECOVERY_CHECK_MS);
-    return { recovered: true };
+    return { recovered };
   }
 
   const ctx = describeCurrentAppContext();

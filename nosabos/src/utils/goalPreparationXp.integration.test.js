@@ -4,11 +4,12 @@ import { readFile } from "node:fs/promises";
 import { Buffer } from "node:buffer";
 import * as progress from "./lessonProgress.js";
 import * as model from "./learningIntelligenceModel.js";
+import { applyUserGradedOutcome } from "./performanceEloModel.js";
 import * as pet from "./dailyGoalPet.js";
 import * as schema from "./userDataSchema.js";
 
 // Exercise the real XP transaction with an isolated, serialized Firestore boundary.
-let records, localUser, focus, failWrite;
+let records, localUser, focus, failWrite, loseAcknowledgement;
 let queue = Promise.resolve();
 const clone = (value) => structuredClone(value);
 const merge = (a, b) => {
@@ -34,14 +35,16 @@ const firestore = {
       });
       if (failWrite) throw new Error("Test write rejected");
       records = draft;
+      if (loseAcknowledgement) throw new Error("Connection lost after commit");
     });
     queue = task.catch(() => {});
     return task;
   },
 };
 const store = { getState: () => ({ user: localUser, patchUser: (patch) => { localUser = { ...localUser, ...patch }; } }) };
-globalThis.__goalXpTest = { progress, model, pet, schema, firestore, store, getFocus: () => focus };
+globalThis.__goalXpTest = { applyUserGradedOutcome, progress, model, pet, schema, firestore, store, getFocus: () => focus };
 const imports = {
+  "./performanceEloModel": "const { applyUserGradedOutcome } = globalThis.__goalXpTest;",
   "./lessonProgress": "const { nextGoalPreparationXp, getGoalPreparationXp } = globalThis.__goalXpTest.progress;",
   "./learningIntelligenceModel": "const { practiceXpAttribution } = globalThis.__goalXpTest.model;",
   "./learningIntelligence": "const currentGoalFocus = globalThis.__goalXpTest.getFocus;",
@@ -65,7 +68,7 @@ function reset() {
   focus = { npub: "learner", targetLang: "en", blueprint };
   const user = { local_npub: "learner", dailyGoalXp: 1000, dailyResetAt: new Date(Date.now() + 86400000).toISOString(), progress: { targetLang: "en", languageXp: { en: 0 } }, learningIntelligence: { en: { activeGoal: { id: "coffee", status: "active" }, dailyGoal: { blueprint, completed: false } } } };
   records = { "users/learner": user };
-  localUser = clone(user); failWrite = false;
+  localUser = clone(user); failWrite = false; loseAcknowledgement = false;
   return { skillTreeLessonId: `goal-coffee-${dayKey}` };
 }
 test("Goal XP is atomic, shared across exercises, and isolated from curriculum completion", async () => {
@@ -119,4 +122,40 @@ test("awardXp replaces pruned maps via update so old keys are removed from Fires
   assert.equal(Object.keys(persisted.xpAwardReceipts).length, 100);
   assert.ok(persisted.xpAwardReceipts["receipt-new"]);
   assert.equal(persisted.xpAwardReceipts["receipt-000"], undefined);
+});
+
+test("a failed lesson save can be retried concurrently and after a lost acknowledgement without repeating XP or Elo", async () => {
+  const options = { ...reset(), lessonAttemptId: "exercise-1", gradedOutcome: { questionLevel: "A1", mode: "grammar" } };
+  const save = () => awardXp("learner", 6, "en", options);
+  failWrite = true;
+  await assert.rejects(save(), /rejected/);
+  assert.equal(records["users/learner"].xp, undefined);
+  assert.equal(records["users/learner"].learningIntelligence.en.elo, undefined);
+  assert.equal(records["users/learner/lessonAwardReceipts/exercise-1"], undefined);
+
+  failWrite = false;
+  loseAcknowledgement = true;
+  await assert.rejects(save(), /after commit/);
+  loseAcknowledgement = false;
+  const receipts = await Promise.all([save(), save()]);
+  for (const receipt of receipts) {
+    assert.equal(receipt.amount, 0);
+    assert.equal(receipt.previousLessonCredit, 6);
+    assert.equal(receipt.duplicate, true);
+  }
+  const user = records["users/learner"];
+  assert.equal(user.xp, 6);
+  assert.equal(user.learningIntelligence.en.elo.totalGraded, 1);
+  assert.equal(user.learningIntelligence.en.performanceSummary.byLevel.A1.correct, 1);
+  assert.equal(user.learningIntelligence.en.dailyGoal.preparationXp, 6);
+  assert.equal(localUser.xp, 6);
+  assert.equal(localUser.progress.languageXp.en, 6);
+  assert.equal(localUser.learningIntelligence.en.elo.rating, user.learningIntelligence.en.elo.rating);
+  assert.equal(localUser.learningIntelligence.en.dailyGoal.preparationXp, 6);
+  const second = { ...options, lessonAttemptId: "exercise-2" };
+  const concurrent = await Promise.all([awardXp("learner", 5, "en", second), awardXp("learner", 5, "en", second)]);
+  assert.deepEqual(concurrent.map(receipt => receipt.amount), [5, 0]);
+  assert.equal(records["users/learner"].xp, 11);
+  assert.equal(records["users/learner"].learningIntelligence.en.elo.totalGraded, 2);
+  assert.equal(localUser.learningIntelligence.en.elo.rating, records["users/learner"].learningIntelligence.en.elo.rating);
 });

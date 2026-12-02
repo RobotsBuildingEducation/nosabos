@@ -518,6 +518,14 @@ function nextEwma(prior, success) {
   return Math.round(updated * 1000) / 1000;
 }
 
+// Seed a learner's first graded answer from the same placement score the UI shows.
+export function applyUserGradedOutcome(bucket, user, targetLang, event) {
+  const seeded = bucket.elo?.rating == null
+    ? { ...bucket, elo: { ...bucket.elo, rating: internalEloForUser(user, targetLang), scaleVersion: SCORE_SCALE_VERSION } }
+    : bucket;
+  return applyGradedOutcome(seeded, event, initialEloLevelForUser(user, targetLang));
+}
+
 export function applyGradedOutcome(bucket = {}, event, fallbackLevel = "A1", now = new Date().toISOString()) {
   if (!event || typeof event.success !== "boolean") return bucket;
   const id = clean(event.id, 160);

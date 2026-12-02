@@ -43,7 +43,9 @@ import translations from "../utils/translation";
 import { MdOutlineSupportAgent } from "react-icons/md";
 import { PiSpeakerHighDuotone, PiMicrophoneStageDuotone } from "react-icons/pi";
 import ReactMarkdown from "react-markdown";
-import { awardXp } from "../utils/utils";
+import { createLessonSubmission } from "../utils/lessonSubmission.js";
+import { useLessonXp } from "../hooks/useLessonXp";
+import { IMMERSION_COPY } from "./immersionCopy";
 import { recordGradedOutcome } from "../utils/learningIntelligence";
 import { eloForUser, practiceLevelForElo, generationPerformanceContextFor, questionWorthForUser } from "../utils/performanceEloModel";
 import { getLanguageXp } from "../utils/progressTracking";
@@ -1213,7 +1215,14 @@ function GrammarBookLegacy({
 
   const recentCorrectRef = useRef([]);
 
-  const [mode, setMode] = useState("fill"); // legacy modes plus "delight"
+  const [{ mode, submitOnce }, setExercise] = useState(() => ({
+    mode: "fill",
+    submitOnce: createLessonSubmission(),
+  }));
+  const flashcardRef = useRef(null);
+  function startExercise(nextMode) {
+    setExercise({ mode: nextMode, submitOnce: createLessonSubmission() });
+  }
   const [delightVariantId, setDelightVariantId] = useState(
     DELIGHT_VARIANT_IDS[0],
   );
@@ -1232,7 +1241,6 @@ function GrammarBookLegacy({
 
   // verdict + next control
   const [lastOk, setLastOk] = useState(null); // null | true | false
-  const [recentXp, setRecentXp] = useState(0);
   const [nextAction, setNextAction] = useState(null);
 
   // explanation feature
@@ -1312,6 +1320,10 @@ function GrammarBookLegacy({
 
   // inline assistant support feature (replaces modal)
   const [assistantSupportText, setAssistantSupportText] = useState("");
+  const { xpEarned: recentXp, xpPending, retrying, saveXp, retryXp } = useLessonXp({
+    exercise: submitOnce, npub, targetLang, lessonId: lesson?.id, cefrLevel,
+    mode: "grammar", prompted: Boolean(assistantSupportText), worthRef: questionWorthRef,
+  });
   const [isLoadingAssistantSupport, setIsLoadingAssistantSupport] =
     useState(false);
   const [isAssistantOpen, setIsAssistantOpen] = useState(false);
@@ -1521,7 +1533,6 @@ function GrammarBookLegacy({
     setQuizCurrentQuestionAttempted(false);
     setQuizAnswerHistory([]);
     setLastOk(null);
-    setRecentXp(0);
     setNextAction(null);
     if (quizStorageKey && typeof window !== "undefined") {
       localStorage.removeItem(quizStorageKey);
@@ -2013,7 +2024,6 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
     stopModuleTTS();
     setLastOk(null);
     setQuizCurrentQuestionAttempted(false);
-    setRecentXp(0);
     setNextAction(null);
     setExplanationText("");
     setAssistantSupportText("");
@@ -2101,7 +2111,6 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
     }
     setLastOk(null);
     setIsAssistantOpen(false);
-    setRecentXp(0);
     setNextAction(null);
 
     // In lesson mode, skip to next module
@@ -2350,7 +2359,7 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
     const preparedType = preparedQuestion.options?.exerciseType;
     if (preparedType) return generatorFor(preparedType)();
     const fn = drawGenerator();
-    fn();
+    return fn();
   }
 
   function generatorFor(kind) {
@@ -2383,7 +2392,7 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
   function generateDelight(variantId) {
     setDelightGeneration((generation) => generation + 1);
     stopModuleTTS();
-    setMode("delight");
+    startExercise("delight");
     setDelightVariantId(
       DELIGHT_VARIANT_IDS.includes(variantId)
         ? variantId
@@ -2391,7 +2400,6 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
     );
     setLastOk(null);
     setQuizCurrentQuestionAttempted(false);
-    setRecentXp(0);
     setExplanationText("");
     setAssistantSupportText("");
     setCurrentQuestionData(null);
@@ -2407,14 +2415,14 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
   // Reset feedback UI only when user actively changes their answer (not when cleared after submission)
   useEffect(() => {
     if (input && input !== prevInputRef.current) {
-      setLastOk(null);
+      setLastOk((prior) => prior === true ? true : null);
     }
     prevInputRef.current = input;
   }, [input]);
 
   useEffect(() => {
     if (mcPick && mcPick !== prevMcPickRef.current) {
-      setLastOk(null);
+      setLastOk((prior) => prior === true ? true : null);
     }
     prevMcPickRef.current = mcPick;
   }, [mcPick]);
@@ -2423,7 +2431,7 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
     const prevPicks = prevMaPicksRef.current;
     const picksChanged = JSON.stringify(maPicks) !== JSON.stringify(prevPicks);
     if (maPicks.length > 0 && picksChanged) {
-      setLastOk(null);
+      setLastOk((prior) => prior === true ? true : null);
     }
     prevMaPicksRef.current = maPicks;
   }, [maPicks]);
@@ -2666,12 +2674,11 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
 
   /* ---------- STREAM Generate: Fill ---------- */
   async function generateFill() {
-    setMode("fill");
+    startExercise("fill");
     setLoadingQ(true);
     setInput("");
     setLastOk(null);
     setQuizCurrentQuestionAttempted(false);
-    setRecentXp(0);
     setNextAction(null);
 
     setQuestion("");
@@ -2806,7 +2813,7 @@ Return EXACTLY: <question> ||| <hint in ${LANG_NAME(
 
   /* ---------- STREAM Generate: MC ---------- */
   async function generateMC() {
-    setMode("mc");
+    startExercise("mc");
     setLoadingMCQ(true);
     setMcResult("");
     setMcPick("");
@@ -2815,7 +2822,6 @@ Return EXACTLY: <question> ||| <hint in ${LANG_NAME(
     setMcSlotIndex(null);
     setLastOk(null);
     setQuizCurrentQuestionAttempted(false);
-    setRecentXp(0);
     setNextAction(null);
 
     setMcQ("");
@@ -3080,7 +3086,7 @@ Create ONE multiple-choice ${LANG_NAME(
   }
 
   async function generateMA() {
-    setMode("ma");
+    startExercise("ma");
     setLoadingMAQ(true);
     setMaResult("");
     setMaPicks([]);
@@ -3089,7 +3095,6 @@ Create ONE multiple-choice ${LANG_NAME(
     setMaBankOrder([]);
     setLastOk(null);
     setQuizCurrentQuestionAttempted(false);
-    setRecentXp(0);
     setNextAction(null);
 
     setMaQ("");
@@ -3296,11 +3301,10 @@ Create ONE multiple-answer ${LANG_NAME(
     } catch {
       preparedQuestion.discard();
       if (preparedQuestion.cancelled) return;}
-    setMode("speak");
+    startExercise("speak");
     setLoadingSpeakQ(true);
     setLastOk(null);
     setQuizCurrentQuestionAttempted(false);
-    setRecentXp(0);
     setNextAction(null);
     setSEval(null);
 
@@ -3428,12 +3432,11 @@ Create ONE ${LANG_NAME(
 
   /* ---------- STREAM Generate: MATCH (Gemini with deterministic map) ---------- */
   async function generateMatch() {
-    setMode("match");
+    startExercise("match");
     setLoadingMG(true);
     setMResult("");
     setLastOk(null);
     setQuizCurrentQuestionAttempted(false);
-    setRecentXp(0);
     setNextAction(null);
 
     // Reset state
@@ -3657,11 +3660,10 @@ Return JSON ONLY:
 
   /* ---------- STREAM Generate: TRANSLATE (word bank) ---------- */
   async function generateTranslate({ useRepeatUI = false } = {}) {
-    setMode("translate");
+    startExercise("translate");
     setLoadingTQ(true);
     setLastOk(null);
     setQuizCurrentQuestionAttempted(false);
-    setRecentXp(0);
     setNextAction(null);
 
     const repeatVariant = useRepeatUI;
@@ -3913,12 +3915,11 @@ Return JSON ONLY:
      STREAM Generate — FLASHCARD
   --------------------------- */
   async function generateFlashcard() {
-    setMode("flashcard");
+    startExercise("flashcard");
     setLoadingFC(true);
     setFcConcept("");
     setFcAnswer("");
     setLastOk(null);
-    setRecentXp(0);
     setNextAction(null);
     setExplanationText("");
     setAssistantSupportText("");
@@ -4026,7 +4027,7 @@ Return JSON ONLY:
   /* ---------------------------
      Submits (backend judging for fill/mc/ma; deterministic for match)
   --------------------------- */
-  async function submitFill(overrideInput) {
+  async function gradeFill(overrideInput) {
     const submittedFill = typeof overrideInput === "string" ? overrideInput : input;
     if (!question || !submittedFill.trim()) return;
     setIsAssistantOpen(false);
@@ -4048,7 +4049,7 @@ Return JSON ONLY:
       }),
     });
     const ok = (verdictRaw || "").trim().toUpperCase().startsWith("Y");
-    const delta = ok ? 6 : 0; // ✅ normalized to 4-7 XP range
+    const reward = ok && !isFinalQuiz ? await saveXp(6) : { xpEarned: 0 };
 
     if (isFinalQuiz) {
       handleQuizAnswer(ok, {
@@ -4058,7 +4059,6 @@ Return JSON ONLY:
         questionType: "fill",
       });
       setLastOk(ok);
-      setRecentXp(0);
       const nextFn =
         ok || isFinalQuiz
           ? modeLocked
@@ -4070,25 +4070,12 @@ Return JSON ONLY:
       return { ok: true, correct: ok, xpEarned: 0 };
     }
 
-    if (delta > 0) {
-      await awardXp(npub, delta, targetLang, {
-        skillTreeLessonId: lesson?.id,
-        gradedOutcome: {
-          questionLevel: cefrLevel,
-          worth: questionWorthRef.current,
-          mode: "grammar",
-          support: assistantSupportText ? "prompted" : "independent",
-        },
-      }).catch(() => {});
-    }
-
     setLastOk(ok);
-    setRecentXp(delta);
 
     // Store question data for explanation and note creation
     setCurrentQuestionData({
       question,
-      userAnswer: input,
+      userAnswer: submittedFill,
       correctAnswer: hint,
       questionType: "fill",
     });
@@ -4109,10 +4096,10 @@ Return JSON ONLY:
     }
 
     setLoadingG(false);
-    return { ok: true, correct: ok, xpEarned: delta };
+    return { ok: true, correct: ok, ...reward };
   }
 
-  async function submitMC(overridePick) {
+  async function gradeMC(overridePick) {
     const chosenMC = typeof overridePick === "string" ? overridePick : mcPick;
     if (!mcQ || !chosenMC) return;
     setIsAssistantOpen(false);
@@ -4140,7 +4127,7 @@ Return JSON ONLY:
     const ok =
       deterministicOk ||
       (verdictRaw || "").trim().toUpperCase().startsWith("Y");
-    const delta = ok ? 5 : 0; // ✅ normalized to 4-7 XP range
+    const reward = ok && !isFinalQuiz ? await saveXp(5) : { xpEarned: 0 };
 
     if (isFinalQuiz) {
       handleQuizAnswer(ok, {
@@ -4151,7 +4138,6 @@ Return JSON ONLY:
       });
       setMcResult(ok ? "correct" : "try_again");
       setLastOk(ok);
-      setRecentXp(0);
       const nextFn =
         ok || isFinalQuiz
           ? modeLocked
@@ -4160,29 +4146,16 @@ Return JSON ONLY:
           : null;
       setNextAction(() => nextFn);
       setLoadingMCG(false);
-      return;
-    }
-
-    if (delta > 0) {
-      await awardXp(npub, delta, targetLang, {
-        skillTreeLessonId: lesson?.id,
-        gradedOutcome: {
-          questionLevel: cefrLevel,
-          worth: questionWorthRef.current,
-          mode: "grammar",
-          support: assistantSupportText ? "prompted" : "independent",
-        },
-      }).catch(() => {});
+      return { ok: true, correct: ok, xpEarned: 0 };
     }
 
     setMcResult(ok ? "correct" : "try_again"); // for logs only
     setLastOk(ok);
-    setRecentXp(delta);
 
     // Store question data for explanation and note creation
     setCurrentQuestionData({
       question: mcQ,
-      userAnswer: mcPick,
+      userAnswer: chosenMC,
       correctAnswer: mcAnswer || mcHint,
       questionType: "mc",
     });
@@ -4198,10 +4171,10 @@ Return JSON ONLY:
     setNextAction(() => nextFn);
 
     setLoadingMCG(false);
-    return { ok: true, correct: ok, xpEarned: isFinalQuiz ? 0 : delta };
+    return { ok: true, correct: ok, ...reward };
   }
 
-  async function submitMA(overridePicks) {
+  async function gradeMA(overridePicks) {
     const selectedPicks = Array.isArray(overridePicks) ? overridePicks : maPicks;
     if (!maQ || !selectedPicks.length) return;
     setIsAssistantOpen(false);
@@ -4235,7 +4208,7 @@ Return JSON ONLY:
     const ok =
       deterministicOk ||
       (verdictRaw || "").trim().toUpperCase().startsWith("Y");
-    const delta = ok ? 6 : 0; // ✅ normalized to 4-7 XP range
+    const reward = ok && !isFinalQuiz ? await saveXp(6) : { xpEarned: 0 };
 
     if (isFinalQuiz) {
       handleQuizAnswer(ok, {
@@ -4246,7 +4219,6 @@ Return JSON ONLY:
       });
       setMaResult(ok ? "correct" : "try_again");
       setLastOk(ok);
-      setRecentXp(0);
       const nextFn =
         ok || isFinalQuiz
           ? modeLocked
@@ -4258,21 +4230,8 @@ Return JSON ONLY:
       return { ok: true, correct: ok, xpEarned: 0 };
     }
 
-    if (delta > 0) {
-      await awardXp(npub, delta, targetLang, {
-        skillTreeLessonId: lesson?.id,
-        gradedOutcome: {
-          questionLevel: cefrLevel,
-          worth: questionWorthRef.current,
-          mode: "grammar",
-          support: assistantSupportText ? "prompted" : "independent",
-        },
-      }).catch(() => {});
-    }
-
     setMaResult(ok ? "correct" : "try_again"); // for logs only
     setLastOk(ok);
-    setRecentXp(delta);
 
     // Store question data for explanation and note creation
     setCurrentQuestionData({
@@ -4293,7 +4252,7 @@ Return JSON ONLY:
     setNextAction(() => nextFn);
 
     setLoadingMAG(false);
-    return { ok: true, correct: ok, xpEarned: isFinalQuiz ? 0 : delta };
+    return { ok: true, correct: ok, ...reward };
   }
 
   function canSubmitMatch() {
@@ -4301,7 +4260,7 @@ Return JSON ONLY:
   }
 
   // ✅ Deterministic judge for Match using the returned map
-  async function submitMatch(overrideSlots) {
+  async function gradeMatch(overrideSlots) {
     const activeSlots = Array.isArray(overrideSlots) ? overrideSlots : mSlots;
     const readyToSubmit = mLeft.length > 0 && activeSlots.every((ri) => ri !== null);
     if (!readyToSubmit) return;
@@ -4326,7 +4285,7 @@ Return JSON ONLY:
       ok = false;
     }
 
-    const delta = ok ? 6 : 0; // ✅ normalized to 4-7 XP range
+    const reward = ok && !isFinalQuiz ? await saveXp(6) : { xpEarned: 0 };
 
     setMResult(ok ? "correct" : "try_again"); // for logs only
 
@@ -4338,7 +4297,6 @@ Return JSON ONLY:
         questionType: "match",
       });
       setLastOk(ok);
-      setRecentXp(0);
       const nextFn =
         ok || isFinalQuiz
           ? modeLocked
@@ -4350,20 +4308,7 @@ Return JSON ONLY:
       return { ok: true, correct: ok, xpEarned: 0 };
     }
 
-    if (delta > 0) {
-      await awardXp(npub, delta, targetLang, {
-        skillTreeLessonId: lesson?.id,
-        gradedOutcome: {
-          questionLevel: cefrLevel,
-          worth: questionWorthRef.current,
-          mode: "grammar",
-          support: assistantSupportText ? "prompted" : "independent",
-        },
-      }).catch(() => {});
-    }
-
     setLastOk(ok);
-    setRecentXp(delta);
 
     // Store question data for explanation and note creation
     setCurrentQuestionData({
@@ -4384,11 +4329,11 @@ Return JSON ONLY:
     setNextAction(() => nextFn);
 
     setLoadingMJ(false);
-    return { ok: true, correct: ok, xpEarned: isFinalQuiz ? 0 : delta };
+    return { ok: true, correct: ok, ...reward };
   }
 
   // Submit for Translate mode
-  async function submitTranslate(userWords) {
+  async function gradeTranslate(userWords) {
     if (!tSentence || !userWords || userWords.length === 0) return;
     questionWorthRef.current = await questionWorthPromiseRef.current;
     setIsAssistantOpen(false);
@@ -4432,7 +4377,7 @@ Return JSON ONLY:
       }
     }
 
-    const delta = ok ? 6 : 0;
+    const reward = ok && !isFinalQuiz ? await saveXp(6) : { xpEarned: 0 };
 
     if (isFinalQuiz) {
       handleQuizAnswer(ok, {
@@ -4442,7 +4387,6 @@ Return JSON ONLY:
         questionType: "translate",
       });
       setLastOk(ok);
-      setRecentXp(0);
       const nextFn =
         ok || isFinalQuiz
           ? modeLocked
@@ -4451,23 +4395,10 @@ Return JSON ONLY:
           : null;
       setNextAction(() => nextFn);
       setLoadingTJ(false);
-      return;
-    }
-
-    if (delta > 0) {
-      await awardXp(npub, delta, targetLang, {
-        skillTreeLessonId: lesson?.id,
-        gradedOutcome: {
-          questionLevel: cefrLevel,
-          worth: questionWorthRef.current,
-          mode: "grammar",
-          support: assistantSupportText ? "prompted" : "independent",
-        },
-      }).catch(() => {});
+      return { ok: true, correct: ok, xpEarned: 0 };
     }
 
     setLastOk(ok);
-    setRecentXp(delta);
 
     // Store question data for explanation and note creation
     setCurrentQuestionData({
@@ -4492,10 +4423,10 @@ Return JSON ONLY:
     setNextAction(() => nextFn);
 
     setLoadingTJ(false);
-    return { ok: true, correct: ok, xpEarned: isFinalQuiz ? 0 : delta };
+    return { ok: true, correct: ok, ...reward };
   }
 
-  const handleSpeakEvaluation = useCallback(
+  const gradeSpeech = useCallback(
     async ({
       evaluation,
       recognizedText = "",
@@ -4523,7 +4454,7 @@ Return JSON ONLY:
       setSEval(evaluation);
 
       const ok = evaluation.pass;
-      const delta = ok ? 6 : 0; // ✅ normalized to 4-7 XP range
+      const reward = ok && !isFinalQuiz ? await saveXp(6) : { xpEarned: 0 };
 
       if (isFinalQuiz) {
         handleQuizAnswer(ok, {
@@ -4534,7 +4465,6 @@ Return JSON ONLY:
         });
         setLastOk(ok);
         setIsJudgingSpeech(false);
-        setRecentXp(0);
         const nextFn =
           ok || isFinalQuiz
             ? modeLocked
@@ -4542,24 +4472,11 @@ Return JSON ONLY:
               : () => generateRandomRef.current()
             : null;
         setNextAction(() => nextFn);
-        return;
-      }
-
-      if (delta > 0) {
-        await awardXp(npub, delta, targetLang, {
-          skillTreeLessonId: lesson?.id,
-          gradedOutcome: {
-            questionLevel: cefrLevel,
-            worth: questionWorthRef.current,
-            mode: "grammar",
-            support: assistantSupportText ? "prompted" : "independent",
-          },
-        }).catch(() => {});
+        return { ok: true, correct: ok, score: evaluation.score, xpEarned: 0 };
       }
 
       setLastOk(ok);
       setIsJudgingSpeech(false);
-      setRecentXp(delta);
 
       // Store question data for explanation and note creation
       setCurrentQuestionData({
@@ -4585,8 +4502,11 @@ Return JSON ONLY:
           { mode: "speak", question: sTarget },
         ].slice(-5);
       }
+      return { ok: true, correct: ok, score: evaluation.score, ...reward };
     },
     [
+      saveXp,
+      isFinalQuiz,
       modeLocked,
       lesson?.id,
       npub,
@@ -4599,6 +4519,16 @@ Return JSON ONLY:
       targetLang,
       userLanguage,
     ],
+  );
+
+  const submitFill = (answer) => submitOnce(gradeFill, answer);
+  const submitMC = (choice) => submitOnce(gradeMC, choice);
+  const submitMA = (choices) => submitOnce(gradeMA, choices);
+  const submitMatch = (slots) => submitOnce(gradeMatch, slots);
+  const submitTranslate = (words) => submitOnce(gradeTranslate, words);
+  const handleSpeakEvaluation = useCallback(
+    (attempt) => submitOnce(gradeSpeech, attempt),
+    [submitOnce, gradeSpeech],
   );
 
   const {
@@ -4641,6 +4571,8 @@ Return JSON ONLY:
     ),
     lastOk,
     recentXp,
+    xpPending,
+    retryXp,
     assistantSupportText,
     explanationText,
     fill: {
@@ -4679,6 +4611,7 @@ Return JSON ONLY:
       translation: sTranslation,
     },
     flashcard: {
+      controls: flashcardRef,
       concept: fcConcept,
       answer: fcAnswer,
     },
@@ -4694,7 +4627,7 @@ Return JSON ONLY:
       createNote: () => handleCreateNote(),
       next: () => handleNext(),
       skip: () => handleSkip(),
-      retry: () => (lockedType ? generatorFor(lockedType)() : generateRandom()),
+      retry: generateRandom,
     },
   });
 
@@ -5448,6 +5381,11 @@ Return JSON ONLY:
   return (
     <Box px={{ base: 0, md: 4 }} pt={{ base: 1.5, md: 4 }} pb={{ base: 2, md: 4 }} color={APP_TEXT_PRIMARY}>
       <VStack spacing={4} align="stretch" maxW="720px" mx="auto">
+        {xpPending && (
+          <Button onClick={retryXp} isLoading={retrying} size="sm" alignSelf="center">
+            {(IMMERSION_COPY[userLanguage] || IMMERSION_COPY.en).retryReward} · XP
+          </Button>
+        )}
         {/* Final-quiz progress stays in context; account XP now appears on completion. */}
         {isFinalQuiz && (
           <Box display="flex" justifyContent="center">
@@ -6948,6 +6886,9 @@ Return JSON ONLY:
         {/* ---- FLASHCARD UI ---- */}
         {mode === "flashcard" && (fcConcept || loadingFC) ? (
           <LessonFlashcard
+            key={JSON.stringify([loadingFC, fcConcept, fcAnswer])}
+            ref={flashcardRef}
+            xpAwarded={recentXp}
             lessonProgress={lessonProgress}
             concept={fcConcept}
             answer={fcAnswer}
@@ -6961,19 +6902,9 @@ Return JSON ONLY:
             onOpenDeck={() => setShowDeckReview(true)}
             onCorrect={async (xpAmount) => {
               questionWorthRef.current = await questionWorthPromiseRef.current;
-              if (!isFinalQuiz) {
-                await awardXp(npub, xpAmount, targetLang, {
-                  skillTreeLessonId: lesson?.id,
-                  gradedOutcome: {
-                    questionLevel: cefrLevel,
-                    worth: questionWorthRef.current,
-                    mode: "grammar",
-                    support: assistantSupportText ? "prompted" : "independent",
-                  },
-                }).catch(() => {});
-              }
+              const reward = isFinalQuiz ? { xpEarned: 0 } : await saveXp(xpAmount);
               setLastOk(true);
-              setRecentXp(xpAmount);
+              return reward;
             }}
             onIncorrect={async ({ concept, userAnswer, correctAnswer }) => {
               questionWorthRef.current = await questionWorthPromiseRef.current;
@@ -6984,14 +6915,12 @@ Return JSON ONLY:
                 questionType: "flashcard",
               });
               setLastOk(false);
-              setRecentXp(0);
             }}
             onCollect={(card) => {
               setFcDeck((prev) => [...prev, card]);
             }}
             onNext={() => {
               setLastOk(null);
-              setRecentXp(0);
               setExplanationText("");
               setAssistantSupportText("");
               setNextAction(null);

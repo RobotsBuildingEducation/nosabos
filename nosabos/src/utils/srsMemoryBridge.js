@@ -2,7 +2,7 @@
 //
 // Runtime bridge connecting Companion Memory ↔ Flashcard SRS (FSRS) and
 // exporting Elo-appropriate struggling SRS words for Conversations & Phonics.
-import { doc, setDoc } from "firebase/firestore";
+import { doc, runTransaction } from "firebase/firestore";
 import { database } from "../firebaseResources/firebaseResources";
 import useUserStore from "../hooks/useUserStore";
 import { loadFlashcardsForLevels } from "../data/flashcards/index.js";
@@ -22,6 +22,11 @@ export {
   prioritizePhonicsCardsBySrsWords,
 };
 
+function flashcardUserFor(npub) {
+  const user = useUserStore.getState?.()?.user;
+  return (user?.local_npub || user?.id) === npub ? user : {};
+}
+
 function readFlashcardsMapForLang(user, langKey) {
   const progress = user?.progress || {};
   const byLang = progress.languageFlashcards?.[langKey];
@@ -36,10 +41,10 @@ function readFlashcardsMapForLang(user, langKey) {
   return {};
 }
 
-function patchLocalFlashcardProgress(langKey, cardId, record) {
+function patchLocalFlashcardProgress(npub, langKey, cardId, record) {
   const store = useUserStore.getState?.();
   const currentUser = store?.user;
-  if (!currentUser || !store?.patchUser) return;
+  if ((currentUser?.local_npub || currentUser?.id) !== npub || !store?.patchUser) return;
   const progress = currentUser.progress || {};
   const currentLang = String(progress.targetLang || "es").toLowerCase();
   const existingLangMap = progress.languageFlashcards?.[langKey] || {};
@@ -72,6 +77,35 @@ function patchLocalFlashcardProgress(langKey, cardId, record) {
   });
 }
 
+// The store only hydrates visited flashcard levels. Resolve the seed/nudge
+// decision against the card document, including on Firestore transaction retries.
+async function commitMemorySignal(npub, langKey, plan, outcome, now) {
+  const { cardId } = plan;
+  const ref = doc(database, "users", npub, "languageFlashcards", `${langKey}_${cardId}`);
+  const result = await runTransaction(database, async (tx) => {
+    const snapshot = await tx.get(ref);
+    if (!snapshot.exists() && plan.action === "seed_memory_card") {
+      tx.set(ref, plan.initialRecord);
+      return { action: "seed_memory_card", record: plan.initialRecord };
+    }
+    const prior = snapshot.data() || plan.existingProgress || {};
+    const updated = applyImplicitSrsSignal(prior, { outcome, now });
+    if (!updated) return null;
+    const record = {
+      ...(plan.card?.cefrLevel ? { cefrLevel: plan.card.cefrLevel } : {}),
+      ...(plan.card?.isMemoryCard || plan.card?.isRepair ? { card: plan.card } : {}),
+      ...updated,
+      targetLang: langKey,
+      cardId,
+    };
+    tx.set(ref, record, { merge: true });
+    return { action: outcome === "slip" ? "nudge_existing" : "reinforced", record };
+  });
+  if (!result) return { action: "skip", reason: "no_signal_patch" };
+  patchLocalFlashcardProgress(npub, langKey, cardId, result.record);
+  return { action: result.action, cardId };
+}
+
 /**
  * Responsibly sync a Companion Memory slip (from Tutor, Lessons, Conversations,
  * Phonics) into Flashcard SRS:
@@ -94,7 +128,7 @@ export async function syncCompanionSlipToSrs({
   if (!cleanNpub || !expectedAnswer) return { action: "skip", reason: "missing_inputs" };
 
   const langKey = String(targetLang || "es").trim().toLowerCase();
-  const currentUser = useUserStore.getState?.()?.user || {};
+  const currentUser = flashcardUserFor(cleanNpub);
   const resolvedLevel =
     cefrLevel || practiceLevelForElo(eloForUser(currentUser, langKey)) || "A1";
   const progressMap = readFlashcardsMapForLang(currentUser, langKey);
@@ -122,41 +156,7 @@ export async function syncCompanionSlipToSrs({
 
   if (plan.action === "skip") return plan;
 
-  const docRef = doc(
-    database,
-    "users",
-    cleanNpub,
-    "languageFlashcards",
-    `${langKey}_${plan.cardId}`,
-  );
-
-  if (plan.action === "nudge_existing") {
-    const updated = applyImplicitSrsSignal(plan.existingProgress || {}, {
-      outcome: "slip",
-      now,
-    });
-    if (!updated) return { action: "skip", reason: "no_signal_patch" };
-    const payload = {
-      targetLang: langKey,
-      cardId: plan.cardId,
-      ...(plan.card?.cefrLevel ? { cefrLevel: plan.card.cefrLevel } : {}),
-      ...(plan.card?.isMemoryCard || plan.card?.isRepair
-        ? { card: plan.card }
-        : {}),
-      ...updated,
-    };
-    patchLocalFlashcardProgress(langKey, plan.cardId, payload);
-    await setDoc(docRef, payload, { merge: true });
-    return { action: "nudge_existing", cardId: plan.cardId };
-  }
-
-  if (plan.action === "seed_memory_card") {
-    patchLocalFlashcardProgress(langKey, plan.cardId, plan.initialRecord);
-    await setDoc(docRef, plan.initialRecord, { merge: true });
-    return { action: "seed_memory_card", cardId: plan.cardId };
-  }
-
-  return { action: "skip", reason: "unknown_plan" };
+  return commitMemorySignal(cleanNpub, langKey, plan, "slip", now);
 }
 
 /**
@@ -173,7 +173,7 @@ export async function syncCompanionReinforceToSrs({
   if (!cleanNpub || !targetText) return { action: "skip" };
 
   const langKey = String(targetLang || "es").trim().toLowerCase();
-  const currentUser = useUserStore.getState?.()?.user || {};
+  const currentUser = flashcardUserFor(cleanNpub);
   const resolvedLevel =
     practiceLevelForElo(eloForUser(currentUser, langKey)) || "A1";
   const progressMap = readFlashcardsMapForLang(currentUser, langKey);
@@ -193,31 +193,8 @@ export async function syncCompanionReinforceToSrs({
     progressMap,
     libraryCards,
   });
-  if (!match || !match.existingProgress) {
-    return { action: "skip", reason: "no_started_card" };
-  }
-
-  const updated = applyImplicitSrsSignal(match.existingProgress, {
-    outcome: "reinforce",
-    now,
-  });
-  if (!updated) return { action: "skip", reason: "not_started" };
-
-  const docRef = doc(
-    database,
-    "users",
-    cleanNpub,
-    "languageFlashcards",
-    `${langKey}_${match.cardId}`,
-  );
-  const payload = {
-    targetLang: langKey,
-    cardId: match.cardId,
-    ...updated,
-  };
-  patchLocalFlashcardProgress(langKey, match.cardId, payload);
-  await setDoc(docRef, payload, { merge: true });
-  return { action: "reinforced", cardId: match.cardId };
+  if (!match) return { action: "skip", reason: "no_started_card" };
+  return commitMemorySignal(cleanNpub, langKey, match, "reinforce", now);
 }
 
 /**

@@ -6,7 +6,7 @@ import { callResponses } from "./llm";
 import { getLocalDayKey } from "./flashcardReview";
 import { pruneDayEntries } from "./userDataSchema";
 import { isGoalLessonReady } from "./lessonProgress";
-import { applyGradedOutcome, generationPerformanceContextFor, initialEloLevelForUser, internalEloForUser, SCORE_SCALE_VERSION } from "./performanceEloModel";
+import { applyUserGradedOutcome, generationPerformanceContextFor } from "./performanceEloModel";
 import { assessGeneratedQuestionWorth } from "./questionDifficultyAssessment";
 import {
   activeGoalFor,
@@ -128,19 +128,11 @@ export function recordGradedOutcome({
   const currentUser = useUserStore.getState().user;
   const account = npub || userId(currentUser);
   if (!account) return Promise.resolve(null);
-  return updateBucket(account, targetLang, (bucket, storedUser) => {
-    // Use the transaction's profile as the starting estimate. A freshly
-    // onboarded beginner with no saved Elo displays 0 and must also grade
-    // from 0, including when the first answer is a miss.
-    const seeded = bucket.elo?.rating == null
-      ? { ...bucket, elo: { ...bucket.elo,
-        rating: internalEloForUser(storedUser, targetLang),
-        scaleVersion: SCORE_SCALE_VERSION } }
-      : bucket;
-    return applyGradedOutcome(seeded, {
+  return updateBucket(account, targetLang, (bucket, storedUser) =>
+    applyUserGradedOutcome(bucket, storedUser, targetLang, {
       id, success, questionLevel, worth, support, mode, concept, skillTag,
-    }, initialEloLevelForUser(storedUser, targetLang));
-  });
+    }),
+  );
 }
 export function consolidateRepairGuidance({ npub, targetLang, nextGuidance }) {
   if (!npub || !nextGuidance || typeof nextGuidance !== "object") {

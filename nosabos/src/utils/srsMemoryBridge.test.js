@@ -302,3 +302,92 @@ test("getEloAppropriateSrsWords filters strictly to Elo band and prioritizePhoni
   });
   assert.equal(customMatch?.cardId, "mem-es-abc");
 });
+
+test("a cold memory slip preserves a reviewed card, including when Firestore retries the transaction", async () => {
+  let record;
+  let user = { local_npub: "learner", progress: {} };
+  let beforeRetry;
+  let rejectCommit = false;
+  const firestore = {
+    doc: (_db, ...path) => path.join("/"),
+    async runTransaction(_db, callback) {
+      let pending;
+      const tx = {
+        get: async () => ({ exists: () => Boolean(record), data: () => record }),
+        set: (_ref, data) => { pending = data; },
+      };
+      let result = await callback(tx);
+      if (beforeRetry) {
+        beforeRetry();
+        beforeRetry = null;
+        result = await callback(tx);
+      }
+      if (rejectCommit) throw new Error("Commit rejected");
+      record = pending;
+      return result;
+    },
+  };
+  globalThis.__memoryBridgeFixture = {
+    firestore,
+    store: { getState: () => ({ user, patchUser: (patch) => Object.assign(user, patch) }) },
+  };
+  const overrides = {
+    "firebase/firestore": "export const { doc, runTransaction } = globalThis.__memoryBridgeFixture.firestore;",
+    "../firebaseResources/firebaseResources": "export const database = {};",
+    "../hooks/useUserStore": "export default globalThis.__memoryBridgeFixture.store;",
+    "../data/flashcards/index.js": "export const loadFlashcardsForLevels = async () => [];",
+  };
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true, entries: [] },
+    plugins: [{
+      name: "memory-bridge-fixture",
+      enforce: "pre",
+      transform(source, id) {
+        if (!id.endsWith("/srsMemoryBridge.js")) return;
+        for (const dependency of Object.keys(overrides)) {
+          source = source.replace(`from "${dependency}"`, `from "fixture:${dependency}"`);
+        }
+        return source;
+      },
+      resolveId(id) {
+        if (id.startsWith("fixture:")) return "\0memory-bridge:" + id.slice("fixture:".length);
+      },
+      load(id) {
+        if (id.startsWith("\0memory-bridge:")) return overrides[id.slice("\0memory-bridge:".length)];
+      },
+    }],
+  });
+  try {
+    const { syncCompanionSlipToSrs } = await server.ssrLoadModule("/src/utils/srsMemoryBridge.js");
+    const slip = () => syncCompanionSlipToSrs({
+      npub: "learner", targetLang: "es", cefrLevel: "A1", concept: "my blue anchor",
+      expectedAnswer: "mi ancla azul", sourceMode: "tutor",
+    });
+    assert.equal((await slip()).action, "seed_memory_card");
+    const matureCard = {
+      ...record, completed: true, completedAt: "2026-11-01", schedulerState: "review",
+      intervalDays: 45, fsrsStability: 45, reviewCount: 8, successfulReviews: 6,
+    };
+    user = { local_npub: "learner", progress: {} };
+    record = undefined;
+    beforeRetry = () => { record = matureCard; };
+    assert.equal((await slip()).action, "nudge_existing");
+    assert.equal(record.reviewCount, 8);
+    assert.equal(record.successfulReviews, 6);
+    assert.equal(record.completedAt, matureCard.completedAt);
+    assert.equal(record.completed, true);
+    assert.equal(record.schedulerState, "review");
+    assert.ok(record.fsrsStability < matureCard.fsrsStability);
+    assert.equal(user.progress.languageFlashcards.es[record.cardId].reviewCount, 8);
+
+    const committed = structuredClone(user.progress);
+    rejectCommit = true;
+    await assert.rejects(slip(), /Commit rejected/);
+    assert.deepEqual(user.progress, committed);
+  } finally {
+    await server.close();
+    delete globalThis.__memoryBridgeFixture;
+  }
+});

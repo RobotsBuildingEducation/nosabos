@@ -55,7 +55,7 @@ const imports = {
   "./userDataSchema": "const { pruneDayEntries } = globalThis.__astraTest;",
   "./lessonProgress": "const { isGoalLessonReady } = globalThis.__astraTest;",
   "./learningIntelligenceModel": "const { activeGoalFor, applySummaryConsolidation, changeGoal, compactSummary, mergeEvidence, languageKey, normalizeGoalBlueprint, goalInstructions, GOAL_SURFACES, buildGoalLesson, goalModesFor, goalModeTarget, nextGoalMode } = globalThis.__astraTest.model;",
-  "./performanceEloModel": "const { applyGradedOutcome, initialEloLevelForUser, generationPerformanceContextFor, internalEloForUser, questionWorthForUser, SCORE_SCALE_VERSION } = globalThis.__astraTest.eloModel;",
+  "./performanceEloModel": "const { applyUserGradedOutcome, initialEloLevelForUser, generationPerformanceContextFor, internalEloForUser, questionWorthForUser, SCORE_SCALE_VERSION } = globalThis.__astraTest.eloModel;",
   "./questionDifficultyAssessment": "const assessGeneratedQuestionWorth = async ({ user, targetLang, questionLevel }) => globalThis.__astraTest.eloModel.questionWorthForUser(user, targetLang, questionLevel);",
 };
 let source = await readFile(new URL("./learningIntelligence.js", import.meta.url), "utf8");

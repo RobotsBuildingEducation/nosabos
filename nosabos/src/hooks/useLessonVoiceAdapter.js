@@ -26,6 +26,8 @@ export function useLessonVoiceAdapter({
   generationFailed = false,
   lastOk = null,
   recentXp = 0,
+  xpPending = false,
+  retryXp,
   assistantSupportText = "",
   explanationText = "",
   // Mode-specific fields
@@ -59,7 +61,7 @@ export function useLessonVoiceAdapter({
       case "speak":
         return "Guide this speaking drill: read the prompt (or model phrase to repeat/translate/complete) and invite the learner to say the target phrase aloud. Call submit_answer with their spoken attempt.";
       case "flashcard":
-        return "Ask the learner what the flashcard concept means or how to say it. Call reveal_answer to flip the card, or next_item when ready to move on.";
+        return "Ask the learner what the flashcard concept means or how to say it. Call submit_answer with their spoken answer and wait for the grade. Use reveal_answer if they ask to see the answer and next_item when they are ready to move on.";
       default:
         return "Read the current prompt concisely and call submit_answer when the learner responds.";
     }
@@ -72,6 +74,7 @@ export function useLessonVoiceAdapter({
     isFinalQuiz,
     result: lastOk === null ? "unanswered" : lastOk ? "correct" : "incorrect",
     xpEarned: recentXp || 0,
+    ...(xpPending ? { xpPending: true } : {}),
   };
 
   if (mode === "fill" && fill.sentence) {
@@ -156,7 +159,6 @@ export function useLessonVoiceAdapter({
       concept: flashcard.concept,
       answer: flashcard.answer || "",
       example: flashcard.example || "",
-      isFlipped: Boolean(flashcard.isFlipped),
     };
   }
 
@@ -172,10 +174,10 @@ export function useLessonVoiceAdapter({
           courseKind: "learn",
           priority: 40,
           itemKey,
-          hostingStyle,
+          hostingStyle: xpPending ? "The answer is correct. The XP save is unconfirmed. Use submit_answer to retry saving, or next_item to move on." : hostingStyle,
           snapshot,
           allowedTools: [
-            ...(mode !== "flashcard" ? ["submit_answer"] : []),
+            ...(xpPending || (lastOk !== true && !(isFinalQuiz && lastOk === false)) ? ["submit_answer"] : []),
             ...(mode === "flashcard" ? ["reveal_answer"] : []),
             "request_hint",
             "request_explanation",
@@ -186,6 +188,15 @@ export function useLessonVoiceAdapter({
           ],
           handlers: {
             submitAnswer: async (payload = {}) => {
+              if (xpPending) return retryXp();
+              if (lastOk === true || (isFinalQuiz && lastOk === false)) {
+                return { ok: false, error: "This question has already been graded." };
+              }
+              if (mode === "flashcard") {
+                return flashcard.controls?.current?.submit(payload.answer) ??
+                  { ok: false, error: "The flashcard is not ready." };
+              }
+
               if (mode === "fill") {
                 const answer = String(payload.answer || "").trim();
                 if (!answer) return { ok: false, error: "No answer text provided." };
@@ -268,18 +279,12 @@ export function useLessonVoiceAdapter({
                   targetSentence: speak.target || "",
                   lang: targetLang,
                 });
-                await handlers.handleSpeakEvaluation?.({
+                return handlers.handleSpeakEvaluation?.({
                   evaluation,
                   recognizedText: spoken,
                   confidence: 0.9,
                   method: "gemini-live-hands-free",
-                });
-                return {
-                  ok: true,
-                  correct: Boolean(evaluation.pass),
-                  score: evaluation.score,
-                  targetPhrase: speak.target || "",
-                };
+                }) ?? { ok: false, error: "Speech grading is unavailable." };
               }
 
               return { ok: false, error: "This mode does not accept submissions." };
@@ -287,12 +292,8 @@ export function useLessonVoiceAdapter({
 
             reveal: async () => {
               if (mode === "flashcard") {
-                flashcard.setFlipped?.(true);
-                return {
-                  ok: true,
-                  answer: flashcard.answer || "",
-                  example: flashcard.example || "",
-                };
+                return flashcard.controls?.current?.reveal() ??
+                  { ok: false, error: "The flashcard is not ready." };
               }
               return { ok: false, error: "Nothing to reveal on this question." };
             },
@@ -321,6 +322,10 @@ export function useLessonVoiceAdapter({
             },
 
             nextItem: async () => {
+              if (mode === "flashcard") {
+                return flashcard.controls?.current?.next() ??
+                  { ok: false, error: "The flashcard is not ready." };
+              }
               handlers.next?.();
               return { ok: true };
             },
