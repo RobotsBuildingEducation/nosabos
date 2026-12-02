@@ -3393,11 +3393,11 @@ export default function DelightQuestionLab({
   const [generationError, setGenerationError] = useState("");
   const [generationNonce, setGenerationNonce] = useState(0);
   const [result, setResult] = useState(null);
-  // One grading gate per question: touch, speech, and the voice guide share it,
-  // so a repeat submit after a correct answer can't award XP/Score twice.
+  const answerLocked = result === true || (isFinalQuiz && result === false);
+  // All input methods share one grading gate for the lifetime of the question.
   const submissionGateRef = useRef(null);
   if (!submissionGateRef.current) {
-    submissionGateRef.current = createLessonSubmission();
+    submissionGateRef.current = createLessonSubmission({ lockOnIncorrect: isFinalQuiz });
   }
   const [recentXp, setRecentXp] = useState(0);
   const [revealedClues, setRevealedClues] = useState(1);
@@ -3602,7 +3602,7 @@ export default function DelightQuestionLab({
     stopQuestionAudio();
     cancelQuestionSpeech();
     companionCapturedRef.current = null;
-    submissionGateRef.current = createLessonSubmission();
+    submissionGateRef.current = createLessonSubmission({ lockOnIncorrect: isFinalQuiz });
     setQuestion(nextQuestion);
     setResponseState(getInitialDelightResponse(nextQuestion));
     setResult(null);
@@ -3621,19 +3621,20 @@ export default function DelightQuestionLab({
         ? stableShuffle(nextQuestion.groups.flatMap((group) => group.items))
         : [],
     );
-  }, [cancelQuestionSpeech, stopQuestionAudio]);
+  }, [cancelQuestionSpeech, isFinalQuiz, stopQuestionAudio]);
 
   const handleCloseAssistant = useCallback(() => {
     setIsAssistantOpen(false);
   }, []);
 
   const setResponse = useCallback((updater) => {
+    if (answerLocked) return;
     setResponseState(updater);
     if (result === false) {
       setResult(null);
       setExplanationText("");
     }
-  }, [result]);
+  }, [answerLocked, result]);
 
   const handleAskAssistant = useCallback(async ({ keepOpen = false } = {}) => {
     if (isFinalQuiz || !question) return "";
@@ -4339,7 +4340,7 @@ export default function DelightQuestionLab({
       !speechInputEnabled ||
       isSpeechConnecting ||
       submitting ||
-      result === true
+      answerLocked
     ) {
       return;
     }
@@ -4369,7 +4370,7 @@ export default function DelightQuestionLab({
     isSpeechConnecting,
     isSpeechRecording,
     playSound,
-    result,
+    answerLocked,
     speechInputEnabled,
     startSpeechRecording,
     stopQuestionAudio,
@@ -4758,9 +4759,7 @@ export default function DelightQuestionLab({
           hostingStyle: delightVoiceHostingStyle,
           snapshot: delightVoiceSnapshot,
           allowedTools: [
-            // Answered correctly: only moving on is legal (the submission gate
-            // also refuses a repeat submit).
-            ...(result === true ? [] : ["submit_answer"]),
+            ...(answerLocked ? [] : ["submit_answer"]),
             ...(question.variant === "three_clue_mystery" ? ["reveal_answer"] : []),
             ...(question.variant === "listen_difference" ||
             question.audioText ||
@@ -4778,6 +4777,7 @@ export default function DelightQuestionLab({
           ],
           handlers: {
             submitAnswer: async (payload = {}) => {
+              if (answerLocked) return { ok: false, error: "This question has already been graded." };
               const resolved = resolveVoiceDelightResponse(
                 question,
                 payload,
@@ -5183,7 +5183,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   targetLang={targetLang}
                   supportLang={supportLang}
                   copy={detectiveCopy}
@@ -5200,7 +5200,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   targetLang={targetLang}
                   supportLang={supportLang}
                   copy={dialogueForkCopy}
@@ -5220,7 +5220,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   targetLang={targetLang}
                   supportLang={supportLang}
                   copy={sentenceShapeshifterCopy}
@@ -5250,7 +5250,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   wordOrder={wordOrder}
                   targetLang={targetLang}
                   supportLang={supportLang}
@@ -5268,7 +5268,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   targetLang={targetLang}
                   supportLang={supportLang}
                   copy={morphologyForgeCopy}
@@ -5285,7 +5285,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   revealedClues={revealedClues}
                   setRevealedClues={setRevealedClues}
                   targetLang={targetLang}
@@ -5315,7 +5315,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   targetLang={targetLang}
                   supportLang={supportLang}
                   copy={listenDifferenceCopy}
@@ -5338,7 +5338,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   targetLang={targetLang}
                   supportLang={supportLang}
                   copy={threeWordChallengeCopy}
@@ -5365,7 +5365,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   targetLang={targetLang}
                   supportLang={supportLang}
                   copy={naturalOrWeirdCopy}
@@ -5391,7 +5391,7 @@ export default function DelightQuestionLab({
           feedback={isAssistantOpen ? "assistant" : submitting ? "thinking" : result}
           actions={
             !isAssistantOpen &&
-            (result === null || (!isFinalQuiz && result === false)) && (
+            !answerLocked && (
               <ActivityActionRow
                 primary={
                   <Button

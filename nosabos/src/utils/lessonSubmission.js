@@ -1,16 +1,18 @@
 // One gate per generated exercise. Touch, speech recognition, and the voice
 // guide all enter it before grading or awarding progress.
-export function createLessonSubmission() {
+export function createLessonSubmission({ lockOnIncorrect = false } = {}) {
   let grading = false;
-  let answeredCorrectly = false;
+  let locked = false;
 
   return async function submitOnce(grade, ...args) {
-    if (answeredCorrectly) return { ok: false, error: "This question has already been answered correctly." };
+    if (locked) return { ok: false, error: "This question has already been graded." };
     if (grading) return { ok: false, error: "This answer is already being graded." };
     grading = true;
     try {
       const result = await grade(...args);
-      if (result?.correct === true) answeredCorrectly = true;
+      if (result?.correct === true || (lockOnIncorrect && result?.correct === false)) {
+        locked = true;
+      }
       return result;
     } finally {
       grading = false;

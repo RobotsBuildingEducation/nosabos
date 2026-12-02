@@ -29,6 +29,19 @@ test("a miss, partial answer, or grading failure leaves the question open", asyn
   assert.equal((await createLessonSubmission()(correct)).correct, true);
 });
 
+test("a final quiz counts only the first graded answer, even when it is wrong", async () => {
+  const submit = createLessonSubmission({ lockOnIncorrect: true });
+  const history = [];
+  const grade = (correct) => {
+    history.push(correct);
+    return { ok: true, correct };
+  };
+  await submit(() => undefined); // A grader outage leaves the question open.
+  assert.equal((await submit(grade, false)).correct, false);
+  assert.equal((await submit(grade, true)).ok, false);
+  assert.deepEqual(history, [false]);
+});
+
 test("retrying an unconfirmed award reuses the judged answer and original receipt", async () => {
   const award = createLessonAward();
   const ids = [];

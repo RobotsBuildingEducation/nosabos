@@ -113,6 +113,29 @@ test("resolveStoryOrderWordsIndices preserves exact spoken order for multi-word 
   assert.deepEqual(jaOrdered, [1, 2, 0]);
 });
 
+test("a spoken word-order answer must account for the whole phrase", () => {
+  const question = { type: "order_words", options: ["ir", "Quiero"], answer: [1, 0] };
+  for (const answer of ["No quiero ir", "Quiero mirar", "Quiero no ir", "Quiero ir mañana", "Quieroir"]) {
+    for (const payload of [{ answer }, { answer, choiceIndices: [1, 0] }]) {
+      const resolved = resolveStoryComprehensionAnswer(question, payload);
+      assert.equal(resolved.ok, false, answer);
+      assert.equal(resolved.selected, undefined);
+    }
+  }
+  const right = resolveStoryComprehensionAnswer(question, { answer: "¡Quiero ir!" });
+  assert.equal(isStoryAnswerCorrect(question, right.selected), true);
+  const reversed = resolveStoryComprehensionAnswer(question, { answer: "Ir quiero", choiceIndices: [1, 0] });
+  assert.equal(isStoryAnswerCorrect(question, reversed.selected), false);
+});
+
+test("word-order matching consumes complete unspaced phrases and handles overlapping tiles", () => {
+  const tiles = ["ください", "コーヒーを"];
+  assert.deepEqual(resolveStoryOrderWordsIndices({ answer: "コーヒーを ください。" }, tiles), [1, 0]);
+  assert.deepEqual(resolveStoryOrderWordsIndices({ answer: "コーヒーを二つください" }, tiles), []);
+  assert.deepEqual(resolveStoryOrderWordsIndices({ answer: "コーヒーをくださいね" }, tiles), []);
+  assert.deepEqual(resolveStoryOrderWordsIndices({ answer: "a b a b c" }, ["a", "a b", "b c"]), [1, 0, 2]);
+});
+
 test("evaluateStorySpeechTurn grades spoken learner story lines cleanly", () => {
   const turn = { speaker: "You", target: "Quiero un café por favor." };
   const pass = evaluateStorySpeechTurn(

@@ -30,102 +30,40 @@ function isUnspacedText(value = "") {
 export function resolveStoryOrderWordsIndices(payload = {}, options = []) {
   if (!Array.isArray(options) || options.length === 0) return [];
 
-  if (Array.isArray(payload.choiceIndices) && payload.choiceIndices.length) {
-    const seen = new Set();
-    const ordered = [];
-    for (const raw of payload.choiceIndices) {
-      const idx = Number(raw);
-      if (Number.isInteger(idx) && idx >= 0 && idx < options.length && !seen.has(idx)) {
-        seen.add(idx);
-        ordered.push(idx);
-      }
-    }
-    if (ordered.length === options.length) {
-      return ordered;
-    }
+  const phrase = String(payload.answer || "").trim();
+  if (!phrase) {
+    const indices = payload.choiceIndices;
+    if (!Array.isArray(indices) || indices.length !== options.length) return [];
+    const ordered = indices.map(i => typeof i === "string" && i.trim() ? Number(i) : i);
+    if (!ordered.every(i => Number.isInteger(i) && i >= 0 && i < options.length)) return [];
+    return new Set(ordered).size === options.length ? ordered : [];
   }
 
-  const spoken = normalizeVoiceText(payload.answer || "");
-  if (!spoken) return [];
+  const unspaced = options.some(isUnspacedText);
+  const separator = unspaced ? "" : " ";
+  const normalize = (value) => {
+    const words = normalizeVoiceText(value.replace(/\p{P}+/gu, " "));
+    return unspaced ? words.replaceAll(" ", "") : words;
+  };
+  const tiles = options.map(normalize);
+  const spoken = normalize(phrase);
+  if (!spoken || tiles.some(tile => !tile)) return [];
 
-  const tiles = options.map((opt, index) => {
-    const norm = normalizeVoiceText(opt);
-    return {
-      index,
-      norm,
-      words: norm.split(" ").filter(Boolean),
-      compact: norm.replace(/\s+/g, ""),
-    };
-  });
-
-  // 1) Token-aligned scan for spaced scripts (prevents matching short words
-  //    like "la" or "a" inside longer unrelated words).
-  const spokenWords = spoken.split(" ").filter(Boolean);
-  if (spokenWords.length > 0 && !isUnspacedText(spoken)) {
-    const used = new Set();
-    const ordered = [];
-    let pos = 0;
-    while (pos < spokenWords.length && used.size < tiles.length) {
-      let bestTile = null;
-      for (const tile of tiles) {
-        if (used.has(tile.index) || !tile.words.length) continue;
-        if (pos + tile.words.length > spokenWords.length) continue;
-        let matches = true;
-        for (let k = 0; k < tile.words.length; k += 1) {
-          if (spokenWords[pos + k] !== tile.words[k]) {
-            matches = false;
-            break;
-          }
-        }
-        if (matches && (!bestTile || tile.words.length > bestTile.words.length)) {
-          bestTile = tile;
-        }
-      }
-      if (bestTile) {
-        used.add(bestTile.index);
-        ordered.push(bestTile.index);
-        pos += bestTile.words.length;
-      } else {
-        pos += 1;
-      }
+  // Checkpoints contain at most eight tiles. Try another matching prefix when
+  // overlapping tiles would otherwise leave part of the utterance unmatched.
+  function match(remaining, ordered) {
+    if (!remaining) return ordered.length === tiles.length ? ordered : null;
+    for (const [index, tile] of tiles.entries()) {
+      if (ordered.includes(index)) continue;
+      if (remaining !== tile && !remaining.startsWith(tile + separator)) continue;
+      const rest = remaining.slice(tile.length + separator.length);
+      const complete = match(rest, [...ordered, index]);
+      if (complete) return complete;
     }
-    if (ordered.length === tiles.length) {
-      return ordered;
-    }
+    return null;
   }
 
-  // 2) Compact scan for unspaced scripts (Japanese/Chinese) or slight spacing
-  //    differences from ASR (e.g., compound words split/joined).
-  const compactSpoken = spoken.replace(/\s+/g, "");
-  if (compactSpoken) {
-    const used = new Set();
-    const ordered = [];
-    let cursor = 0;
-    while (cursor < compactSpoken.length && used.size < tiles.length) {
-      let bestTile = null;
-      for (const tile of tiles) {
-        if (used.has(tile.index) || !tile.compact) continue;
-        if (
-          compactSpoken.startsWith(tile.compact, cursor) &&
-          (!bestTile || tile.compact.length > bestTile.compact.length)
-        ) {
-          bestTile = tile;
-        }
-      }
-      if (bestTile) {
-        used.add(bestTile.index);
-        ordered.push(bestTile.index);
-        cursor += bestTile.compact.length;
-      } else {
-        cursor += 1;
-      }
-    }
-    if (ordered.length === tiles.length) {
-      return ordered;
-    }
-  }
-
-  return [];
+  return match(spoken, []) || [];
 }
 
 function matchTrueFalsePolarity(rawAnswer, options) {
@@ -253,7 +191,7 @@ export function resolveStoryComprehensionAnswer(
       return {
         ok: false,
         error:
-          "Could not match all words in order. Ask the learner to say the full phrase clearly, or pass choiceIndices in order.",
+          "The phrase did not match the available tiles. Ask the learner to repeat the full phrase.",
       };
     }
     return {
@@ -431,7 +369,7 @@ export function buildStoryComprehensionVoiceConfig({
           : qType === "select_words"
             ? `Read the prompt and list the ${question.options?.length || 4} word options clearly, asking which ${requiredSelections} words were in the clip (offer play_reference_audio to replay the excerpt). Map their picks to choiceIndices in submit_answer.`
             : qType === "order_words"
-              ? "Ask the learner to say the phrase they heard in order WITHOUT reading the full answer aloud (call play_reference_audio if they want to hear the excerpt again, and only share 2-3 scrambled words if they ask for a hint). Pass their spoken phrase in answer (or tile choiceIndices in order) to submit_answer."
+              ? "Ask the learner to say the phrase they heard in order WITHOUT reading the full answer aloud (call play_reference_audio if they want to hear the excerpt again, and only share 2-3 scrambled words if they ask for a hint). Pass the full phrase exactly as spoken in answer to submit_answer. Use choiceIndices alone only when the learner explicitly selects tiles by position."
               : "Read the comprehension question and its choices naturally. Accept any direct or paraphrased answer (letter, number, or meaning) and map it to choiceIndex in submit_answer. Offer play_reference_audio if they want to replay the clip.";
 
     return {

@@ -1234,20 +1234,8 @@ async function ensureOnboardingField(db, id, data) {
   return data;
 }
 
-// Boot waits briefly for the account read, then keeps waiting up to this cap
-// before giving up. A slow or failed read must never be treated as "no account".
-const USER_DOC_FAST_LOAD_MS = 3500;
+// Offer a retry after 20 seconds while the original account read continues.
 const USER_DOC_SLOW_LOAD_MS = 20000;
-
-function raceWithTimeout(promise, ms, message) {
-  let timer;
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), ms);
-    }),
-  ]).finally(() => clearTimeout(timer));
-}
 
 async function loadUserObjectFromDB(db, id, { allowBootPrefetch = false } = {}) {
   if (!id) return null;
@@ -3437,11 +3425,11 @@ export default function App() {
   const notesIsDone = useNotesStore((s) => s.isDone);
 
   const [isLoadingApp, setIsLoadingApp] = useState(true);
-  // The signed-in account's read never settled (slow/offline): boot stops on a
-  // retry screen instead of guessing. Nothing is written and keys stay put.
+  // Show recovery controls when a signed-in account read is slow or fails.
   const [accountLoadFailed, setAccountLoadFailed] = useState(false);
   const accountLoadFailedRef = useRef(false);
-  // Latest connectDID, so retries (button, "online", late read) never run a
+  const accountLoadAttemptRef = useRef(0);
+  // Latest connectDID, so retries (button or "online") never run a
   // closure from an earlier render.
   const connectDIDRef = useRef(null);
 
@@ -5084,6 +5072,10 @@ export default function App() {
      Identity bootstrap + user doc ensure
   ----------------------------------- */
   const connectDID = async () => {
+    const attempt = ++accountLoadAttemptRef.current;
+    const isCurrentAccount = (id) =>
+      attempt === accountLoadAttemptRef.current &&
+      (localStorage.getItem("local_npub") || "").trim() === id;
     accountLoadFailedRef.current = false;
     setAccountLoadFailed(false);
     setIsLoadingApp(true);
@@ -5154,58 +5146,29 @@ export default function App() {
         console.log(
           "[CONNECT_DID] Found existing npub, loading user from DB...",
         );
-        const userLoad = loadUserObjectFromDB(database, id, {
-          allowBootPrefetch: true,
-        });
-        // loadUserObjectFromDB resolves null only for a confirmed missing
-        // document. A timeout or error means "unknown", never "new user".
-        let userLoadSettled = false;
-        try {
-          userDoc = await raceWithTimeout(
-            userLoad,
-            USER_DOC_FAST_LOAD_MS,
-            "Timeout loading user doc",
-          );
-          userLoadSettled = true;
-        } catch (loadErr) {
-          console.warn(
-            "[CONNECT_DID] loadUserObjectFromDB slow or failed; still waiting:",
-            loadErr,
-          );
-          try {
-            userDoc = await raceWithTimeout(
-              userLoad,
-              USER_DOC_SLOW_LOAD_MS - USER_DOC_FAST_LOAD_MS,
-              "Timeout loading user doc",
-            );
-            userLoadSettled = true;
-          } catch (slowErr) {
-            console.warn(
-              "[CONNECT_DID] loadUserObjectFromDB did not settle:",
-              slowErr,
-            );
-          }
-        }
-        foundExistingUserDoc = Boolean(userDoc);
-        if (!userDoc && !userLoadSettled) {
-          // Unknown account state (couldn't tell "new" from "unreachable"):
-          // stop on the retry screen. Nothing is written, the stored key is
-          // untouched, and sign-in/switch markers are kept for the retry.
+        const showRetry = () => {
+          if (!isCurrentAccount(id)) return;
           accountLoadFailedRef.current = true;
           setAccountLoadFailed(true);
-          // If the slow read eventually lands, continue boot on its own.
-          void userLoad
-            .then(() => {
-              const currentId = (
-                localStorage.getItem("local_npub") || ""
-              ).trim();
-              if (accountLoadFailedRef.current && currentId === id) {
-                void connectDIDRef.current?.();
-              }
-            })
-            .catch(() => {});
+        };
+        const retryTimer = setTimeout(showRetry, USER_DOC_SLOW_LOAD_MS);
+        try {
+          userDoc = await loadUserObjectFromDB(database, id, {
+            allowBootPrefetch: true,
+          });
+        } catch (error) {
+          console.warn("[CONNECT_DID] Account read failed:", error);
+          showRetry();
           return;
-        } else if (!userDoc) {
+        } finally {
+          clearTimeout(retryTimer);
+        }
+        if (!isCurrentAccount(id)) return;
+        accountLoadFailedRef.current = false;
+        setAccountLoadFailed(false);
+        foundExistingUserDoc = Boolean(userDoc);
+        // Only a confirmed missing document may initialize a new account.
+        if (!userDoc) {
           const localCompletion = getLocalOnboardingCompletion(id);
           const wasCompleted = Boolean(localCompletion?.completed);
           const base = {
@@ -5354,6 +5317,7 @@ export default function App() {
         // boot (e.g. a new device); load it first so the UI never shows
         // English in between. Resolves with English on failure.
         await ensureTranslationsLoaded(uiLang);
+        if (!isCurrentAccount(id)) return;
         setAppLanguage(uiLang);
         localStorage.setItem("appLanguage", uiLang);
         // Backfill a language-less doc so subsequent reads (this device or
@@ -5372,6 +5336,7 @@ export default function App() {
         setUser?.(userDoc);
       }
     } catch (e) {
+      if (attempt !== accountLoadAttemptRef.current) return;
       console.error("connectDID error:", e);
       const fallbackId = (localStorage.getItem("local_npub") || "").trim();
       if (fallbackId && !useUserStore.getState()?.user) {
@@ -5382,7 +5347,7 @@ export default function App() {
         setAccountLoadFailed(true);
       }
     } finally {
-      setIsLoadingApp(false);
+      if (attempt === accountLoadAttemptRef.current) setIsLoadingApp(false);
     }
   };
 
