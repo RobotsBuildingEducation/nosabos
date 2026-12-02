@@ -2152,18 +2152,16 @@ export function LessonDetailModal({
                 <Button
                   size="sm"
                   variant="ghost"
-                  color={isLightTheme ? "gray.100" : "whiteAlpha.900"}
+                  color="#FFFFFF"
                   onClick={handleCancelGameLoading}
                   flexShrink={0}
                   _hover={{
-                    bg: isLightTheme
-                      ? "var(--app-glass-bg-soft)"
-                      : "whiteAlpha.200",
+                    bg: "rgba(255, 255, 255, 0.16)",
+                    color: "#FFFFFF",
                   }}
                   _active={{
-                    bg: isLightTheme
-                      ? "var(--app-surface-muted)"
-                      : "whiteAlpha.300",
+                    bg: "rgba(255, 255, 255, 0.24)",
+                    color: "#FFFFFF",
                   }}
                 >
                   {t("common_cancel")}

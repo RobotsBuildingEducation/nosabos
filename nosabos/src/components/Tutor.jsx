@@ -41,6 +41,7 @@ import {
   Box,
   Button,
   Center,
+  Flex,
   Heading,
   HStack,
   IconButton,
@@ -337,11 +338,11 @@ function TutorGameReviewLoadingExperience({ supportLang = "en", onCancel = null 
             <Button
               size="sm"
               variant="ghost"
-              color="whiteAlpha.900"
+              color="#FFFFFF"
               onClick={onCancel}
               flexShrink={0}
-              _hover={{ bg: "whiteAlpha.200" }}
-              _active={{ bg: "whiteAlpha.300" }}
+              _hover={{ bg: "rgba(255, 255, 255, 0.16)", color: "#FFFFFF" }}
+              _active={{ bg: "rgba(255, 255, 255, 0.24)", color: "#FFFFFF" }}
             >
               {cancelLabel}
             </Button>
