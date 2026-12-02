@@ -53,7 +53,7 @@ function ActionAreaContent({ children, actions, feedback, reduceMotion }) {
     >
       <VStack spacing={3} align="stretch" minH="40px">
         {children}
-        {actions && <Box data-question-actions="">{actions}</Box>}
+        {actions && <Box data-question-actions="" _empty={{ display: "none" }}>{actions}</Box>}
       </VStack>
     </MotionBox>
   );
@@ -420,7 +420,11 @@ export default function QuestionActionArea({
                               <AchievementFeedback unlock={unlock} language={language} onDismiss={dismiss} />
                             </Suspense>
                           )}
-                          {children && <Box display={unlock ? "none" : undefined}>{children}</Box>}
+                          {children && (
+                            <Box display={unlock ? "none" : undefined} _empty={{ display: "none" }}>
+                              {children}
+                            </Box>
+                          )}
                         </ActionAreaContent>
                       </AnimatePresence>
                     </MotionBox>

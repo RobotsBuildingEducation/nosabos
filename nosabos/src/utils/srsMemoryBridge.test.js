@@ -339,6 +339,7 @@ test("a cold memory slip preserves a reviewed card, including when Firestore ret
   };
   const server = await createServer({
     configFile: false,
+    cacheDir: "node_modules/.vite-memory-bridge-test",
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true, entries: [] },
     plugins: [{
