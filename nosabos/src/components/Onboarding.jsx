@@ -2,7 +2,13 @@ import { LearningGoalField } from "./LearningGoalSettings";
 import { goalOnboardingCopy } from "../utils/learningGoalCopy";
 import { astraGoalsEnabled } from "../utils/learningIntelligence";
 // src/components/Onboarding.jsx
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   Box,
   Button,
@@ -26,7 +32,12 @@ import useSoundSettings, {
 } from "../hooks/useSoundSettings";
 import { useLocation, useNavigate } from "react-router-dom";
 
-import { translations } from "../utils/translation";
+import {
+  ensureTranslationsLoaded,
+  getTranslationRevision,
+  subscribeTranslations,
+  translations,
+} from "../utils/translation";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
   DEFAULT_TARGET_LANGUAGE,
@@ -118,6 +129,16 @@ export default function Onboarding({
     );
     setSupportLang((prev) => (prev === next ? prev : next));
   }, [userLanguage]);
+  // Only the boot language is bundled up front: load the picked support
+  // language's UI chunk and re-render once it lands.
+  const translationRevision = useSyncExternalStore(
+    subscribeTranslations,
+    getTranslationRevision,
+    getTranslationRevision,
+  );
+  useEffect(() => {
+    void ensureTranslationsLoaded(supportLang);
+  }, [supportLang]);
   const ui = translations[supportLang] || translations.en;
   const storedThemeMode = useThemeStore((s) => s.themeMode);
 
@@ -249,8 +270,10 @@ export default function Onboarding({
         setVoicePersona(next);
       }
     }
+    // Re-run when the picked language's translations finish loading so the
+    // default persona is localized rather than the English fallback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [supportLang]);
+  }, [supportLang, translationRevision]);
 
   useEffect(() => {
     // Redirect to onboarding base path if not already there

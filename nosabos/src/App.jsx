@@ -175,6 +175,7 @@ import useSoundSettings, {
 
 import LoadingEllipsis from "./components/LoadingEllipsis.jsx";
 import FeatureErrorBoundary from "./components/FeatureErrorBoundary.jsx";
+import AccountLoadRetryScreen from "./components/AccountLoadRetryScreen.jsx";
 import { getBootLoadingStage } from "./utils/bootLoadingStage.js";
 import BottomDrawerDragHandle from "./components/BottomDrawerDragHandle";
 import VoicePreferenceField from "./components/VoicePreferenceField";
@@ -187,6 +188,8 @@ import {
   translations,
 } from "./utils/translation";
 import { callResponses, DEFAULT_RESPONSES_MODEL } from "./utils/llm";
+import { appUpdateCoordinator } from "./pwa/appUpdateCoordinator";
+import { isChunkLoadError } from "./pwa/staleAssetRecovery";
 import { clampCefrLevel, maxCefrLevel } from "./utils/phonicsLevel";
 import { isMasterUnlockActive } from "./utils/masterUnlock";
 import ActivityMenu from "./components/ActivityMenu";
@@ -716,6 +719,44 @@ function GameLoadingFallback({ minH = "420px" }) {
   );
 }
 
+// Shown instead of the endless loader when the game client chunk fails to load
+// (network blip or a deploy replaced it), so the learner can retry or leave.
+function GameLoadErrorFallback({
+  minH = "420px",
+  supportLang = "en",
+  onRetry,
+  onBack,
+}) {
+  const copy = translations[supportLang] || translations.en;
+  return (
+    <Flex
+      minH={minH}
+      h="100%"
+      w="100%"
+      alignItems="center"
+      justifyContent="center"
+      role="alert"
+    >
+      <HStack spacing={3}>
+        <Button size="sm" colorScheme="teal" onClick={onRetry}>
+          {copy.try_again || translations.en.try_again}
+        </Button>
+        {onBack ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            color="whiteAlpha.900"
+            onClick={onBack}
+          >
+            {copy.vocab_back_to_skill_tree ||
+              translations.en.vocab_back_to_skill_tree}
+          </Button>
+        ) : null}
+      </HStack>
+    </Flex>
+  );
+}
+
 // Same interactive mini-map and rotating progress copy shown while optimized
 // RPG review lessons prepare. The tutorial uses it only when its background
 // preparation has not finished by the time the learner reaches the game step.
@@ -1191,6 +1232,21 @@ async function ensureOnboardingField(db, id, data) {
     return snap.exists() ? { id: snap.id, ...snap.data() } : data;
   }
   return data;
+}
+
+// Boot waits briefly for the account read, then keeps waiting up to this cap
+// before giving up. A slow or failed read must never be treated as "no account".
+const USER_DOC_FAST_LOAD_MS = 3500;
+const USER_DOC_SLOW_LOAD_MS = 20000;
+
+function raceWithTimeout(promise, ms, message) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 async function loadUserObjectFromDB(db, id, { allowBootPrefetch = false } = {}) {
@@ -3381,6 +3437,13 @@ export default function App() {
   const notesIsDone = useNotesStore((s) => s.isDone);
 
   const [isLoadingApp, setIsLoadingApp] = useState(true);
+  // The signed-in account's read never settled (slow/offline): boot stops on a
+  // retry screen instead of guessing. Nothing is written and keys stay put.
+  const [accountLoadFailed, setAccountLoadFailed] = useState(false);
+  const accountLoadFailedRef = useRef(false);
+  // Latest connectDID, so retries (button, "online", late read) never run a
+  // closure from an earlier render.
+  const connectDIDRef = useRef(null);
 
   // Zustand store
   const user = useUserStore((s) => s.user);
@@ -4389,6 +4452,17 @@ export default function App() {
   // below covers paths that reach the game view without the launch flow
   // (currently the ?episode= dev harness — refreshes reset viewMode above).
   const [GameRouterComponent, setGameRouterComponent] = useState(null);
+  // A failed game-client load shows Retry/Back instead of an endless loader.
+  const [gameLoadError, setGameLoadError] = useState(null);
+  const [gameLoadAttempt, setGameLoadAttempt] = useState(0);
+  const handleRetryGameLoad = useCallback(() => {
+    if (isChunkLoadError(gameLoadError)) {
+      void appUpdateCoordinator.recoverFromChunkError();
+      return;
+    }
+    setGameLoadError(null);
+    setGameLoadAttempt((attempt) => attempt + 1);
+  }, [gameLoadError]);
   useEffect(() => {
     if (GameRouterComponent) return undefined;
     const harnessRequested =
@@ -4399,17 +4473,19 @@ export default function App() {
       !!(activeLesson?.isGame || activeLesson?.modes?.includes("game"));
     if (!harnessRequested && !lessonUsesGame) return undefined;
     let cancelled = false;
+    setGameLoadError(null);
     loadRPGGameComponent()
       .then((component) => {
         if (!cancelled) setGameRouterComponent(() => component);
       })
       .catch((error) => {
         console.error("Failed to load game client:", error);
+        if (!cancelled) setGameLoadError(error);
       });
     return () => {
       cancelled = true;
     };
-  }, [GameRouterComponent, viewMode, activeLesson]);
+  }, [GameRouterComponent, viewMode, activeLesson, gameLoadAttempt]);
 
   // The tutorial scenario is usually ready before the learner reaches its
   // final game step. Start the artificial exploration window only once that
@@ -5008,6 +5084,8 @@ export default function App() {
      Identity bootstrap + user doc ensure
   ----------------------------------- */
   const connectDID = async () => {
+    accountLoadFailedRef.current = false;
+    setAccountLoadFailed(false);
     setIsLoadingApp(true);
     try {
       let id = (localStorage.getItem("local_npub") || "").trim();
@@ -5076,24 +5154,58 @@ export default function App() {
         console.log(
           "[CONNECT_DID] Found existing npub, loading user from DB...",
         );
+        const userLoad = loadUserObjectFromDB(database, id, {
+          allowBootPrefetch: true,
+        });
+        // loadUserObjectFromDB resolves null only for a confirmed missing
+        // document. A timeout or error means "unknown", never "new user".
+        let userLoadSettled = false;
         try {
-          userDoc = await Promise.race([
-            loadUserObjectFromDB(database, id, { allowBootPrefetch: true }),
-            new Promise((_, reject) =>
-              setTimeout(
-                () => reject(new Error("Timeout loading user doc")),
-                3500,
-              ),
-            ),
-          ]);
+          userDoc = await raceWithTimeout(
+            userLoad,
+            USER_DOC_FAST_LOAD_MS,
+            "Timeout loading user doc",
+          );
+          userLoadSettled = true;
         } catch (loadErr) {
           console.warn(
-            "[CONNECT_DID] loadUserObjectFromDB error/timeout:",
+            "[CONNECT_DID] loadUserObjectFromDB slow or failed; still waiting:",
             loadErr,
           );
+          try {
+            userDoc = await raceWithTimeout(
+              userLoad,
+              USER_DOC_SLOW_LOAD_MS - USER_DOC_FAST_LOAD_MS,
+              "Timeout loading user doc",
+            );
+            userLoadSettled = true;
+          } catch (slowErr) {
+            console.warn(
+              "[CONNECT_DID] loadUserObjectFromDB did not settle:",
+              slowErr,
+            );
+          }
         }
         foundExistingUserDoc = Boolean(userDoc);
-        if (!userDoc) {
+        if (!userDoc && !userLoadSettled) {
+          // Unknown account state (couldn't tell "new" from "unreachable"):
+          // stop on the retry screen. Nothing is written, the stored key is
+          // untouched, and sign-in/switch markers are kept for the retry.
+          accountLoadFailedRef.current = true;
+          setAccountLoadFailed(true);
+          // If the slow read eventually lands, continue boot on its own.
+          void userLoad
+            .then(() => {
+              const currentId = (
+                localStorage.getItem("local_npub") || ""
+              ).trim();
+              if (accountLoadFailedRef.current && currentId === id) {
+                void connectDIDRef.current?.();
+              }
+            })
+            .catch(() => {});
+          return;
+        } else if (!userDoc) {
           const localCompletion = getLocalOnboardingCompletion(id);
           const wasCompleted = Boolean(localCompletion?.completed);
           const base = {
@@ -5263,23 +5375,11 @@ export default function App() {
       console.error("connectDID error:", e);
       const fallbackId = (localStorage.getItem("local_npub") || "").trim();
       if (fallbackId && !useUserStore.getState()?.user) {
-        const storedDisplayName = (
-          localStorage.getItem("displayName") || ""
-        ).trim();
-        const fallbackUser = {
-          id: fallbackId,
-          local_npub: fallbackId,
-          createdAt: new Date().toISOString(),
-          schemaVersion: USER_SCHEMA_VERSION,
-          onboarding: { completed: false, currentStep: 1 },
-          appLanguage: normalizeSupportLanguage(
-            localStorage.getItem("appLanguage"),
-            DEFAULT_SUPPORT_LANGUAGE,
-          ),
-          displayName: storedDisplayName || "",
-          dailyGoalPetType: DEFAULT_PET_TYPE,
-        };
-        setUser?.(fallbackUser);
+        // A guessed in-memory user (onboarding "not completed") could send a
+        // returning learner through onboarding and save over their account.
+        // Stop on the retry screen instead; nothing is written.
+        accountLoadFailedRef.current = true;
+        setAccountLoadFailed(true);
       }
     } finally {
       setIsLoadingApp(false);
@@ -5318,6 +5418,19 @@ export default function App() {
     connectDID();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  connectDIDRef.current = connectDID;
+  const retryAccountLoad = useCallback(() => {
+    if (!accountLoadFailedRef.current) return;
+    void connectDIDRef.current?.();
+  }, []);
+
+  // Retry automatically when the connection comes back.
+  useEffect(() => {
+    if (!accountLoadFailed || typeof window === "undefined") return undefined;
+    window.addEventListener("online", retryAccountLoad);
+    return () => window.removeEventListener("online", retryAccountLoad);
+  }, [accountLoadFailed, retryAccountLoad]);
 
   // Defer background wallet hydration until after the initial app shell is
   // interactive so cold boot avoids opening a second Nostr relay pool or
@@ -6586,9 +6699,9 @@ export default function App() {
           const component = await componentPromise;
           setGameRouterComponent(() => component);
         } catch (error) {
-          // Non-fatal: the game view falls back to its quiet loader and the
-          // component-load effect retries.
+          // Non-fatal: the game view offers Retry/Back via gameLoadError.
           console.error("Failed to preload game client:", error);
+          setGameLoadError(error);
         }
       }
     }
@@ -10667,14 +10780,15 @@ export default function App() {
   const handleStartGlobalVoiceMode = useCallback(async () => {
     const store = useHandsFreeVoiceStore.getState();
     if (store.active || store.status === "connecting") return;
+    // The proficiency modal (proficiencyTestOpen) is an adapter screen the
+    // orchestrator hosts itself, not a live speaking surface, so it must not
+    // defer the bridge (that left voice mode stuck in "yielding").
     const onNativeVoiceSurface =
       (viewMode === "skillTree" &&
         (pathMode === "tutor" || pathMode === "conversations")) ||
-      (viewMode === "lesson" && currentTab === "realtime") ||
-      proficiencyTestOpen;
-    const initialYieldSurface = proficiencyTestOpen
-      ? "proficiency_test"
-      : viewMode === "lesson" && currentTab === "realtime"
+      (viewMode === "lesson" && currentTab === "realtime");
+    const initialYieldSurface =
+      viewMode === "lesson" && currentTab === "realtime"
         ? "realtime_chat"
         : pathMode === "conversations"
           ? "conversations"
@@ -10708,7 +10822,6 @@ export default function App() {
     currentTab,
     pathMode,
     plateSnapshot.courses,
-    proficiencyTestOpen,
     repairLessonCefrLevel,
     resolvedTargetLang,
     toast,
@@ -11167,9 +11280,18 @@ export default function App() {
           };
         }
         case "set_volume": {
+          // 0 is a valid request (mute); only a missing/invalid value
+          // falls back to 70%.
+          const requestedVolume =
+            args.volume === null || args.volume === undefined || args.volume === ""
+              ? NaN
+              : Number(args.volume);
           const pct = Math.max(
             0,
-            Math.min(100, Math.round(Number(args.volume) || 70)),
+            Math.min(
+              100,
+              Math.round(Number.isFinite(requestedVolume) ? requestedVolume : 70),
+            ),
           );
           const nextTutorVol = Math.max(0, Math.min(4, (pct / 100) * 2));
           handleVolumeChange(pct);
@@ -13210,6 +13332,15 @@ export default function App() {
     navigate,
   ]);
 
+  if (accountLoadFailed) {
+    return (
+      <AccountLoadRetryScreen
+        language={appLanguage}
+        onRetry={retryAccountLoad}
+      />
+    );
+  }
+
   if (isBootLoading) {
     return <LoadingEllipsis language={appLanguage} showSlowFallback />;
   }
@@ -13751,6 +13882,13 @@ export default function App() {
               }
               onSkip={switchToRandomLessonMode}
             />
+          ) : gameLoadError ? (
+            <GameLoadErrorFallback
+              minH="100dvh"
+              supportLang={resolvedSupportLang}
+              onRetry={handleRetryGameLoad}
+              onBack={() => handleReturnToSkillTree()}
+            />
           ) : (
             <GameLoadingFallback minH="100dvh" />
           )}
@@ -13993,6 +14131,12 @@ export default function App() {
                                 setTutorialGameScenario(scenario);
                               }
                             }}
+                          />
+                        ) : gameLoadError ? (
+                          <GameLoadErrorFallback
+                            supportLang={resolvedSupportLang}
+                            onRetry={handleRetryGameLoad}
+                            onBack={() => handleReturnToSkillTree()}
                           />
                         ) : (
                           <GameLoadingFallback />

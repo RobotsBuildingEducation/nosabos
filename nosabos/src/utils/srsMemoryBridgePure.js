@@ -162,7 +162,13 @@ export function planMemorySlipSrsSync({
   maxTotalGenerated = MEMORY_SRS_MAX_TOTAL_ACTIVE,
 } = {}) {
   const normalizedMode = String(sourceMode || "").toLowerCase();
-  if (normalizedMode === "flashcards" || normalizedMode === "review") {
+  // FlashcardPractice captures with sourceMode "flashcard"; its own grade
+  // already reschedules the card, so a slip nudge would double-penalize it.
+  if (
+    normalizedMode === "flashcard" ||
+    normalizedMode === "flashcards" ||
+    normalizedMode === "review"
+  ) {
     return { action: "skip", reason: "already_flashcard_mode" };
   }
 

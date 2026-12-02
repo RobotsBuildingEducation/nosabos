@@ -238,6 +238,21 @@ export default defineConfig(({ mode, command }) => {
                   maxEntries: 300,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
+                plugins: [
+                  {
+                    // Never cache an HTML page (Hosting's SPA rewrite for a
+                    // missing chunk, or a captive portal) under an asset URL:
+                    // CacheFirst would serve it for 30 days.
+                    cacheWillUpdate: async ({ response }) => {
+                      if (!response || response.status !== 200) return null;
+                      const contentType = (
+                        response.headers.get("content-type") || ""
+                      ).toLowerCase();
+                      if (contentType.includes("text/html")) return null;
+                      return response;
+                    },
+                  },
+                ],
               },
             },
           ],

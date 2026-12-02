@@ -177,6 +177,17 @@ test("planMemorySlipSrsSync matches existing cards first, rejects grammar noise,
   });
   assert.equal(selfLoop.action, "skip");
 
+  // FlashcardPractice's actual sourceMode is singular "flashcard".
+  const practiceSelfLoop = planMemorySlipSrsSync({
+    sourceMode: "flashcard",
+    concept: "receipt",
+    expectedAnswer: "la cuenta",
+    targetLang: "es",
+    supportLang: "en",
+    now,
+  });
+  assert.equal(practiceSelfLoop.action, "skip");
+
   // Seeds a clean memory card with completed:false and reviewCount:0
   const seeded = planMemorySlipSrsSync({
     sourceMode: "tutor",

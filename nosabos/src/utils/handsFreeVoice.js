@@ -268,6 +268,26 @@ export function isVoiceRestingStatus(status) {
   return status === "paused" || status === "dozing";
 }
 
+/**
+ * Visual mode for the top-bar voice orchestrator glyph.
+ * When the voice orchestrator is not active, it stays `"off"` (headphones)
+ * regardless of standalone Tutor or native-voice speech.
+ */
+export function resolveTopBarVoiceVisualMode({
+  voiceActive = false,
+  voiceStatus = "idle",
+  tutorSpeaking = false,
+} = {}) {
+  if (!voiceActive) return "off";
+  if (voiceStatus === "speaking") return "speaking";
+  if (voiceStatus === "yielding" && tutorSpeaking) return "speaking";
+  if (voiceStatus === "thinking" || voiceStatus === "connecting") {
+    return "thinking";
+  }
+  if (voiceStatus === "listening") return "listening";
+  return "idle";
+}
+
 const LANGUAGE_LABELS = {
   en: "English",
   es: "Spanish",

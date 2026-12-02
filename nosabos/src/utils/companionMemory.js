@@ -477,6 +477,20 @@ function normalizeConceptKey(concept) {
     .replace(/\s+/g, " ");
 }
 
+// Phonics captures pass the practiced card ({ card: { id, phoneme, ... } }) as
+// sourceContext. Tag by the card's own identity so different sounds never
+// collapse into one tag (stringifying the object gave "object-object").
+function phonicsTagCandidates(sourceContext, expectedAnswer) {
+  const card =
+    sourceContext && typeof sourceContext === "object"
+      ? sourceContext.card || sourceContext
+      : null;
+  const raw = card
+    ? [card.id, card.phoneme, card.tts, card.letter, card.practiceWord, expectedAnswer]
+    : [sourceContext, expectedAnswer];
+  return raw.filter((value) => typeof value === "string" && value.trim());
+}
+
 function deriveFallbackSkillTag({
   errorType = "",
   sourceMode = "",
@@ -484,8 +498,13 @@ function deriveFallbackSkillTag({
   expectedAnswer = "",
 } = {}) {
   if (errorType === "phonics" || sourceMode === "phonics") {
-    const sound = normalizeSkillTag(sourceContext || expectedAnswer);
-    return sound ? `phonics:${sound}` : "";
+    for (const candidate of phonicsTagCandidates(sourceContext, expectedAnswer)) {
+      const sound = normalizeSkillTag(
+        candidate.normalize("NFD").replace(/[̀-ͯ]/g, ""),
+      );
+      if (sound) return `phonics:${sound}`;
+    }
+    return "";
   }
   if (
     ["flashcard", "flashcards", "vocabulary"].includes(sourceMode) ||
@@ -1098,7 +1117,7 @@ export async function getOrBuildMemorySummary({
  * tip. Callers fire-and-forget; the enrichment patch lands a moment later.
  */
 export async function captureCompanionMemory({
-  npub,
+  npub: rawNpub,
   targetLang,
   supportLang = "en",
   sourceMode,
@@ -1112,6 +1131,9 @@ export async function captureCompanionMemory({
   gradedOutcome = true,
   now = new Date(),
 }) {
+  // Tutor, Conversations, and Flashcards capture without an npub prop; resolve
+  // it once so Goal evidence, repair evidence, and the SRS bridge all save.
+  const npub = resolveNpub(rawNpub);
   const langKey = normalizePlateLang(targetLang);
   const normalizedSupportLang = normalizeMemorySupportLang(supportLang);
   const resolvedSkillTag =

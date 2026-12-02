@@ -14,6 +14,7 @@ import {
   buildMemoryHighlightCue,
   voiceStatusLabelKey,
   isVoiceRestingStatus,
+  resolveTopBarVoiceVisualMode,
   isExplicitVoiceConsent,
   isClarifyingVoiceQuestion,
   confirmationCardCopy,
@@ -976,4 +977,101 @@ test("buildHandsFreeSystemInstructions speaks in the learner's tutor personality
     supportLang: "en",
   });
   assert.doesNotMatch(withoutPersona, /User-selected personality/);
+});
+
+test("resolveTopBarVoiceVisualMode keeps the icon off (headphones) when orchestrator is inactive", () => {
+  // Even when a standalone Tutor / native voice lesson is speaking, an inactive
+  // orchestrator stays in the headphones ("off") state.
+  assert.equal(
+    resolveTopBarVoiceVisualMode({
+      voiceActive: false,
+      voiceStatus: "idle",
+      tutorSpeaking: false,
+    }),
+    "off",
+  );
+  assert.equal(
+    resolveTopBarVoiceVisualMode({
+      voiceActive: false,
+      voiceStatus: "idle",
+      tutorSpeaking: true,
+    }),
+    "off",
+  );
+  assert.equal(
+    resolveTopBarVoiceVisualMode({
+      voiceActive: false,
+      voiceStatus: "speaking",
+      tutorSpeaking: true,
+    }),
+    "off",
+  );
+
+  // When active and yielded to Tutor, the top-bar glyph reflects Tutor speech.
+  assert.equal(
+    resolveTopBarVoiceVisualMode({
+      voiceActive: true,
+      voiceStatus: "yielding",
+      tutorSpeaking: true,
+    }),
+    "speaking",
+  );
+  assert.equal(
+    resolveTopBarVoiceVisualMode({
+      voiceActive: true,
+      voiceStatus: "yielding",
+      tutorSpeaking: false,
+    }),
+    "idle",
+  );
+
+  // When active and not yielding, orchestrator status drives the glyph directly.
+  assert.equal(
+    resolveTopBarVoiceVisualMode({
+      voiceActive: true,
+      voiceStatus: "speaking",
+      tutorSpeaking: false,
+    }),
+    "speaking",
+  );
+  assert.equal(
+    resolveTopBarVoiceVisualMode({
+      voiceActive: true,
+      voiceStatus: "thinking",
+      tutorSpeaking: true,
+    }),
+    "thinking",
+  );
+  assert.equal(
+    resolveTopBarVoiceVisualMode({
+      voiceActive: true,
+      voiceStatus: "connecting",
+      tutorSpeaking: true,
+    }),
+    "thinking",
+  );
+  assert.equal(
+    resolveTopBarVoiceVisualMode({
+      voiceActive: true,
+      voiceStatus: "listening",
+      tutorSpeaking: true,
+    }),
+    "listening",
+  );
+  assert.equal(
+    resolveTopBarVoiceVisualMode({
+      voiceActive: true,
+      voiceStatus: "paused",
+      tutorSpeaking: true,
+    }),
+    "idle",
+  );
+  assert.equal(
+    resolveTopBarVoiceVisualMode({
+      voiceActive: true,
+      voiceStatus: "dozing",
+      tutorSpeaking: true,
+    }),
+    "idle",
+  );
 });

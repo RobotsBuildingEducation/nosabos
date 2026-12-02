@@ -695,6 +695,9 @@ function beginModeTransition({
       const top = getTopAdapter();
       if (top && adapterKey(top) !== runtime.lastPromptedKey) {
         scheduleAdapterPrompt("item_changed", 80);
+      } else {
+        // Already on that screen (nothing new to host): don't stay "thinking".
+        settleAfterSilentVoiceCommand();
       }
     }
   }, timeoutMs);
@@ -966,6 +969,17 @@ function sendPromptToBridge(instructions, metadata = {}) {
     console.warn("[hands-free-voice] failed to dispatch prompt:", error);
     return false;
   }
+}
+
+// A voice command that changed nothing on screen must not leave the orb on
+// "thinking" with the idle auto-sleep timer cleared (a silent, billed session).
+function settleAfterSilentVoiceCommand() {
+  const state = useHandsFreeVoiceStore.getState();
+  if (!state.active || runtime.paused || runtime.yieldingSurface) return;
+  if (state.status === "thinking") {
+    useHandsFreeVoiceStore.setState({ status: "listening" });
+  }
+  scheduleSilenceDisconnect(SILENCE_AUTO_DISCONNECT_MS);
 }
 
 async function maybeRotateSessionAtSeam(nextAdapter) {
@@ -1879,6 +1893,17 @@ async function handleBridgeEvent(epoch, rawEvent) {
           );
           return;
         }
+        // "Go back to tutor" after the orchestrator reclaimed the mic from
+        // that surface: restart it in place (same as the navigate_app tool).
+        if (
+          runtime.reclaimedSurface?.onResume &&
+          SURFACE_TO_DEST[runtime.reclaimedSurface.surfaceName] === navDest
+        ) {
+          pushRecentEvent(`Resumed ${runtime.reclaimedSurface.surfaceName}`);
+          await resumeReclaimedNativeSurface();
+          return;
+        }
+        runtime.reclaimedSurface = null;
         const fromKey = adapterKey(adapter);
         const allowLobby = LOBBY_DESTINATIONS.has(navDest);
         runtime.lastFastTransitionAt = Date.now();
@@ -1892,6 +1917,15 @@ async function handleBridgeEvent(epoch, rawEvent) {
         );
         if (navRes?.ok === false) {
           clearModeTransition();
+          // Nothing changed (e.g. "start repair" with no repairs due): say why
+          // instead of going silent on "thinking".
+          const reason =
+            navRes.message || navRes.error || "it isn't available right now";
+          const prompted = sendPromptToBridge(
+            `The learner said: "${transcript}". That couldn't be done: ${reason}. Explain briefly in 1 friendly sentence in their support language and ask what they'd like to do instead (do NOT call navigate_app for it again).`,
+            { kind: "navigation_unavailable", destination: navDest },
+          );
+          if (!prompted) settleAfterSilentVoiceCommand();
         } else if (!runtime.yieldingSurface) {
           const top = getTopAdapter();
           if (
@@ -2677,6 +2711,24 @@ const useHandsFreeVoiceStore = create((set, get) => ({
       } else {
         scheduleSilenceDisconnect(SILENCE_AUTO_DISCONNECT_MS);
       }
+    } else {
+      // A native surface (Tutor, Conversations, RealTimeTest, proficiency test)
+      // stops its own session before a spoken "pause", so Resume must restart
+      // it. Without a restart handler the orchestrator takes the mic back
+      // instead of idling in "yielding" with no live session.
+      const handlers =
+        runtime.yieldingSurfaceHandlers?.surfaceName === runtime.yieldingSurface
+          ? runtime.yieldingSurfaceHandlers
+          : null;
+      if (typeof handlers?.onResume === "function") {
+        Promise.resolve()
+          .then(() => handlers.onResume())
+          .catch((error) => {
+            console.warn("[hands-free-voice] resuming native surface failed:", error);
+          });
+      } else {
+        void get().reclaimFromNativeVoiceSurface();
+      }
     }
   },
 
@@ -2785,9 +2837,13 @@ const useHandsFreeVoiceStore = create((set, get) => ({
       );
       return true;
     } catch (error) {
+      // Superseded mid-connect (a surface yielded again or voice mode ended).
+      if (epoch !== runtime.epoch || runtime.yieldingSurface || !get().active) {
+        return false;
+      }
       console.warn("[hands-free-voice] reclaim from native voice failed:", error);
+      await get().stopSession();
       set({
-        active: false,
         status: "error",
         error: error?.message || "Could not resume voice guide.",
       });
@@ -2875,9 +2931,14 @@ const useHandsFreeVoiceStore = create((set, get) => ({
           scheduleAdapterPrompt("resumed_after_course", 20);
         }
       } catch (error) {
+        // Superseded mid-connect (another surface took the mic, or voice mode
+        // was exited): the abort is expected, so don't end voice mode.
+        if (epoch !== runtime.epoch || runtime.yieldingSurface || !get().active) {
+          return;
+        }
         console.warn("[hands-free-voice] resume after native voice failed:", error);
+        await get().stopSession();
         set({
-          active: false,
           status: "error",
           error: error?.message || "Could not resume voice guide.",
         });

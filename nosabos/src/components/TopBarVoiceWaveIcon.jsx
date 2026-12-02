@@ -6,6 +6,7 @@ import {
   getLiveAssistantSpeechSnapshot,
   subscribeLiveAssistantSpeech,
 } from "../hooks/useTutorVoiceLevel";
+import { resolveTopBarVoiceVisualMode } from "../utils/handsFreeVoice";
 import {
   createTutorVoiceEnvelope,
   waveformRms,
@@ -96,14 +97,16 @@ function sampleAnalyserBands(analyser, freqCacheRef) {
 
 /**
  * Compact, icon-sized top-bar voice glyph with state-specific animations:
- * - Speaking (orchestrator or live Tutor): 60fps speech-reactive 4-bar sound waves
+ * - Orchestrator off: static headphones, so the start button reads as
+ *   "turn on voice mode" and never reacts to standalone Tutor speech
+ * - Speaking (orchestrator speaking, or yielded to live Tutor while active):
+ *   60fps speech-reactive 4-bar sound waves
  * - Thinking / loading action / connecting: animated 3-dot ellipsis
  * - Listening: a soft nebula — translucent cloud layers drifting and morphing
  *   around a breathing core, with faint ripples drawn inward; it swells and
  *   ripples harder while the learner speaks
- * - Orchestrator off: static headphones, so the start button reads as
- *   "turn on voice mode" (live Tutor speech still shows the sound waves)
- * - Active but idle / paused / dozing: crisp static 4-bar sound wave (zero rAF)
+ * - Active but idle / paused / dozing / yielding-silent: crisp static 4-bar
+ *   sound wave (zero rAF)
  */
 export default function TopBarVoiceWaveIcon({
   voiceActive = false,
@@ -115,8 +118,10 @@ export default function TopBarVoiceWaveIcon({
   listeningSize,
   color = "currentColor",
 }) {
+  const shouldTrackLiveAssistantSpeech =
+    Boolean(voiceActive) && voiceStatus === "yielding";
   const [tutorSpeaking, setTutorSpeaking] = useState(
-    () => getLiveAssistantSpeechSnapshot().active,
+    () => shouldTrackLiveAssistantSpeech && getLiveAssistantSpeechSnapshot().active,
   );
   const barRefs = useRef([]);
   const nebulaLayerRefs = useRef([]);
@@ -126,24 +131,23 @@ export default function TopBarVoiceWaveIcon({
   const freqCacheRef = useRef(null);
 
   useEffect(() => {
+    if (!shouldTrackLiveAssistantSpeech) {
+      setTutorSpeaking(false);
+      return undefined;
+    }
     const sync = () => {
       const next = getLiveAssistantSpeechSnapshot().active;
       setTutorSpeaking((prev) => (prev === next ? prev : next));
     };
     sync();
     return subscribeLiveAssistantSpeech(sync);
-  }, []);
+  }, [shouldTrackLiveAssistantSpeech]);
 
-  const visualMode = tutorSpeaking
-    ? "speaking"
-    : voiceActive && voiceStatus === "speaking"
-      ? "speaking"
-      : voiceActive &&
-          (voiceStatus === "thinking" || voiceStatus === "connecting")
-        ? "thinking"
-        : voiceActive && voiceStatus === "listening"
-          ? "listening"
-          : "idle";
+  const visualMode = resolveTopBarVoiceVisualMode({
+    voiceActive,
+    voiceStatus,
+    tutorSpeaking,
+  });
 
   // 60fps speech-reactive bar driver when speaking (zero React re-renders)
   useEffect(() => {
@@ -175,14 +179,16 @@ export default function TopBarVoiceWaveIcon({
       const dt = prevNow == null ? 16 : Math.min(50, now - prevNow);
       prevNow = now;
 
-      const assistant = getLiveAssistantSpeechSnapshot();
+      const assistant = shouldTrackLiveAssistantSpeech
+        ? getLiveAssistantSpeechSnapshot()
+        : null;
       const graph = voiceActive ? getHandsFreeAudioGraph() : null;
       const fallbackPulse =
         0.14 + 0.08 * Math.sin(now * 0.011) + 0.04 * Math.sin(now * 0.019);
 
       let targets = RESTING_SCALES;
 
-      if (assistant.active) {
+      if (assistant?.active) {
         const bands = sampleAnalyserBands(assistant.analyser, freqCacheRef);
         const level = Math.min(1, Math.max(0, assistant.level || 0));
         targets = [0, 1, 2, 3].map((i) => {
@@ -243,7 +249,7 @@ export default function TopBarVoiceWaveIcon({
       if (rafId) cancelAnimationFrame(rafId);
       applyResting();
     };
-  }, [visualMode, voiceActive]);
+  }, [visualMode, voiceActive, shouldTrackLiveAssistantSpeech]);
 
   // 60fps nebula driver for the listening state (zero React re-renders)
   useEffect(() => {
@@ -432,7 +438,7 @@ export default function TopBarVoiceWaveIcon({
     );
   }
 
-  if (visualMode === "idle" && !voiceActive) {
+  if (visualMode === "off") {
     return reserveSlot(
       <Box
         as="span"

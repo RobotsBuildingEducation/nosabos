@@ -36,6 +36,7 @@ import { FaMicrophone, FaStop } from "react-icons/fa";
 import { MdKeyboard, MdOutlineSupportAgent } from "react-icons/md";
 import ReactMarkdown from "react-markdown";
 import useUserStore from "../hooks/useUserStore";
+import { createLessonSubmission } from "../utils/lessonSubmission.js";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useNotesStore from "../hooks/useNotesStore";
 import useHandsFreeVoiceStore, {
@@ -3392,6 +3393,12 @@ export default function DelightQuestionLab({
   const [generationError, setGenerationError] = useState("");
   const [generationNonce, setGenerationNonce] = useState(0);
   const [result, setResult] = useState(null);
+  // One grading gate per question: touch, speech, and the voice guide share it,
+  // so a repeat submit after a correct answer can't award XP/Score twice.
+  const submissionGateRef = useRef(null);
+  if (!submissionGateRef.current) {
+    submissionGateRef.current = createLessonSubmission();
+  }
   const [recentXp, setRecentXp] = useState(0);
   const [revealedClues, setRevealedClues] = useState(1);
   const [wordOrder, setWordOrder] = useState([]);
@@ -3595,6 +3602,7 @@ export default function DelightQuestionLab({
     stopQuestionAudio();
     cancelQuestionSpeech();
     companionCapturedRef.current = null;
+    submissionGateRef.current = createLessonSubmission();
     setQuestion(nextQuestion);
     setResponseState(getInitialDelightResponse(nextQuestion));
     setResult(null);
@@ -4148,7 +4156,7 @@ export default function DelightQuestionLab({
     ],
   );
 
-  const handleSubmit = useCallback(async (responseOverride = null) => {
+  const gradeSubmission = useCallback(async (responseOverride = null) => {
     const submittedResponse = responseOverride || response;
     if (
       !question ||
@@ -4294,6 +4302,12 @@ export default function DelightQuestionLab({
     usesExternalQuiz,
     onQuizAnswer,
   ]);
+
+  const handleSubmit = useCallback(
+    (responseOverride = null) =>
+      submissionGateRef.current(gradeSubmission, responseOverride),
+    [gradeSubmission],
+  );
 
   useEffect(() => {
     const transcript = pendingSpeechSubmissionRef.current;
@@ -4744,7 +4758,9 @@ export default function DelightQuestionLab({
           hostingStyle: delightVoiceHostingStyle,
           snapshot: delightVoiceSnapshot,
           allowedTools: [
-            "submit_answer",
+            // Answered correctly: only moving on is legal (the submission gate
+            // also refuses a repeat submit).
+            ...(result === true ? [] : ["submit_answer"]),
             ...(question.variant === "three_clue_mystery" ? ["reveal_answer"] : []),
             ...(question.variant === "listen_difference" ||
             question.audioText ||

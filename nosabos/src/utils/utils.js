@@ -201,6 +201,23 @@ export async function awardXp(
   let duplicateAward = false;
 
   await runTransaction(database, async (tx) => {
+    // Firestore re-runs this callback on contention: start every attempt from
+    // a clean slate so a discarded attempt's results (e.g. a goal celebration
+    // or Score fields) never leak into the committed outcome.
+    shouldCelebrateGoal = false;
+    celebrationPetHealth = null;
+    awardedDailyXp = null;
+    awardedDailyGoalXp = null;
+    awardedTodayKey = "";
+    awardedPetHealth = null;
+    awardedLangKey = "";
+    awardedLanguageXp = null;
+    awardedActivityCount = null;
+    awardedLessonXp = null;
+    goalPreparationXp = null;
+    scoreFields = undefined;
+    lessonTotals = undefined;
+    previousLessonCredit = undefined;
     const [snap, monthSnap, attemptSnap] = await Promise.all([
       tx.get(ref), tx.get(monthRef), attemptRef && tx.get(attemptRef),
     ]);

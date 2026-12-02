@@ -191,6 +191,24 @@ export default function NotesDrawer({
   }, [isOpen, initialTab, tabSwitchKey, targetLang]);
   const audioRef = useRef(null);
   const pcRef = useRef(null);
+  // Resolves the in-flight note playback. Pausing audio fires neither "ended"
+  // nor "error", so a manual stop must release it explicitly — otherwise the
+  // voice guide's mic stays muted (runWithMicMuted never returns).
+  const releasePlaybackRef = useRef(null);
+  useEffect(
+    () => () => {
+      // Unmounting mid-playback: stop the clip and hand the mic back.
+      try {
+        audioRef.current?.pause();
+        pcRef.current?.close();
+      } catch {
+        /* best-effort teardown */
+      }
+      releasePlaybackRef.current?.();
+      releasePlaybackRef.current = null;
+    },
+    [],
+  );
   const swipeDismiss = useBottomDrawerSwipeDismiss({ isOpen, onClose });
   useEscapeToClose(isOpen, onClose);
   const initialFocusRef = useRef(null);
@@ -424,6 +442,9 @@ export default function NotesDrawer({
   );
 
   const stopAudio = () => {
+    const releasePlayback = releasePlaybackRef.current;
+    releasePlaybackRef.current = null;
+    releasePlayback?.();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.srcObject = null;
@@ -463,6 +484,7 @@ export default function NotesDrawer({
       const playbackDone = new Promise((resolve) => {
         resolvePlaybackDone = resolve;
       });
+      releasePlaybackRef.current = () => resolvePlaybackDone?.();
       const cleanup = () => {
         if (finished) return;
         if (audioRef.current && audioRef.current !== player.audio) {

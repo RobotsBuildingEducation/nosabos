@@ -39,8 +39,16 @@ import FeedbackRail from "../../components/FeedbackRail";
 import { t } from "../../utils/translation";
 import { useSoundSettings } from "../../hooks/useSoundSettings";
 import { useSpeechPractice } from "../../hooks/useSpeechPractice";
+import useHandsFreeVoiceStore, {
+  useHandsFreeVoiceAdapter,
+} from "../../hooks/useHandsFreeVoiceStore";
+import {
+  buildStoryComprehensionVoiceConfig,
+  evaluateStorySpeechTurn,
+  resolveStoryComprehensionAnswer,
+} from "./storyComprehensionVoice";
 import VoiceWaveIcon from "../../components/VoiceWaveIcon";
-import { speechReasonTips } from "../../utils/speechEvaluation";
+import { evaluateAttemptStrict, speechReasonTips } from "../../utils/speechEvaluation";
 import { normalizeSupportLanguage } from "../../constants/languages";
 import { selectSound, submitActionSound, completeSound, clickSound, nextButtonSound } from "../../constants/sounds";
 
@@ -79,6 +87,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
   const effectiveLang = normalizeSupportLanguage(supportLang || uiLang, "en");
   const copy = storyCopy(effectiveLang);
   const [episode, setEpisode] = useState(null);
+  const [episodeReady, setEpisodeReady] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [generationError, setGenerationError] = useState(false);
   const [part, setPart] = useState(0);
@@ -164,11 +173,51 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
   const [reward, setReward] = useState(0);
   const awarded = useRef(false);
   const savingRef = useRef(false);
+  const checkedPartRef = useRef(-1);
   const mounted = useRef(true);
   const episodeRef = useRef(null);
   const currentPartRef = useRef(null);
   const speechTurnRef = useRef(null);
+  const playbackWaitersRef = useRef(new Set());
+  const previewWaitersRef = useRef(new Set());
+  const audioErrorRef = useRef(false);
+  const previewErrorRef = useRef(false);
+  const audioMuteReleaseRef = useRef(null);
   episodeRef.current = episode;
+
+  const settlePlaybackWaiters = useCallback((outcome) => {
+    const waiters = [...playbackWaitersRef.current];
+    playbackWaitersRef.current.clear();
+    waiters.forEach((resolve) => resolve(outcome));
+  }, []);
+
+  const waitForAudioSettle = useCallback(
+    () =>
+      new Promise((resolve) => {
+        playbackWaitersRef.current.add(resolve);
+      }),
+    [],
+  );
+
+  const settlePreviewWaiters = useCallback((outcome) => {
+    const waiters = [...previewWaitersRef.current];
+    previewWaitersRef.current.clear();
+    waiters.forEach((resolve) => resolve(outcome));
+  }, []);
+
+  const waitForPreviewSettle = useCallback(
+    () =>
+      new Promise((resolve) => {
+        previewWaitersRef.current.add(resolve);
+      }),
+    [],
+  );
+
+  const releaseAudioMute = useCallback(() => {
+    const release = audioMuteReleaseRef.current;
+    audioMuteReleaseRef.current = null;
+    release?.();
+  }, []);
 
   const getPlayer = useCallback((turn) => {
     const voice = getStoryCharacterVoice(turn.speaker, user);
@@ -186,10 +235,23 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
   const previewAudio = useMemo(() => createStoryAudio({
     getPlayer,
     onPlayer: setPreviewElement,
-    onState: (state, name, turn) => setPreview(state === "idle" ? null : { state, speaker: name, turn }),
-    onError: () => setAudioError(true),
-  }), [getPlayer]);
-  const stopPreview = useCallback(() => { previewAudio.stop(); setPreview(null); }, [previewAudio]);
+    onState: (state, name, turn) => {
+      setPreview(state === "idle" ? null : { state, speaker: name, turn });
+      if (state === "idle" || state === "paused") {
+        settlePreviewWaiters({ outcome: state });
+      }
+    },
+    onError: (error) => {
+      previewErrorRef.current = true;
+      setAudioError(true);
+      settlePreviewWaiters({ outcome: "error", error });
+    },
+  }), [getPlayer, settlePreviewWaiters]);
+  const stopPreview = useCallback(() => {
+    previewAudio.stop();
+    setPreview(null);
+    settlePreviewWaiters({ outcome: "stopped" });
+  }, [previewAudio, settlePreviewWaiters]);
 
   const audio = useMemo(() => createStoryAudio({
     getPlayer,
@@ -208,13 +270,20 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
       } else if (turn) {
         setCurrentTurn(turn);
       }
+      if (state === "awaiting_speech") {
+        settlePlaybackWaiters({ outcome: "awaiting_speech", turn });
+      } else if (state === "idle" || state === "paused") {
+        settlePlaybackWaiters({ outcome: state });
+      }
     },
     onError: (error) => {
+      audioErrorRef.current = true;
       setIsReplaying(false);
       console.warn("[Stories] Audio playback failed", { mode, targetLang, message: error.message });
       setAudioError(true);
+      settlePlaybackWaiters({ outcome: "error", error });
     },
-  }), [targetLang, getPlayer, mode]);
+  }), [targetLang, getPlayer, mode, settlePlaybackWaiters]);
 
   const awaitingSpeech = playback === "awaiting_speech";
   const { startRecording, stopRecording, cancelRecording, isRecording, isConnecting, isEvaluating, stream } = useSpeech({
@@ -238,10 +307,45 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     },
   });
 
+  const voiceActive = useHandsFreeVoiceStore((s) => s.active);
+  const shouldMuteVoiceGuide =
+    playback === "loading" ||
+    playback === "playing" ||
+    preview?.state === "loading" ||
+    preview?.state === "playing" ||
+    isConnecting ||
+    isRecording ||
+    isEvaluating;
+
+  // Mute the hands-free voice guide (and interrupt its speech) for the full
+  // duration of story character audio or manual recording, releasing as soon
+  // as playback pauses for a learner turn, finishes, errors, or unmounts.
+  useEffect(() => {
+    if (voiceActive && shouldMuteVoiceGuide) {
+      if (!audioMuteReleaseRef.current) {
+        void useHandsFreeVoiceStore.getState().runWithMicMuted(
+          () =>
+            new Promise((resolve) => {
+              audioMuteReleaseRef.current = resolve;
+            }),
+        );
+      }
+    } else {
+      releaseAudioMute();
+    }
+  }, [voiceActive, shouldMuteVoiceGuide, releaseAudioMute]);
+
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; audio.stop(); previewAudio.stop(); };
-  }, [audio, previewAudio]);
+    return () => {
+      mounted.current = false;
+      audio.stop();
+      previewAudio.stop();
+      settlePlaybackWaiters({ outcome: "stopped" });
+      settlePreviewWaiters({ outcome: "stopped" });
+      releaseAudioMute();
+    };
+  }, [audio, previewAudio, settlePlaybackWaiters, settlePreviewWaiters, releaseAudioMute]);
 
   useEffect(() => {
     if (part > 0) currentPartRef.current?.scrollIntoView({ block: "start", behavior: "auto" });
@@ -252,6 +356,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
 
   useEffect(() => {
     let cancelled = false;
+    setEpisodeReady(false);
     const generate = async () => {
       try {
         const plan = (await preparedQuestion.ticket?.promise)?.storyPlan || createStoryPlan({ lessonContent: JSON.parse(context), lessonId, npub, targetLang, mode });
@@ -332,6 +437,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
             }
             recordStoryHistory(plan, storySessionCandidate(draftEpisode));
             setEpisode(structuredClone(draftEpisode));
+            setEpisodeReady(true);
             return;
           }
         } catch (streamErr) {
@@ -363,6 +469,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
           if (!cancelled && parsed) {
             recordStoryHistory(plan, storySessionCandidate(parsed));
             setEpisode(parsed);
+            setEpisodeReady(true);
           }
         }
       } catch (error) {
@@ -397,7 +504,8 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     setSpeechResult(null);
     stopPreview();
     audio.stop(); setPlayback("idle");
-  }, [audio, cancelRecording, stopPreview]);
+    settlePlaybackWaiters({ outcome: "stopped" });
+  }, [audio, cancelRecording, stopPreview, settlePlaybackWaiters]);
   const play = (turns, onComplete) => {
     primeTTSAudio();
     if (mode === "radio") primeStoryAudioLevels();
@@ -410,6 +518,22 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
       audio.play(turns, onComplete);
     }
   };
+  const playPreviewAndWait = async (turns) => {
+    primeTTSAudio();
+    if (mode === "radio") primeStoryAudioLevels();
+    setAudioError(false);
+    stopPreview();
+    previewErrorRef.current = false;
+    const settledPromise = waitForPreviewSettle();
+    const playPromise = previewAudio.play(turns);
+    const settled = await Promise.race([
+      settledPromise,
+      playPromise.then(() => ({ outcome: "idle" })),
+    ]);
+    return {
+      outcome: previewErrorRef.current ? "error" : settled?.outcome || "idle",
+    };
+  };
   const startSegment = (section, replay = false) => {
     setHasPlayed(true);
     stop();
@@ -420,6 +544,36 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     audio.play(turns, () => { setHeard(true); setQuestionVisible(true); }, {
       requiresSpeech: (turn) => !replay && isUserCharacter(turn.speaker),
     });
+  };
+  const startSegmentAndWait = async (section, replay = false) => {
+    if (!section?.turns?.length) return { outcome: "idle" };
+    setHasPlayed(true);
+    stop();
+    primeTTSAudio();
+    if (mode === "radio") primeStoryAudioLevels();
+    setAudioError(false); setSpeechError("");
+    audioErrorRef.current = false;
+    let completed = false;
+    const turns = replay ? section.turns.filter((turn) => !isUserCharacter(turn.speaker)) : section.turns;
+    const settledPromise = waitForAudioSettle();
+    const playPromise = audio.play(
+      turns,
+      () => {
+        completed = true;
+        setHeard(true);
+        setQuestionVisible(true);
+      },
+      {
+        requiresSpeech: (turn) => !replay && isUserCharacter(turn.speaker),
+      },
+    );
+    const settled = await Promise.race([
+      settledPromise,
+      playPromise.then(() => ({ outcome: completed ? "completed" : "idle" })),
+    ]);
+    if (completed) return { outcome: "completed" };
+    if (audioErrorRef.current) return { outcome: "error" };
+    return settled || { outcome: "idle" };
   };
   const playSegment = () => {
     setHasPlayed(true);
@@ -444,7 +598,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     }
   };
   const continueSpeech = () => {
-    if (!speechResult?.correct) return;
+    if (!speechResult?.correct) return false;
     stopPreview();
     primeTTSAudio();
     if (mode === "radio") primeStoryAudioLevels();
@@ -455,7 +609,9 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
       stop();
       setHeard(true);
       setQuestionVisible(true);
+      return false;
     }
+    return true;
   };
   const retrySpeech = () => {
     stopPreview();
@@ -564,11 +720,20 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     playSegment();
   };
 
-  const check = () => {
-    if (result !== null || !questionVisible) return;
+  const check = (selectedOverride = null) => {
+    if (result !== null || !questionVisible || checkedPartRef.current === part) {
+      return null;
+    }
+    const effectiveSelected = Array.isArray(selectedOverride)
+      ? selectedOverride
+      : selected;
+    checkedPartRef.current = part;
     stop();
     playSound(submitActionSound);
-    const correct = isStoryAnswerCorrect(question, selected);
+    if (Array.isArray(selectedOverride)) {
+      setSelected(effectiveSelected);
+    }
+    const correct = isStoryAnswerCorrect(question, effectiveSelected);
     setResult(correct);
     if (correct) {
       playSound(completeSound);
@@ -576,6 +741,11 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     } else {
       playSound(clickSound);
     }
+    return {
+      ok: true,
+      correct,
+      explanation: question?.explanation || "",
+    };
   };
   const finish = async () => {
     if (savingRef.current) return;
@@ -607,13 +777,17 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
       }
     }
   };
-  const advance = () => {
+  const advance = async (options = {}) => {
+    const waitForAudio = Boolean(
+      options && typeof options === "object" && options.waitForAudio,
+    );
     setIsReplaying(false);
     playSound(nextButtonSound);
+    checkedPartRef.current = -1;
     const nextPart = part + 1;
     if (nextPart >= (episode?.segments?.length || 0)) {
-      finish();
-      return;
+      await finish();
+      return { outcome: "finished" };
     }
     setPart(nextPart);
     setSelected([]);
@@ -622,18 +796,262 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     setHeard(false);
     setQuestionVisible(false);
     setAudioError(false);
+    if (waitForAudio) {
+      return useHandsFreeVoiceStore
+        .getState()
+        .runWithMicMuted(() =>
+          startSegmentAndWait(episode.segments[nextPart], false),
+        );
+    }
     startSegment(episode.segments[nextPart]);
+    return { outcome: "started" };
   };
   const restart = () => {
     setIsReplaying(false);
     playSound(nextButtonSound);
-    stop(); setEpisode(null); setGenerationError(false); setPart(0); setHeard(false);
+    checkedPartRef.current = -1;
+    stop(); setEpisode(null); setEpisodeReady(false); setGenerationError(false); setPart(0); setHeard(false);
     setQuestionVisible(false); setSelected([]); setResult(null); setScore(0);
     setReward(0); setSaveError(false); setAudioError(false); setRevealedTranslations({}); awarded.current = false;
     setCurrentTurn(null); setSpeaker("");
     setHasPlayed(false);
     setGeneration((value) => value + 1);
   };
+
+  const listeningQuestion = Boolean(question && ["select_words", "order_words"].includes(question.type));
+  const rawTitle =
+    resolveStoryTitleText(episode?.title, uiLang, supportLang, targetLang) ||
+    resolveStoryTitleText(lessonContent?.title, uiLang, supportLang, targetLang) ||
+    resolveStoryTitleText(lesson?.title, uiLang, supportLang, targetLang);
+  const prefix = mode === "radio" ? (copy.call || "Call") : (copy.story || "Story");
+  const escapedPrefixes = ["sentence practice", "practice", "call", "story", copy.call, copy.practice, copy.story, copy.speaking]
+    .filter(Boolean)
+    .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|");
+  const cleanTitle = rawTitle.replace(new RegExp(`^(?:${escapedPrefixes}):\\s*`, "i"), "").trim();
+  const displayTitle = cleanTitle ? `${prefix}: ${cleanTitle}` : prefix;
+
+  const voiceConfig = buildStoryComprehensionVoiceConfig({
+    mode,
+    episode,
+    episodeReady,
+    generationError,
+    part,
+    segment,
+    question,
+    displayTitle,
+    hasPlayed,
+    playback,
+    awaitingSpeech,
+    currentTurn,
+    speechResult,
+    speechTranslationText: turnTranslations["speech"] || "",
+    selected,
+    questionVisible,
+    result,
+    canSkip: Boolean(onSkip || onNewStory),
+  });
+
+  useHandsFreeVoiceAdapter(
+    voiceConfig
+      ? {
+          ...voiceConfig,
+          handlers: {
+            recover: async () => {
+              (onNewStory || restart)();
+              return { ok: true, recovered: true };
+            },
+            submitAnswer: async (payload = {}) => {
+              if (awaitingSpeech && currentTurn) {
+                if (speechResult?.correct === true) {
+                  return { ok: false, error: "This line was already completed." };
+                }
+                const evalRes = evaluateStorySpeechTurn(currentTurn, payload, {
+                  targetLang,
+                  effectiveLang,
+                  targetName,
+                  copy,
+                  evaluateAttempt: evaluateAttemptStrict,
+                  getReasonTips: speechReasonTips,
+                });
+                if (!evalRes.ok) return evalRes;
+                speechTurnRef.current = null;
+                setSpeechError("");
+                setSpeechResult({
+                  correct: evalRes.correct,
+                  explanation: evalRes.explanation,
+                });
+                playSound(evalRes.correct ? completeSound : clickSound);
+                return {
+                  ok: true,
+                  correct: evalRes.correct,
+                  score: evalRes.score,
+                  lineToSay: evalRes.lineToSay,
+                  ...(evalRes.correct
+                    ? {
+                        instruction:
+                          "Celebrate briefly in 1 short sentence and ask if they're ready to hear the rest of the scene. DO NOT call next_item yet — wait for them to confirm.",
+                      }
+                    : {
+                        feedback: evalRes.explanation,
+                        instruction:
+                          "Give brief, warm feedback in 1 sentence on what to adjust, offer to replay the line with play_reference_audio if helpful, and invite them to try saying it again (call submit_answer with their next attempt).",
+                      }),
+                };
+              }
+              if (questionVisible && question) {
+                if (result !== null || checkedPartRef.current === part) {
+                  return { ok: false, error: "This question has already been graded." };
+                }
+                const resolved = resolveStoryComprehensionAnswer(
+                  question,
+                  payload,
+                  selected,
+                );
+                if (!resolved.ok) return resolved;
+                setSelected(resolved.selected);
+                if (!resolved.readyToSubmit) {
+                  return {
+                    ok: true,
+                    partial: true,
+                    message: resolved.message,
+                  };
+                }
+                const graded = check(resolved.selected);
+                if (!graded) {
+                  return { ok: false, error: "This question has already been graded." };
+                }
+                const isLastPart = part >= (episode?.segments?.length || 1) - 1;
+                const rightAnswerText = (question.answer || [])
+                  .map((i) => question.options?.[i])
+                  .filter(Boolean)
+                  .join(question.type === "order_words" ? " " : ", ");
+                return {
+                  ok: true,
+                  correct: Boolean(graded.correct),
+                  explanation: graded.explanation,
+                  ...(graded.correct
+                    ? isLastPart
+                      ? {
+                          instruction:
+                            "Celebrate warmly in 1 brief sentence and ask if they're ready to wrap up this story. Wait for their confirmation before calling next_item.",
+                        }
+                      : {}
+                    : {
+                        instruction: `Give brief, warm feedback in 1 sentence sharing the right answer (${rightAnswerText}${graded.explanation ? ` — ${graded.explanation}` : ""}) and ask if they're ready to ${isLastPart ? "wrap up this story" : "move on to the next part"}. Do NOT offer to retry this question and do NOT call next_item yet — wait for them to confirm.`,
+                      }),
+                };
+              }
+              return {
+                ok: false,
+                error: "Play the story scene with play_reference_audio first before answering.",
+              };
+            },
+            playReferenceClip: async () => {
+              if (awaitingSpeech && currentTurn) {
+                const res = await playPreviewAndWait([currentTurn]);
+                if (res.outcome === "error") {
+                  return { ok: false, error: "Could not play the line right now." };
+                }
+                return {
+                  ok: true,
+                  played: currentTurn.target,
+                  instruction:
+                    "The target line just played. Stay quiet or say 'Your turn.' and wait for the learner to repeat it.",
+                };
+              }
+              if (questionVisible && question) {
+                const excerptTurn =
+                  listeningQuestion && segment?.turns?.[question.audioTurn]
+                    ? segment.turns[question.audioTurn]
+                    : null;
+                const res = excerptTurn
+                  ? await playPreviewAndWait([excerptTurn])
+                  : await startSegmentAndWait(segment, true);
+                if (res.outcome === "error") {
+                  return { ok: false, error: "Could not replay the story audio right now." };
+                }
+                return {
+                  ok: true,
+                  played: true,
+                  instruction:
+                    "The audio replay just finished. Stay brief and wait for the learner's answer.",
+                };
+              }
+              if (segment) {
+                const res = await startSegmentAndWait(segment, false);
+                if (res.outcome === "error") {
+                  return {
+                    ok: false,
+                    error: "Story audio failed to play. Offer to try replaying or skip.",
+                  };
+                }
+                if (res.outcome === "completed" || res.outcome === "awaiting_speech") {
+                  return {
+                    ok: true,
+                    played: true,
+                    stage: res.outcome,
+                    instruction:
+                      "The scene audio just finished and the next step is appearing now. Stay completely silent — you will be prompted automatically.",
+                  };
+                }
+                return { ok: true, played: true };
+              }
+              return { ok: false, error: "Story audio is not ready yet." };
+            },
+            nextItem: async () => {
+              if (generationError && !episode) {
+                (onNewStory || restart)();
+                return { ok: true, recovered: true };
+              }
+              if (!questionVisible && !awaitingSpeech && segment) {
+                const res = await useHandsFreeVoiceStore
+                  .getState()
+                  .runWithMicMuted(() => startSegmentAndWait(segment, false));
+                if (res.outcome === "error") {
+                  return { ok: false, error: "Story audio failed to play." };
+                }
+                return { ok: true };
+              }
+              if (awaitingSpeech) {
+                if (speechResult?.correct) {
+                  audioErrorRef.current = false;
+                  const settlePromise = waitForAudioSettle();
+                  const resumed = continueSpeech();
+                  if (resumed) {
+                    await useHandsFreeVoiceStore
+                      .getState()
+                      .runWithMicMuted(() => settlePromise);
+                  }
+                  return { ok: true };
+                }
+                return {
+                  ok: false,
+                  error:
+                    "The learner hasn't passed this spoken line yet. Invite them to say the line again and call submit_answer, or use skip_item.",
+                };
+              }
+              if (questionVisible && result !== null) {
+                await advance({ waitForAudio: true });
+                return { ok: true };
+              }
+              return { ok: false, error: "Cannot advance yet." };
+            },
+            skipItem: async () => {
+              stop();
+              if (onSkip) {
+                onSkip();
+              } else if (onNewStory) {
+                onNewStory();
+              } else {
+                restart();
+              }
+              return { ok: true };
+            },
+          },
+        }
+      : null,
+  );
 
   if (!episode) {
     return (
@@ -657,7 +1075,6 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
   const isAudioSessionActive = displayPlayback !== "idle";
   const normName = (s) => (s || "").trim().toLowerCase();
   const activeAudio = displayPlayback === "playing";
-  const listeningQuestion = Boolean(question && ["select_words", "order_words"].includes(question.type));
   const canCheck = question ? (question.type === "order_words" || question.type === "select_words" ? selected.length === (question.answer?.length || 0) : selected.length === 1) : false;
   const displayedParts = episode.segments.slice(0, part + 1);
 
@@ -694,17 +1111,6 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
         }
       : null;
 
-  const rawTitle =
-    resolveStoryTitleText(episode?.title, uiLang, supportLang, targetLang) ||
-    resolveStoryTitleText(lessonContent?.title, uiLang, supportLang, targetLang) ||
-    resolveStoryTitleText(lesson?.title, uiLang, supportLang, targetLang);
-  const prefix = mode === "radio" ? (copy.call || "Call") : (copy.story || "Story");
-  const escapedPrefixes = ["sentence practice", "practice", "call", "story", copy.call, copy.practice, copy.story, copy.speaking]
-    .filter(Boolean)
-    .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join("|");
-  const cleanTitle = rawTitle.replace(new RegExp(`^(?:${escapedPrefixes}):\\s*`, "i"), "").trim();
-  const displayTitle = cleanTitle ? `${prefix}: ${cleanTitle}` : prefix;
   const isStopAction = !questionVisible && awaitingSpeech && isRecording;
 
   return <VStack align="stretch" spacing={5} maxW="760px" mx="auto" w="100%" color="var(--app-text-primary)">

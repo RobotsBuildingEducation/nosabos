@@ -12,6 +12,7 @@ import React, {
   useRef,
   useState,
   useCallback,
+  useSyncExternalStore,
 } from "react";
 import {
   Box,
@@ -69,7 +70,12 @@ import {
   getRealtimeOrbVisualState,
   useArchiveTextStream,
 } from "./realtimeArchiveStream";
-import { translations } from "../utils/translation";
+import {
+  ensureTranslationsLoaded,
+  getTranslationRevision,
+  subscribeTranslations,
+  translations,
+} from "../utils/translation";
 import { WaveBar } from "./WaveBar";
 import {
   SOFT_STOP_BUTTON_BG,
@@ -1128,6 +1134,16 @@ export default function ProficiencyTest() {
   const selectedVoice = useMemo(() => getPreferredTTSVoice(), []);
   const pauseMs = user?.progress?.pauseMs || 800;
 
+  // The standalone /proficiency route only preloads the boot language; load
+  // the account's support language and re-render once it arrives.
+  useSyncExternalStore(
+    subscribeTranslations,
+    getTranslationRevision,
+    getTranslationRevision,
+  );
+  useEffect(() => {
+    void ensureTranslationsLoaded(supportLang);
+  }, [supportLang]);
   const ui = translations[supportLang] || translations.en;
 
   // Realtime refs

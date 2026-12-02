@@ -58,9 +58,17 @@ export default function VoiceJourney({ npub, targetLang, lang, resource }) {
           requestRef.current += 1;
           setSelected(null);
           setClips(null);
+          // Pause the live voice guide so it doesn't talk (or listen) over the
+          // learner's milestone recording. Brief delay lets its spoken
+          // acknowledgement of the request finish first.
           const voiceState = useHandsFreeVoiceStore.getState();
-          if (voiceState.active && !voiceState.paused) {
-            voiceState.pauseSession?.();
+          if (voiceState.active && voiceState.status !== "paused") {
+            setTimeout(() => {
+              const latest = useHandsFreeVoiceStore.getState();
+              if (latest.active && latest.status !== "paused") {
+                latest.setPaused(true);
+              }
+            }, 650);
           }
           setRecordingMilestone(target);
         }

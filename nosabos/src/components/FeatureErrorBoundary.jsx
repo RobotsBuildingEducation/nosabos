@@ -32,7 +32,9 @@ export default class FeatureErrorBoundary extends Component {
   handleRetry() {
     const error = this.state.error;
     if (isChunkLoadError(error) && typeof window !== "undefined") {
-      window.location.reload();
+      // Activates a waiting update when there is one; a bare reload would
+      // keep serving the stale shell that references the missing chunk.
+      void appUpdateCoordinator.recoverFromChunkError();
       return;
     }
     this.setState({ error: null });
