@@ -229,7 +229,13 @@ import {
 import { createUnitRenderProgressSelector } from "../utils/skillTreeRenderProgress";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
-import { detectNativeVoiceEscapeIntent } from "../utils/handsFreeVoice";
+import {
+  buildVoicePanelQuestionResponse,
+  detectNativeVoiceEscapeIntent,
+  resolveVoiceDestination,
+  VOICE_PANEL_CLARIFICATION,
+} from "../utils/handsFreeVoice";
+import useModalStore from "../hooks/useModalStore";
 import { listeningCueSound, submitActionSound } from "../constants/sounds";
 import XpProgressHeader from "./XpProgressHeader";
 import { WaveBar } from "./WaveBar";
@@ -1182,12 +1188,12 @@ const TUTOR_LIVE_TOOLS = {
 const TUTOR_NAVIGATE_APP_TOOL = {
   name: "navigate_app",
   description:
-    "Call this IMMEDIATELY whenever the learner asks to skip this tutor task/lesson, move on to the next task/mode, switch to another app screen (lessons, flashcards, stories, conversations, home, settings, teams, notes), or exit/leave tutor. Do NOT treat skip or mode-switch requests as a wrong language attempt — call navigate_app right away.",
+    "Call this when the learner clearly asks to skip this tutor task, switch app screens, or exit Tutor. For an ambiguous request for lessons in Tutor, ask whether they mean Tutor lessons or the main Lessons skill tree and wait. Use tutor_lessons for the Tutor lessons modal and lessons for the main Lessons skill tree. Navigation is never a wrong language attempt.",
   parameters: Schema.object({
     properties: {
       destination: Schema.string({
         description:
-          "One of: 'next_task' (skip tutor and advance to the next Daily Focus task/mode), 'lessons', 'next_lesson', 'flashcards', 'conversations', 'stories', 'home', 'teams', 'settings', 'notes', 'back'.",
+          "One of: 'next_task', 'lessons', 'tutor_lessons', 'next_lesson', 'flashcards', 'conversations', 'conversation_settings', 'stories', 'home', 'teams', 'settings', 'notes', 'back'.",
       }),
     },
     optionalProperties: [],
@@ -3963,6 +3969,7 @@ export default function Tutor({
   const recChunksRef = useRef(new Map());
   const recTailRef = useRef(new Map());
   const replayRidSetRef = useRef(new Set());
+  const voicePanelQuestionRidRef = useRef(null);
   const ignoredRidSetRef = useRef(new Set());
   const replayAudioRef = useRef(null);
   const replayAudioUrlRef = useRef("");
@@ -4184,11 +4191,9 @@ export default function Tutor({
     };
   }, [targetLang, user?.progress]);
 
-  const {
-    isOpen: isTutorPathOpen,
-    onOpen: openTutorPath,
-    onClose: closeTutorPath,
-  } = useDisclosure();
+  const isTutorPathOpen = useModalStore((s) => s.tutorLessonsOpen);
+  const openTutorPath = useModalStore((s) => s.openTutorLessons);
+  const closeTutorPath = useModalStore((s) => s.closeTutorLessons);
   const initialTutorLevel = clampTutorLevelToUnlocked(
     readStoredTutorLevel(targetLang) ||
       getUnlockedTutorLevel(maxProficiencyLevel),
@@ -6848,6 +6853,8 @@ export default function Tutor({
   }, [handsFreeVoiceActive, isActive]);
 
   async function stop({ preservePause = false } = {}) {
+    useHandsFreeVoiceStore.getState().clearVoicePanelChoice("tutor");
+    voicePanelQuestionRidRef.current = null;
     const stopEpoch = ++connectionEpochRef.current;
     connectionTransitionRef.current = true;
     aliveRef.current = false;
@@ -10425,6 +10432,12 @@ export default function Tutor({
     if (t === "tool.call") {
       if (!aliveRef.current) return;
       const calls = Array.isArray(data.functionCalls) ? data.functionCalls : [];
+      if (useHandsFreeVoiceStore.getState().isAwaitingVoicePanelChoice("tutor")) {
+        await dcRef.current?.sendToolResponses?.(calls.map((call) =>
+          buildLiveToolResponse(call, { ok: false, note: "Wait for the learner to choose a lesson panel." }),
+        ));
+        return;
+      }
       // TEMP debug (remove after verifying tool-call grading): shows what the
       // Live model called and with what args.
       console.info("[gemini-live] tool.call", calls);
@@ -10535,7 +10548,12 @@ export default function Tutor({
           }
         } else if (fc?.name === "navigate_app") {
           const args = getLiveToolCallArgs(fc);
-          const dest = String(args.destination || "next_task").trim() || "next_task";
+          const dest = resolveVoiceDestination(args.destination || "next_task");
+          if (dest === "tutor_lessons") {
+            openTutorPath();
+            responses.push(buildLiveToolResponse(fc, { ok: true, message: "Opened Tutor lessons." }));
+            continue;
+          }
           await stop();
           void useHandsFreeVoiceStore.getState().resumeAndNavigate(dest);
           return;
@@ -10669,6 +10687,12 @@ export default function Tutor({
         updateSession: false,
       });
       const mdKind = data?.response?.metadata?.kind;
+      if (mdKind === VOICE_PANEL_CLARIFICATION) {
+        voicePanelQuestionRidRef.current = rid;
+        setUiState("speaking");
+        setMood("happy");
+        return;
+      }
       if (mdKind === "replay") {
         replayRidSetRef.current.add(rid);
         const mid = data?.response?.metadata?.mid;
@@ -10698,10 +10722,28 @@ export default function Tutor({
     ) {
       pendingUserAudioCommitRef.current = false;
       const text = (data.transcript || "").trim();
-      if (text && useHandsFreeVoiceStore.getState().active) {
-        const escapeIntent = detectNativeVoiceEscapeIntent(text, {
-          targetLang: targetLangRef.current,
-        });
+      const voice = useHandsFreeVoiceStore.getState();
+      if (text && voice.active) {
+        const panel = voice.routeVoicePanelTurn(text, "tutor", targetLangRef.current);
+        const opensOverlay = panel?.destination === "tutor_lessons" || panel?.destination === "settings";
+        if (panel?.question || panel?.dismissed || opensOverlay) {
+          if (panel.question && dcRef.current?.readyState === "open") {
+            setAssistantInputLocked(true, { clearBuffer: false, updateSession: false });
+            try {
+              dcRef.current.send(JSON.stringify(buildVoicePanelQuestionResponse(panel.question, supportLangRef.current)));
+              return;
+            } catch {
+              voice.clearVoicePanelChoice("tutor");
+            }
+          } else if (opensOverlay) {
+            await voice.navigateVoiceOverlay(panel.destination);
+          }
+          resumeListeningWithAutoStop();
+          return;
+        }
+        const escapeIntent = panel?.destination
+          ? { action: "navigate", destination: panel.destination }
+          : detectNativeVoiceEscapeIntent(text, { targetLang: targetLangRef.current });
         if (escapeIntent) {
           await stop();
           if (escapeIntent.action === "stop_voice") {
@@ -11062,6 +11104,11 @@ export default function Tutor({
       pendingUserAudioCommitRef.current = false;
       resumeListeningWithAutoStop();
       return;
+    }
+
+    if (rid && rid === voicePanelQuestionRidRef.current) {
+      if (t !== "response.completed" && t !== "response.done" && t !== "response.canceled") return;
+      voicePanelQuestionRidRef.current = null;
     }
 
     if (rid && replayRidSetRef.current.has(rid)) {
@@ -12064,7 +12111,7 @@ export default function Tutor({
       <ArchiveTextAnimation animation={archiveAnimation} />
 
       <Modal
-        isOpen={isTutorPathOpen}
+        isOpen={isActive && isTutorPathOpen}
         onClose={closeTutorPath}
         size="full"
         scrollBehavior="inside"

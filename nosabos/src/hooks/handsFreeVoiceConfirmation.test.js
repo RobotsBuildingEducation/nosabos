@@ -13,20 +13,24 @@ const handsFreeVoiceUrl = new URL("../utils/handsFreeVoice.js", import.meta.url)
 const harness = {
   bridges: [],
   controlCalls: [],
+  navigationCalls: [],
+  screen: null,
 };
 globalThis.__voiceConfirmTest = harness;
 
 function fakeBridge(options) {
   const sent = [];
+  const toolResponses = [];
   return {
     options,
     sent,
+    toolResponses,
     readyState: "open",
     closed: false,
     send(raw) {
       sent.push(JSON.parse(raw));
     },
-    async sendToolResponses() {},
+    async sendToolResponses(responses) { toolResponses.push(...responses); },
     setInputAudioEnabled() {},
     setOutputGain() {},
     setResponseInstructionsSuffix() {},
@@ -81,11 +85,18 @@ source = source.replace(/import\s+([\s\S]*?)\s+from\s+"([^"]+)";/g, (match, clau
 const storeModule = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 const useHandsFreeVoiceStore = storeModule.default;
 
-async function startSession() {
+async function startSession(pathMode = "plate") {
   harness.bridges.length = 0;
   harness.controlCalls.length = 0;
+  harness.navigationCalls.length = 0;
+  harness.screen = { viewMode: "skillTree", pathMode };
   const store = useHandsFreeVoiceStore.getState();
   store.registerGlobalHandlers({
+    getScreenContext: () => harness.screen,
+    navigateApp: async (destination) => {
+      harness.navigationCalls.push(destination);
+      return { ok: true, destination };
+    },
     controlApp: async (args) => {
       harness.controlCalls.push({ ...args });
       if (args.action === "delete_note" && args.dryRun) {
@@ -104,6 +115,46 @@ async function startSession() {
 function emit(bridge, event) {
   return bridge.options.onEvent(event);
 }
+
+function say(bridge, transcript) {
+  return emit(bridge, { type: "conversation.item.input_audio_transcription.completed", transcript });
+}
+
+test("Tutor waits for a panel choice on the live bridge and opens the chosen modal", async (t) => {
+  const bridge = await startSession("tutor");
+  t.after(() => useHandsFreeVoiceStore.getState().stopSession());
+  await say(bridge, "open lessons");
+  assert.deepEqual(harness.navigationCalls, []);
+  assert.ok(bridge.sent.some((message) => message.response?.instructions?.includes("Tutor lessons or the main Lessons skill tree?")));
+  await say(bridge, "the Tutor one");
+  assert.deepEqual(harness.navigationCalls, ["tutor_lessons"]);
+  assert.equal(bridge.closed, false);
+});
+
+test("a tool-first Conversations request waits and opens the spoken Settings choice once", async (t) => {
+  const bridge = await startSession("conversations");
+  t.after(() => useHandsFreeVoiceStore.getState().stopSession());
+  await emit(bridge, {
+    type: "tool.call",
+    learnerTranscript: "open settings",
+    functionCalls: [{ id: "nav", name: "navigate_app", args: { destination: "settings" } }],
+  });
+  assert.deepEqual(harness.navigationCalls, []);
+  assert.equal(bridge.toolResponses.at(-1).response.needsClarification, true);
+  await say(bridge, "app settings");
+  assert.deepEqual(harness.navigationCalls, ["settings"]);
+  await say(bridge, "conversation settings");
+  assert.deepEqual(harness.navigationCalls, ["settings", "conversation_settings"]);
+});
+
+test("Daily Focus keeps normal navigation and can open a specifically named panel", async (t) => {
+  const bridge = await startSession();
+  t.after(() => useHandsFreeVoiceStore.getState().stopSession());
+  await say(bridge, "open settings");
+  await say(bridge, "open the Tutor lessons modal");
+  assert.deepEqual(harness.navigationCalls, ["settings", "tutor_lessons"]);
+  assert.ok(!bridge.sent.some((message) => message.response?.metadata?.kind === "voice_panel_clarification"));
+});
 
 function askToDelete(bridge) {
   return emit(bridge, {

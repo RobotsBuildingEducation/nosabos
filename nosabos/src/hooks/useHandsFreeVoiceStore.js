@@ -30,13 +30,16 @@ import {
   buildHandsFreeResponseInstructionsSuffix,
   buildHandsFreeSystemInstructions,
   buildRollingResetSummary,
+  buildVoicePanelQuestionInstructions,
   detectVoiceNavigationIntent,
+  detectVoicePanelIntent,
   GLOBAL_VOICE_TOOLS,
   isAffirmativeVoiceConfirmation,
   isPostAnswerAdvanceConfirmation,
   isSkipVoiceCommand,
   resolveVoiceDestination,
   resolveVoiceFlashcardRating,
+  VOICE_PANEL_CLARIFICATION,
 } from "../utils/handsFreeVoice";
 import useSoundSettings from "./useSoundSettings";
 
@@ -44,6 +47,7 @@ const PREF_STORAGE_KEY = "nosabos_hands_free_voice_pref_v1";
 const SILENCE_AUTO_DISCONNECT_MS = 45000;
 const PAUSED_AUTO_DISCONNECT_MS = 180000;
 const STALL_RECOVERY_TIMEOUT_MS = 8500;
+const VOICE_PANEL_CHOICE_TTL_MS = 25000;
 const STALL_POST_RECOVERY_CHECK_MS = 3500;
 const MAX_AUTO_STALL_RECOVERIES = 1;
 // Dozing: after a quiet spell the paid Live session closes, but the mic keeps
@@ -86,6 +90,8 @@ const OVERLAY_DESTINATIONS = new Set([
   "settings",
   "settings_account",
   "settings_subscription",
+  "tutor_lessons",
+  "conversation_settings",
   "notes",
   "repairs",
   "goals",
@@ -175,6 +181,7 @@ const runtime = {
   // (never by a repeated model tool call), so a hallucinated "confirmed"
   // retry can't delete anything.
   pendingConfirmation: null,
+  pendingPanelChoice: null,
   // Local-only wake listener while dozing: { stream, source, analyser, timer, maxTimer }.
   doze: null,
   // Wakes in a row that produced no learner transcript (cooking noise, a TV).
@@ -608,6 +615,28 @@ function describeCurrentAppContext() {
       : 0,
     recoveryAttempts: runtime.stallRecoveryAttempts,
   };
+}
+
+function getVoicePanelSurface() {
+  const context = describeCurrentAppContext();
+  return context.viewMode === "skillTree" ? context.pathMode : "";
+}
+
+function isAwaitingVoicePanelChoice(surface) {
+  const pending = runtime.pendingPanelChoice;
+  return pending?.surface === surface && Date.now() < pending.expiresAt;
+}
+
+function routeVoicePanelTurn(transcript, surface, targetLang = runtime.sessionConfig?.targetLang) {
+  const intent = detectVoicePanelIntent(transcript, {
+    surface,
+    targetLang,
+    awaitingChoice: isAwaitingVoicePanelChoice(surface),
+  });
+  runtime.pendingPanelChoice = intent?.question
+    ? { surface, expiresAt: Date.now() + VOICE_PANEL_CHOICE_TTL_MS }
+    : null;
+  return intent;
 }
 
 async function attemptScreenSelfRecovery(reason = "stalled") {
@@ -1324,7 +1353,7 @@ async function executeToolCall(call) {
     if (!dest) {
       return {
         ok: false,
-        error: `Unknown destination '${args.destination || ""}'. Valid destinations: next_task, home, start_daily_focus, start_repair, start_goal, activity, companion, edit_companion, achievements, repairs, goals, notes, journey, lessons, next_lesson, flashcards, tutor, conversations, phonics, vocabulary, grammar, reading, stories, chat, game, teams, settings, settings_account, settings_subscription, help, daily_goal, session_timer, menu, modes, close_overlays, proficiency, citizenship, back.`,
+        error: `Unknown destination '${args.destination || ""}'. Valid destinations: next_task, home, start_daily_focus, start_repair, start_goal, activity, companion, edit_companion, achievements, repairs, goals, notes, journey, lessons, next_lesson, flashcards, tutor, tutor_lessons, conversations, conversation_settings, phonics, vocabulary, grammar, reading, stories, chat, game, teams, settings, settings_account, settings_subscription, help, daily_goal, session_timer, menu, modes, close_overlays, proficiency, citizenship, back.`,
       };
     }
     const nav = runtime.globalHandlers?.navigateApp;
@@ -2054,11 +2083,26 @@ async function handleBridgeEvent(epoch, rawEvent) {
       }
 
       const adapter = getTopAdapter();
+      const panel = routeVoicePanelTurn(transcript, getVoicePanelSurface());
+      if (panel?.question) {
+        cancelActiveSpeech();
+        const prompted = sendPromptToBridge(
+          buildVoicePanelQuestionInstructions(panel.question, runtime.sessionConfig?.supportLang),
+          { kind: VOICE_PANEL_CLARIFICATION },
+        );
+        if (!prompted) settleAfterSilentVoiceCommand();
+        return;
+      }
+      if (panel?.dismissed) {
+        cancelActiveSpeech();
+        settleAfterSilentVoiceCommand();
+        return;
+      }
 
       // Low-latency deterministic app-navigation / overlay / task-switch fast-path:
       // handles "open the menu then open the teams drawer", "open settings",
       // "let's skip this and go to the next task", "skip to flashcards", etc.
-      const navDest = detectVoiceNavigationIntent(transcript, {
+      const navDest = panel?.destination || detectVoiceNavigationIntent(transcript, {
         targetLang: runtime.sessionConfig?.targetLang,
         expectingAnswer: adapterExpectsSpokenAnswer(adapter),
       });
@@ -2342,9 +2386,29 @@ async function handleBridgeEvent(epoch, rawEvent) {
       applyMicGate();
       useHandsFreeVoiceStore.setState({ status: "thinking" });
       try {
+        // Gemini can deliver a tool call before it emits a transcription event.
+        // Resolve the attached learner turn before accepting the model's destination.
+        const surface = getVoicePanelSurface();
+        const transcript = event.learnerTranscript?.trim();
+        const panel = transcript ? routeVoicePanelTurn(transcript, surface) : null;
+        if (panel) setPendingConfirmation(null);
+        let panelResult = null;
+        if (panel?.question) {
+          panelResult = {
+            ok: false,
+            needsClarification: true,
+            instruction: buildVoicePanelQuestionInstructions(panel.question, runtime.sessionConfig?.supportLang),
+          };
+        } else if (panel?.destination) {
+          panelResult = await executeToolCall({ name: "navigate_app", args: { destination: panel.destination } });
+        } else if (panel?.dismissed) {
+          panelResult = { ok: true, instruction: "Acknowledge the learner's cancellation briefly. Leave the current screen as it is." };
+        } else if (!transcript && isAwaitingVoicePanelChoice(surface)) {
+          panelResult = { ok: false, needsClarification: true, instruction: "Wait for the learner to name a panel before navigating or continuing the activity." };
+        }
         const responses = [];
         for (const call of calls) {
-          const response = await executeToolCall(call);
+          const response = panelResult || await executeToolCall(call);
           responses.push({
             id: call.id,
             name: call.name,
@@ -2692,6 +2756,15 @@ const useHandsFreeVoiceStore = create((set, get) => ({
 
   confirmPendingAction: () => resolvePendingConfirmation("confirm", { source: "tap" }),
   cancelPendingAction: () => resolvePendingConfirmation("cancel", { source: "tap" }),
+  routeVoicePanelTurn,
+  isAwaitingVoicePanelChoice,
+  clearVoicePanelChoice: (surface) => {
+    if (runtime.pendingPanelChoice?.surface === surface) runtime.pendingPanelChoice = null;
+  },
+  navigateVoiceOverlay: (destination) => {
+    if (!OVERLAY_DESTINATIONS.has(destination)) return;
+    return runtime.globalHandlers?.navigateApp?.(destination);
+  },
 
   setPreferenceEnabled: (enabled) => {
     const next = Boolean(enabled);
@@ -2767,6 +2840,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     runtime.handActionAt = 0;
     runtime.awaitingPostSubmitConfirmationKey = "";
     runtime.pendingTimerNotice = null;
+    runtime.pendingPanelChoice = null;
     setPendingConfirmation(null);
     clearModeTransition();
     clearTransitionWaiter(null);
@@ -2868,6 +2942,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     runtime.handActionAt = 0;
     runtime.awaitingPostSubmitConfirmationKey = "";
     runtime.pendingTimerNotice = null;
+    runtime.pendingPanelChoice = null;
     setPendingConfirmation(null);
     clearModeTransition();
     clearTransitionWaiter(null);
@@ -2894,6 +2969,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     }
     stopDozeListener();
     runtime.paused = Boolean(paused);
+    if (runtime.paused) runtime.pendingPanelChoice = null;
     if (runtime.paused && runtime.bridge && !runtime.bridge.closed) {
       try {
         runtime.bridge.send(JSON.stringify({ type: "response.cancel" }));
@@ -2983,6 +3059,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
           : null;
     runtime.reclaimedSurface = null;
     runtime.activeResponseInFlight = false;
+    runtime.pendingPanelChoice = null;
     setPendingConfirmation(null);
     clearDeferredSpeechPrompt();
     clearModeTransition();
@@ -3368,6 +3445,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
   // hand: stop the outdated sentence now, and host whatever screen settles
   // next as their tap. Never call this from a voice tool's path.
   noteHandAction: (note = "") => {
+    runtime.pendingPanelChoice = null;
     if (!get().active || runtime.paused || runtime.yieldingSurface || isDozing()) return;
     scheduleSilenceDisconnect(SILENCE_AUTO_DISCONNECT_MS);
     if (note) pushRecentEvent(`User tapped: ${note}`);

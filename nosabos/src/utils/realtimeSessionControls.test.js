@@ -7,6 +7,7 @@ import {
   canEnableRealtimeInput, snapshotRealtimeMessages,
   buildRealtimeResumeContext, closeRealtimeTransport, captureRealtimeSpeech, resumeRealtimeSpeech,
 } from './realtimeSessionControls.js';
+import { buildVoicePanelQuestionResponse, detectVoicePanelIntent } from './handsFreeVoice.js';
 
 // Execute the actual component handlers with fake media/provider transports.
 // This covers the callbacks that previously overrode the user's mute state.
@@ -66,15 +67,57 @@ function environment() {
     restoreTutorLessonAfterRepair: noop, start: options => { calls.push(options); },
     // Voice-Only Mode is inactive in these surface tests; the hands-free
     // conductor must never change classic mute/pause/resume semantics.
-    useHandsFreeVoiceStore: { getState: () => ({ active: false, yieldToNativeVoiceSurface: async () => {}, resumeFromNativeVoiceSurface: noop }) },
+    useHandsFreeVoiceStore: { getState: () => ({ active: false, yieldToNativeVoiceSurface: async () => {}, resumeFromNativeVoiceSurface: noop, clearVoicePanelChoice: noop }) },
     isHandsFreeBargeInActive: () => false, getHandsFreeYieldHandlers: () => ({}),
   };
   for (const name of ['tutorKickoffSentRef','tutorWelcomePendingReplyRef','tutorSessionReadyRef','pendingUserAudioCommitRef','tutorClosingActRecoveryInFlightRef','pendingTutorRepairRestoreRef','manualResponseRequestedRef','audioGraphReadyRef']) deps[name] = ref(false);
-  for (const name of ['analyserRef','floatBufRef','micAnalyserRef','micFloatBufRef','captureOutRef','tutorAnalyserRef','tutorFloatBufRef','currentSpeechTurnRef','tutorClosingActRecoveryTurnRef']) deps[name] = ref(null);
+  for (const name of ['analyserRef','floatBufRef','micAnalyserRef','micFloatBufRef','captureOutRef','tutorAnalyserRef','tutorFloatBufRef','currentSpeechTurnRef','tutorClosingActRecoveryTurnRef','voicePanelQuestionRidRef']) deps[name] = ref(null);
   for (const name of ['tutorWelcomeRidSetRef','replayRidSetRef','ignoredRidSetRef','tutorClosingActCheckedKeysRef']) deps[name] = ref(new Set());
   for (const name of ['recMapRef','recChunksRef','recTailRef','respToMsg']) deps[name] = ref(new Map());
   deps.guardrailItemIdsRef = ref([]); deps.pendingGuardrailTextRef = ref(''); deps.isIdleRef = ref(false); deps.idleWaitersRef = ref([]);
   return { deps, events, gates, state, calls, track, sender, stream, channel, connection };
+}
+
+for (const { name, surface, phrase, choice, destination } of [
+  { name: 'Tutor', surface: 'tutor', phrase: 'open lessons', choice: 'the tutor one', destination: 'tutor_lessons' },
+  { name: 'Conversations', surface: 'conversations', phrase: 'settings', choice: 'the conversation one', destination: 'conversation_settings' },
+]) {
+  test(`${name}: native voice asks for a panel and opens it without ending or grading the session`, async () => {
+    const env = environment();
+    let awaitingChoice = false;
+    const navigation = [];
+    const voice = {
+      active: true,
+      routeVoicePanelTurn(transcript, activeSurface, targetLang) {
+        assert.equal(activeSurface, surface);
+        const result = detectVoicePanelIntent(transcript, { surface, targetLang, awaitingChoice });
+        awaitingChoice = Boolean(result?.question);
+        return result;
+      },
+      navigateVoiceOverlay: value => navigation.push(value),
+    };
+    Object.assign(env.deps, {
+      useHandsFreeVoiceStore: { getState: () => voice },
+      targetLangRef: ref('es'), supportLangRef: ref('en'), buildVoicePanelQuestionResponse,
+      isHandsFreeBargeInActive: () => true, lockInputForPendingTutorResponse: noop,
+      setAssistantInputLocked: noop, resumeListeningWithAutoStop: noop, resumeConversationListening: noop,
+      stop: () => assert.fail('Local navigation should keep the connection open'),
+      requestConversationResponse: () => assert.fail('A panel command should not start a practice reply'),
+      pushMessage: () => assert.fail('A panel choice should not become a practice answer'),
+    });
+    const api = handlers(name, ['handleRealtimeEvent'], env.deps);
+    const receive = data => api.handleRealtimeEvent({ data: JSON.stringify(data) });
+    const say = transcript => receive({ type: 'conversation.item.input_audio_transcription.completed', transcript });
+
+    await receive({ type: 'input_audio_buffer.committed' });
+    assert.deepEqual(env.events, []);
+    await say(phrase);
+    assert.equal(env.events.at(-1)?.response.metadata.kind, 'voice_panel_clarification');
+    assert.deepEqual(navigation, []);
+    await say(choice);
+    assert.deepEqual(navigation, [destination]);
+    assert.equal(env.channel.readyState, 'open');
+  });
 }
 
 for (const surface of ['Tutor','ProficiencyTest','RealTimeTest','Conversations']) {

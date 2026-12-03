@@ -121,7 +121,11 @@ import {
 } from "../data/conversationTopics";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
-import { detectNativeVoiceEscapeIntent } from "../utils/handsFreeVoice";
+import {
+  buildVoicePanelQuestionResponse,
+  detectNativeVoiceEscapeIntent,
+  VOICE_PANEL_CLARIFICATION,
+} from "../utils/handsFreeVoice";
 import useModalStore from "../hooks/useModalStore";
 import { selectSound, submitActionSound } from "../constants/sounds";
 import XpProgressHeader from "./XpProgressHeader";
@@ -1130,6 +1134,7 @@ export default function Conversations({
   const idleWaitersRef = useRef([]);
   const assistantInputLockedRef = useRef(false);
   const manualResponseRequestedRef = useRef(false);
+  const voicePanelQuestionRidRef = useRef(null);
 
   // Track when current response started (for proper user message ordering)
   const responseStartTimeRef = useRef(null);
@@ -1316,17 +1321,21 @@ export default function Conversations({
     [currentNpub],
   );
 
-  // Regenerate goal when settings drawer closes (if settings changed)
+  const afterSettingsCloseRef = useRef(null);
+  afterSettingsCloseRef.current = () => {
+    if (shouldRegenerateGoalRef.current) {
+      shouldRegenerateGoalRef.current = false;
+      setTimeout(() => generateConversationTopic(), 150);
+    }
+  };
+  useEffect(() => useModalStore.subscribe((state, previous) => {
+    if (!state.conversationSettingsOpen && previous.conversationSettingsOpen) {
+      afterSettingsCloseRef.current?.();
+    }
+  }), []);
   const handleSettingsClose = useCallback(() => {
     closeSettings();
     scrollConversationToTop();
-    if (shouldRegenerateGoalRef.current) {
-      shouldRegenerateGoalRef.current = false;
-      // Small delay to let state update
-      setTimeout(() => {
-        generateConversationTopic();
-      }, 150);
-    }
   }, [closeSettings, scrollConversationToTop]);
 
   // XP
@@ -2290,6 +2299,8 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
   }, [handsFreeVoiceActive, isActive]);
 
   async function stop({ preservePause = false } = {}) {
+    useHandsFreeVoiceStore.getState().clearVoicePanelChoice("conversations");
+    voicePanelQuestionRidRef.current = null;
     const stopEpoch = ++connectionEpochRef.current;
     connectionTransitionRef.current = true;
     aliveRef.current = false;
@@ -2711,6 +2722,17 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       );
       manualResponseRequestedRef.current = true;
     } catch {}
+  }
+
+  function resumeConversationListening() {
+    manualResponseRequestedRef.current = false;
+    setAssistantInputLocked(false);
+    enableVAD();
+    if (!isPausedRef.current) {
+      setUiState(status === "connected" ? "listening" : "idle");
+      setMood("neutral");
+      if (aliveRef.current) scheduleAutoStop();
+    }
   }
 
   /** Disable VAD and detach mic track so the user cannot interrupt AI speech. */
@@ -3503,7 +3525,14 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
 
     if (t === "input_audio_buffer.committed") {
       clearAutoStopTimer();
-      requestConversationResponse();
+      // Hands-free turns can be panel choices. Route the transcript before
+      // asking the model to reply as a conversation partner.
+      if (!isHandsFreeBargeInActive()) requestConversationResponse();
+      return;
+    }
+
+    if (t === "conversation.item.input_audio_transcription.failed" || t === "input_audio_transcription.failed") {
+      if (isHandsFreeBargeInActive()) requestConversationResponse();
       return;
     }
 
@@ -3512,14 +3541,7 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
     }
 
     if (t === "output_audio_buffer.stopped") {
-      manualResponseRequestedRef.current = false;
-      enableVAD();
-      setAssistantInputLocked(false);
-      if (!isPausedRef.current) {
-        setUiState(status === "connected" ? "listening" : "idle");
-        setMood("neutral");
-        if (aliveRef.current) scheduleAutoStop();
-      }
+      resumeConversationListening();
       return;
     }
 
@@ -3531,6 +3553,12 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
       responseStartTimeRef.current = Date.now();
       setAssistantInputLocked(true);
       const mdKind = data?.response?.metadata?.kind;
+      if (mdKind === VOICE_PANEL_CLARIFICATION) {
+        voicePanelQuestionRidRef.current = rid;
+        setUiState("speaking");
+        setMood("happy");
+        return;
+      }
       if (mdKind === "replay") {
         replayRidSetRef.current.add(rid);
         const mid = data?.response?.metadata?.mid;
@@ -3547,16 +3575,30 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
       return;
     }
 
-    if (
-      (t === "conversation.item.input_audio_transcription.completed" ||
-        t === "input_audio_transcription.completed") &&
-      (data?.transcript || data?.text)
-    ) {
+    if (t === "conversation.item.input_audio_transcription.completed" || t === "input_audio_transcription.completed") {
       const text = (data.transcript || data.text || "").trim();
-      if (text && useHandsFreeVoiceStore.getState().active) {
-        const escapeIntent = detectNativeVoiceEscapeIntent(text, {
-          targetLang: targetLangRef.current,
-        });
+      const voice = useHandsFreeVoiceStore.getState();
+      if (text && voice.active) {
+        const panel = voice.routeVoicePanelTurn(text, "conversations", targetLangRef.current);
+        const opensOverlay = panel?.destination === "conversation_settings" || panel?.destination === "settings";
+        if (panel?.question || panel?.dismissed || opensOverlay) {
+          if (panel.question && dcRef.current?.readyState === "open") {
+            try {
+              dcRef.current.send(JSON.stringify(buildVoicePanelQuestionResponse(panel.question, supportLangRef.current)));
+              manualResponseRequestedRef.current = true;
+              return;
+            } catch {
+              voice.clearVoicePanelChoice("conversations");
+            }
+          } else if (opensOverlay) {
+            await voice.navigateVoiceOverlay(panel.destination);
+          }
+          resumeConversationListening();
+          return;
+        }
+        const escapeIntent = panel?.destination
+          ? { action: "navigate", destination: panel.destination }
+          : detectNativeVoiceEscapeIntent(text, { targetLang: targetLangRef.current });
         if (escapeIntent) {
           await stop();
           if (escapeIntent.action === "stop_voice") {
@@ -3577,6 +3619,7 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
           text === lastTranscriptRef.current.text &&
           now - lastTranscriptRef.current.ts < 2000
         ) {
+          if (voice.active && !manualResponseRequestedRef.current) resumeConversationListening();
           return;
         }
         lastTranscriptRef.current = { text, ts: now };
@@ -3608,6 +3651,17 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
             .find((m) => m.role === "assistant" && (m.textFinal || "").trim())
             ?.textFinal || "";
         awardTurnXp(text, answeredLine);
+      }
+      if (voice.active) requestConversationResponse();
+      return;
+    }
+
+    if (rid && rid === voicePanelQuestionRidRef.current) {
+      if (t === "response.completed" || t === "response.done" || t === "response.canceled") {
+        voicePanelQuestionRidRef.current = null;
+        if (t === "response.canceled" || (data?.response?.status && data.response.status !== "completed")) {
+          resumeConversationListening();
+        }
       }
       return;
     }
@@ -4430,6 +4484,7 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
           drawer's open/close flip doesn't re-render the whole Conversations
           component. */}
       <ConversationAccountDrawerGate
+        active={isActive}
         onClose={handleSettingsClose}
         appLanguage={uiLang}
         settings={conversationSettings}
@@ -4664,10 +4719,10 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
 // Lazy-mounts the drawer until first open so the heavy ConversationSettingsPanel
 // subtree doesn't sit in the React tree on every Conversations render before
 // the user has ever tapped Settings.
-function ConversationAccountDrawerGate(props) {
+function ConversationAccountDrawerGate({ active, ...props }) {
   const isOpen = useModalStore((s) => s.conversationSettingsOpen);
   const hasEverOpened = useRef(false);
   if (isOpen) hasEverOpened.current = true;
   if (!hasEverOpened.current) return null;
-  return <ConversationAccountDrawer isOpen={isOpen} {...props} />;
+  return <ConversationAccountDrawer isOpen={active && isOpen} {...props} />;
 }

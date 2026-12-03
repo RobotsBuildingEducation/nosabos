@@ -854,6 +854,7 @@ const VOICE_DESTINATION_ALIASES = {
   start_daily_focus: ["start daily", "start tasks", "daily tasks", "empezar tareas", "comenzar tareas"],
   next_lesson: ["next lesson", "start lesson", "my lesson", "siguiente leccion", "empezar leccion"],
   lessons: ["lessons", "lesson", "skill tree", "path", "lecciones", "leccion", "arbol", "camino"],
+  tutor_lessons: [],
   flashcards: ["flashcards", "flash cards", "flashcard", "cards", "review", "tarjetas", "repaso"],
   tutor: ["tutor", "speak", "speaking", "hablar", "profesor"],
   conversations: ["conversations", "conversation", "chat mode", "conversaciones", "conversacion"],
@@ -889,6 +890,7 @@ const VOICE_DESTINATION_ALIASES = {
     "membresia",
   ],
   settings: ["settings", "preferences", "configuracion", "ajustes"],
+  conversation_settings: [],
   help: ["help", "help chat", "assistant", "support", "assistant chat", "ayuda", "asistente", "soporte"],
   edit_companion: [
     "edit companion",
@@ -936,6 +938,8 @@ export function resolveVoiceDestination(raw = "") {
   if (Object.prototype.hasOwnProperty.call(VOICE_DESTINATION_ALIASES, norm)) {
     return norm;
   }
+  const panel = detectVoicePanelIntent(norm);
+  if (panel?.destination) return panel.destination;
   for (const [canonical, aliases] of Object.entries(VOICE_DESTINATION_ALIASES)) {
     if (aliases.some((alias) => norm === alias || norm.includes(alias))) {
       return canonical;
@@ -1040,6 +1044,124 @@ function stripCommandLead(norm) {
   return norm.replace(COMMAND_LEAD_RE, "");
 }
 
+const VOICE_PANEL_NAMES = {
+  en: {
+    articles: /^(?:the |my )/,
+    politeEnd: / please$/,
+    tutor_lessons: /^(?:tutor(?: s)? (?:lessons?(?: (?:modal|panel|list|picker))?|skill tree)|lessons?(?: (?:modal|panel|list|picker))? (?:in|for) (?:the )?tutor)$/,
+    lessons: /^(?:(?:main|regular|global) lessons(?: (?:screen|tab|skill tree))?|(?:main |global )?(?:lessons )?skill tree|lessons (?:screen|tab))$/,
+    conversation_settings: /^(?:(?:custom )?conversations? settings(?: (?:drawer|panel))?|settings (?:in|for) (?:the )?conversations?)$/,
+    settings: /^(?:(?:app|general|main|global|menu) settings(?: (?:drawer|tab))?|settings (?:in|from) (?:the )?menu)$/,
+    affirmative: /^(?:yes|yeah|sure|ok|okay)$/,
+    cancel: /^(?:no|cancel|never mind|nevermind)$/,
+    choiceLead: /^(?:yes|yeah|i mean|i meant) /,
+    tutor: {
+      ambiguous: /^lessons$/,
+      localRequest: /^lessons? (?:modal|list|picker)$/,
+      localChoice: /^(?:tutor(?: s)?(?: one| modal)?|(?:lessons? )?(?:modal|picker)|first(?: one)?)$/,
+      globalChoice: /^(?:main(?: one)?|second(?: one)?)$/,
+    },
+    conversations: {
+      ambiguous: /^(?:settings|preferences)(?: drawer| panel)?$/,
+      localChoice: /^(?:conversations?(?: one)?|first(?: one)?)$/,
+      globalChoice: /^(?:app(?: one)?|general(?: one)?|main(?: one)?|second(?: one)?)$/,
+    },
+  },
+  es: {
+    articles: /^(?:el |la |los |las |mi |mis )/,
+    politeEnd: / por favor$/,
+    tutor_lessons: /^(?:lecciones? (?:del|de|en el|en) tutor|(?:modal|lista|arbol) de lecciones? (?:del|de|en el|en) tutor)$/,
+    lessons: /^(?:arbol(?: principal)? de lecciones|arbol principal|(?:pantalla|pestana) de lecciones|lecciones principales)$/,
+    conversation_settings: /^(?:(?:ajustes|configuracion|preferencias) de (?:la )?conversacion(?:es)?)$/,
+    settings: /^(?:(?:ajustes|configuracion|preferencias) (?:generales?|(?:de la |de )app|del menu))$/,
+    affirmative: /^(?:si|claro|vale)$/,
+    cancel: /^(?:no|cancela|cancelar|olvidalo)$/,
+    choiceLead: /^(?:si|me refiero a) /,
+    tutor: {
+      ambiguous: /^lecciones$/,
+      localRequest: /^(?:modal|lista) de lecciones$/,
+      localChoice: /^(?:tutor|(?:el )?modal|primer[oa](?: opcion)?)$/,
+      globalChoice: /^(?:principal|segund[oa](?: opcion)?)$/,
+    },
+    conversations: {
+      ambiguous: /^(?:ajustes|configuracion|preferencias)$/,
+      localChoice: /^(?:conversacion(?:es)?|primer[oa](?: opcion)?)$/,
+      globalChoice: /^(?:app|generales?|segund[oa](?: opcion)?)$/,
+    },
+  },
+};
+
+const VOICE_PANELS_BY_SURFACE = {
+  tutor: {
+    local: "tutor_lessons",
+    global: "lessons",
+    question: "Tutor lessons or the main Lessons skill tree?",
+  },
+  conversations: {
+    local: "conversation_settings",
+    global: "settings",
+    question: "Conversation settings or app settings?",
+  },
+};
+
+// Use complete requests and choices so ordinary practice that mentions a
+// panel in a sentence stays with the current speaking activity.
+export function detectVoicePanelIntent(
+  transcript = "",
+  { targetLang = "", surface = "", awaitingChoice = false } = {},
+) {
+  const norm = normalizeVoiceText(transcript);
+  if (!norm) return null;
+  const negated = NEGATION_RE.test(norm);
+  const commandBody = stripCommandLead(norm);
+  const panel = VOICE_PANELS_BY_SURFACE[surface];
+
+  for (const lang of commandLanguagesFor(targetLang)) {
+    const names = VOICE_PANEL_NAMES[lang];
+    const lead = awaitingChoice ? commandBody.replace(names.choiceLead, "") : commandBody;
+    const verb = NAV_COMMANDS[lang].verbs.exec(lead);
+    const body = (verb?.index === 0 ? lead.slice(verb[0].length).trim() : lead)
+      .replace(names.articles, "")
+      .replace(names.politeEnd, "");
+    if (panel && awaitingChoice && names.cancel.test(body)) return { dismissed: true };
+    if (negated) continue;
+
+    for (const destination of ["tutor_lessons", "conversation_settings", "lessons", "settings"]) {
+      if (names[destination].test(body)) return { destination };
+    }
+    if (!panel) continue;
+
+    const choices = names[surface];
+    if (choices.localRequest?.test(body)) return { destination: panel.local };
+    if (awaitingChoice) {
+      if (choices.localChoice.test(body)) return { destination: panel.local };
+      if (choices.globalChoice.test(body)) return { destination: panel.global };
+      if (names.affirmative.test(body)) return { question: panel.question };
+    }
+    if (choices.ambiguous.test(body)) return { question: panel.question };
+  }
+  return null;
+}
+
+export const VOICE_PANEL_CLARIFICATION = "voice_panel_clarification";
+
+export function buildVoicePanelQuestionInstructions(question, supportLang) {
+  return `The learner is choosing an app panel. Ask only this question in ${languageDisplayName(supportLang)}: "${question}" Then wait for their choice. Do not navigate, call tools, grade the learner, or continue the speaking activity in this reply.`;
+}
+
+export function buildVoicePanelQuestionResponse(question, supportLang) {
+  return {
+    type: "response.create",
+    response: {
+      conversation: "none",
+      input: [],
+      tool_choice: "none",
+      instructions: buildVoicePanelQuestionInstructions(question, supportLang),
+      metadata: { kind: VOICE_PANEL_CLARIFICATION },
+    },
+  };
+}
+
 /**
  * High-precision detector for explicit app-navigation or task-switching voice
  * commands (e.g. "let's skip this and go to the next task", "open the menu
@@ -1091,6 +1213,9 @@ export function detectVoiceNavigationIntent(
   // Exact standalone task-switch / exit commands
   if (matchesAny(langs, "nextTask", commandBody)) return "next_task";
   if (matchesAny(langs, "home", commandBody)) return "home";
+
+  const panel = detectVoicePanelIntent(norm, { targetLang });
+  if (panel?.destination) return panel.destination;
 
   // Must contain a clear navigation / task-switch verb phrase so ordinary
   // target-language sentences ("I like stories", "I practice reading every day") never match.
@@ -1168,6 +1293,9 @@ export function detectNativeVoiceEscapeIntent(
 
   if (has("stop")) return { action: "stop_voice" };
   if (has("pause")) return { action: "pause_voice" };
+
+  const panel = detectVoicePanelIntent(norm, { targetLang });
+  if (panel?.destination) return { action: "navigate", destination: panel.destination };
 
   const namedDestination = ({ excludeNativeSurfaces = false } = {}) => {
     for (const [canonical, regex] of EXPLICIT_NAV_DEST_PATTERNS) {
@@ -1461,12 +1589,12 @@ export function buildHandsFreeLiveTools(Schema) {
       {
         name: "navigate_app",
         description:
-          "Open or navigate to ANY screen, drawer, tab, menu, or modal in Nosabos. Note the distinct destinations: 'activity' (Daily Activity heatmap on Daily Focus), 'companion' (flip back to the Companion view on Daily Focus), 'edit_companion' (open the Edit Companion / Customize Pet modal), 'achievements' (Achievements modal), 'daily_goal' (Daily XP Goal Manager modal), 'repairs' (Repairs tab in Memory drawer), 'goals' (Personal Learning Goals tab in Memory drawer), 'notes' (Notes tab in Memory drawer), 'journey' (Voice Journey tab in Memory drawer), 'start_repair' (launch the Repair Focus course directly), 'start_goal' (launch the Learning Goal Focus course directly), 'settings' (Settings General tab), 'settings_account' (Settings Account tab), 'settings_subscription' (Settings Subscription tab), 'proficiency' (open Proficiency Placement modal to choose beginner, self-assess level, or take placement test), plus 'menu', 'modes', 'teams', 'session_timer', 'help', 'close_overlays', 'next_task', 'flashcards', 'stories', 'next_lesson', 'lessons', 'tutor', 'conversations', 'phonics', 'citizenship', 'home', 'back'.",
+          "Open or navigate to a screen, drawer, tab, menu, or modal in Nosabos. Use tutor_lessons for the Tutor lessons modal and lessons for the main Lessons skill tree. Use conversation_settings for the Conversation settings drawer and settings for the app's General Settings tab. Ask which panel they want for ambiguous lessons requests on the Tutor screen or ambiguous settings requests on the Conversations screen, and wait before opening either. Elsewhere use normal navigation intent. Other destinations include 'activity' (Daily Activity heatmap), 'companion' (Companion view on Daily Focus), 'edit_companion' (Customize Pet modal), 'achievements', 'daily_goal' (Daily XP Goal Manager), 'repairs', 'goals', 'notes', and 'journey' (Memory drawer tabs), 'start_repair', 'start_goal', 'settings_account', 'settings_subscription', and 'proficiency' (Proficiency Placement).",
         parameters: Schema.object({
           properties: {
             destination: Schema.string({
               description:
-                "One of: 'next_task', 'home', 'start_daily_focus', 'start_repair', 'start_goal', 'activity', 'companion', 'edit_companion', 'achievements', 'repairs', 'goals', 'notes', 'journey', 'lessons', 'next_lesson', 'flashcards', 'tutor', 'conversations', 'phonics', 'vocabulary', 'grammar', 'reading', 'stories', 'chat', 'game', 'teams', 'settings', 'settings_account', 'settings_subscription', 'help', 'daily_goal', 'session_timer', 'menu', 'modes', 'close_overlays', 'proficiency', 'citizenship', 'back'.",
+                "One of: 'next_task', 'home', 'start_daily_focus', 'start_repair', 'start_goal', 'activity', 'companion', 'edit_companion', 'achievements', 'repairs', 'goals', 'notes', 'journey', 'lessons', 'next_lesson', 'flashcards', 'tutor', 'tutor_lessons', 'conversations', 'conversation_settings', 'phonics', 'vocabulary', 'grammar', 'reading', 'stories', 'chat', 'game', 'teams', 'settings', 'settings_account', 'settings_subscription', 'help', 'daily_goal', 'session_timer', 'menu', 'modes', 'close_overlays', 'proficiency', 'citizenship', 'back'.",
             }),
           },
           optionalProperties: [],

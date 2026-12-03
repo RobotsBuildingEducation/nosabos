@@ -10,6 +10,7 @@ import {
   buildRollingResetSummary,
   detectNativeVoiceEscapeIntent,
   detectVoiceNavigationIntent,
+  detectVoicePanelIntent,
   adapterExpectsSpokenAnswer,
   buildMemoryHighlightCue,
   voiceStatusLabelKey,
@@ -349,6 +350,42 @@ test("resolveVoiceDestination maps multilingual app destinations and rejects unk
   assert.equal(resolveVoiceDestination("siguiente tarea"), "next_task");
   assert.equal(resolveVoiceDestination("go back"), "back");
   assert.equal(resolveVoiceDestination("completely unknown place"), "");
+});
+
+test("explicit voice panel requests name the local or app-wide destination", () => {
+  for (const [phrase, destination] of [
+    ["open the Tutor lessons modal", "tutor_lessons"],
+    ["go to lessons in Tutor", "tutor_lessons"],
+    ["open the main Lessons skill tree", "lessons"],
+    ["conversation settings", "conversation_settings"],
+    ["open conversation settings", "conversation_settings"],
+    ["open app settings", "settings"],
+  ]) {
+    assert.equal(resolveVoiceDestination(phrase), destination, phrase);
+    assert.deepEqual(detectNativeVoiceEscapeIntent(phrase, { targetLang: "es" }), {
+      action: "navigate", destination,
+    }, phrase);
+  }
+  assert.equal(resolveVoiceDestination("abre los ajustes de conversación"), "conversation_settings");
+  assert.equal(resolveVoiceDestination("abre el modal de lecciones del tutor"), "tutor_lessons");
+});
+
+test("only Tutor lessons and Conversations settings get a scoped choice", () => {
+  const tutor = { surface: "tutor", targetLang: "es" };
+  const conversations = { surface: "conversations", targetLang: "es" };
+  assert.match(detectVoicePanelIntent("lessons", tutor).question, /Tutor lessons.*main Lessons skill tree/);
+  assert.match(detectVoicePanelIntent("open settings", conversations).question, /Conversation settings.*app settings/);
+  assert.equal(detectVoicePanelIntent("open lessons", conversations), null);
+  assert.equal(detectVoicePanelIntent("settings", tutor), null);
+  assert.equal(detectVoicePanelIntent("open settings", { surface: "plate" }), null);
+  assert.equal(detectVoicePanelIntent("what were the lessons we learned", tutor), null);
+  assert.equal(detectVoicePanelIntent("settings", { ...conversations, targetLang: "en" }), null);
+  assert.match(detectVoicePanelIntent("abre los ajustes", { ...conversations, targetLang: "en" }).question, /Conversation settings/);
+  assert.deepEqual(detectVoicePanelIntent("the lessons modal", tutor), { destination: "tutor_lessons" });
+  assert.deepEqual(detectVoicePanelIntent("yes, the tutor one", { ...tutor, awaitingChoice: true }), { destination: "tutor_lessons" });
+  assert.deepEqual(detectVoicePanelIntent("the app one", { ...conversations, awaitingChoice: true }), { destination: "settings" });
+  assert.deepEqual(detectVoicePanelIntent("never mind", { ...conversations, awaitingChoice: true }), { dismissed: true });
+  assert.equal(detectVoicePanelIntent("the app one", conversations), null);
 });
 
 test("detectVoiceNavigationIntent catches explicit task switches and ignores ordinary speech", () => {

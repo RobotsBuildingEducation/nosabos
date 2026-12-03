@@ -10880,6 +10880,17 @@ export default function App() {
   // Register app-wide Phase 2 voice tools (navigate_app, control_app,
   // manage_session_timer, get_progress_summary, list_saved_notes) so learners
   // can operate the entire app hands-free.
+  useEffect(() => {
+    const modals = useModalStore.getState();
+    if (modals.tutorLessonsOpen && (viewMode !== "skillTree" || pathMode !== "tutor")) {
+      modals.closeTutorLessons();
+    }
+    if (modals.conversationSettingsOpen && (viewMode !== "skillTree" || pathMode !== "conversations")) {
+      modals.closeConversationSettings();
+    }
+    return () => useHandsFreeVoiceStore.getState().clearVoicePanelChoice(pathMode);
+  }, [viewMode, pathMode]);
+
   const closeAllVoiceOverlays = () => {
     if (typeof window !== "undefined") {
       window.dispatchEvent(
@@ -10890,6 +10901,8 @@ export default function App() {
     setNotesOpen(false);
     setSettingsOpen(false);
     setSettingsInitialTab(0);
+    useModalStore.getState().closeTutorLessons();
+    useModalStore.getState().closeConversationSettings();
     helpChatDisclosure.onClose();
     setDailyGoalOpen(false);
     setTimerModalOpen(false);
@@ -10932,6 +10945,8 @@ export default function App() {
         destination !== "settings" &&
         destination !== "settings_account" &&
         destination !== "settings_subscription" &&
+        destination !== "tutor_lessons" &&
+        destination !== "conversation_settings" &&
         destination !== "notes" &&
         destination !== "repairs" &&
         destination !== "goals" &&
@@ -11042,6 +11057,10 @@ export default function App() {
         case "lessons":
           goToSkillTreeMode("path");
           return { ok: true, destination: "lessons" };
+        case "tutor_lessons":
+          if (viewMode !== "skillTree" || pathMode !== "tutor") goToSkillTreeMode("tutor");
+          useModalStore.getState().openTutorLessons();
+          return { ok: true, destination, message: "Opened Tutor lessons." };
         case "next_lesson":
           await navigateToPlateCourse("learn");
           return { ok: true, destination: "next_lesson" };
@@ -11207,6 +11226,10 @@ export default function App() {
           setSettingsTabNonce((n) => n + 1);
           setSettingsOpen(true);
           return { ok: true, destination: "settings", message: "Opened Settings." };
+        case "conversation_settings":
+          if (viewMode !== "skillTree" || pathMode !== "conversations") goToSkillTreeMode("conversations");
+          useModalStore.getState().openConversationSettings();
+          return { ok: true, destination, message: "Opened Conversation settings." };
         case "settings_account":
           setSubscriptionDrawerRequested(false);
           setSettingsInitialTab(1);
@@ -11270,6 +11293,8 @@ export default function App() {
             teamsOpen ||
             notesOpen ||
             settingsOpen ||
+            useModalStore.getState().tutorLessonsOpen ||
+            useModalStore.getState().conversationSettingsOpen ||
             helpChatDisclosure.isOpen ||
             useModalStore.getState().dailyGoalOpen ||
             useModalStore.getState().timerModalOpen
