@@ -43,6 +43,7 @@ const ALLOWED_GEMINI_LIVE_MODELS = new Set([
   "gemini-3.8-live",
   "gemini-3.8-live-extended-thinking",
   "gemini-3.1-flash-live-preview",
+  "gemini-4-live",
 ]);
 const GEMINI_LIVE_AUTH_TOKENS_URL =
   "https://generativelanguage.googleapis.com/v1alpha/auth_tokens";

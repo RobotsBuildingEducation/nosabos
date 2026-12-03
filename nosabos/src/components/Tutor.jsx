@@ -169,7 +169,7 @@ import {
 } from "../utils/tts";
 import { createGeminiLiveRealtimeBridge } from "../utils/geminiLiveBridge";
 import { createOpenAIRealtimeBridge } from "../utils/openaiRealtimeBridge";
-import { normalizeGeminiLiveVoice } from "../utils/geminiLiveVoices";
+import { resolveGeminiLiveSessionVoices } from "../utils/geminiLiveVoices";
 import {
   normalizeOpenAITutorVoice,
   normalizeTutorVoice,
@@ -4112,6 +4112,8 @@ export default function Tutor({
 
   // Live refs
   const voiceRef = useRef(voice);
+  // Gemini 4 Live voice picked per practice language (progress.tutorVoiceByLang).
+  const voiceByLangRef = useRef(user?.progress?.tutorVoiceByLang || null);
   const voicePersonaRef = useRef(voicePersona);
   const targetLangRef = useRef(targetLang);
   const supportLangRef = useRef(supportLang || "");
@@ -4138,6 +4140,7 @@ export default function Tutor({
     const selectedVoice =
       user?.progress?.tutorVoice || user?.progress?.voice || "";
     if (selectedVoice) setVoice(normalizeTutorVoice(selectedVoice));
+    voiceByLangRef.current = user?.progress?.tutorVoiceByLang || null;
     const selectedPersona =
       user?.progress?.tutorVoicePersona ?? user?.progress?.voicePersona;
     if (typeof selectedPersona === "string" && selectedPersona.trim()) {
@@ -4145,6 +4148,7 @@ export default function Tutor({
     }
   }, [
     user?.progress?.tutorVoice,
+    user?.progress?.tutorVoiceByLang,
     user?.progress?.voice,
     user?.progress?.tutorVoicePersona,
     user?.progress?.voicePersona,
@@ -5966,6 +5970,9 @@ export default function Tutor({
               ),
             );
           }
+          if (data.progress?.tutorVoiceByLang) {
+            voiceByLangRef.current = data.progress.tutorVoiceByLang;
+          }
           if (data.progress?.tutorVoicePersona || data.progress?.voicePersona) {
             setVoicePersona(
               data.progress.tutorVoicePersona || data.progress.voicePersona,
@@ -6714,7 +6721,13 @@ export default function Tutor({
               initialInstructions: buildLanguageInstructions(),
               responseInstructionsSuffix:
                 buildTutorResponseInstructionsSuffix(),
-              voice: normalizeGeminiLiveVoice(voiceRef.current),
+              // Gemini 4 Live voice for the practice language, plus the
+              // backup voice 3.1 / 3.8 use if 4 can't connect.
+              ...resolveGeminiLiveSessionVoices({
+                voiceByLang: voiceByLangRef.current,
+                classicVoice: voiceRef.current,
+                targetLang: targetLangRef.current || targetLang,
+              }),
               inputLanguageCodes: inputLanguageCodes.length
                 ? inputLanguageCodes
                 : null,
@@ -8542,10 +8555,17 @@ export default function Tutor({
 
     // Same per-provider mapping as connect, so a mid-session policy update
     // repeats the session's own voice instead of pushing a foreign name.
-    const voiceName =
+    const geminiVoices =
       realtimeProviderRef.current === "openai"
-        ? normalizeOpenAITutorVoice(voiceRef.current)
-        : normalizeGeminiLiveVoice(voiceRef.current);
+        ? null
+        : resolveGeminiLiveSessionVoices({
+            voiceByLang: voiceByLangRef.current,
+            classicVoice: voiceRef.current,
+            targetLang: targetLangRef.current || targetLang,
+          });
+    const voiceName = geminiVoices
+      ? geminiVoices.voice
+      : normalizeOpenAITutorVoice(voiceRef.current);
     // OpenAI: the compact policy is BOTH the session instructions and the
     // per-response prefix, mirroring a clean Playground session — the legacy
     // Gemini-tuned pile must never ride an OpenAI session, even dormant.
@@ -8586,6 +8606,9 @@ export default function Tutor({
             instructions,
             modalities: ["audio", "text"],
             voice: voiceName,
+            ...(geminiVoices
+              ? { classic_voice: geminiVoices.classicVoice }
+              : {}),
             turn_detection: buildTurnDetectionConfig(),
             input_audio_transcription: inputAudioTranscription,
             output_audio_format: "pcm16",

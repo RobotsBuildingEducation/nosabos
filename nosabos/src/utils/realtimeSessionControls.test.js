@@ -217,7 +217,7 @@ function prepareStart(env, surface, { provider = 'gemini', fail = false } = {}) 
     normalizePracticeLanguage: value => value, normalizeSupportLanguage: value => value,
     supportLangRef: ref('en'), targetLang: 'es', supportLang: 'en',
     resolveTutorRealtimeProvider: () => provider, resolveTutorRealtimeModel: () => 'fake-model',
-    normalizeOpenAITutorVoice: value => value, normalizeGeminiLiveVoice: value => value,
+    normalizeOpenAITutorVoice: value => value, normalizeGeminiLiveVoice: value => value, resolveGeminiLiveSessionVoices: ({ classicVoice }) => ({ voice: classicVoice, classicVoice }), voiceByLangRef: { current: null },
     buildOpenAIResponseInstructionsPrefix: () => 'lesson instructions', buildTutorResponseInstructionsSuffix: () => '',
     TUTOR_TOOL_GRADING_ENABLED: false, useSoundSettings: { getState: () => ({ tutorVolume: 1 }) },
     createOpenAIRealtimeBridge: async options => { connectionOptions.push(options); if (fail) throw new Error('fake connection failure'); return bridge; },

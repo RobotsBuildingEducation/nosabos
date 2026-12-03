@@ -441,6 +441,17 @@ import {
   isOpenAITutorProvider,
   normalizeTutorVoice,
 } from "./utils/tutorRealtime";
+import { getActiveGeminiLiveModel } from "./utils/geminiLiveBridge";
+import {
+  findPracticeLanguageVoice,
+  geminiLiveModelSupportsLibraryVoices,
+  getPracticeLanguageVoiceOption,
+  getPracticeLanguageVoiceOptions,
+  normalizeGeminiLiveVoice,
+  normalizePracticeLanguageVoices,
+  resolveGeminiLiveSessionVoices,
+  resolvePracticeLanguageVoice,
+} from "./utils/geminiLiveVoices";
 import { resolveConversationPersona } from "./utils/conversationVoicePreferences";
 import { isLegacyDefaultPersona } from "./utils/personaDefaults";
 
@@ -854,7 +865,24 @@ const personaDefaultFor = (lang) =>
 
 // Hands-Free speaks as the same tutor the learner configured: the Tutor's
 // voice and personality, with the same fallbacks Tutor.jsx uses.
-const handsFreeVoiceFor = (progress) => progress?.tutorVoice || progress?.voice;
+// The voice picker offers the voices of the model sessions are on: the
+// practice language's Gemini 4 Live voices (saved per language), or the
+// classic voices (progress.tutorVoice, default Naomi) when sessions run on
+// 3.1 / 3.8 — e.g. after Gemini 4 Live failed to connect. Sessions always get
+// both and use whichever their model can play.
+const usesPracticeLanguageVoices = (targetLang) =>
+  !isOpenAITutorProvider() &&
+  getPracticeLanguageVoiceOptions(targetLang).length > 0 &&
+  geminiLiveModelSupportsLibraryVoices(getActiveGeminiLiveModel());
+
+// Hands-free host voices: the practice language's Gemini 4 Live voice
+// (progress.tutorVoiceByLang) plus the backup voice 3.1 / 3.8 use.
+const handsFreeVoicesFor = (progress, targetLang) =>
+  resolveGeminiLiveSessionVoices({
+    voiceByLang: progress?.tutorVoiceByLang,
+    classicVoice: progress?.tutorVoice || progress?.voice,
+    targetLang,
+  });
 const handsFreePersonaFor = (progress, lang) =>
   resolveConversationPersona(progress, personaDefaultFor(lang));
 
@@ -1537,6 +1565,10 @@ function TopBar({
   const [tutorVoice, setTutorVoice] = useState(
     normalizeTutorVoice(p.tutorVoice || p.voice),
   );
+  // Gemini 4 Live voice picked per practice language ({ es: "...", ... }).
+  const [tutorVoiceByLang, setTutorVoiceByLang] = useState(() =>
+    normalizePracticeLanguageVoices(p.tutorVoiceByLang),
+  );
   const defaultPersonaSupportLang = appLanguage;
   const defaultPersona =
     personaForSupportLanguage(
@@ -1646,6 +1678,7 @@ function TopBar({
     const q = user?.progress || {};
     setLevel(migrateToCEFRLevel(q.level) || "Pre-A1");
     setTutorVoice(normalizeTutorVoice(q.tutorVoice || q.voice));
+    setTutorVoiceByLang(normalizePracticeLanguageVoices(q.tutorVoiceByLang));
     const draftSupportLang = pendingLangRef.current || appLanguage;
     const nextVoicePersona =
       personaForSupportLanguage(
@@ -2934,23 +2967,61 @@ function TopBar({
 
                         <VoicePreferenceField
                           t={t}
-                          voice={tutorVoice}
+                          voice={
+                            usesPracticeLanguageVoices(targetLang)
+                              ? resolvePracticeLanguageVoice(
+                                  tutorVoiceByLang,
+                                  targetLang,
+                                )
+                              : tutorVoice
+                          }
                           voicePersona={voicePersona}
                           targetLang={targetLang}
                           supportLang={appLanguage}
                           appLanguage={appLanguage}
-                          voiceOptions={getTutorVoiceOptions()}
-                          normalizeVoice={normalizeTutorVoice}
-                          getVoiceOption={getTutorVoiceOption}
+                          voiceOptions={
+                            usesPracticeLanguageVoices(targetLang)
+                              ? getPracticeLanguageVoiceOptions(targetLang)
+                              : getTutorVoiceOptions()
+                          }
+                          normalizeVoice={
+                            usesPracticeLanguageVoices(targetLang)
+                              ? normalizeGeminiLiveVoice
+                              : normalizeTutorVoice
+                          }
+                          getVoiceOption={
+                            usesPracticeLanguageVoices(targetLang)
+                              ? (value) =>
+                                  getPracticeLanguageVoiceOption(
+                                    { [targetLang]: value },
+                                    targetLang,
+                                  )
+                              : getTutorVoiceOption
+                          }
                           previewProvider={getTutorVoicePreviewProvider()}
                           onVoiceChange={(nextVoice, nextPersona) => {
-                            const normalized = normalizeTutorVoice(nextVoice);
                             const persona = String(
                               nextPersona ?? voicePersona ?? "",
                             ).slice(0, 240);
-                            setTutorVoice(normalized);
                             setVoicePersona(persona);
                             rememberTextDraft("voicePersona", persona);
+                            if (usesPracticeLanguageVoices(targetLang)) {
+                              // Saved for this practice language only.
+                              const picked = normalizePracticeLanguageVoices({
+                                [targetLang]: nextVoice,
+                              });
+                              setTutorVoiceByLang((prev) => ({
+                                ...prev,
+                                ...picked,
+                              }));
+                              persistSettingsAfterPaint({
+                                tutorVoiceByLang: picked,
+                                tutorVoicePersona: persona,
+                              });
+                              return;
+                            }
+                            const normalized = normalizeTutorVoice(nextVoice);
+                            setTutorVoice(normalized);
                             persistSettingsAfterPaint({
                               tutorVoice: normalized,
                               tutorVoicePersona: persona,
@@ -6280,6 +6351,16 @@ export default function App() {
         partial.tutorVoice !== undefined
           ? normalizeTutorVoice(partial.tutorVoice)
           : (prev.tutorVoice ?? normalizeTutorVoice(prev.voice)),
+      // Per-language Gemini 4 Live picks merge, so saving one language's
+      // voice never drops another's.
+      ...(partial.tutorVoiceByLang !== undefined
+        ? {
+            tutorVoiceByLang: normalizePracticeLanguageVoices({
+              ...(prev.tutorVoiceByLang || {}),
+              ...(partial.tutorVoiceByLang || {}),
+            }),
+          }
+        : {}),
       tutorVoicePersona: nextVoicePersona.slice(0, 240),
       targetLang: normalizePracticeLanguage(
         partial.targetLang ?? prev.targetLang,
@@ -10406,7 +10487,9 @@ export default function App() {
 
   // Keep the persistent hands-free VoiceSessionConductor synced with the
   // latest Today's Focus course progress, target/support languages, and pet.
-  const handsFreeVoice = handsFreeVoiceFor(user?.progress);
+  const handsFreeVoices = handsFreeVoicesFor(user?.progress, resolvedTargetLang);
+  const handsFreeVoice = handsFreeVoices.voice;
+  const handsFreeClassicVoice = handsFreeVoices.classicVoice;
   const handsFreePersona = handsFreePersonaFor(user?.progress, appLanguage);
   useEffect(() => {
     useHandsFreeVoiceStore.getState().updateSessionContext({
@@ -10415,6 +10498,7 @@ export default function App() {
       cefrLevel: repairLessonCefrLevel,
       petName: user?.dailyGoalPetName || "",
       voice: handsFreeVoice,
+      classicVoice: handsFreeClassicVoice,
       persona: handsFreePersona,
       courses: plateSnapshot.courses,
     });
@@ -10424,6 +10508,7 @@ export default function App() {
     repairLessonCefrLevel,
     user?.dailyGoalPetName,
     handsFreeVoice,
+    handsFreeClassicVoice,
     handsFreePersona,
     plateSnapshot.courses,
   ]);
@@ -10707,7 +10792,7 @@ export default function App() {
             targetLang: resolvedTargetLang,
             supportLang: appLanguage,
             cefrLevel: repairLessonCefrLevel,
-            voice: handsFreeVoiceFor(user?.progress),
+            ...handsFreeVoicesFor(user?.progress, resolvedTargetLang),
             persona: handsFreePersonaFor(user?.progress, appLanguage),
             petName: user?.dailyGoalPetName || "",
             courses: plateSnapshot.courses,
@@ -10761,7 +10846,7 @@ export default function App() {
       targetLang: resolvedTargetLang,
       supportLang: appLanguage,
       cefrLevel: repairLessonCefrLevel,
-      voice: handsFreeVoiceFor(user?.progress),
+      ...handsFreeVoicesFor(user?.progress, resolvedTargetLang),
       persona: handsFreePersonaFor(user?.progress, appLanguage),
       petName: user?.dailyGoalPetName || "",
       courses: plateSnapshot.courses,
@@ -11560,28 +11645,63 @@ export default function App() {
         }
         case "set_tutor_voice": {
           const requested = String(args.voice || "").trim();
-          const options = getTutorVoiceOptions();
-          if (!requested) {
+          const key = requested.toLowerCase();
+          // Same list as the settings picker: the practice language's Gemini 4
+          // Live voices (saved per language), or the classic / OpenAI voices.
+          const usesLanguageVoices =
+            usesPracticeLanguageVoices(resolvedTargetLang);
+          const options = usesLanguageVoices
+            ? getPracticeLanguageVoiceOptions(resolvedTargetLang)
+            : getTutorVoiceOptions();
+          const names = options.map((o) => o.label);
+          const picked = !key
+            ? null
+            : usesLanguageVoices
+              ? findPracticeLanguageVoice(requested, resolvedTargetLang)
+              : options.find(
+                  (o) =>
+                    o.value.toLowerCase() === key ||
+                    o.label.toLowerCase() === key,
+                );
+          if (!picked) {
             return {
               ok: false,
-              availableVoices: options.map((o) => `${o.label} (${o.description})`),
-              error: `Specify a tutor voice. Available voices: ${options.map((o) => o.label).join(", ")}.`,
+              availableVoices: names,
+              error: requested
+                ? `No tutor voice named "${requested}". Available voices: ${names.join(", ")}.`
+                : `Specify a tutor voice. Available voices: ${names.join(", ")}.`,
             };
           }
-          const normalized = normalizeTutorVoice(requested);
-          const option = getTutorVoiceOption(normalized);
-          void saveGlobalSettings({ tutorVoice: normalized }).catch((err) =>
+          const currentProgress = useUserStore.getState().user?.progress || {};
+          const progressPatch = usesLanguageVoices
+            ? {
+                tutorVoiceByLang: {
+                  ...(currentProgress.tutorVoiceByLang || {}),
+                  [resolvedTargetLang]: picked.value,
+                },
+              }
+            : { tutorVoice: normalizeTutorVoice(picked.value) };
+          void saveGlobalSettings(
+            usesLanguageVoices
+              ? { tutorVoiceByLang: { [resolvedTargetLang]: picked.value } }
+              : progressPatch,
+          ).catch((err) =>
             console.warn("[hands-free-voice] tutor voice sync failed:", err),
           );
           useHandsFreeVoiceStore
             .getState()
-            .updateSessionContext?.({ voice: normalized });
+            .updateSessionContext?.(
+              handsFreeVoicesFor(
+                { ...currentProgress, ...progressPatch },
+                resolvedTargetLang,
+              ),
+            );
           return {
             ok: true,
             action: "set_tutor_voice",
-            voice: option?.label || normalized,
-            voiceId: normalized,
-            message: `Switched your tutor voice to ${option?.label || normalized}.`,
+            voice: picked.label,
+            voiceId: picked.value,
+            message: `Switched your tutor voice to ${picked.label}.`,
           };
         }
         case "set_tutor_persona": {

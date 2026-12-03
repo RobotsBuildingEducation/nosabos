@@ -2349,7 +2349,10 @@ async function openLiveBridge(epoch) {
       targetLang: cfg.targetLang,
       supportLang: cfg.supportLang,
     }),
+    // Gemini 4 Live voice for the practice language, plus the backup voice
+    // 3.1 / 3.8 use (both resolved by the app from the learner's settings).
     voice: normalizeGeminiLiveVoice(cfg.voice),
+    classicVoice: cfg.classicVoice,
     inputLanguageCodes: inputLanguageCodes.length
       ? [...new Set(inputLanguageCodes)]
       : null,
@@ -2498,7 +2501,9 @@ const useHandsFreeVoiceStore = create((set, get) => ({
   updateSessionContext: (partial = {}) => {
     const prevTarget = runtime.sessionConfig?.targetLang;
     const prevSupport = runtime.sessionConfig?.supportLang;
-    const prevVoice = normalizeGeminiLiveVoice(runtime.sessionConfig?.voice);
+    const voicesKey = (cfg) =>
+      `${normalizeGeminiLiveVoice(cfg?.voice)}|${normalizeGeminiLiveVoice(cfg?.classicVoice)}`;
+    const prevVoice = voicesKey(runtime.sessionConfig);
     const prevPersona = String(runtime.sessionConfig?.persona || "").trim();
     runtime.sessionConfig = {
       ...(runtime.sessionConfig || {}),
@@ -2507,7 +2512,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     if (
       runtime.bridge &&
       !runtime.bridge.closed &&
-      (normalizeGeminiLiveVoice(runtime.sessionConfig.voice) !== prevVoice ||
+      (voicesKey(runtime.sessionConfig) !== prevVoice ||
         String(runtime.sessionConfig.persona || "").trim() !== prevPersona)
     ) {
       scheduleVoiceRefresh();

@@ -2,7 +2,7 @@ import { verifyAppCheck } from "./app-check.js";
 
 const DEFAULT_MODEL = "gpt-realtime-2.1-mini";
 const DEFAULT_RESPONSE_MODEL = "gpt-6-luna,gpt-5-nano";
-const DEFAULT_GEMINI_LIVE_MODELS = "gemini-3.8-live,gemini-3.8-live-extended-thinking,gemini-3.1-flash-live-preview";
+const DEFAULT_GEMINI_LIVE_MODELS = "gemini-3.8-live,gemini-3.8-live-extended-thinking,gemini-3.1-flash-live-preview,gemini-4-live";
 const GEMINI_LIVE_AUTH_TOKENS_URL = "https://generativelanguage.googleapis.com/v1alpha/auth_tokens";
 const GEMINI_LIVE_CONSTRAINED_WS_URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained";
 const GEMINI_LIVE_TOKEN_START_TTL_MS = 2 * 60 * 1000;

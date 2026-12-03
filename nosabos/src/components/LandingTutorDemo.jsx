@@ -7,6 +7,7 @@ import { getPracticeLanguageOptions, LANGUAGE_LOCALES } from "../constants/langu
 import { useTutorVoiceLevel } from "../hooks/useTutorVoiceLevel";
 import { LANDING_TUTOR_SAMPLES, LandingTutorDemoSession } from "../utils/landingTutorDemo";
 import { getDefaultLandingPracticeLanguage } from "../utils/languageDetection";
+import { resolveGeminiLiveSessionVoices } from "../utils/geminiLiveVoices";
 import { readPublicPageCopy } from "../features/publicCopy/index.js";
 
 const INITIAL_STATE = { status: "idle", tutorText: "", learnerText: "", error: "" };
@@ -68,7 +69,12 @@ export default function LandingTutorDemo({ copy, lang, visible = true }) {
           const { createGeminiLiveRealtimeBridge } = await import("../utils/geminiLiveBridge");
           options.signal.throwIfAborted();
           options.signal.removeEventListener("abort", closeEarly);
-          return await createGeminiLiveRealtimeBridge({ ...options, audioContext });
+          return await createGeminiLiveRealtimeBridge({
+            ...options,
+            audioContext,
+            // Default Gemini 4 Live voice for the demo's practice language.
+            ...resolveGeminiLiveSessionVoices({ targetLang: targetLanguage }),
+          });
         } catch (error) {
           closeEarly();
           throw error;

@@ -1523,7 +1523,7 @@ export function buildHandsFreeLiveTools(Schema) {
             }),
             voice: Schema.string({
               description:
-                "For set_tutor_voice: tutor voice name ('Naomi'/'Vindemiatrix', 'John'/'Enceladus', 'Zephyr', 'Michael'/'Charon').",
+                "For set_tutor_voice: the voice name the learner said (each practice language has its own voices, plus backup voices). Leave empty to get the list.",
             }),
             persona: Schema.string({
               description:

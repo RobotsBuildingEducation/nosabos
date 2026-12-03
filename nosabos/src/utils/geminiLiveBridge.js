@@ -10,6 +10,9 @@ import {
 
 import {
   DEFAULT_GEMINI_LIVE_VOICE,
+  getGeminiLiveVoiceForModel,
+  geminiLiveModelSupportsLibraryVoices,
+  isGeminiLiveLibraryVoice,
   normalizeGeminiLiveVoice,
 } from "./geminiLiveVoices.js";
 import { getGeminiLiveTokenUrl } from "./proxyEndpoints.js";
@@ -262,6 +265,12 @@ export function getPcm16DurationMs(arrayBuffer) {
 
 export function buildMinimizeThinkingConfig(model = GEMINI_LIVE_MODEL) {
   const id = String(model || "").toLowerCase();
+  // Gemini 4 Live: MINIMAL is its fast default. LOW and above switch it into
+  // background-reasoning mode (several spoken updates per request), which the
+  // one-reply-per-turn bridge doesn't handle.
+  if (id.startsWith("gemini-4-live") && !id.includes("translate")) {
+    return { thinkingLevel: "minimal" };
+  }
   if (id.includes("3.8-live-extended-thinking")) {
     return { thinkingLevel: "low" };
   }
@@ -333,6 +342,7 @@ export function buildContextWindowCompression(
 function buildLiveGenerationConfig({
   includeTranscriptions = true,
   voice = DEFAULT_GEMINI_LIVE_VOICE,
+  classicVoice = DEFAULT_GEMINI_LIVE_VOICE,
   includeSpeechConfig = true,
   inputLanguageCodes = null,
   minimizeThinking = false,
@@ -358,7 +368,9 @@ function buildLiveGenerationConfig({
     generationConfig.speechConfig = {
       voiceConfig: {
         prebuiltVoiceConfig: {
-          voiceName: normalizeGeminiLiveVoice(voice),
+          // Library voices only exist on Gemini 4 Live; older fallback models
+          // speak with the learner's backup (classic) voice.
+          voiceName: getGeminiLiveVoiceForModel(voice, model, classicVoice),
         },
       },
     };
@@ -950,14 +962,37 @@ async function connectEphemeralLiveSession({
   throw firstError || new Error("Could not connect to Gemini Live.");
 }
 
-// Stable model used when the preferred one (e.g. a preview Live model) can't
-// connect — rate limited, retired, or dropped from the token allowlist.
-const GEMINI_LIVE_FALLBACK_MODEL = resolveGeminiLiveModel(
-  String(env.VITE_GEMINI_LIVE_FALLBACK_MODEL || DEFAULT_GEMINI_LIVE_MODEL),
-  GEMINI_LIVE_USES_VERTEX,
-);
+// Models tried in order when the preferred one (e.g. a preview Live model)
+// can't connect — rate limited, retired, or not on the token allowlist.
+// Gemini 4 Live first (2nd-best code-switching by ear), then 3.8 Live as the
+// last resort. Override with VITE_GEMINI_LIVE_FALLBACK_MODELS (comma list).
+const GEMINI_LIVE_FALLBACK_MODELS = String(
+  env.VITE_GEMINI_LIVE_FALLBACK_MODELS ||
+    env.VITE_GEMINI_LIVE_FALLBACK_MODEL ||
+    `gemini-4-live,${DEFAULT_GEMINI_LIVE_MODEL}`,
+)
+  .split(",")
+  .map((model) => model.trim())
+  .filter(Boolean)
+  .map((model) => resolveGeminiLiveModel(model, GEMINI_LIVE_USES_VERTEX));
 const LIVE_MODEL_SKIP_AFTER_FAILURE_MS = 5 * 60 * 1000;
 const liveModelFailedAt = new Map();
+
+// The model sessions use right now: the first in the chain that hasn't just
+// failed (a failed model is skipped for a few minutes). The voice picker uses
+// it to offer only voices that model can play (Gemini 4 Live voices vs the
+// classic voices of 3.1 / 3.8).
+export function getActiveGeminiLiveModel() {
+  const chain = [...new Set([GEMINI_LIVE_MODEL, ...GEMINI_LIVE_FALLBACK_MODELS])];
+  const now = Date.now();
+  return (
+    chain.find(
+      (model) =>
+        now - (liveModelFailedAt.get(model) || 0) >=
+        LIVE_MODEL_SKIP_AFTER_FAILURE_MS,
+    ) || chain[chain.length - 1]
+  );
+}
 
 function tagLiveSessionModel(session, model) {
   if (session && typeof session === "object") {
@@ -970,61 +1005,56 @@ function tagLiveSessionModel(session, model) {
   return session;
 }
 
-// Connects with the preferred model and falls back to the stable model if it
-// fails, so a retired/limited preview model never takes the tutor or host
-// down. The preferred model is skipped for a few minutes only when the
-// fallback then succeeds (a model-specific failure, not a network/App Check
-// one), so every reconnect isn't slowed by a dead model.
+// Connects with the preferred model, then each fallback in order, so a
+// retired/limited preview model never takes the tutor or host down. A model
+// that failed is skipped for a few minutes only when a LATER model then
+// connects (a model-specific failure, not a network/App Check one), so every
+// reconnect isn't slowed by a dead model.
 async function connectLiveSession({
   allowModelFallback = true,
   model: requestedModel = GEMINI_LIVE_MODEL,
   ...options
 } = {}) {
   const preferred = getEffectiveGeminiLiveModel(requestedModel);
-  const fallback = GEMINI_LIVE_FALLBACK_MODEL;
-  const canFallBack = Boolean(
-    allowModelFallback && fallback && fallback !== preferred,
-  );
-  const failedAt = liveModelFailedAt.get(preferred) || 0;
-  const skipPreferred =
-    canFallBack && Date.now() - failedAt < LIVE_MODEL_SKIP_AFTER_FAILURE_MS;
+  const chain = allowModelFallback
+    ? [...new Set([preferred, ...GEMINI_LIVE_FALLBACK_MODELS])]
+    : [preferred];
+  const now = Date.now();
+  const recentlyFailed = (model) =>
+    now - (liveModelFailedAt.get(model) || 0) < LIVE_MODEL_SKIP_AFTER_FAILURE_MS;
+  let candidates = chain.filter((model) => !recentlyFailed(model));
+  if (!candidates.length) candidates = [chain[chain.length - 1]];
 
-  let preferredFailed = false;
-  if (!skipPreferred) {
+  const failed = [];
+  let lastError = null;
+  for (let i = 0; i < candidates.length; i += 1) {
+    const model = candidates[i];
     try {
-      const session = await connectLiveSessionForModel({
-        ...options,
-        model: preferred,
-      });
-      liveModelFailedAt.delete(preferred);
-      return tagLiveSessionModel(session, preferred);
+      const session = await connectLiveSessionForModel({ ...options, model });
+      liveModelFailedAt.delete(model);
+      const failedAtNow = Date.now();
+      failed.forEach((dead) => liveModelFailedAt.set(dead, failedAtNow));
+      return tagLiveSessionModel(session, model);
     } catch (error) {
-      if (
-        !canFallBack ||
-        error?.name === "AbortError" ||
-        options.signal?.aborted
-      ) {
-        throw error;
+      if (error?.name === "AbortError" || options.signal?.aborted) throw error;
+      lastError = error;
+      failed.push(model);
+      const next = candidates[i + 1];
+      if (next) {
+        console.warn(
+          `[gemini-live] ${model} could not connect; trying ${next}:`,
+          error?.message || error,
+        );
       }
-      preferredFailed = true;
-      console.warn(
-        `[gemini-live] ${preferred} could not connect; falling back to ${fallback}:`,
-        error?.message || error,
-      );
     }
   }
-
-  const session = await connectLiveSessionForModel({
-    ...options,
-    model: fallback,
-  });
-  if (preferredFailed) liveModelFailedAt.set(preferred, Date.now());
-  return tagLiveSessionModel(session, fallback);
+  throw lastError || new Error("Could not connect to Gemini Live.");
 }
 
 async function connectLiveSessionForModel({
   signal = null,
   voice = DEFAULT_GEMINI_LIVE_VOICE,
+  classicVoice = DEFAULT_GEMINI_LIVE_VOICE,
   includeTranscriptions = true,
   inputLanguageCodes = null,
   tools = null,
@@ -1058,6 +1088,7 @@ async function connectLiveSessionForModel({
             includeTranscriptions,
             includeSpeechConfig: true,
             voice,
+            classicVoice,
             inputLanguageCodes,
             minimizeThinking: hasCustomThinkingConfig,
             contextWindowCompression,
@@ -1069,6 +1100,7 @@ async function connectLiveSessionForModel({
                   includeTranscriptions,
                   includeSpeechConfig: true,
                   voice,
+                  classicVoice,
                   inputLanguageCodes: null,
                   minimizeThinking: hasCustomThinkingConfig,
                   contextWindowCompression,
@@ -1082,7 +1114,9 @@ async function connectLiveSessionForModel({
       includeTranscriptions,
       includeSpeechConfig: true,
       voice,
+      classicVoice,
       inputLanguageCodes,
+      model,
     }),
     ...(hasLanguageHints
       ? [
@@ -1090,7 +1124,9 @@ async function connectLiveSessionForModel({
             includeTranscriptions,
             includeSpeechConfig: true,
             voice,
+            classicVoice,
             inputLanguageCodes: null,
+            model,
           }),
         ]
       : []),
@@ -1098,19 +1134,25 @@ async function connectLiveSessionForModel({
       includeTranscriptions: false,
       includeSpeechConfig: true,
       voice,
+      classicVoice,
       inputLanguageCodes,
+      model,
     }),
     buildLiveGenerationConfig({
       includeTranscriptions,
       includeSpeechConfig: false,
       voice,
+      classicVoice,
       inputLanguageCodes: null,
+      model,
     }),
     buildLiveGenerationConfig({
       includeTranscriptions: false,
       includeSpeechConfig: false,
       voice,
+      classicVoice,
       inputLanguageCodes: null,
+      model,
     }),
   ];
 
@@ -1241,8 +1283,16 @@ export async function createGeminiLiveVoicePreviewPlayer({
   audio.muted = false;
   audio.volume = 1;
 
+  // A library voice only plays on Gemini 4 Live: preview it there, and never
+  // let a fallback model play a different voice under its name.
+  const libraryModel = isGeminiLiveLibraryVoice(voice)
+    ? [GEMINI_LIVE_MODEL, ...GEMINI_LIVE_FALLBACK_MODELS].find(
+        geminiLiveModelSupportsLibraryVoices,
+      )
+    : null;
   const session = await connectLiveSession({
     voice: normalizeGeminiLiveVoice(voice),
+    ...(libraryModel ? { model: libraryModel, allowModelFallback: false } : {}),
     includeTranscriptions: false,
     minimizeThinking: true,
   });
@@ -1349,6 +1399,8 @@ export async function createGeminiLiveRealtimeBridge({
   initialInstructions = "",
   responseInstructionsSuffix = "",
   voice = DEFAULT_GEMINI_LIVE_VOICE,
+  // Backup voice for 3.1 / 3.8 fallback models (library voices are 4-only).
+  classicVoice = DEFAULT_GEMINI_LIVE_VOICE,
   inputLanguageCodes = null,
   tools = null,
   realtimeInputConfig = null,
@@ -1371,6 +1423,7 @@ export async function createGeminiLiveRealtimeBridge({
     initialInstructions,
     responseInstructionsSuffix,
     voice,
+    classicVoice,
     inputLanguageCodes,
     tools,
     realtimeInputConfig,
@@ -1409,6 +1462,7 @@ class GeminiLiveRealtimeBridge {
     initialInstructions,
     responseInstructionsSuffix,
     voice,
+    classicVoice,
     inputLanguageCodes,
     tools,
     realtimeInputConfig = null,
@@ -1450,6 +1504,7 @@ class GeminiLiveRealtimeBridge {
       responseInstructionsSuffix || "",
     ).trim();
     this.voice = normalizeGeminiLiveVoice(voice);
+    this.classicVoice = normalizeGeminiLiveVoice(classicVoice);
     this.inputLanguageCodes = Array.isArray(inputLanguageCodes)
       ? inputLanguageCodes
       : null;
@@ -1569,6 +1624,7 @@ class GeminiLiveRealtimeBridge {
     return connectLiveSession({
       signal: this.signal,
       voice: this.voice,
+      classicVoice: this.classicVoice,
       includeTranscriptions: true,
       inputLanguageCodes: this.inputLanguageCodes,
       tools: this.tools,
@@ -1711,6 +1767,9 @@ class GeminiLiveRealtimeBridge {
       }
       if (typeof session.voice === "string") {
         this.voice = normalizeGeminiLiveVoice(session.voice);
+      }
+      if (typeof session.classic_voice === "string") {
+        this.classicVoice = normalizeGeminiLiveVoice(session.classic_voice);
       }
       if (Object.prototype.hasOwnProperty.call(session, "turn_detection")) {
         this.setInputAudioEnabled(!!session.turn_detection);

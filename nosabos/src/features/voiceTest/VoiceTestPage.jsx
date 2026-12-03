@@ -1,16 +1,16 @@
-// TEMP: /voicetest — code-switching pronunciation A/B for the hands-free
-// voice host. Opens a Gemini Live session with the SAME system prompt, tools,
-// memory window and per-turn screen prompt shape the orchestrator uses
-// (useHandsFreeVoiceStore → openLiveBridge), with a selectable model.
+// TEMP: /voicetest — code-switching pronunciation A/B. Pick the feature
+// (voice host or tutor), a language pair, a model and a voice; the model reads
+// one fixed line word for word through that feature's prompt, so the only
+// things that change between runs are the model and the voice.
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Badge,
   Box,
   Button,
   Code,
+  Collapse,
   Heading,
   HStack,
-  Input,
   LightMode,
   Select,
   Switch,
@@ -22,6 +22,7 @@ import {
 } from "@chakra-ui/react";
 import { Schema } from "firebase/ai";
 
+import { getLanguagePromptName } from "../../constants/languages";
 import {
   buildThinkingPauseInputConfig,
   createGeminiLiveRealtimeBridge,
@@ -30,6 +31,8 @@ import {
 } from "../../utils/geminiLiveBridge";
 import {
   GEMINI_LIVE_VOICE_OPTIONS,
+  PRACTICE_LANGUAGE_VOICES,
+  getGeminiLiveVoiceChoices,
   normalizeGeminiLiveVoice,
 } from "../../utils/geminiLiveVoices";
 import {
@@ -38,111 +41,175 @@ import {
   buildHandsFreeResponseInstructionsSuffix,
   buildHandsFreeSystemInstructions,
 } from "../../utils/handsFreeVoice";
+import { buildTutorCodeSwitchingAudioInstruction } from "../../utils/tutorCodeSwitchingPrompt";
+import { buildTutorPersistentResponseSuffix } from "../../utils/tutorResponsePersistence";
 import {
   VOICE_TEST_SUPPORT_LANGS,
   VOICE_TEST_TARGET_LANGS,
+  buildStandardTestLine,
   buildVoiceTestPhrases,
   languageNameEnglish,
 } from "./voiceTestPhrases";
 
 const MODEL_OPTIONS = [
+  { value: "gemini-4-live", label: "Gemini 4 Live" },
+  { value: "gemini-3.1-flash-live-preview", label: "Flash 3.1 Live (preview)" },
   { value: "gemini-3.8-live", label: "Flash 3.8 Live" },
   {
     value: "gemini-3.8-live-extended-thinking",
     label: "Flash 3.8 Live · thinking low",
   },
-  { value: "gemini-3.1-flash-live-preview", label: "Flash 3.1 Live (preview)" },
 ];
 
-const LEVELS = ["Pre-A1", "A1", "A2", "B1", "B2", "C1", "C2"];
+const FEATURE_OPTIONS = [
+  {
+    value: "host",
+    label: "Voice host (hands-free)",
+    help: "Exact app prompt: the hands-free host's system prompt, tools and screen-update format.",
+  },
+  {
+    value: "tutor",
+    label: "Tutor (beginner)",
+    help: "The tutor's beginner-level language and pronunciation rules (the parts of its prompt that control code-switching). A real lesson adds lesson content on top.",
+  },
+];
 
 // Mirrors HANDS_FREE_MEMORY_WINDOW in useHandsFreeVoiceStore.js.
 const HANDS_FREE_MEMORY_WINDOW = {
   conversationTriggerTokens: 3000,
   conversationTargetTokens: 1000,
 };
-
 const HANDS_FREE_LIVE_TOOLS = buildHandsFreeLiveTools(Schema);
+const HOST_LEVEL = "A1";
 
 const EXACT_HOSTING_STYLE =
   "Read the `line` from the item data aloud to the learner exactly as written — word for word, adding nothing before or after it — then stop and wait.";
-const TEACH_HOSTING_STYLE =
-  "Teach this item: tell the learner what it means, model the target-language pronunciation, and invite them to repeat it aloud. Keep it to 1-2 short sentences.";
+
+const baseCode = (code = "") => String(code || "").toLowerCase().split("-")[0];
 
 function modelLabel(value) {
   return MODEL_OPTIONS.find((m) => m.value === value)?.label || value;
 }
 
-function voiceLabel(value) {
-  return (
-    GEMINI_LIVE_VOICE_OPTIONS.find((v) => v.value === value)?.label || value
-  );
+// Same voice list as the app's picker: the practice language's Gemini 4 Live
+// voices on Gemini 4 Live, the classic voices on 3.1 / 3.8.
+function defaultVoiceFor(targetLang, model) {
+  const choices = getGeminiLiveVoiceChoices(targetLang, model);
+  return (choices.find((v) => v.isDefault) || choices[0]).value;
 }
 
-function buildSessionPrompts(cfg) {
+function keepOrDefaultVoice(voice, targetLang, model) {
+  return getGeminiLiveVoiceChoices(targetLang, model).some((v) => v.value === voice)
+    ? voice
+    : defaultVoiceFor(targetLang, model);
+}
+
+function voiceLabel(value, targetLang) {
+  const options = [
+    ...(PRACTICE_LANGUAGE_VOICES[targetLang] || []),
+    ...GEMINI_LIVE_VOICE_OPTIONS,
+  ];
+  return options.find((v) => v.value === value)?.label || value;
+}
+
+function featureLabel(value) {
+  return FEATURE_OPTIONS.find((f) => f.value === value)?.label || value;
+}
+
+// System prompt per feature.
+function buildSessionPrompts({ feature, supportLang, targetLang }) {
+  if (feature === "tutor") {
+    const targetName = getLanguagePromptName(targetLang) || "the target language";
+    const supportName = getLanguagePromptName(supportLang) || "the support language";
+    // Mirrors Tutor.jsx buildLanguageInstructionsBase at Pre-A1/A1 on Gemini:
+    // the "strict" language-mode line plus the shared code-switching rule.
+    const modeLine =
+      baseCode(supportLang) === baseCode(targetLang)
+        ? `LOCALIZED TUTOR MODE: The support language and target language are both ${targetName}. Teach in level-appropriate ${targetName}.`
+        : `BEGINNER BILINGUAL MODE: Use ${supportName} for ALL teacher talk: narration, explanations, encouragement, corrections, transitions, and questions. Use ${targetName} only for exact model phrases, examples, and the learner's practice text.`;
+    return {
+      system: [
+        modeLine,
+        buildTutorCodeSwitchingAudioInstruction(targetName, supportName),
+      ].join("\n\n"),
+      suffix: buildTutorPersistentResponseSuffix({
+        supportLanguageCode: supportLang,
+        targetLanguageCode: targetLang,
+        isEarlyLevel: true,
+      }),
+    };
+  }
   return {
     system: buildHandsFreeSystemInstructions({
-      targetLang: cfg.targetLang,
-      supportLang: cfg.supportLang,
-      cefrLevel: cfg.level,
-      persona: cfg.persona,
+      targetLang,
+      supportLang,
+      cefrLevel: HOST_LEVEL,
       courses: [],
     }),
-    suffix: buildHandsFreeResponseInstructionsSuffix({
-      targetLang: cfg.targetLang,
-      supportLang: cfg.supportLang,
-    }),
+    suffix: buildHandsFreeResponseInstructionsSuffix({ targetLang, supportLang }),
   };
 }
 
-function buildTurnPrompt(item, mode, cfg) {
-  const adapter =
-    mode === "exact"
-      ? {
-          id: "voice-test",
-          courseKind: "voice_test",
-          hostingStyle: EXACT_HOSTING_STYLE,
-          snapshot: { line: item.line },
-          allowedTools: [],
-        }
-      : {
-          id: "vocabulary-intro",
-          courseKind: "lesson",
-          hostingStyle: TEACH_HOSTING_STYLE,
-          snapshot: {
-            targetText: item.target,
-            meaning: item.gloss || undefined,
-            cefrLevel: cfg.level,
-          },
-          allowedTools: [],
-        };
-  return buildAdapterStatePrompt(adapter, {
-    reason: "item_changed",
-    targetLang: cfg.targetLang,
-    supportLang: cfg.supportLang,
-  });
+// Per-turn prompt: always "read this line exactly", in each feature's format.
+function buildTurnPrompt(line, cfg) {
+  if (cfg.feature === "tutor") {
+    // The real tutor repeats its code-switching rule in every turn's
+    // instructions (Tutor.jsx kickoff/follow-up builders), so this does too.
+    const targetName = getLanguagePromptName(cfg.targetLang) || "the target language";
+    const supportName = getLanguagePromptName(cfg.supportLang) || "the support language";
+    return [
+      buildTutorCodeSwitchingAudioInstruction(targetName, supportName),
+      `Say this line to the learner exactly as written, word for word, adding nothing before or after it, then stop:\n${line}`,
+    ].join("\n\n");
+  }
+  return buildAdapterStatePrompt(
+    {
+      id: "voice-test",
+      courseKind: "voice_test",
+      hostingStyle: EXACT_HOSTING_STYLE,
+      snapshot: { line },
+      allowedTools: [],
+    },
+    {
+      reason: "item_changed",
+      targetLang: cfg.targetLang,
+      supportLang: cfg.supportLang,
+    },
+  );
 }
 
 let nextLocalId = 1;
 const localId = () => `vt_${nextLocalId++}`;
 
+function Field({ label, children }) {
+  return (
+    <WrapItem flexDir="column">
+      <Text fontSize="xs" color="gray.500" mb={1}>{label}</Text>
+      {children}
+    </WrapItem>
+  );
+}
+
 export default function VoiceTestPage() {
+  const [feature, setFeature] = useState("host");
   const [supportLang, setSupportLang] = useState("en");
   const [targetLang, setTargetLang] = useState("es");
   const [model, setModel] = useState(MODEL_OPTIONS[0].value);
-  const [voice, setVoice] = useState(GEMINI_LIVE_VOICE_OPTIONS[0].value);
-  const [level, setLevel] = useState("A1");
-  const [persona, setPersona] = useState("");
-  const [mode, setMode] = useState("exact");
-  const [micOn, setMicOn] = useState(true);
+  // Defaults to the practice language's mapped voice (what the app uses).
+  const [voice, setVoice] = useState(() =>
+    defaultVoiceFor("es", MODEL_OPTIONS[0].value),
+  );
+  const [micOn, setMicOn] = useState(false);
   const [status, setStatus] = useState("idle");
   const [error, setError] = useState("");
   const [connected, setConnected] = useState(null);
   const [log, setLog] = useState([]);
   const [clips, setClips] = useState([]);
-  const [customLine, setCustomLine] = useState("");
+  const [line, setLine] = useState(() => buildStandardTestLine("en", "es"));
   const [lastTurnPrompt, setLastTurnPrompt] = useState("");
+  const [showMore, setShowMore] = useState(false);
   const [showPrompt, setShowPrompt] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
 
   const bridgeRef = useRef(null);
   const audioCtxRef = useRef(null);
@@ -156,14 +223,23 @@ export default function VoiceTestPage() {
   const handleEventRef = useRef(() => {});
 
   const isLive = Boolean(connected);
+  const standardLine = useMemo(
+    () => buildStandardTestLine(supportLang, targetLang),
+    [supportLang, targetLang],
+  );
   const phrases = useMemo(
     () => buildVoiceTestPhrases(supportLang, targetLang),
     [supportLang, targetLang],
   );
   const prompts = useMemo(
-    () => buildSessionPrompts({ supportLang, targetLang, level, persona }),
-    [supportLang, targetLang, level, persona],
+    () => buildSessionPrompts({ feature, supportLang, targetLang }),
+    [feature, supportLang, targetLang],
   );
+
+  // A new pair gets its own standard line.
+  useEffect(() => {
+    setLine(standardLine);
+  }, [standardLine]);
 
   const startClip = (responseId) => {
     const stream = graphRef.current?.stream;
@@ -208,6 +284,17 @@ export default function VoiceTestPage() {
     }
   };
 
+  const sessionLabel = (cfg, extra = "") =>
+    [
+      featureLabel(cfg.feature),
+      modelLabel(cfg.model),
+      voiceLabel(cfg.voice, cfg.targetLang),
+      `${cfg.supportLang}→${cfg.targetLang}`,
+      extra,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
   handleEventRef.current = (raw) => {
     let event;
     try {
@@ -221,9 +308,7 @@ export default function VoiceTestPage() {
         const id = event.response?.id;
         const label =
           event.response?.metadata?.label ||
-          (cfg
-            ? `${modelLabel(cfg.model)} · ${voiceLabel(cfg.voice)} · ${cfg.supportLang}→${cfg.targetLang} · free talk`
-            : "Free talk");
+          (cfg ? sessionLabel(cfg, "free talk") : "Free talk");
         responseLabelsRef.current.set(id, label);
         responseTextRef.current.set(id, "");
         setStatus("speaking");
@@ -234,10 +319,7 @@ export default function VoiceTestPage() {
       case "response.audio_transcript.delta": {
         const id = event.response_id;
         const delta = event.delta || "";
-        responseTextRef.current.set(
-          id,
-          `${responseTextRef.current.get(id) || ""}${delta}`,
-        );
+        responseTextRef.current.set(id, `${responseTextRef.current.get(id) || ""}${delta}`);
         setLog((prev) =>
           prev.map((entry) =>
             entry.id === id && entry.role === "model"
@@ -250,14 +332,12 @@ export default function VoiceTestPage() {
       case "response.done":
       case "response.canceled": {
         stopClip(event.response_id);
-        if (bridgeRef.current) setStatus("listening");
+        if (bridgeRef.current) setStatus("ready");
         break;
       }
       case "conversation.item.input_audio_transcription.completed": {
         const text = String(event.transcript || "").trim();
-        if (text) {
-          setLog((prev) => [...prev, { id: localId(), role: "you", text }]);
-        }
+        if (text) setLog((prev) => [...prev, { id: localId(), role: "you", text }]);
         break;
       }
       case "tool.call": {
@@ -282,14 +362,12 @@ export default function VoiceTestPage() {
         );
         break;
       }
-      case "error": {
+      case "error":
         setError(event.error?.message || "Unknown error");
         break;
-      }
-      case "session.closed": {
+      case "session.closed":
         if (bridgeRef.current) setError("The Live session closed.");
         break;
-      }
       default:
         break;
     }
@@ -334,28 +412,33 @@ export default function VoiceTestPage() {
     ctx.resume?.().catch?.(() => {});
     const abort = new AbortController();
     abortRef.current = abort;
-    const cfg = { supportLang, targetLang, model, voice, level, persona };
+    const cfg = { feature, supportLang, targetLang, model, voice };
     const { system, suffix } = buildSessionPrompts(cfg);
+    const isHost = feature === "host";
     try {
       const bridge = await createGeminiLiveRealtimeBridge({
         signal: abort.signal,
         audioContext: ctx,
         inputAudioEnabled: micOn,
-        allowBargeIn: true,
-        allowAutoTurns: true,
-        sessionResponseLimit: 0,
+        allowBargeIn: isHost,
+        allowAutoTurns: isHost,
+        ...(isHost
+          ? {
+              sessionResponseLimit: 0,
+              enableContextCompression: HANDS_FREE_MEMORY_WINDOW,
+              realtimeInputConfig: buildThinkingPauseInputConfig(
+                thinkingPauseMsForLevel(HOST_LEVEL),
+              ),
+              tools: [HANDS_FREE_LIVE_TOOLS],
+            }
+          : {}),
         minimizeThinking: true,
-        enableContextCompression: HANDS_FREE_MEMORY_WINDOW,
         initialInstructions: system,
         responseInstructionsSuffix: suffix,
         voice: normalizeGeminiLiveVoice(voice),
         inputLanguageCodes: [...new Set([supportLang, targetLang])],
-        realtimeInputConfig: buildThinkingPauseInputConfig(
-          thinkingPauseMsForLevel(level),
-        ),
-        tools: [HANDS_FREE_LIVE_TOOLS],
         model,
-        // A/B must test the picked model; never silently fall back to 3.8.
+        // A/B must test the picked model; never silently fall back.
         allowModelFallback: false,
         onAudioGraph: (graph) => {
           graphRef.current = graph || null;
@@ -375,29 +458,27 @@ export default function VoiceTestPage() {
       };
       connectedCfgRef.current = live;
       setConnected(live);
-      setStatus("listening");
+      setStatus("ready");
     } catch (err) {
       await teardown();
       setConnected(null);
       setStatus("idle");
-      if (err?.name !== "AbortError") {
-        setError(err?.message || String(err));
-      }
+      if (err?.name !== "AbortError") setError(err?.message || String(err));
     }
   };
 
-  const speak = (item) => {
+  const speak = (text, tag = "") => {
     const bridge = bridgeRef.current;
     const cfg = connectedCfgRef.current;
-    if (!bridge || !cfg) return;
-    const prompt = buildTurnPrompt(item, mode, cfg);
-    const label = `${modelLabel(cfg.model)} · ${voiceLabel(cfg.voice)} · ${cfg.supportLang}→${cfg.targetLang} · ${mode} · ${item.target}`;
+    const value = String(text || "").trim();
+    if (!bridge || !cfg || !value) return;
+    const prompt = buildTurnPrompt(value, cfg);
     setLastTurnPrompt(prompt);
     try {
       bridge.send(
         JSON.stringify({
           type: "response.create",
-          response: { instructions: prompt, metadata: { label } },
+          response: { instructions: prompt, metadata: { label: sessionLabel(cfg, tag) } },
         }),
       );
       setStatus("thinking");
@@ -431,88 +512,88 @@ export default function VoiceTestPage() {
     return [...map.entries()];
   }, [phrases]);
 
-  const modelMismatch =
-    connected && connected.requestedModel !== connected.model;
+  const featureHelp = FEATURE_OPTIONS.find((f) => f.value === feature)?.help;
+  const modelMismatch = connected && connected.requestedModel !== connected.model;
 
   return (
     <LightMode>
-      <Box
-        h="100vh"
-        overflowY="auto"
-        bg="gray.50"
-        color="gray.800"
-        px={{ base: 4, md: 8 }}
-        py={6}
-      >
-        <VStack align="stretch" spacing={5} maxW="1100px" mx="auto">
-          <HStack justify="space-between" align="baseline" wrap="wrap">
+      <Box h="100vh" overflowY="auto" bg="gray.50" color="gray.800" px={{ base: 4, md: 8 }} py={6}>
+        <VStack align="stretch" spacing={5} maxW="960px" mx="auto">
+          <Box>
             <Heading size="lg">Voice test</Heading>
-            <Text fontSize="sm" color="gray.500">
-              Temporary · hands-free host prompt · code-switching A/B
+            <Text fontSize="sm" color="gray.600" mt={1}>
+              The model reads one fixed line, word for word, through the prompt the app uses.
+              Only the model and voice change between runs, so you can compare how naturally it switches
+              between the two languages.
             </Text>
-          </HStack>
+            <Button size="xs" variant="link" colorScheme="teal" mt={1}
+              onClick={() => setShowHelp((v) => !v)}>
+              {showHelp ? "Hide" : "What affects the result?"}
+            </Button>
+            <Collapse in={showHelp} animateOpacity>
+              <Box mt={2} p={3} bg="white" borderWidth="1px" borderRadius="md" fontSize="sm">
+                <Text><b>Model and voice:</b> what you are comparing. Like the app, the voice list follows the model: Gemini 4 Live offers the practice language&apos;s voices, 3.1 and 3.8 offer the classic voices.</Text>
+                <Text mt={1}><b>Feature:</b> the voice host and the tutor use different prompts, including different code-switching rules, so test both.</Text>
+                <Text mt={1}><b>Level:</b> not a setting here. In the app, the tutor speaks the support language only at Pre-A1/A1; from A2 it mostly speaks the target language. The voice host&apos;s level only changes how long it waits for you to finish talking.</Text>
+                <Text mt={1}><b>Line:</b> keep the same line when comparing models. Each language pair has its own standard line.</Text>
+                <Text mt={1}><b>Mic:</b> off by default so background noise can&apos;t interrupt the reply.</Text>
+              </Box>
+            </Collapse>
+          </Box>
 
-          {/* Session config */}
+          {/* Setup */}
           <Box bg="white" borderWidth="1px" borderRadius="lg" p={4}>
             <Wrap spacing={4} align="flex-end">
-              <WrapItem flexDir="column">
-                <Text fontSize="xs" color="gray.500" mb={1}>Support (spoken)</Text>
+              <Field label="Feature">
+                <Select size="sm" value={feature} isDisabled={isLive}
+                  onChange={(e) => setFeature(e.target.value)}>
+                  {FEATURE_OPTIONS.map((f) => (
+                    <option key={f.value} value={f.value}>{f.label}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Support (spoken)">
                 <Select size="sm" value={supportLang} isDisabled={isLive}
                   onChange={(e) => setSupportLang(e.target.value)}>
                   {VOICE_TEST_SUPPORT_LANGS.map((code) => (
-                    <option key={code} value={code}>
-                      {languageNameEnglish(code)} ({code})
-                    </option>
+                    <option key={code} value={code}>{languageNameEnglish(code)}</option>
                   ))}
                 </Select>
-              </WrapItem>
-              <WrapItem flexDir="column">
-                <Text fontSize="xs" color="gray.500" mb={1}>Target (practice)</Text>
+              </Field>
+              <Field label="Target (practice)">
                 <Select size="sm" value={targetLang} isDisabled={isLive}
-                  onChange={(e) => setTargetLang(e.target.value)}>
+                  onChange={(e) => {
+                    setTargetLang(e.target.value);
+                    setVoice(defaultVoiceFor(e.target.value, model));
+                  }}>
                   {VOICE_TEST_TARGET_LANGS.map((code) => (
-                    <option key={code} value={code}>
-                      {languageNameEnglish(code)} ({code})
-                    </option>
+                    <option key={code} value={code}>{languageNameEnglish(code)}</option>
                   ))}
                 </Select>
-              </WrapItem>
-              <WrapItem flexDir="column">
-                <Text fontSize="xs" color="gray.500" mb={1}>Model</Text>
+              </Field>
+              <Field label="Model">
                 <Select size="sm" value={model} isDisabled={isLive}
-                  onChange={(e) => setModel(e.target.value)}>
+                  onChange={(e) => {
+                    setModel(e.target.value);
+                    setVoice(keepOrDefaultVoice(voice, targetLang, e.target.value));
+                  }}>
                   {MODEL_OPTIONS.map((m) => (
                     <option key={m.value} value={m.value}>{m.label}</option>
                   ))}
                 </Select>
-              </WrapItem>
-              <WrapItem flexDir="column">
-                <Text fontSize="xs" color="gray.500" mb={1}>Voice</Text>
+              </Field>
+              <Field label="Voice">
                 <Select size="sm" value={voice} isDisabled={isLive}
                   onChange={(e) => setVoice(e.target.value)}>
-                  {GEMINI_LIVE_VOICE_OPTIONS.map((v) => (
+                  {getGeminiLiveVoiceChoices(targetLang, model).map((v) => (
                     <option key={v.value} value={v.value}>
-                      {v.label} ({v.value})
+                      {v.label}{v.isDefault ? " (default)" : ""}
                     </option>
                   ))}
                 </Select>
-              </WrapItem>
-              <WrapItem flexDir="column">
-                <Text fontSize="xs" color="gray.500" mb={1}>Level</Text>
-                <Select size="sm" value={level} isDisabled={isLive}
-                  onChange={(e) => setLevel(e.target.value)}>
-                  {LEVELS.map((l) => (
-                    <option key={l} value={l}>{l}</option>
-                  ))}
-                </Select>
-              </WrapItem>
-              <WrapItem flexDir="column" flex="1" minW="200px">
-                <Text fontSize="xs" color="gray.500" mb={1}>Persona (optional)</Text>
-                <Input size="sm" value={persona} isDisabled={isLive}
-                  placeholder="Same text as the tutor personality setting"
-                  onChange={(e) => setPersona(e.target.value)} />
-              </WrapItem>
+              </Field>
             </Wrap>
+            <Text fontSize="xs" color="gray.500" mt={2}>{featureHelp}</Text>
 
             <HStack mt={4} spacing={3} wrap="wrap">
               {isLive ? (
@@ -532,28 +613,21 @@ export default function VoiceTestPage() {
               </HStack>
               <Badge colorScheme={
                 status === "speaking" ? "purple"
-                  : status === "listening" ? "green"
+                  : status === "ready" ? "green"
                     : status === "thinking" || status === "connecting" ? "yellow"
                       : "gray"
               }>
                 {status}
               </Badge>
-              {connected && (
-                <Text fontSize="sm" color="gray.600">
-                  {modelLabel(connected.model)} · {voiceLabel(connected.voice)} ·{" "}
-                  {connected.supportLang}→{connected.targetLang} · {connected.level}
-                </Text>
-              )}
             </HStack>
             {isLive && (
               <Text mt={2} fontSize="xs" color="gray.500">
-                Settings are fixed for a Live session. Disconnect to change them.
+                Connected: {sessionLabel(connected)}. Disconnect to change settings.
               </Text>
             )}
             {modelMismatch && (
               <Text mt={2} fontSize="sm" color="orange.600">
-                Requested {connected.requestedModel}, but the backend resolved{" "}
-                {connected.model}.
+                Requested {connected.requestedModel}, but connected to {connected.model}.
               </Text>
             )}
             {supportLang === targetLang && (
@@ -561,115 +635,44 @@ export default function VoiceTestPage() {
                 Support and target are the same language, so there is no switch to test.
               </Text>
             )}
-            {error && (
-              <Text mt={2} fontSize="sm" color="red.600">{error}</Text>
-            )}
+            {error && <Text mt={2} fontSize="sm" color="red.600">{error}</Text>}
           </Box>
 
-          {/* Prompt mode + custom line */}
+          {/* Test line */}
           <Box bg="white" borderWidth="1px" borderRadius="lg" p={4}>
-            <HStack spacing={2} mb={3} wrap="wrap">
-              <Text fontSize="sm" fontWeight="semibold">Turn style:</Text>
-              <Button size="xs" variant={mode === "exact" ? "solid" : "outline"}
-                colorScheme="teal" onClick={() => setMode("exact")}>
-                Say the line exactly
+            <Text fontSize="sm" fontWeight="semibold" mb={2}>Test line</Text>
+            <Textarea size="sm" rows={3} dir="auto" value={line}
+              onChange={(e) => setLine(e.target.value)} />
+            <HStack mt={3} spacing={3}>
+              <Button colorScheme="teal" isDisabled={!isLive || !line.trim()}
+                onClick={() => speak(line, line === standardLine ? "standard line" : "custom line")}>
+                Speak line
               </Button>
-              <Button size="xs" variant={mode === "host" ? "solid" : "outline"}
-                colorScheme="teal" onClick={() => setMode("host")}>
-                Teach it naturally
-              </Button>
-              <Text fontSize="xs" color="gray.500">
-                {mode === "exact"
-                  ? "Reads each line word for word (fixed A/B)."
-                  : "Host words it itself from the item (real-use feel)."}
-              </Text>
-            </HStack>
-            <Text fontSize="xs" color="gray.500" mb={1}>
-              Custom line (type anything, or Edit a phrase below)
-            </Text>
-            <HStack align="flex-start">
-              <Textarea size="sm" rows={2} dir="auto" value={customLine}
-                onChange={(e) => setCustomLine(e.target.value)}
-                placeholder="e.g. The word for dog is perro. Try saying perro." />
-              <Button size="sm" colorScheme="teal" isDisabled={!isLive || !customLine.trim()}
-                onClick={() => speak({
-                  id: "custom",
-                  line: customLine.trim(),
-                  target: customLine.trim(),
-                  gloss: "",
-                })}>
-                Speak
+              <Button variant="ghost" size="sm" isDisabled={line === standardLine}
+                onClick={() => setLine(standardLine)}>
+                Reset to standard line
               </Button>
             </HStack>
           </Box>
 
-          {/* Phrase list */}
-          <Box bg="white" borderWidth="1px" borderRadius="lg" p={4}>
-            <Text fontSize="sm" fontWeight="semibold" mb={3}>
-              {languageNameEnglish(supportLang)} → {languageNameEnglish(targetLang)} phrases
-            </Text>
-            <VStack align="stretch" spacing={4}>
-              {groups.map(([group, items]) => (
-                <Box key={group}>
-                  <Text fontSize="xs" textTransform="uppercase" letterSpacing="wider"
-                    color="gray.500" mb={2}>
-                    {group}
-                  </Text>
-                  <VStack align="stretch" spacing={2}>
-                    {items.map((item) => (
-                      <HStack key={item.id} borderWidth="1px" borderRadius="md"
-                        px={3} py={2} spacing={3} align="center">
-                        <Box flex="1" minW={0}>
-                          <Text fontSize="sm" dir="auto">{item.line}</Text>
-                          <HStack spacing={2} mt={1}>
-                            <Badge colorScheme="purple" variant="subtle" dir="auto">
-                              {item.target}
-                            </Badge>
-                            {item.hint && (
-                              <Text fontSize="xs" color="gray.500">{item.hint}</Text>
-                            )}
-                          </HStack>
-                        </Box>
-                        <Button size="xs" variant="ghost"
-                          onClick={() => setCustomLine(item.line)}>
-                          Edit
-                        </Button>
-                        <Button size="xs" colorScheme="teal" isDisabled={!isLive}
-                          onClick={() => speak(item)}>
-                          Speak
-                        </Button>
-                      </HStack>
-                    ))}
-                  </VStack>
-                </Box>
-              ))}
-            </VStack>
-          </Box>
-
-          {/* Clips for A/B replay */}
+          {/* Recorded replies */}
           <Box bg="white" borderWidth="1px" borderRadius="lg" p={4}>
             <HStack justify="space-between" mb={3}>
-              <Text fontSize="sm" fontWeight="semibold">
-                Recorded replies ({clips.length})
-              </Text>
+              <Text fontSize="sm" fontWeight="semibold">Recorded replies ({clips.length})</Text>
               {clips.length > 0 && (
-                <Button size="xs" variant="ghost" onClick={() => setClips([])}>
-                  Clear
-                </Button>
+                <Button size="xs" variant="ghost" onClick={() => setClips([])}>Clear</Button>
               )}
             </HStack>
             {clips.length === 0 ? (
               <Text fontSize="sm" color="gray.500">
-                Each spoken reply is recorded here so you can replay models and voices side by side.
+                Each reply is saved here, labeled with its feature, model, voice and language pair, so you can replay them side by side.
               </Text>
             ) : (
               <VStack align="stretch" spacing={3}>
                 {clips.map((clip) => (
                   <Box key={clip.id} borderWidth="1px" borderRadius="md" p={3}>
                     <Text fontSize="xs" color="gray.500">{clip.label}</Text>
-                    {clip.text && (
-                      <Text fontSize="sm" mt={1} dir="auto">{clip.text}</Text>
-                    )}
+                    {clip.text && <Text fontSize="sm" mt={1} dir="auto">{clip.text}</Text>}
                     <audio controls src={clip.url} style={{ width: "100%", marginTop: 8 }} />
                   </Box>
                 ))}
@@ -677,25 +680,51 @@ export default function VoiceTestPage() {
             )}
           </Box>
 
-          {/* Live transcript */}
+          {/* More lines */}
           <Box bg="white" borderWidth="1px" borderRadius="lg" p={4}>
-            <HStack justify="space-between" mb={3}>
-              <Text fontSize="sm" fontWeight="semibold">Transcript</Text>
-              {log.length > 0 && (
+            <Button size="xs" variant="outline" onClick={() => setShowMore((v) => !v)}>
+              {showMore ? "Hide" : "Show"} more test lines (words, phrases, hard sounds)
+            </Button>
+            <Collapse in={showMore} animateOpacity>
+              <VStack align="stretch" spacing={4} mt={3}>
+                {groups.map(([group, items]) => (
+                  <Box key={group}>
+                    <Text fontSize="xs" textTransform="uppercase" letterSpacing="wider" color="gray.500" mb={2}>
+                      {group}
+                    </Text>
+                    <VStack align="stretch" spacing={2}>
+                      {items.map((item) => (
+                        <HStack key={item.id} borderWidth="1px" borderRadius="md" px={3} py={2} spacing={3}>
+                          <Box flex="1" minW={0}>
+                            <Text fontSize="sm" dir="auto">{item.line}</Text>
+                            {item.hint && <Text fontSize="xs" color="gray.500">{item.hint}</Text>}
+                          </Box>
+                          <Button size="xs" variant="ghost" onClick={() => setLine(item.line)}>Use</Button>
+                          <Button size="xs" colorScheme="teal" isDisabled={!isLive}
+                            onClick={() => speak(item.line, item.target)}>
+                            Speak
+                          </Button>
+                        </HStack>
+                      ))}
+                    </VStack>
+                  </Box>
+                ))}
+              </VStack>
+            </Collapse>
+          </Box>
+
+          {/* Transcript (mainly useful with the mic on) */}
+          {log.length > 0 && (
+            <Box bg="white" borderWidth="1px" borderRadius="lg" p={4}>
+              <HStack justify="space-between" mb={3}>
+                <Text fontSize="sm" fontWeight="semibold">Transcript</Text>
                 <Button size="xs" variant="ghost" onClick={() => setLog([])}>Clear</Button>
-              )}
-            </HStack>
-            {log.length === 0 ? (
-              <Text fontSize="sm" color="gray.500">
-                Model speech (output transcription), your speech and any tool calls show here.
-              </Text>
-            ) : (
+              </HStack>
               <VStack align="stretch" spacing={2}>
                 {log.map((entry) => (
                   <Box key={`${entry.role}:${entry.id}`}>
                     <Text fontSize="xs" color={
-                      entry.role === "model" ? "purple.600"
-                        : entry.role === "tool" ? "orange.600" : "teal.600"
+                      entry.role === "model" ? "purple.600" : entry.role === "tool" ? "orange.600" : "teal.600"
                     }>
                       {entry.role === "model" ? entry.label : entry.role}
                     </Text>
@@ -703,31 +732,28 @@ export default function VoiceTestPage() {
                   </Box>
                 ))}
               </VStack>
-            )}
-          </Box>
+            </Box>
+          )}
 
           {/* Prompt inspector */}
           <Box bg="white" borderWidth="1px" borderRadius="lg" p={4}>
             <Button size="xs" variant="outline" onClick={() => setShowPrompt((v) => !v)}>
-              {showPrompt ? "Hide" : "Show"} prompts sent to the model
+              {showPrompt ? "Hide" : "Show"} what&apos;s sent to the model
             </Button>
-            {showPrompt && (
+            <Collapse in={showPrompt} animateOpacity>
               <VStack align="stretch" spacing={3} mt={3}>
                 <Text fontSize="xs" color="gray.500">
-                  System instruction (buildHandsFreeSystemInstructions + response suffix),
-                  plus the orchestrator&apos;s tool declarations.
+                  System prompt ({featureLabel(feature)}){feature === "host" ? ", plus the voice host's tool list" : ""}
                 </Text>
                 <Code whiteSpace="pre-wrap" fontSize="xs" p={3} display="block">
-                  {`${prompts.system}\n\n${prompts.suffix}`}
+                  {[prompts.system, prompts.suffix].filter(Boolean).join("\n\n")}
                 </Code>
-                <Text fontSize="xs" color="gray.500">
-                  Last turn prompt (buildAdapterStatePrompt)
-                </Text>
+                <Text fontSize="xs" color="gray.500">Last line request</Text>
                 <Code whiteSpace="pre-wrap" fontSize="xs" p={3} display="block">
                   {lastTurnPrompt || "(nothing sent yet)"}
                 </Code>
               </VStack>
-            )}
+            </Collapse>
           </Box>
         </VStack>
       </Box>

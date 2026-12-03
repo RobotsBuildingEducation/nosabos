@@ -174,6 +174,11 @@ test("buildMinimizeThinkingConfig omits thinkingConfig on standard gemini-3.8-li
     buildMinimizeThinkingConfig("gemini-live-2.5-flash-native-audio"),
     { thinkingBudget: 0 },
   );
+  // Gemini 4 Live stays in its fast default mode (LOW+ = background reasoning).
+  assert.deepEqual(
+    buildMinimizeThinkingConfig("gemini-4-live"),
+    { thinkingLevel: "minimal" },
+  );
 });
 
 test("buildEphemeralLiveSetupMessage promotes top-level Live setup fields and formats model", () => {

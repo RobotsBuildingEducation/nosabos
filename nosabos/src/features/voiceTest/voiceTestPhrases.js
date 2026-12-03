@@ -237,6 +237,47 @@ const FRAMES = {
   },
 };
 
+// The user's proven test sentence, rendered for every pair so results are
+// comparable across languages. Names are transliterated in non-Latin scripts.
+const STANDARD_SENTENCE = {
+  en: "thank you for inviting me, my name is Juanzino and this is my sister Juanzina",
+  es: "gracias por invitarme, me llamo Juanzino y ella es mi hermana Juanzina",
+  pt: "obrigado por me convidar, meu nome é Juanzino e esta é a minha irmã Juanzina",
+  it: "grazie per avermi invitato, mi chiamo Juanzino e questa è mia sorella Juanzina",
+  fr: "merci de m'avoir invité, je m'appelle Juanzino et voici ma sœur Juanzina",
+  de: "danke für die Einladung, ich heiße Juanzino und das ist meine Schwester Juanzina",
+  nl: "bedankt voor de uitnodiging, ik heet Juanzino en dit is mijn zus Juanzina",
+  ru: "спасибо, что пригласили меня, меня зовут Хуанзино, а это моя сестра Хуанзина",
+  pl: "dziękuję za zaproszenie, mam na imię Juanzino, a to jest moja siostra Juanzina",
+  el: "ευχαριστώ που με προσκαλέσατε, με λένε Χουανζίνο και αυτή είναι η αδερφή μου η Χουανζίνα",
+  ga: "go raibh maith agat as cuireadh a thabhairt dom, Juanzino is ainm dom agus seo í mo dheirfiúr Juanzina",
+  ar: "شكراً لدعوتي، اسمي خوانزينو وهذه أختي خوانزينا",
+  hi: "मुझे बुलाने के लिए धन्यवाद, मेरा नाम हुआनज़ीनो है और यह मेरी बहन हुआनज़ीना है",
+  zh: "谢谢你邀请我，我叫胡安齐诺，这是我妹妹胡安齐娜",
+  ja: "招待してくれてありがとう、私の名前はフアンジーノで、こちらは妹のフアンジーナです",
+};
+
+const STANDARD_FRAMES = {
+  en: (t, g) => `This is how you say "${g}": ${t}.`,
+  es: (t, g) => `Así se dice «${g}»: ${t}.`,
+  pt: (t, g) => `É assim que se diz “${g}”: ${t}.`,
+  it: (t, g) => `Ecco come si dice «${g}»: ${t}.`,
+  fr: (t, g) => `Voici comment on dit « ${g} » : ${t}.`,
+  de: (t, g) => `So sagt man „${g}“: ${t}.`,
+  ja: (t, g) => `「${g}」はこう言います：${t}。`,
+  zh: (t, g) => `“${g}”是这样说的：${t}。`,
+  hi: (t, g) => `“${g}” ऐसे कहते हैं: ${t}।`,
+  ar: (t, g) => `هكذا نقول «${g}»: ${t}.`,
+};
+
+// One fixed line per pair: support-language frame + full target sentence.
+export function buildStandardTestLine(supportLang = "en", targetLang = "es") {
+  const frame = STANDARD_FRAMES[supportLang] || STANDARD_FRAMES.en;
+  const target = STANDARD_SENTENCE[targetLang] || STANDARD_SENTENCE.es;
+  const gloss = STANDARD_SENTENCE[supportLang] || STANDARD_SENTENCE.en;
+  return frame(target, gloss);
+}
+
 export function languageNameIn(code, inLang) {
   try {
     const names = new Intl.DisplayNames([inLang], { type: "language" });

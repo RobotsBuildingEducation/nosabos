@@ -11,14 +11,15 @@ function declaration(name, dependencies) {
 }
 
 const PREFERRED = "gemini-3.1-flash-live-preview";
-const FALLBACK = "gemini-3.8-live";
+const FIRST_FALLBACK = "gemini-4-live";
+const LAST_FALLBACK = "gemini-3.8-live";
 
 function setup(connectForModel) {
   const calls = [];
   const failedAt = new Map();
   const connectLiveSession = declaration("connectLiveSession", {
     GEMINI_LIVE_MODEL: PREFERRED,
-    GEMINI_LIVE_FALLBACK_MODEL: FALLBACK,
+    GEMINI_LIVE_FALLBACK_MODELS: [FIRST_FALLBACK, LAST_FALLBACK],
     LIVE_MODEL_SKIP_AFTER_FAILURE_MS: 5 * 60 * 1000,
     liveModelFailedAt: failedAt,
     getEffectiveGeminiLiveModel: (model) => model || PREFERRED,
@@ -39,19 +40,31 @@ test("connects with the preferred model when it works", async () => {
   assert.deepEqual(calls, [PREFERRED]);
 });
 
-test("falls back to the stable model and skips the dead one on the next connect", async () => {
+test("falls back to Gemini 4 Live first and skips the dead model on the next connect", async () => {
   const { connectLiveSession, calls } = setup(async (model) => {
     if (model === PREFERRED) throw new Error("model retired");
     return { ok: true };
   });
   const first = await connectLiveSession({});
-  assert.equal(first.nosabosLiveModel, FALLBACK);
+  assert.equal(first.nosabosLiveModel, FIRST_FALLBACK);
   const second = await connectLiveSession({});
-  assert.equal(second.nosabosLiveModel, FALLBACK);
-  assert.deepEqual(calls, [PREFERRED, FALLBACK, FALLBACK]);
+  assert.equal(second.nosabosLiveModel, FIRST_FALLBACK);
+  assert.deepEqual(calls, [PREFERRED, FIRST_FALLBACK, FIRST_FALLBACK]);
 });
 
-test("does not mark the preferred model dead when the fallback also fails", async () => {
+test("reaches 3.8 Live when Gemini 4 Live is not allowed yet", async () => {
+  const { connectLiveSession, calls, failedAt } = setup(async (model) => {
+    if (model === PREFERRED) throw new Error("model retired");
+    if (model === FIRST_FALLBACK) throw new Error("Model 'gemini-4-live' not allowed.");
+    return { ok: true };
+  });
+  const session = await connectLiveSession({});
+  assert.equal(session.nosabosLiveModel, LAST_FALLBACK);
+  assert.deepEqual(calls, [PREFERRED, FIRST_FALLBACK, LAST_FALLBACK]);
+  assert.deepEqual([...failedAt.keys()].sort(), [FIRST_FALLBACK, PREFERRED].sort());
+});
+
+test("does not mark any model dead when every model fails", async () => {
   const { connectLiveSession, failedAt } = setup(async () => {
     throw new Error("network down");
   });
@@ -75,4 +88,19 @@ test("never falls back after the caller cancels", async () => {
   });
   await assert.rejects(connectLiveSession({ signal: controller.signal }), { name: "AbortError" });
   assert.deepEqual(calls, [PREFERRED]);
+});
+
+test("the active model is the first that hasn't just failed", () => {
+  const failedAt = new Map();
+  const getActiveGeminiLiveModel = declaration("getActiveGeminiLiveModel", {
+    GEMINI_LIVE_MODEL: FIRST_FALLBACK,
+    GEMINI_LIVE_FALLBACK_MODELS: [PREFERRED, LAST_FALLBACK],
+    LIVE_MODEL_SKIP_AFTER_FAILURE_MS: 5 * 60 * 1000,
+    liveModelFailedAt: failedAt,
+  });
+  assert.equal(getActiveGeminiLiveModel(), FIRST_FALLBACK);
+  failedAt.set(FIRST_FALLBACK, Date.now());
+  assert.equal(getActiveGeminiLiveModel(), PREFERRED);
+  failedAt.set(FIRST_FALLBACK, Date.now() - 6 * 60 * 1000);
+  assert.equal(getActiveGeminiLiveModel(), FIRST_FALLBACK);
 });
