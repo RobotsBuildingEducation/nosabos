@@ -112,7 +112,16 @@ import { REALTIME_PRACTICE_VOICE } from "../utils/realtimePracticeVoice";
 import { extractCEFRLevel, getCEFRPromptHint } from "../utils/cefrUtils";
 import { getAdultBeginnerToneRule } from "../utils/adultBeginnerTone";
 import useSoundSettings from "../hooks/useSoundSettings";
-import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
+import useHandsFreeVoiceStore, {
+  noteHandsFreeAudioTap,
+  noteHandsFreeHandAction,
+  useHandsFreeVoiceAdapter,
+  waitForHandsFreeSpeechToFinish,
+} from "../hooks/useHandsFreeVoiceStore";
+import {
+  buildRealtimeChatVoiceConfig,
+  realtimeChatStage,
+} from "../utils/realtimeChatVoice";
 import { detectNativeVoiceEscapeIntent } from "../utils/handsFreeVoice";
 import { submitActionSound, nextButtonSound, deliciousSound } from "../constants/sounds";
 import { useThemeStore } from "../useThemeStore";
@@ -875,6 +884,8 @@ export default function RealTimeTest({
   const [orbFeedback, setOrbFeedback] = useState(null);
   const goalBusyRef = useRef(false);
   const [goalCompleted, setGoalCompleted] = useState(false); // Track when goal is completed but not advanced
+  // XP the met goal earned (shown with the ✓ and voiced on the done card).
+  const [goalXp, setGoalXp] = useState(0);
   const goalXpAwardedRef = useRef(false);
   const [isGeneratingGoal, setIsGeneratingGoal] = useState(false);
   const [streamingGoalText, setStreamingGoalText] = useState("");
@@ -970,7 +981,11 @@ export default function RealTimeTest({
         requestId === starterFetchRequestRef.current &&
         goalRef.current?.id === goalId &&
         targetLangRef.current === target
-      ) setStarterPhrase(phrase);
+      ) {
+        setStarterPhrase(phrase);
+        return phrase;
+      }
+      return null;
     } catch (error) {
       console.warn("RealTimeTest Gemini starter phrase failed:", error);
       if (requestId === starterFetchRequestRef.current) {
@@ -1956,36 +1971,43 @@ export default function RealTimeTest({
       await handsFreeStopRef.current?.();
     }
   }
+  // Voice-Only Mode on this tab: the hands-free voice relays the goal and
+  // presses Start itself (see the voice adapter below), so the call starts
+  // after it has spoken — never on top of it. A call already running when
+  // voice mode turns on keeps the mic.
   useEffect(() => {
     if (!handsFreeVoiceActive || !isActive) {
       handsFreeAutoStartedRef.current = false;
       return undefined;
     }
-    let cancelled = false;
-    (async () => {
-      await useHandsFreeVoiceStore
+    if (aliveRef.current || connectionTransitionRef.current) {
+      void useHandsFreeVoiceStore
         .getState()
-        .yieldToNativeVoiceSurface(
-          "realtime_chat",
-          getHandsFreeYieldHandlers(),
-        );
-      if (cancelled || handsFreeAutoStartedRef.current) return;
-      handsFreeAutoStartedRef.current = true;
-      if (status === "disconnected" && !connectionTransitionRef.current) {
-        void start();
-      }
-    })();
+        .yieldToNativeVoiceSurface("realtime_chat", getHandsFreeYieldHandlers());
+    }
     return () => {
-      cancelled = true;
       // The lesson Chat tab stays mounted (hidden) when the learner taps to
       // another tab: close its live session before the orchestrator reconnects.
       void useHandsFreeVoiceStore
         .getState()
         .leaveNativeVoiceSurface("realtime_chat", stopHiddenHandsFreeSession);
     };
-    // Intentionally triggers when Voice-Only Mode enters active lesson Chat tab
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handsFreeVoiceActive, isActive]);
+
+  // The call ended or paused (goal met, End, Pause, quiet auto-close, failed
+  // connect): hand the mic back to the voice so someone is listening, and it
+  // relays what the screen shows now.
+  const handsFreeLastStatusRef = useRef(status);
+  useEffect(() => {
+    const previous = handsFreeLastStatusRef.current;
+    handsFreeLastStatusRef.current = status;
+    if (!handsFreeVoiceActive || !isActive || previous === status) return;
+    if (status !== "disconnected" && status !== "paused") return;
+    const store = useHandsFreeVoiceStore.getState();
+    if (store.active && store.yieldingSurface === "realtime_chat") {
+      store.resumeFromNativeVoiceSurface("realtime_chat");
+    }
+  }, [status, handsFreeVoiceActive, isActive]);
 
   async function stop({ preservePause = false } = {}) {
     const stopEpoch = ++connectionEpochRef.current;
@@ -3042,9 +3064,27 @@ Return ONLY valid JSON in this exact format (no markdown, no explanation):
   //   } catch {}
   // }
 
+  // Resolves once the partner's reply has finished playing (or right away
+  // when it's quiet), capped so a stuck stream can't hold the call open.
+  function waitForPartnerToFinishSpeaking(maxMs = 8000) {
+    const startedAt = Date.now();
+    return new Promise((resolve) => {
+      const check = () => {
+        const speaking = assistantInputLockedRef.current || !isIdleRef.current;
+        if (!speaking || !aliveRef.current || Date.now() - startedAt >= maxMs) {
+          resolve();
+          return;
+        }
+        setTimeout(check, 120);
+      };
+      check();
+    });
+  }
+
   async function evaluateAndMaybeAdvanceGoal(userUtterance) {
     const goal = goalRef.current;
-    if (!goal || goalBusyRef.current) return;
+    // Already met (the call is closing after the partner's last line).
+    if (!goal || goalBusyRef.current || goalXpAwardedRef.current) return;
 
     const nextAttempts = (goal.attempts || 0) + 1;
     const patched = { ...goal, attempts: nextAttempts, updatedAt: isoNow() };
@@ -3110,6 +3150,7 @@ Return ONLY JSON:
       const fbUI = (parsed.feedback_ui || "").trim();
       if (fbUI || fbTL) setGoalFeedback(fbUI || fbTL);
 
+      let xpAwardedNow = 0;
       if (met && !goalXpAwardedRef.current) {
         setOrbFeedback((previous) => ({ id: (previous?.id || 0) + 1, result: "correct" }));
         const xpGain = computeXpDelta({
@@ -3126,13 +3167,20 @@ Return ONLY JSON:
             support: nextAttempts > 1 ? "prompted" : "independent" },
         });
         goalXpAwardedRef.current = true;
+        xpAwardedNow = currentNpub ? Math.round(xpGain) : 0;
       }
 
       if (met) {
         playSound(deliciousSound);
+        setGoalXp(xpAwardedNow);
+        // The ✓ shows at once; the call closes only after the partner's
+        // current line ends — never cut mid-sentence. Mark goal as completed,
+        // wait for user to click "Next Goal".
+        setGoalCompleted(true);
+        setLocalMicEnabled(false);
         await recordGoalCompletion(goal, conf);
+        await waitForPartnerToFinishSpeaking();
         stop();
-        setGoalCompleted(true); // Mark goal as completed, wait for user to click "Next Goal"
       } else {
         setOrbFeedback((previous) => ({ id: (previous?.id || 0) + 1, result: "wrong" }));
         // Companion brain: the learner's turn did NOT meet the goal — that's the
@@ -4159,6 +4207,136 @@ Return ONLY JSON:
   const currentGoalTitleText = goalTitleForUI(currentGoal);
   const currentGoalRubricText = goalRubricForUI(currentGoal);
 
+  // ---- Hands-free voice: relays this screen around the call and presses
+  // its buttons; the conversation partner owns the mic during the call ----
+  const chatVoiceLabels = {
+    start: ui.ra_btn_start || uiText("ra_btn_start", "Start"),
+    next: uiText("ra_btn_next", "Next"),
+    skip: uiText("ra_btn_skip", "Skip"),
+    helpMe: uiText("ra_starter_show", "Help me"),
+  };
+  const chatCanHelp = isFoundationStarterLevel(cefrLevel) && !goalCompleted;
+  const chatVoiceStage = realtimeChatStage({
+    hasGoal: Boolean(currentGoalTitleText),
+    generatingGoal: isGeneratingGoal,
+    status,
+    isPaused,
+    goalCompleted,
+    error: err,
+  });
+  const chatVoiceConfig = buildRealtimeChatVoiceConfig({
+    stage: chatVoiceStage,
+    goal: currentGoalTitleText || "",
+    criteria: currentGoalRubricText || "",
+    feedback: goalFeedback || "",
+    xpEarned: goalXp,
+    hadCall: messages.length > 0,
+    canSkip: Boolean(onSkip),
+    canHelp: chatCanHelp,
+    starterPhrase: starterVisible && starterPhrase?.target ? starterPhrase : null,
+    errorMessage: err || "",
+    labels: chatVoiceLabels,
+  });
+
+  useHandsFreeVoiceAdapter(
+    isActive
+      ? {
+          ...chatVoiceConfig,
+          handlers: {
+            // Start / Resume / Next — the screen's main button. The press
+            // lands after the voice's lead-in, then the partner takes over.
+            nextItem: async () => {
+              if (chatVoiceStage === "complete") {
+                await waitForHandsFreeSpeechToFinish();
+                handleNextGoal();
+                return { ok: true, pressed: chatVoiceLabels.next };
+              }
+              if (chatVoiceStage === "paused") {
+                void start({ resume: true });
+                return { ok: true, pressed: "Resume", handedOffToPartner: true };
+              }
+              if (chatVoiceStage === "intro" || chatVoiceStage === "error") {
+                void start();
+                return {
+                  ok: true,
+                  pressed: chatVoiceLabels.start,
+                  handedOffToPartner: true,
+                };
+              }
+              return { ok: false, error: "The conversation is already running." };
+            },
+            skipItem: async () => {
+              if (!onSkip) {
+                return { ok: false, error: "Skipping isn't available here." };
+              }
+              if (chatVoiceStage === "complete" || chatVoiceStage === "live") {
+                return { ok: false, error: "There's no Skip on screen right now." };
+              }
+              await waitForHandsFreeSpeechToFinish();
+              skipGoal();
+              return { ok: true, pressed: chatVoiceLabels.skip };
+            },
+            // "Help me": the app writes a starter phrase; the voice reads it.
+            reveal: async () => {
+              if (!chatCanHelp || chatVoiceStage !== "intro") {
+                return { ok: false, error: `There's no '${chatVoiceLabels.helpMe}' on screen right now.` };
+              }
+              if (starterLoading) {
+                return {
+                  ok: false,
+                  error: "The starter phrase is still appearing on screen. Say it's coming and ask again in a moment.",
+                };
+              }
+              setStarterVisible(true);
+              const phrase = starterPhrase?.target ? starterPhrase : await fetchStarterPhrase();
+              if (!phrase?.target) {
+                return {
+                  ok: false,
+                  error: "The starter phrase didn't load on screen. Don't make one up; offer to try again.",
+                };
+              }
+              return {
+                ok: true,
+                starterPhrase: { target: phrase.target, meaning: phrase.support || "" },
+                instruction:
+                  "The starter phrase now shows on screen. Read the target line with native pronunciation, then its meaning in the support language, then ask if they're ready to start (next_item).",
+              };
+            },
+          },
+        }
+      : null,
+  );
+
+  // On-screen taps: the voice stops talking and follows the hand.
+  const handleStartTap = () => {
+    noteHandsFreeHandAction("Start");
+    start();
+  };
+  const handleSkipTap = () => {
+    noteHandsFreeHandAction("Skip");
+    skipGoal();
+  };
+  const handleNextGoalTap = () => {
+    noteHandsFreeHandAction("Next");
+    handleNextGoal();
+  };
+  const handlePauseTap = () => {
+    if (isPausedRef.current) noteHandsFreeHandAction("Resume");
+    togglePause();
+  };
+  const handleEndTap = () => {
+    noteHandsFreeHandAction("End");
+    stop();
+  };
+  const handleStarterTap = () => {
+    noteHandsFreeAudioTap(chatVoiceLabels.helpMe);
+    handleToggleStarter();
+  };
+  const handleStarterAudioTap = () => {
+    noteHandsFreeAudioTap("Listen");
+    playStarterTts();
+  };
+
   async function handleManualTranslate(id) {
     if (!id || translatingMessageId === id) return;
     const previousUiState = uiState;
@@ -4334,7 +4512,7 @@ Return ONLY JSON:
                       <Button
                         size="xs"
                         variant="outline"
-                        onClick={handleToggleStarter}
+                        onClick={handleStarterTap}
                         color={isLightTheme ? APP_TEXT_SECONDARY : "whiteAlpha.800"}
                         borderColor={isLightTheme ? APP_BORDER_STRONG : "whiteAlpha.300"}
                         bg={isLightTheme ? APP_SURFACE : "whiteAlpha.50"}
@@ -4362,7 +4540,7 @@ Return ONLY JSON:
                                     : <RiVolumeUpLine size={14} />}
                                   size="xs" variant="ghost"
                                   onPointerDown={primeTTSAudio}
-                                  onClick={playStarterTts}
+                                  onClick={handleStarterAudioTap}
                                   isDisabled={starterLoading}
                                   aria-label={uiText("story_listen", "Listen")}
                                   color={isLightTheme ? APP_TEXT_SECONDARY : "whiteAlpha.800"}
@@ -4611,7 +4789,7 @@ Return ONLY JSON:
                     <IconButton
                       icon={isPaused ? <FaPlay size={16} /> : <FaPause size={16} />}
                       aria-label={isPaused ? "Resume session" : "Pause session"}
-                      onClick={togglePause}
+                      onClick={handlePauseTap}
                       isDisabled={status !== "connected" && status !== "paused"}
                       h="40px"
                       flex="1 1 0"
@@ -4624,7 +4802,7 @@ Return ONLY JSON:
                     <IconButton
                       icon={<ImPhoneHangUp size={18} />}
                       aria-label="End session"
-                      onClick={stop}
+                      onClick={handleEndTap}
                       h="40px"
                       flex="1 1 0"
                       maxW="88px"
@@ -4643,7 +4821,7 @@ Return ONLY JSON:
                 ) : goalCompleted ? (
                   <Button
                     w="full"
-                    onClick={handleNextGoal}
+                    onClick={handleNextGoalTap}
                     size="md"
                     height="48px"
                     px={3}
@@ -4658,7 +4836,7 @@ Return ONLY JSON:
                     isDisabled={status === "connecting" || status === "disconnecting"}
                     onClick={(e) => {
                       e.currentTarget?.blur?.();
-                      start();
+                      handleStartTap();
                     }}
                     size="lg"
                     height="48px"
@@ -4676,7 +4854,7 @@ Return ONLY JSON:
             >
               {status === "connected" ? null : goalCompleted ? null : (
                 <Button
-                  onClick={skipGoal}
+                  onClick={handleSkipTap}
                   size="md"
                   height="48px"
                   px={3}

@@ -2,6 +2,10 @@ import { usePreparedLessonQuestion } from "../features/lessonPreparation/Prepare
 import { getSpeechPracticeErrorFeedback } from "../utils/speechPracticeFeedback.js";
 import { focusedLessonPrompt } from "../utils/learningIntelligenceModel";
 import { useLessonVoiceAdapter } from "../hooks/useLessonVoiceAdapter";
+import {
+  holdHandsFreeMicForAudio,
+  noteHandsFreeHandAction,
+} from "../hooks/useHandsFreeVoiceStore";
 import ActivityActionRow from "./ActivityActionRow";
 // components/GrammarBook.jsx
 import React, {
@@ -1545,6 +1549,17 @@ function GrammarBookLegacy({
     generateRandomRef.current();
   }
 
+  // On-screen results-card buttons (voice mode follows the hand at once).
+  function handleRetryQuizTap() {
+    noteHandsFreeHandAction("Try again");
+    handleRetryQuiz();
+  }
+
+  function handleExitQuizTap() {
+    noteHandsFreeHandAction("Back to skill tree");
+    handleExitQuiz();
+  }
+
   function handleExitQuiz() {
     resetQuizState();
     if (onExitQuiz) {
@@ -2016,6 +2031,19 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
       setIsLoadingExplanation(false);
     }
     return generatedOutput;
+  }
+
+  // On-screen Next/Skip: tell voice mode the learner's own hand moved the
+  // lesson on (the voice drops its old sentence and hosts the new question at
+  // once). Voice-tool paths call handleNext/handleSkip directly instead.
+  function handleNextTap() {
+    noteHandsFreeHandAction("Next question");
+    handleNext();
+  }
+
+  function handleSkipTap() {
+    noteHandsFreeHandAction("Skip");
+    handleSkip();
   }
 
   function handleNext() {
@@ -4569,6 +4597,20 @@ Return JSON ONLY:
         loadingTQ ||
         loadingFC,
     ),
+    checking: Boolean(
+      loadingG || loadingMCG || loadingMAG || loadingMJ || loadingTJ || isJudgingSpeech,
+    ),
+    quizProgress: isFinalQuiz
+      ? {
+          answered: quizQuestionsAnswered,
+          total: quizConfig?.questionsRequired,
+          correct: quizCorrectAnswers,
+          passingScore: quizConfig?.passingScore,
+          completed: quizCompleted,
+          passed: quizPassed,
+        }
+      : null,
+    lessonProgress,
     lastOk,
     recentXp,
     xpPending,
@@ -4584,11 +4626,23 @@ Return JSON ONLY:
       sentence: mcQ,
       choices: mcChoices,
       setPick: setMcPick,
+
+      layout: mcLayout,
+      slotIndex: mcSlotIndex,
+      setSlotIndex: setMcSlotIndex,
+      bankOrder: mcBankOrder,
+      setBankOrder: setMcBankOrder,
     },
     ma: {
       sentence: maQ,
       choices: maChoices,
       setPicks: setMaPicks,
+
+      layout: maLayout,
+      slots: maSlots,
+      setSlots: setMaSlots,
+      bankOrder: maBankOrder,
+      setBankOrder: setMaBankOrder,
     },
     match: {
       stem: mStem,
@@ -4596,6 +4650,8 @@ Return JSON ONLY:
       right: mRight,
       slots: mSlots,
       setSlots: setMSlots,
+      bank: mBank,
+      setBank: setMBank,
     },
     translate: {
       sentence: tSentence,
@@ -4627,6 +4683,8 @@ Return JSON ONLY:
       createNote: () => handleCreateNote(),
       next: () => handleNext(),
       skip: () => handleSkip(),
+      retryQuiz: () => handleRetryQuiz(),
+      exitQuiz: () => handleExitQuiz(),
       retry: generateRandom,
     },
   });
@@ -4985,9 +5043,14 @@ Return JSON ONLY:
         return;
       }
       setIsSpeakSynthesizing(false);
+      // Voice mode: the voice must not hear the app's own audio as the learner.
+      const releaseVoiceMic = holdHandsFreeMicForAudio(audio, {
+        until: player.finalize,
+      });
       try {
         await audio.play();
       } catch (err) {
+        releaseVoiceMic();
         console.warn("Grammar speak audio play non-fatal:", err);
       }
     } catch (err) {
@@ -5056,9 +5119,14 @@ Return JSON ONLY:
         }
         setIsQuestionSynthesizing(false);
         setIsQuestionPlaying(true);
+        // Voice mode: the voice must not hear the app's own audio as the learner.
+        const releaseVoiceMic = holdHandsFreeMicForAudio(audio, {
+          until: player.finalize,
+        });
         try {
           await audio.play();
         } catch (err) {
+          releaseVoiceMic();
           console.warn("Grammar question audio play non-fatal:", err);
         }
       } catch (err) {
@@ -5156,7 +5224,16 @@ Return JSON ONLY:
           return;
         }
         setMatchWordSynthesizing(null);
-        await audio.play();
+        // Voice mode: the voice must not hear the app's own audio as the learner.
+        const releaseVoiceMic = holdHandsFreeMicForAudio(audio, {
+          until: player.finalize,
+        });
+        try {
+          await audio.play();
+        } catch (playErr) {
+          releaseVoiceMic();
+          throw playErr;
+        }
       } catch (err) {
         if (requestId !== questionPlaybackRequestRef.current) return;
         console.error("Match word playback failed", err);
@@ -5360,7 +5437,7 @@ Return JSON ONLY:
           </Text>
           <VStack spacing={3} width="100%">
             {!quizPassed ? (
-              <Button width="100%" colorScheme="purple" onClick={handleRetryQuiz}>
+              <Button width="100%" colorScheme="purple" onClick={handleRetryQuizTap}>
                 {t("flashcard_try_again")}
               </Button>
             ) : null}
@@ -5368,7 +5445,7 @@ Return JSON ONLY:
               width="100%"
               colorScheme="cyan"
               variant={quizPassed ? "solid" : "outline"}
-              onClick={handleExitQuiz}
+              onClick={handleExitQuizTap}
             >
               {t("vocab_back_to_skill_tree")}
             </Button>
@@ -5598,7 +5675,7 @@ Return JSON ONLY:
                     {canSkip && (
                       <Button
                         variant="ghost"
-                        onClick={handleSkip}
+                        onClick={handleSkipTap}
                         px={{ base: 6, md: 10 }}
                         py={{ base: 3, md: 4 }}
                       >
@@ -5624,7 +5701,7 @@ Return JSON ONLY:
                   (lastOk === true || (isFinalQuiz && lastOk === false)) &&
                   nextAction
                 }
-                onNext={handleNext}
+                onNext={handleNextTap}
                 nextLabel={nextQuestionLabel}
                 t={t}
                 userLanguage={userLanguage}
@@ -5880,7 +5957,7 @@ Return JSON ONLY:
                     {canSkip && (
                       <Button
                         variant="ghost"
-                        onClick={handleSkip}
+                        onClick={handleSkipTap}
                         px={{ base: 6, md: 10 }}
                         py={{ base: 3, md: 4 }}
                       >
@@ -5906,7 +5983,7 @@ Return JSON ONLY:
                   (lastOk === true || (isFinalQuiz && lastOk === false)) &&
                   nextAction
                 }
-                onNext={handleNext}
+                onNext={handleNextTap}
                 nextLabel={nextQuestionLabel}
                 t={t}
                 userLanguage={userLanguage}
@@ -6174,7 +6251,7 @@ Return JSON ONLY:
                     {canSkip && (
                       <Button
                         variant="ghost"
-                        onClick={handleSkip}
+                        onClick={handleSkipTap}
                         px={{ base: 6, md: 10 }}
                         py={{ base: 3, md: 4 }}
                       >
@@ -6200,7 +6277,7 @@ Return JSON ONLY:
                   (lastOk === true || (isFinalQuiz && lastOk === false)) &&
                   nextAction
                 }
-                onNext={handleNext}
+                onNext={handleNextTap}
                 nextLabel={nextQuestionLabel}
                 t={t}
                 userLanguage={userLanguage}
@@ -6399,7 +6476,7 @@ Return JSON ONLY:
                     {canSkip && (
                       <Button
                         variant="ghost"
-                        onClick={handleSkip}
+                        onClick={handleSkipTap}
                         px={{ base: 6, md: 10 }}
                         py={{ base: 3, md: 4 }}
                       >
@@ -6425,7 +6502,7 @@ Return JSON ONLY:
                   (lastOk === true || (isFinalQuiz && lastOk === false)) &&
                   nextAction
                 }
-                onNext={handleNext}
+                onNext={handleNextTap}
                 nextLabel={nextQuestionLabel}
                 t={t}
                 userLanguage={userLanguage}
@@ -6756,7 +6833,7 @@ Return JSON ONLY:
                     {canSkip && (
                       <Button
                         variant="ghost"
-                        onClick={handleSkip}
+                        onClick={handleSkipTap}
                         px={{ base: 7, md: 12 }}
                         py={{ base: 3, md: 4 }}
                       >
@@ -6782,7 +6859,7 @@ Return JSON ONLY:
                   (lastOk === true || (isFinalQuiz && lastOk === false)) &&
                   nextAction
                 }
-                onNext={handleNext}
+                onNext={handleNextTap}
                 nextLabel={nextQuestionLabel}
                 t={t}
                 userLanguage={userLanguage}
@@ -6812,8 +6889,8 @@ Return JSON ONLY:
               userLanguage={userLanguage}
               t={t}
               onSubmit={submitTranslate}
-              onSkip={handleSkip}
-              onNext={handleNext}
+              onSkip={handleSkipTap}
+              onNext={handleNextTap}
               onPlayTTS={(text, options) =>
                 handlePlayQuestionTTS(text, questionTTsLang, options)
               }
@@ -6852,8 +6929,8 @@ Return JSON ONLY:
               userLanguage={userLanguage}
               t={t}
               onSubmit={submitTranslate}
-              onSkip={handleSkip}
-              onNext={handleNext}
+              onSkip={handleSkipTap}
+              onNext={handleNextTap}
               onPlayTTS={(text, options) =>
                 handlePlayQuestionTTS(text, questionTTsLang, options)
               }

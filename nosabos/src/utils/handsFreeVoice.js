@@ -1362,7 +1362,7 @@ export function buildHandsFreeLiveTools(Schema) {
       {
         name: "reveal_answer",
         description:
-          "Flip the active flashcard to reveal the translation, or reveal the next clue in Three-Clue Mystery when the learner asks for another clue or says they don't know.",
+          "Flip the active flashcard to reveal the translation, reveal the next clue in Three-Clue Mystery when the learner asks for another clue or says they don't know, or press the on-screen Translate button (a Reading passage, or the current story line) when the learner asks what it means (then read the translation it returns).",
         parameters: Schema.object({
           properties: {},
           optionalProperties: [],
@@ -1796,7 +1796,11 @@ export function buildAdapterStatePrompt(
     timerCue,
     buildMemoryHighlightCue(memoryHighlight),
     reason === "user_tapped"
-      ? "Note: The learner tapped a control on screen. Briefly acknowledge the updated screen state and continue naturally."
+      ? "Note: The learner tapped a control on screen and the screen moved on with them. Host what is on screen now in 1-2 concise sentences; don't finish or refer back to what you were saying before the tap."
+      : reason === "answered_on_screen"
+        ? `Note: The learner just answered on screen by hand — the verdict is "result" in Current item data. React to it in 1 short sentence (celebrate a correct answer; for an incorrect one, encourage and offer to explain or let them try again), then ask if they're ready to move on. Do NOT call next_item or submit_answer until they reply.`
+      : reason === "after_speech"
+        ? "Note: The screen finished changing while you were speaking. Treat this like a smooth visual transition: continue straight on from your last sentence. Do NOT repeat what you just said, re-greet, or re-announce where you went. Voice only what is new on screen in 1-2 concise sentences, then wait for the learner."
       : reason === "woke_from_doze"
         ? "Note: Voice mode was dozing during a quiet pause and woke because the learner started talking, so their first words were not heard. Welcome them back in ONE short sentence, ask them to say that again, and stay on this item."
         : reason === "resumed_after_doze"

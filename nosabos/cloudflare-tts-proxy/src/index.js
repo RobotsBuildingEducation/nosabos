@@ -34,6 +34,25 @@ function parseAudioKey(pathname) {
   }
 }
 
+// Village clips use the PCM WAV layout written by encodeTTSWav.
+function isVillageDialogueWav(arrayBuffer) {
+  if (arrayBuffer.byteLength <= 44 || arrayBuffer.byteLength % 2 !== 0) return false;
+  const view = new DataView(arrayBuffer);
+  return view.getUint32(0, false) === 0x52494646 // RIFF
+    && view.getUint32(4, true) === arrayBuffer.byteLength - 8
+    && view.getUint32(8, false) === 0x57415645 // WAVE
+    && view.getUint32(12, false) === 0x666d7420 // fmt
+    && view.getUint32(16, true) === 16
+    && view.getUint16(20, true) === 1 // PCM
+    && view.getUint16(22, true) === 1
+    && view.getUint32(24, true) === 24000
+    && view.getUint32(28, true) === 48000
+    && view.getUint16(32, true) === 2
+    && view.getUint16(34, true) === 16
+    && view.getUint32(36, false) === 0x64617461 // data
+    && view.getUint32(40, true) === arrayBuffer.byteLength - 44;
+}
+
 function isWavSilent(arrayBuffer) {
   if (arrayBuffer.byteLength < 44) return false;
   const view = new DataView(arrayBuffer);
@@ -296,6 +315,7 @@ export function createWorker({
         }
         const audioKey = parseAudioKey(pathname);
         if (!audioKey) return json(400, { error: "Invalid audio key." });
+        const isVillageDialogue = /^nahuatl-dialogue-v1-[0-9a-f]{64}$/.test(audioKey);
 
         if (["GET", "HEAD"].includes(request.method)) {
           const cache = getCache();
@@ -303,7 +323,7 @@ export function createWorker({
           if (cache) {
             const cached = await cache.match(cacheKeyRequest);
             console.log(`[Audio GET] ${audioKey} -> match: ${Boolean(cached)}`);
-            if (cached) {
+            if (cached && (!isVillageDialogue || cached.ok)) {
               const respHeaders = new Headers(cached.headers);
               respHeaders.set("X-TTS-Cache", "HIT-EDGE");
               if (origin && originAllowed) {
@@ -338,6 +358,10 @@ export function createWorker({
             }
           }
           console.log(`[Audio GET] 404 Not Found: ${audioKey}`);
+          // A cold village dialogue is about to be generated. Don't let a stale
+          // miss in another data center hide the first successful R2 write.
+          if (isVillageDialogue) return json(404, { error: "Audio not found." });
+
           const notFoundResponse = json(
             404,
             { error: "Audio not found." },
@@ -368,7 +392,7 @@ export function createWorker({
             headers["X-TTS-AppCheck"] = "verified";
           }
           const contentType = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
-          if (!ALLOWED_AUDIO_TYPES.has(contentType)) {
+          if (!ALLOWED_AUDIO_TYPES.has(contentType) || (isVillageDialogue && contentType !== "audio/wav")) {
             console.warn(`[Audio PUT] Unsupported format: ${contentType}`);
             return json(415, { error: "Unsupported audio format." });
           }
@@ -379,9 +403,21 @@ export function createWorker({
           if (arrayBuffer.byteLength > MAX_AUDIO_BYTES) {
             return json(413, { error: "Audio payload exceeds size limit." });
           }
+          if (isVillageDialogue && !isVillageDialogueWav(arrayBuffer)) {
+            return json(400, { error: "Invalid dialogue WAV." });
+          }
           if ((contentType === "audio/wav" || contentType === "audio/x-wav") && isWavSilent(arrayBuffer)) {
             console.warn(`[Audio PUT] Rejected silent audio for ${audioKey}`);
             return json(400, { error: "Audio payload is silent." });
+          }
+
+          if (isVillageDialogue) {
+            if (!env.AUDIO_CACHE) return json(503, { error: "Dialogue storage is unavailable." });
+            const stored = await env.AUDIO_CACHE.put(audioKey, arrayBuffer, {
+              onlyIf: new Headers({ "If-None-Match": "*" }),
+              httpMetadata: { contentType },
+            });
+            if (!stored) return json(200, { status: "already-cached", key: audioKey });
           }
 
           const cache = getCache();
@@ -399,7 +435,7 @@ export function createWorker({
             await cache.put(cacheKeyRequest, edgeResponse);
             console.log(`[Audio PUT] Stored ${audioKey} in edge cache (${arrayBuffer.byteLength}B)`);
           }
-          if (env.AUDIO_CACHE) {
+          if (env.AUDIO_CACHE && !isVillageDialogue) {
             await env.AUDIO_CACHE.put(audioKey, arrayBuffer, {
               httpMetadata: { contentType },
             });
@@ -408,7 +444,7 @@ export function createWorker({
           return json(201, { status: "cached", key: audioKey, size: arrayBuffer.byteLength });
         }
 
-        if (request.method === "DELETE") {
+        if (request.method === "DELETE" && !isVillageDialogue) {
           if (!localDev) {
             const token = request.headers.get("X-Firebase-AppCheck");
             if (!token || token.length > 8192) {
@@ -431,7 +467,7 @@ export function createWorker({
           return json(200, { status: "deleted", key: audioKey });
         }
 
-        return json(405, { error: "Method not allowed." }, { Allow: "GET, HEAD, PUT, DELETE, OPTIONS" });
+        return json(405, { error: "Method not allowed." }, { Allow: isVillageDialogue ? "GET, HEAD, PUT, OPTIONS" : "GET, HEAD, PUT, DELETE, OPTIONS" });
       }
 
       // Static media / asset edge cache endpoints (served from R2 with edge cache)

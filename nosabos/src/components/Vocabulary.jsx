@@ -2,6 +2,10 @@ import { usePreparedLessonQuestion } from "../features/lessonPreparation/Prepare
 import { getSpeechPracticeErrorFeedback } from "../utils/speechPracticeFeedback.js";
 import { focusedLessonPrompt } from "../utils/learningIntelligenceModel";
 import { useLessonVoiceAdapter } from "../hooks/useLessonVoiceAdapter";
+import {
+  holdHandsFreeMicForAudio,
+  noteHandsFreeHandAction,
+} from "../hooks/useHandsFreeVoiceStore";
 import ActivityActionRow from "./ActivityActionRow";
 // components/Vocabulary.jsx
 import React, {
@@ -1900,6 +1904,19 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
     return generatedOutput;
   }
 
+  // On-screen Next/Skip: tell voice mode the learner's own hand moved the
+  // lesson on (the voice drops its old sentence and hosts the new question at
+  // once). Voice-tool paths call handleNext/handleSkip directly instead.
+  function handleNextTap() {
+    noteHandsFreeHandAction("Next question");
+    handleNext();
+  }
+
+  function handleSkipTap() {
+    noteHandsFreeHandAction("Skip");
+    handleSkip();
+  }
+
   function handleNext() {
     primeTTSGesture();
     playSound(nextButtonSound);
@@ -2009,6 +2026,17 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
       ? generatorFor(lockedType)
       : generateRandomRef.current;
     if (runner) runner();
+  }
+
+  // On-screen results-card buttons (voice mode follows the hand at once).
+  function handleRetryQuizTap() {
+    noteHandsFreeHandAction("Try again");
+    handleRetryQuiz();
+  }
+
+  function handleExitQuizTap() {
+    noteHandsFreeHandAction("Back to skill tree");
+    handleExitQuiz();
   }
 
   function handleExitQuiz() {
@@ -4506,6 +4534,25 @@ Return JSON ONLY:
         loadingFC,
     ),
     generationFailed: Boolean(mode === "match" && matchGenerationFailed),
+    checking: Boolean(
+      loadingGFill ||
+        loadingGMC ||
+        loadingGMA ||
+        loadingMJ ||
+        loadingTJ ||
+        isJudgingSpeech,
+    ),
+    quizProgress: isFinalQuiz
+      ? {
+          answered: quizQuestionsAnswered,
+          total: quizConfig?.questionsRequired,
+          correct: quizCorrectAnswers,
+          passingScore: quizConfig?.passingScore,
+          completed: quizCompleted,
+          passed: quizPassed,
+        }
+      : null,
+    lessonProgress,
     lastOk,
     recentXp,
     xpPending,
@@ -4521,11 +4568,23 @@ Return JSON ONLY:
       sentence: qMC,
       choices: choicesMC,
       setPick: setPickMC,
+
+      layout: mcLayout,
+      slotIndex: mcSlotIndex,
+      setSlotIndex: setMcSlotIndex,
+      bankOrder: mcBankOrder,
+      setBankOrder: setMcBankOrder,
     },
     ma: {
       sentence: qMA,
       choices: choicesMA,
       setPicks: setPicksMA,
+
+      layout: maLayout,
+      slots: maSlots,
+      setSlots: setMaSlots,
+      bankOrder: maBankOrder,
+      setBankOrder: setMaBankOrder,
     },
     match: {
       stem: mStem,
@@ -4533,6 +4592,8 @@ Return JSON ONLY:
       right: mRight,
       slots: mSlots,
       setSlots: setMSlots,
+      bank: mBank,
+      setBank: setMBank,
     },
     translate: {
       sentence: tSentence,
@@ -4564,6 +4625,8 @@ Return JSON ONLY:
       createNote: () => handleCreateNote(),
       next: () => handleNext(),
       skip: () => handleSkip(),
+      retryQuiz: () => handleRetryQuiz(),
+      exitQuiz: () => handleExitQuiz(),
       retry: () => (lockedType ? generatorFor(lockedType)() : generateRandom()),
     },
   });
@@ -5261,9 +5324,14 @@ Return JSON ONLY:
         return;
       }
       setIsSpeakSynthesizing(false);
+      // Voice mode: the voice must not hear the app's own audio as the learner.
+      const releaseVoiceMic = holdHandsFreeMicForAudio(audio, {
+        until: player.finalize,
+      });
       try {
         await audio.play();
       } catch (err) {
+        releaseVoiceMic();
         console.warn("Vocabulary speak audio play non-fatal:", err);
       }
     } catch (err) {
@@ -5332,9 +5400,14 @@ Return JSON ONLY:
         }
         setIsQuestionSynthesizing(false);
         setIsQuestionPlaying(true);
+        // Voice mode: the voice must not hear the app's own audio as the learner.
+        const releaseVoiceMic = holdHandsFreeMicForAudio(audio, {
+          until: player.finalize,
+        });
         try {
           await audio.play();
         } catch (err) {
+          releaseVoiceMic();
           console.warn("Vocabulary question audio play non-fatal:", err);
         }
       } catch (err) {
@@ -5432,7 +5505,16 @@ Return JSON ONLY:
           return;
         }
         setMatchWordSynthesizing(null);
-        await audio.play();
+        // Voice mode: the voice must not hear the app's own audio as the learner.
+        const releaseVoiceMic = holdHandsFreeMicForAudio(audio, {
+          until: player.finalize,
+        });
+        try {
+          await audio.play();
+        } catch (playErr) {
+          releaseVoiceMic();
+          throw playErr;
+        }
       } catch (err) {
         if (requestId !== questionPlaybackRequestRef.current) return;
         console.error("Match word playback failed", err);
@@ -5675,7 +5757,7 @@ Return JSON ONLY:
                     {canSkip && (
                       <Button
                         variant="ghost"
-                        onClick={handleSkip}
+                        onClick={handleSkipTap}
                         px={{ base: 6, md: 10 }}
                         py={{ base: 3, md: 4 }}
                       >
@@ -5698,7 +5780,7 @@ Return JSON ONLY:
                 closeAssistantLabel={t("app_close") || "Close"}
                 xp={recentXp}
                 showNext={showNextButton}
-                onNext={handleNext}
+                onNext={handleNextTap}
                 nextLabel={nextLabel}
                 t={t}
                 userLanguage={userLanguage}
@@ -5955,7 +6037,7 @@ Return JSON ONLY:
                     {canSkip && (
                       <Button
                         variant="ghost"
-                        onClick={handleSkip}
+                        onClick={handleSkipTap}
                         px={{ base: 6, md: 10 }}
                         py={{ base: 3, md: 4 }}
                       >
@@ -5978,7 +6060,7 @@ Return JSON ONLY:
                 closeAssistantLabel={t("app_close") || "Close"}
                 xp={recentXp}
                 showNext={showNextButton}
-                onNext={handleNext}
+                onNext={handleNextTap}
                 nextLabel={nextLabel}
                 t={t}
                 userLanguage={userLanguage}
@@ -6248,7 +6330,7 @@ Return JSON ONLY:
                     {canSkip && (
                       <Button
                         variant="ghost"
-                        onClick={handleSkip}
+                        onClick={handleSkipTap}
                         px={{ base: 6, md: 10 }}
                         py={{ base: 3, md: 4 }}
                       >
@@ -6271,7 +6353,7 @@ Return JSON ONLY:
                 closeAssistantLabel={t("app_close") || "Close"}
                 xp={recentXp}
                 showNext={showNextButton}
-                onNext={handleNext}
+                onNext={handleNextTap}
                 nextLabel={nextLabel}
                 t={t}
                 userLanguage={userLanguage}
@@ -6470,7 +6552,7 @@ Return JSON ONLY:
                     {canSkip && (
                       <Button
                         variant="ghost"
-                        onClick={handleSkip}
+                        onClick={handleSkipTap}
                         px={{ base: 6, md: 10 }}
                         py={{ base: 3, md: 4 }}
                       >
@@ -6493,7 +6575,7 @@ Return JSON ONLY:
                 closeAssistantLabel={t("app_close") || "Close"}
                 xp={recentXp}
                 showNext={showNextButton}
-                onNext={handleNext}
+                onNext={handleNextTap}
                 nextLabel={nextLabel}
                 t={t}
                 userLanguage={userLanguage}
@@ -6857,7 +6939,7 @@ Return JSON ONLY:
                     {canSkip && (
                       <Button
                         variant="ghost"
-                        onClick={handleSkip}
+                        onClick={handleSkipTap}
                         px={{ base: 6, md: 10 }}
                         py={{ base: 3, md: 4 }}
                       >
@@ -6880,7 +6962,7 @@ Return JSON ONLY:
                 closeAssistantLabel={t("app_close") || "Close"}
                 xp={recentXp}
                 showNext={showNextButton}
-                onNext={handleNext}
+                onNext={handleNextTap}
                 nextLabel={nextLabel}
                 t={t}
                 userLanguage={userLanguage}
@@ -6910,8 +6992,8 @@ Return JSON ONLY:
               userLanguage={userLanguage}
               t={t}
               onSubmit={submitTranslate}
-              onSkip={handleSkip}
-              onNext={handleNext}
+              onSkip={handleSkipTap}
+              onNext={handleNextTap}
               onPlayTTS={(text, options) =>
                 handlePlayQuestionTTS(text, questionTTsLang, options)
               }
@@ -6947,8 +7029,8 @@ Return JSON ONLY:
               userLanguage={userLanguage}
               t={t}
               onSubmit={submitTranslate}
-              onSkip={handleSkip}
-              onNext={handleNext}
+              onSkip={handleSkipTap}
+              onNext={handleNextTap}
               onPlayTTS={(text, options) =>
                 handlePlayQuestionTTS(text, questionTTsLang, options)
               }
@@ -7154,7 +7236,7 @@ Return JSON ONLY:
                 color="purple.600"
                 _hover={{ bg: "gray.100" }}
                 _active={{ bg: "gray.200" }}
-                onClick={handleExitQuiz}
+                onClick={handleExitQuizTap}
                 fontWeight="bold"
                 fontSize="lg"
                 py={6}
@@ -7263,7 +7345,7 @@ Return JSON ONLY:
                   color="red.600"
                   _hover={{ bg: "gray.100" }}
                   _active={{ bg: "gray.200" }}
-                  onClick={handleRetryQuiz}
+                  onClick={handleRetryQuizTap}
                   fontWeight="bold"
                   fontSize="lg"
                   py={6}
@@ -7278,7 +7360,7 @@ Return JSON ONLY:
                   color="white"
                   _hover={{ bg: "whiteAlpha.200" }}
                   _active={{ bg: "whiteAlpha.300" }}
-                  onClick={handleExitQuiz}
+                  onClick={handleExitQuizTap}
                   fontWeight="bold"
                   fontSize="lg"
                   py={6}

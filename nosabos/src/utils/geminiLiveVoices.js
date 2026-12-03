@@ -1,4 +1,5 @@
 export const DEFAULT_GEMINI_LIVE_VOICE = "Vindemiatrix";
+export const XOCHITL_GEMINI_LIVE_VOICE = "es-419-commercial-8";
 
 // Classic preset voices: the only voices 3.1 / 3.8 Live can play. Used for
 // practice languages without a mapped voice, and as same-gender stand-ins when
@@ -111,8 +112,10 @@ const CLASSIC_VOICE_BY_KEY = new Map([
 ]);
 
 const LIBRARY_VOICE_BY_KEY = new Map(
-  Object.values(PRACTICE_LANGUAGE_VOICES)
-    .flat()
+  [
+    ...Object.values(PRACTICE_LANGUAGE_VOICES).flat(),
+    libraryVoice(XOCHITL_GEMINI_LIVE_VOICE, "Xochitl", "girl"),
+  ]
     .map((option) => [option.value.toLowerCase(), option]),
 );
 

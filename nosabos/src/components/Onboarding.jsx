@@ -50,6 +50,7 @@ import {
 import { syncDocumentLanguage } from "../utils/documentLanguage";
 import RandomCharacter from "./RandomCharacter";
 import CommunityLanguageResourcesModal from "./CommunityLanguageResourcesModal";
+import SupportLanguageMenu from "./SupportLanguageMenu";
 import { useThemeStore } from "../useThemeStore";
 import { isCommunityResourceLanguage } from "../data/communityLanguageResources";
 import {
@@ -309,9 +310,6 @@ export default function Onboarding({
     }
   }
 
-  const supportOption =
-    supportLanguageOptions.find((option) => option.value === supportLang) ||
-    supportLanguageOptions[0];
   const selectedPracticeOption =
     practiceLanguageOptions.find((option) => option.value === targetLang) ||
     practiceLanguageOptions[0];
@@ -413,79 +411,13 @@ export default function Onboarding({
                       <Text fontSize="xs" opacity={0.7} mb="12px">
                         {ui.onboarding_support_language_desc}
                       </Text>
-                      <Menu autoSelect={false} isLazy>
-                        <MenuButton
-                          as={Button}
-                          rightIcon={<ChevronDownIcon />}
-                          variant="outline"
-                          size="sm"
-                          borderColor="gray.700"
-                          bg="gray.800"
-                          _hover={{ bg: "gray.750" }}
-                          _active={{ bg: "gray.750" }}
-                          w="100%"
-                          textAlign="left"
-                          padding={5}
-                          onClick={() => playOnboardingSound(selectSound)}
-                        >
-                          <HStack spacing={2}>
-                            {supportOption.flag}
-                            <Text as="span">{supportOption.label}</Text>
-                          </HStack>
-                        </MenuButton>
-                        <MenuList
-                          borderColor="gray.700"
-                          bg="gray.900"
-                          maxH="300px"
-                          overflowY="auto"
-                          sx={{
-                            "&::-webkit-scrollbar": {
-                              width: "8px",
-                            },
-                            "&::-webkit-scrollbar-track": {
-                              bg: "gray.800",
-                              borderRadius: "4px",
-                            },
-                            "&::-webkit-scrollbar-thumb": {
-                              bg: "gray.600",
-                              borderRadius: "4px",
-                            },
-                            "&::-webkit-scrollbar-thumb:hover": {
-                              bg: "var(--app-gray-500-surface)",
-                            },
-                          }}
-                        >
-                          <Box
-                            px={3}
-                            pt={2}
-                            pb={1}
-                            fontSize="xs"
-                            fontWeight="semibold"
-                            color="gray.400"
-                          >
-                            {ui.onboarding_support_menu_label || "Support:"}
-                          </Box>
-                          <MenuOptionGroup
-                            type="radio"
-                            value={supportLang}
-                            onChange={handleSupportLanguageChange}
-                          >
-                            {supportLanguageOptions.map((option) => (
-                              <MenuItemOption
-                                key={option.value}
-                                value={option.value}
-                                padding={5}
-                                pl={1}
-                              >
-                                <HStack spacing={2}>
-                                  {option.flag}
-                                  <Text as="span">{option.label}</Text>
-                                </HStack>
-                              </MenuItemOption>
-                            ))}
-                          </MenuOptionGroup>
-                        </MenuList>
-                      </Menu>
+                      <SupportLanguageMenu
+                        options={supportLanguageOptions}
+                        value={supportLang}
+                        onChange={handleSupportLanguageChange}
+                        onTriggerClick={() => playOnboardingSound(selectSound)}
+                        menuLabel={ui.onboarding_support_menu_label || "Support:"}
+                      />
                     </Box>
 
                     {/* Practice Language */}

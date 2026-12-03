@@ -16,6 +16,7 @@ import {
   normalizeGeminiLiveVoice,
 } from "./geminiLiveVoices.js";
 import { getGeminiLiveTokenUrl } from "./proxyEndpoints.js";
+import { encodeTTSWav, isAudibleSpeech } from "./ttsCacheAudio.js";
 
 // Must be the literal `import.meta.env`: Vite's dev server only injects .env
 // values into modules that contain that exact text (`import.meta?.env` was
@@ -1055,6 +1056,7 @@ async function connectLiveSessionForModel({
   signal = null,
   voice = DEFAULT_GEMINI_LIVE_VOICE,
   classicVoice = DEFAULT_GEMINI_LIVE_VOICE,
+  requireVoice = false,
   includeTranscriptions = true,
   inputLanguageCodes = null,
   tools = null,
@@ -1154,7 +1156,7 @@ async function connectLiveSessionForModel({
       inputLanguageCodes: null,
       model,
     }),
-  ];
+  ].filter((config) => !requireVoice || config.speechConfig);
 
   if (GEMINI_LIVE_USES_EPHEMERAL) {
     return connectEphemeralLiveSession({
@@ -1227,6 +1229,7 @@ function schedulePcmAudio({
   scheduledSources,
   nextStartTime,
   base64Audio,
+  capturedChunks,
 }) {
   const bytes = fromBase64(base64Audio);
   const evenLength = bytes.byteLength - (bytes.byteLength % 2);
@@ -1240,6 +1243,7 @@ function schedulePcmAudio({
   for (let i = 0; i < samples.length; i += 1) {
     channel[i] = samples[i] / 32768;
   }
+  capturedChunks?.push(channel.slice());
   const source = audioContext.createBufferSource();
   source.buffer = buffer;
   source.connect(destination);
@@ -1248,6 +1252,19 @@ function schedulePcmAudio({
   const startTime = Math.max(audioContext.currentTime + 0.02, nextStartTime);
   source.start(startTime);
   return startTime + buffer.duration;
+}
+
+function encodeCapturedLiveAudio(audioContext, chunks) {
+  const length = chunks.reduce((count, chunk) => count + chunk.length, 0);
+  if (!length) return null;
+  const audio = audioContext.createBuffer(1, length, OUTPUT_SAMPLE_RATE);
+  const samples = audio.getChannelData(0);
+  let offset = 0;
+  for (const chunk of chunks) {
+    samples.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return isAudibleSpeech(audio) ? encodeTTSWav(audio) : null;
 }
 
 function waitForAudioSchedule(audioContext, nextStartTime) {
@@ -1263,6 +1280,10 @@ export async function createGeminiLiveVoicePreviewPlayer({
   voice = DEFAULT_GEMINI_LIVE_VOICE,
   personality = "",
   language = "en",
+  model = "",
+  signal,
+  playbackContext,
+  captureAudio = false,
 } = {}) {
   if (
     typeof AudioContext === "undefined" &&
@@ -1271,31 +1292,43 @@ export async function createGeminiLiveVoicePreviewPlayer({
     throw new Error("Web Audio is not supported in this browser.");
   }
 
+  signal?.throwIfAborted();
   const Ctx = window.AudioContext || window.webkitAudioContext;
-  const audioContext = new Ctx();
-  if (audioContext.state === "suspended") await audioContext.resume();
+  const audioContext = playbackContext || new Ctx();
+  if (!playbackContext && audioContext.state === "suspended") await audioContext.resume();
 
-  const destination = audioContext.createMediaStreamDestination();
-  const audio = new Audio();
-  audio.srcObject = destination.stream;
-  audio.autoplay = true;
-  audio.playsInline = true;
-  audio.muted = false;
-  audio.volume = 1;
+  const destination = playbackContext
+    ? audioContext.destination
+    : audioContext.createMediaStreamDestination();
+  const audio = playbackContext ? null : new Audio();
+  if (audio) {
+    audio.srcObject = destination.stream;
+    audio.autoplay = true;
+    audio.playsInline = true;
+    audio.volume = 1;
+  }
 
   // A library voice only plays on Gemini 4 Live: preview it there, and never
   // let a fallback model play a different voice under its name.
-  const libraryModel = isGeminiLiveLibraryVoice(voice)
+  const libraryModel = model || (isGeminiLiveLibraryVoice(voice)
     ? [GEMINI_LIVE_MODEL, ...GEMINI_LIVE_FALLBACK_MODELS].find(
         geminiLiveModelSupportsLibraryVoices,
       )
-    : null;
-  const session = await connectLiveSession({
-    voice: normalizeGeminiLiveVoice(voice),
-    ...(libraryModel ? { model: libraryModel, allowModelFallback: false } : {}),
-    includeTranscriptions: false,
-    minimizeThinking: true,
-  });
+    : null);
+  let session;
+  try {
+    session = await connectLiveSession({
+      voice: normalizeGeminiLiveVoice(voice),
+      ...(libraryModel ? { model: libraryModel, allowModelFallback: false } : {}),
+      requireVoice: Boolean(libraryModel),
+      includeTranscriptions: false,
+      minimizeThinking: true,
+      signal,
+    });
+  } catch (error) {
+    if (!playbackContext) void audioContext.close().catch(() => {});
+    throw error;
+  }
   const scheduledSources = new Set();
   let nextStartTime = audioContext.currentTime + 0.02;
   let cleanedUp = false;
@@ -1317,6 +1350,7 @@ export async function createGeminiLiveVoicePreviewPlayer({
   const cleanup = async () => {
     if (cleanedUp) return;
     cleanedUp = true;
+    signal?.removeEventListener("abort", abort);
     for (const source of scheduledSources) {
       try {
         source.stop(0);
@@ -1331,11 +1365,17 @@ export async function createGeminiLiveVoicePreviewPlayer({
       // The preview socket may already be closed.
     }
     try {
-      await audioContext.close?.();
+      if (!playbackContext) await audioContext.close?.();
     } catch {
       // The preview context may already be closed.
     }
   };
+
+  function abort() {
+    if (!readyResolved) rejectReady(signal.reason);
+    rejectFinalize(signal.reason);
+    void cleanup();
+  }
 
   const previewPrompt = [
     personality
@@ -1345,13 +1385,27 @@ export async function createGeminiLiveVoicePreviewPlayer({
     `Say only this short voice preview, without adding extra words: ${text || "Hi, I am ready to practice with you."}`,
   ].join(" ");
 
+  if (signal) {
+    // Some callers only await the full turn.
+    void ready.catch(() => {});
+    void finalize.catch(() => {});
+    if (signal.aborted) {
+      abort();
+      return { audio, ready, finalize, cleanup };
+    }
+    signal.addEventListener("abort", abort, { once: true });
+  }
   (async () => {
+    const capturedChunks = captureAudio ? [] : null;
+    let turnComplete = false;
+    let interrupted = false;
     try {
       await session.send(previewPrompt, true);
       for await (const message of session.receive()) {
         if (cleanedUp) break;
         const serverContent = serverContentFromMessage(message);
         if (!serverContent) continue;
+        interrupted ||= Boolean(serverContent.interrupted);
         for (const inlineData of audioPartsFromModelTurn(
           serverContent.modelTurn,
         )) {
@@ -1361,20 +1415,28 @@ export async function createGeminiLiveVoicePreviewPlayer({
             scheduledSources,
             nextStartTime,
             base64Audio: inlineData.data,
+            capturedChunks,
           });
           if (!readyResolved) {
             readyResolved = true;
             resolveReady?.();
           }
         }
-        if (serverContent.turnComplete) break;
+        if (serverContent.turnComplete) {
+          turnComplete = true;
+          break;
+        }
       }
       if (!readyResolved) {
         readyResolved = true;
         resolveReady?.();
       }
       await waitForAudioSchedule(audioContext, nextStartTime);
-      resolveFinalize?.();
+      let clip;
+      if (capturedChunks && turnComplete && !interrupted && !cleanedUp) {
+        clip = encodeCapturedLiveAudio(audioContext, capturedChunks);
+      }
+      resolveFinalize?.(clip);
     } catch (error) {
       if (!readyResolved) rejectReady?.(error);
       rejectFinalize?.(error);
@@ -2546,6 +2608,13 @@ class GeminiLiveRealtimeBridge {
       });
       this.finishActiveResponse("response.done");
     }
+  }
+
+  // How much of the voice's speech is already scheduled but not yet heard
+  // (ms). Lets app audio wait for the voice's sentence instead of clipping it.
+  pendingOutputMs() {
+    if (!this.audioContext || this.scheduledSources.size === 0) return 0;
+    return Math.max(0, (this.nextStartTime - this.audioContext.currentTime) * 1000);
   }
 
   interruptPlayback() {

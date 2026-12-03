@@ -69,9 +69,18 @@ import {
 import { getResponsesUrl } from "../utils/proxyEndpoints";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useHandsFreeVoiceStore, {
+  holdHandsFreeMic,
+  noteHandsFreeAudioTap,
+  noteHandsFreeHandAction,
   useHandsFreeVoiceAdapter,
 } from "../hooks/useHandsFreeVoiceStore";
 import { resolveVoiceChoiceIndex } from "../utils/handsFreeVoice";
+import { voiceHandBeat } from "../utils/lessonVoiceHands";
+import {
+  projectedLessonPercent,
+  readingScreenStage,
+  scoreSpeechFeedback,
+} from "../utils/readingVoice";
 import { submitActionSound, nextButtonSound, deliciousSound, clickSound, selectSound } from "../constants/sounds";
 import RandomCharacter from "./RandomCharacter";
 import VoiceOrb from "./VoiceOrbNext";
@@ -1111,11 +1120,22 @@ export default function History({
     typeof window !== "undefined" &&
     !!(window.SpeechRecognition || window.webkitSpeechRecognition);
 
+  // Voice mode: while the screen's own mic records the learner reading, the
+  // voice stays quiet and deaf (it must not answer the reading as talk).
+  const voiceMicHoldRef = useRef(null);
+  function releaseVoiceMicHold() {
+    const release = voiceMicHoldRef.current;
+    voiceMicHoldRef.current = null;
+    release?.();
+  }
+
   function startListening() {
     const SpeechRec =
       window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec) return;
     stopSpeech();
+    noteHandsFreeAudioTap("Start mic");
+    releaseVoiceMicHold();
     speechRecRef.current?.dispose();
     setSpeechTranscript("");
     setSpeechRecordingError(null);
@@ -1136,11 +1156,14 @@ export default function History({
       onState: (state) => {
         setIsListening(state === "listening");
         setIsSpeechFinalizing(state === "stopping");
+        if (state === "idle") releaseVoiceMicHold();
       },
       onError: (error) => setSpeechRecordingError(getSpeechPracticeErrorFeedback(error, t)),
     });
     speechRecRef.current = recorder;
     recorder.start(BCP47[targetLang]?.tts || "es-MX");
+    // After start(): its internal reset reports "idle" before "listening".
+    voiceMicHoldRef.current = holdHandsFreeMic();
   }
 
   function stopListening() {
@@ -1150,6 +1173,9 @@ export default function History({
   function cancelListening() {
     speechRecRef.current?.cancel();
     speechRecRef.current = null;
+    const releaseMic = voiceMicHoldRef.current;
+    voiceMicHoldRef.current = null;
+    releaseMic?.();
   }
 
   function startOverSpeech() {
@@ -1164,6 +1190,8 @@ export default function History({
     return () => {
       document.removeEventListener("visibilitychange", cancelHiddenCapture);
       speechRecRef.current?.dispose();
+      voiceMicHoldRef.current?.();
+      voiceMicHoldRef.current = null;
     };
   }, []);
 
@@ -1172,11 +1200,15 @@ export default function History({
   }, [targetLang]);
 
 
+  // Returns the translation lines that end up on screen ([] if none), so the
+  // voice can press Translate and read what appeared.
   async function translateLectureLines() {
     if (!viewLecture?.id || !targetSentences.length || isTranslatingLecture)
-      return;
+      return [];
 
-    if ((lineTranslationsByLecture[viewLecture.id] || []).length) return;
+    const existingLines = lineTranslationsByLecture[viewLecture.id] || [];
+    if (existingLines.length) return existingLines;
+    let shownLines = [];
 
     setIsTranslatingLecture(true);
     setTranslationsVisibleByLecture((prev) => ({
@@ -1232,17 +1264,20 @@ export default function History({
       }
 
       if (lineBuffer.trim()) applyLine(lineBuffer);
+      shownLines = [...nextLines];
 
       if (
         !(receivedCount === targetSentences.length && nextLines.every(Boolean))
       ) {
         const supportFallback = splitIntoSentences(viewLecture.support || "");
         if (supportFallback.length === targetSentences.length) {
+          shownLines = supportFallback;
           setLineTranslationsByLecture((prev) => ({
             ...prev,
             [viewLecture.id]: supportFallback,
           }));
         } else {
+          shownLines = [];
           setLineTranslationsByLecture((prev) => {
             const copy = { ...prev };
             delete copy[viewLecture.id];
@@ -1257,11 +1292,13 @@ export default function History({
     } catch {
       const supportFallback = splitIntoSentences(viewLecture.support || "");
       if (supportFallback.length === targetSentences.length) {
+        shownLines = supportFallback;
         setLineTranslationsByLecture((prev) => ({
           ...prev,
           [viewLecture.id]: supportFallback,
         }));
       } else {
+        shownLines = [];
         setLineTranslationsByLecture((prev) => {
           const copy = { ...prev };
           delete copy[viewLecture.id];
@@ -1271,6 +1308,7 @@ export default function History({
     } finally {
       setIsTranslatingLecture(false);
     }
+    return shownLines.filter(Boolean);
   }
 
   // streaming draft lecture (local only while generating)
@@ -2056,6 +2094,7 @@ Return ONLY valid JSON:
       ok: true,
       correct: true,
       summary: parsedFeedback?.summary || "Great job reading that aloud!",
+      scores: parsedFeedback?.scores || null,
       xpEarned: Number(activeLecture?.xpAward || 0),
     };
   }
@@ -2163,133 +2202,432 @@ Return ONLY valid JSON:
     }
   }
 
-  const isReadingVoiceReady = Boolean(
-    !isGenerating &&
-      !draftLecture &&
-      viewLecture?.target &&
-      reviewFormat &&
-      (reviewFormat === "speech" || Boolean(reviewQuestion)),
-  );
+  // On-screen buttons that move the activity on: voice mode follows the hand
+  // at once (drops its old sentence and hosts the next screen as the tap).
+  // Voice-tool paths call finishReadingAndNext/handleSkip directly instead.
+  function finishReadingTap() {
+    noteHandsFreeHandAction("Next");
+    finishReadingAndNext();
+  }
+
+  function skipReadingTap() {
+    noteHandsFreeHandAction("Skip");
+    handleSkip();
+  }
+
+  // ---- Hands-free voice: the voice relays this screen and acts as hands ----
+  const readingStage = readingScreenStage({
+    isLoading,
+    isGenerating,
+    hasDraft: Boolean(draftLecture),
+    generationError,
+    hasPassage: Boolean(viewLecture?.target),
+    reviewFormat,
+  });
   const readingCompleted =
     reviewFormat === "speech" ? Boolean(speechSubmitted) : Boolean(reviewSubmitted);
+  const readingChecking =
+    reviewFormat === "speech" ? isGradingSpeech : isCheckingAnswer;
+  const readingResult = readingCompleted
+    ? "correct"
+    : reviewFormat === "question" && reviewCorrect === false
+      ? "incorrect"
+      : "unanswered";
+  const readingQuestionStatus =
+    reviewFormat !== "question"
+      ? null
+      : reviewQuestion
+        ? "ready"
+        : isGeneratingQuestion
+          ? "generating"
+          : "not_loaded";
+  const readingQuestionKind =
+    reviewQuestion?.type === "mc"
+      ? "multiple_choice"
+      : reviewQuestion?.type === "fill"
+        ? "fill_in_the_blank"
+        : "short_answer";
+  const readingFinishLabel = activeLecture?.awarded
+    ? t("reading_btn_next")
+    : t("reading_btn_finish");
+  const readingXpAward = Number(activeLecture?.xpAward || 0);
+  const shownTranslationLines = isTranslationVisible
+    ? lineTranslations.filter(Boolean)
+    : [];
+  const readingTakeaways = Array.isArray(viewLecture?.takeaways)
+    ? viewLecture.takeaways.filter(Boolean)
+    : [];
+  const speechCardScore =
+    reviewFormat === "speech" && speechSubmitted && speechFeedback
+      ? scoreSpeechFeedback(
+          speechFeedback.scores,
+          SPEECH_CRITERIA,
+          (c) => c[supportLang] || c.en,
+        )
+      : null;
+  const readingButtons = [
+    readingCompleted
+      ? readingFinishLabel
+      : reviewFormat === "speech"
+        ? isListening
+          ? t("history_speech_stop_mic")
+          : speechTranscript.trim()
+            ? t("history_speech_submit")
+            : t("history_speech_start_mic")
+        : readingQuestionStatus === "ready"
+          ? t("quiz_submit") || "Submit"
+          : readingQuestionStatus === "not_loaded"
+            ? t("history_generate_review")
+            : null,
+    reviewFormat === "question" && reviewCorrect === false && !explanationText
+      ? t("history_explain_answer")
+      : null,
+    onSkip ? t("reading_skip") : null,
+  ].filter(Boolean);
 
-  useHandsFreeVoiceAdapter(
-    isReadingVoiceReady
-      ? {
-          id: "lesson-reading",
-          courseKind: "learn",
-          priority: 45,
-          itemKey: `reading:${activeLecture?.id || ""}:${reviewFormat}:${reviewQuestion?.question || ""}`,
-          hostingStyle:
-            reviewFormat === "speech"
-              ? "This is a Reading repeat-after-me exercise! Briefly tell the learner you'll read a short passage aloud and they should repeat it after you (or read it aloud if looking at the screen). Read the passage clearly in the target language yourself (do NOT auto-call play_reference_audio), then listen for their spoken attempt and call submit_answer with what they said. Once graded, share brief encouragement and call next_item when they're ready."
-              : "This is a Reading comprehension exercise! Read the short passage clearly in the target language yourself (do NOT auto-call play_reference_audio), then ask the comprehension question (and options if multiple choice) in the support language. Accept answers in either language or paraphrased, map MC options to choiceIndex or open answers to answer in submit_answer, and once correct offer to move on (next_item).",
-          snapshot: {
-            modality: reviewFormat,
-            passage: viewLecture?.target || "",
-            translation: viewLecture?.support || "",
-            result: readingCompleted
-              ? "correct"
+  const readingPassageIntro =
+    "Say the title, then read the passage aloud clearly in the target language yourself (call play_reference_audio only if the learner asks to hear the app's audio).";
+  const readingTranslateNote = showTranslations
+    ? " If they ask what it means, call reveal_answer (presses the Translate button) and read the translation it returns — never make up your own."
+    : " This screen has no translation; don't make one up.";
+  const readingHostingStyle = readingChecking
+    ? "The app is checking the learner's answer on screen right now. Say at most a couple of words (like 'checking') and wait — the result arrives on its own."
+    : readingCompleted && reviewFormat === "speech"
+      ? `The read-aloud feedback card is on screen (readAloudFeedback): relay the summary and the total score (totalScore of maxScore) in 1-2 sentences, mention lessonProgressPercent if present, and offer the per-skill breakdown if they want it. When they're ready, call next_item (the '${readingFinishLabel}' button).`
+      : readingCompleted
+        ? `The learner answered correctly. Celebrate in one short sentence and mention lessonProgressPercent if present. The screen also lists keyTakeaways: offer them once and read them only if wanted. When they're ready, call next_item (the '${readingFinishLabel}' button).`
+        : reviewFormat === "speech"
+          ? `Read-aloud practice. ${readingPassageIntro} Then ask the learner to read the whole passage back aloud. When they finish, call submit_answer with exactly what they said (the app grades it). If screenMicListening is true they are reading to the screen's own mic: stay quiet.${readingTranslateNote}`
+          : readingQuestionStatus === "not_loaded"
+            ? "The passage is on screen but its question didn't load; the screen shows a 'Generate review question' button. Say so in one short sentence and offer to press it (call next_item) or skip (skip_item). Never make up a question."
+            : readingQuestionStatus === "generating"
+              ? `Reading comprehension. If you haven't read the passage aloud yet: ${readingPassageIntro} The question is still being written on screen — don't make one up; it appears on its own.${readingTranslateNote}`
               : reviewCorrect === false
-                ? "incorrect"
-                : "unanswered",
-            ...(reviewFormat === "question" && reviewQuestion
-              ? {
-                  questionType: reviewQuestion.type || "text",
-                  question: reviewQuestion.question || "",
-                  options: Array.isArray(reviewQuestion.options)
+                ? "The answer on screen was not quite right (result 'incorrect'); the screen shows 'Not quite' and an 'Explain answer' button. Offer to explain (request_explanation reads the app's explanation), to try again (submit_answer), or to skip (skip_item)."
+                : `Reading comprehension. ${readingPassageIntro} Then ask the question in the support language${
+                    reviewQuestion?.type === "mc"
+                      ? " and read the options A–D"
+                      : reviewQuestion?.type === "fill"
+                        ? ", pausing briefly for the blank"
+                        : ""
+                  }. Accept answers in either language or paraphrased: map a choice to choiceIndex, otherwise pass the answer text to submit_answer.${readingTranslateNote}`;
+
+  const readingSnapshot = {
+    screen: "reading",
+    title: viewLecture?.title || "",
+    passage: viewLecture?.target || "",
+    exercise: reviewFormat === "speech" ? "read_aloud" : "comprehension_question",
+    result: readingResult,
+    ...(readingChecking ? { checking: true } : {}),
+    ...(shownTranslationLines.length
+      ? { translationOnScreen: shownTranslationLines }
+      : {}),
+    ...(isTranslatingLecture ? { translating: true } : {}),
+    ...(reviewFormat === "question"
+      ? {
+          questionStatus: readingQuestionStatus,
+          ...(reviewQuestion
+            ? {
+                questionType: readingQuestionKind,
+                question: reviewQuestion.question || "",
+                options:
+                  reviewQuestion.type === "mc" && Array.isArray(reviewQuestion.options)
                     ? reviewQuestion.options.map((text, index) => ({
                         index,
                         label: String.fromCharCode(65 + index),
                         text,
                       }))
                     : [],
-                }
-              : {}),
-          },
-          allowedTools: [
-            "submit_answer",
-            "play_reference_audio",
-            ...(reviewFormat === "question" ? ["request_explanation"] : []),
-            "next_item",
-            "skip_item",
-            "pause_or_end_voice_mode",
-          ],
-          handlers: {
-            submitAnswer: async (payload = {}) => {
-              if (reviewFormat === "speech") {
-                const spoken = String(payload.answer || "").trim();
-                if (!spoken) {
-                  return { ok: false, error: "No spoken reading attempt received." };
-                }
-                setSpeechTranscript(spoken);
-                return (
-                  (await gradeSpeechAttempt(spoken)) || {
-                    ok: false,
-                    error: "Could not grade reading attempt.",
-                  }
-                );
               }
-              if (!reviewQuestion) {
-                return { ok: false, error: "Reading question is still loading." };
+            : {}),
+          ...(reviewAnswer.trim() && !readingCompleted
+            ? { answerOnScreen: reviewAnswer }
+            : {}),
+          ...(reviewCorrect === false && explanationText
+            ? { explanationOnScreen: explanationText }
+            : {}),
+        }
+      : {}),
+    ...(reviewFormat === "speech" && !speechSubmitted
+      ? {
+          ...(isListening ? { screenMicListening: true } : {}),
+          ...(speechTranscript.trim() ? { transcriptOnScreen: speechTranscript } : {}),
+          ...(speechRecordingError
+            ? {
+                micError: `${speechRecordingError.title}. ${speechRecordingError.description}`,
               }
-              let resolvedAnswer = String(payload.answer || "").trim();
-              if (
-                reviewQuestion.type === "mc" &&
-                Array.isArray(reviewQuestion.options) &&
-                reviewQuestion.options.length
-              ) {
-                const idx = resolveVoiceChoiceIndex(payload, reviewQuestion.options);
-                if (idx === -1) {
-                  return {
-                    ok: false,
-                    error: "Could not match that to one of the choices. Ask the learner to pick one of the options.",
-                  };
-                }
-                resolvedAnswer = reviewQuestion.options[idx];
-              }
-              if (!resolvedAnswer) {
-                return { ok: false, error: "No answer provided." };
-              }
-              setReviewAnswer(resolvedAnswer);
-              return (
-                (await checkReviewAnswer(resolvedAnswer)) || {
-                  ok: false,
-                  error: "Could not check reading answer.",
-                }
-              );
-            },
-            requestExplanation: async () => {
-              const text = await explainReviewAnswer();
-              return {
-                ok: true,
-                explanation:
-                  text ||
-                  "Explain concisely in 1-2 sentences why the answer matches the passage.",
-              };
-            },
-            playReferenceClip: async () => {
-              await speak({
-                text: viewLecture?.target,
-                langTag: (BCP47[targetLang] || BCP47.es).tts,
-                onDone: () => {},
-                setReading: setIsReadingTarget,
-                setSynthesizing: setIsSynthesizingTarget,
-                waitForEnd: true,
-              });
-              return { ok: true, message: "Reference reading audio finished." };
-            },
-            nextItem: async () => {
-              finishReadingAndNext();
-              return { ok: true };
-            },
-            skipItem: async () => {
-              handleSkip();
-              return { ok: true };
-            },
+            : {}),
+        }
+      : {}),
+    ...(reviewFormat === "speech" && speechSubmitted && speechFeedback
+      ? {
+          readAloudFeedback: {
+            summary: speechFeedback.summary || "",
+            ...(speechCardScore || {}),
           },
         }
-      : null,
+      : {}),
+    ...(readingCompleted ? { xpEarned: readingXpAward } : {}),
+    ...(readingCompleted && lessonProgress
+      ? { lessonProgressPercent: Math.round(lessonProgress.pct) }
+      : {}),
+    ...(readingTakeaways.length ? { keyTakeaways: readingTakeaways } : {}),
+    buttons: readingButtons,
+  };
+
+  // Lesson bar after this reading's XP lands (the prop lags the grade).
+  const projectedReadingLessonPercent = () =>
+    lessonProgress
+      ? projectedLessonPercent({
+          earnedXp: lessonEarnedXp,
+          goalXp: lessonProgress.total,
+          xpEarned: readingXpAward,
+          alreadyAwarded: Boolean(activeLecture?.awarded),
+        })
+      : null;
+
+  const readingSkipHandler = async () => {
+    if (!onSkip) return { ok: false, error: "Skipping isn't available here." };
+    handleSkip();
+    return { ok: true };
+  };
+
+  useHandsFreeVoiceAdapter(
+    readingStage === "loading"
+      ? {
+          // Skeleton or passage still streaming in: never described until
+          // the learner can see it (the flip to ready prompts once).
+          id: "lesson-reading",
+          courseKind: "learn",
+          priority: 45,
+          ready: false,
+          itemKey: "reading:loading",
+          hostingStyle: "The reading is still being created on screen.",
+          snapshot: { screen: "reading", status: "creating_reading" },
+          allowedTools: [
+            ...(onSkip ? ["skip_item"] : []),
+            "pause_or_end_voice_mode",
+          ],
+          handlers: { skipItem: readingSkipHandler },
+        }
+      : readingStage === "error"
+        ? {
+            id: "lesson-reading",
+            courseKind: "learn",
+            priority: 45,
+            itemKey: "reading:error",
+            hostingStyle:
+              "The screen says it couldn't create a fresh reading and shows a 'Try again' button. Tell the learner that in one short sentence and offer to try again (next_item presses 'Try again') or skip to another activity (skip_item).",
+            snapshot: {
+              screen: "reading",
+              screenStatus: "generation_failed",
+              message: "We couldn't create a fresh reading. Please try again.",
+              buttons: ["Try again", ...(onSkip ? [t("reading_skip")] : [])],
+            },
+            allowedTools: [
+              "next_item",
+              ...(onSkip ? ["skip_item"] : []),
+              "pause_or_end_voice_mode",
+            ],
+            handlers: {
+              recover: async () => {
+                generateNextLectureGeminiStream();
+                return { ok: true, recovered: true };
+              },
+              nextItem: async () => {
+                generateNextLectureGeminiStream();
+                return { ok: true };
+              },
+              skipItem: readingSkipHandler,
+            },
+          }
+        : {
+            id: "lesson-reading",
+            courseKind: "learn",
+            priority: 45,
+            itemKey: `reading:${activeLecture?.id || ""}:${reviewFormat}:${
+              reviewQuestion?.question || (reviewFormat === "question" ? "~pending" : "")
+            }`,
+            hostingStyle: readingHostingStyle,
+            snapshot: readingSnapshot,
+            allowedTools: [
+              ...(!readingCompleted &&
+              !readingChecking &&
+              (reviewFormat === "speech" || readingQuestionStatus === "ready")
+                ? ["submit_answer"]
+                : []),
+              "play_reference_audio",
+              ...(showTranslations ? ["reveal_answer"] : []),
+              ...(reviewFormat === "question" && reviewCorrect === false
+                ? ["request_explanation"]
+                : []),
+              ...(readingCompleted || readingQuestionStatus === "not_loaded"
+                ? ["next_item"]
+                : []),
+              ...(onSkip ? ["skip_item"] : []),
+              "pause_or_end_voice_mode",
+            ],
+            handlers: {
+              // Every answer lands on screen first, exactly where the
+              // learner's hand would put it, then Submit after a short beat.
+              submitAnswer: async (payload = {}) => {
+                if (readingCompleted) {
+                  return { ok: false, error: "This reading is already done." };
+                }
+                if (reviewFormat === "speech") {
+                  const spoken = String(payload.answer || "").trim();
+                  if (!spoken) {
+                    return { ok: false, error: "No spoken reading attempt received." };
+                  }
+                  setSpeechTranscript(spoken);
+                  await voiceHandBeat();
+                  const graded = await gradeSpeechAttempt(spoken);
+                  if (!graded) {
+                    return { ok: false, error: "Could not grade reading attempt." };
+                  }
+                  const card = scoreSpeechFeedback(
+                    graded.scores,
+                    SPEECH_CRITERIA,
+                    (c) => c[supportLang] || c.en,
+                  );
+                  const pct = projectedReadingLessonPercent();
+                  const { scores: _scores, ...rest } = graded;
+                  return {
+                    ...rest,
+                    ...(card ? { totalScore: card.totalScore, maxScore: card.maxScore, breakdown: card.breakdown } : {}),
+                    ...(pct !== null ? { lessonProgressPercent: pct } : {}),
+                    relay: [
+                      graded.summary,
+                      card ? `Total score ${card.totalScore} out of ${card.maxScore} (a per-skill breakdown is on screen too).` : "",
+                      pct !== null ? `Lesson progress: ${pct}%.` : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" "),
+                  };
+                }
+                if (!reviewQuestion) {
+                  return {
+                    ok: false,
+                    error: "The question is still loading on screen. Don't make one up; wait for it.",
+                  };
+                }
+                let resolvedAnswer = String(payload.answer || "").trim();
+                if (
+                  reviewQuestion.type === "mc" &&
+                  Array.isArray(reviewQuestion.options) &&
+                  reviewQuestion.options.length
+                ) {
+                  const idx = resolveVoiceChoiceIndex(payload, reviewQuestion.options);
+                  if (idx === -1) {
+                    return {
+                      ok: false,
+                      error: "Could not match that to one of the choices. Ask the learner to pick A, B, C, or D.",
+                    };
+                  }
+                  resolvedAnswer = reviewQuestion.options[idx];
+                }
+                if (!resolvedAnswer) {
+                  return { ok: false, error: "No answer provided." };
+                }
+                // Select the option / type into the field, as a hand would.
+                setReviewAnswer(resolvedAnswer);
+                if (reviewCorrect !== null) setReviewCorrect(null);
+                await voiceHandBeat();
+                const graded = await checkReviewAnswer(resolvedAnswer);
+                if (!graded) {
+                  return { ok: false, error: "Could not check reading answer." };
+                }
+                const pct = graded.correct ? projectedReadingLessonPercent() : null;
+                return {
+                  ...graded,
+                  ...(pct !== null
+                    ? { lessonProgressPercent: pct, relay: `Lesson progress: ${pct}%.` }
+                    : {}),
+                };
+              },
+              // Translate button: show the lines under each sentence, then
+              // the voice reads what appeared (it never translates itself).
+              reveal: async () => {
+                if (!showTranslations) {
+                  return {
+                    ok: false,
+                    error: "This screen has no Translate button (translations are off in settings). Don't make up a translation.",
+                  };
+                }
+                if (isTranslatingLecture) {
+                  return {
+                    ok: false,
+                    error: "The translation is still appearing on screen. Say it's coming and ask again in a moment.",
+                  };
+                }
+                let lines = lineTranslations.filter(Boolean);
+                if (lines.length) {
+                  if (viewLecture?.id) {
+                    setTranslationsVisibleByLecture((prev) => ({
+                      ...prev,
+                      [viewLecture.id]: true,
+                    }));
+                  }
+                } else {
+                  lines = await translateLectureLines();
+                }
+                if (!lines.length) {
+                  return {
+                    ok: false,
+                    error: "The translation didn't load on screen. Don't make one up; offer to try again.",
+                  };
+                }
+                return {
+                  ok: true,
+                  translation: lines.join(" "),
+                  instruction:
+                    "The translation now shows under each sentence. Read it aloud naturally in the support language, then return to the exercise.",
+                };
+              },
+              requestExplanation: async () => {
+                if (reviewCorrect !== false) {
+                  return {
+                    ok: false,
+                    error: "The 'Explain answer' button only appears after a wrong answer.",
+                  };
+                }
+                const text = String((await explainReviewAnswer()) || "").trim();
+                if (!text) {
+                  return {
+                    ok: false,
+                    error: "The explanation isn't on screen yet (it may still be loading). Do NOT make one up; say it's on its way and to ask again in a moment.",
+                  };
+                }
+                return { ok: true, explanation: text };
+              },
+              playReferenceClip: async () => {
+                await speak({
+                  text: viewLecture?.target,
+                  langTag: (BCP47[targetLang] || BCP47.es).tts,
+                  onDone: () => {},
+                  setReading: setIsReadingTarget,
+                  setSynthesizing: setIsSynthesizingTarget,
+                  waitForEnd: true,
+                });
+                return { ok: true, message: "Reference reading audio finished." };
+              },
+              nextItem: async () => {
+                if (readingQuestionStatus === "not_loaded") {
+                  generateReviewQuestion();
+                  return { ok: true };
+                }
+                if (!readingCompleted) {
+                  return {
+                    ok: false,
+                    error: "Finish this reading's exercise first, or skip it (skip_item).",
+                  };
+                }
+                finishReadingAndNext();
+                return { ok: true };
+              },
+              skipItem: readingSkipHandler,
+            },
+          },
   );
 
   return (
@@ -2340,7 +2678,10 @@ Return ONLY valid JSON:
                   de: "Es konnte kein neuer Lesetext erstellt werden. Bitte versuche es erneut.",
                   ja: "新しい読解文を作成できませんでした。もう一度お試しください。",
                 })}</Text>
-                <Button onClick={generateNextLectureGeminiStream}>{uiCopy(supportLang, {
+                <Button onClick={() => {
+                  noteHandsFreeHandAction("Try again");
+                  generateNextLectureGeminiStream();
+                }}>{uiCopy(supportLang, {
                   en: "Try again", es: "Intentar de nuevo", it: "Riprova", fr: "Réessayer", de: "Erneut versuchen", ja: "再試行",
                 })}</Button>
               </VStack>
@@ -2373,6 +2714,7 @@ Return ONLY valid JSON:
                       }
                       onClick={() => {
                         playSound(selectSound);
+                        noteHandsFreeAudioTap("Read all");
                         readTargetFull();
                       }}
                       aria-label="Read all"
@@ -2490,6 +2832,7 @@ Return ONLY valid JSON:
                               }}
                               onClick={() => {
                                 playSound(selectSound);
+                                noteHandsFreeAudioTap("Read sentence");
                                 readSingleSentence(sentence, i);
                               }}
                             >
@@ -2578,6 +2921,7 @@ Return ONLY valid JSON:
                             }}
                             onClick={() => {
                               playSound(selectSound);
+                              noteHandsFreeAudioTap("Read sentence");
                               readSingleSentence(sentence, i);
                             }}
                           >
@@ -2964,7 +3308,7 @@ Return ONLY valid JSON:
                   ) ? (
                     <Button
                       colorScheme="teal"
-                      onClick={finishReadingAndNext}
+                      onClick={finishReadingTap}
                       isDisabled={!activeLecture || isGenerating}
                       rightIcon={<FiArrowRight />}
                     >
@@ -3015,6 +3359,7 @@ Return ONLY valid JSON:
                       isDisabled={isGeneratingQuestion}
                       onClick={() => {
                         playSound(selectSound);
+                        noteHandsFreeHandAction("Generate review question");
                         generateReviewQuestion();
                       }}
                     >
@@ -3035,7 +3380,7 @@ Return ONLY valid JSON:
             >
               {onSkip && (
                 <Button
-                  onClick={handleSkip}
+                  onClick={skipReadingTap}
                   // boxShadow={"0px 4px 0px #3f4546"}
                   variant="ghost"
                 >

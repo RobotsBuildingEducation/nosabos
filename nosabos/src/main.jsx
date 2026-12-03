@@ -70,6 +70,7 @@ function lazyPage(key, load) {
 const App = lazyPage("app", () => import("./App.jsx"));
 const LandingPage = lazyPage("landing", () => import("./components/LandingPage.jsx"));
 const LinksPage = lazyPage("links", () => import("./components/LinksPage.jsx"));
+const NahuatlVillage = lazyPage("links", () => import("./features/nahuatl/NahuatlVillage.jsx"));
 const ProficiencyTest = lazyPage("proficiency", () => import("./components/ProficiencyTest.jsx"));
 const SquirclePlayground = lazyPage("squircle", () => import("./components/SquirclePlayground.jsx"));
 const OrbingPlayground = lazyPage("orbing", () => import("./components/orbing/OrbingPlayground.jsx"));
@@ -169,6 +170,7 @@ createRoot(document.getElementById("root")).render(
                 }
               />
               <Route path="/links" element={<LinksPage />} />
+              <Route path="/nahuatl" element={<NahuatlVillage />} />
               <Route path="/squircle" element={<SquirclePlayground />} />
               <Route path="/voicetest" element={<VoiceTestPage />} />
               <Route path="/citizenship" element={<CitizenshipGuide />} />

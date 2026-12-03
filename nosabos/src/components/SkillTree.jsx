@@ -3008,12 +3008,19 @@ export default function SkillTree({
     [voiceVisibleLessons, latestUnlockedLessonId],
   );
 
+  // Same gate as the map's own spinner: the voice describes the lesson map
+  // only once the learner could see it (level units + progress loaded), so
+  // the "next lesson" it names is never a pre-progress placeholder.
+  const isVoiceMapReady =
+    renderLoadedUnitsKey === requestedUnitsKey && isLessonProgressReady;
+
   useHandsFreeVoiceAdapter(
     pathMode === "path" && voiceVisibleLessons.length > 0
       ? {
           id: "skill-tree-map",
           courseKind: "learn",
           priority: 20,
+          ready: isVoiceMapReady,
           itemKey: `skill-tree:${effectiveActiveLevel}:${latestUnlockedEntry?.lesson?.id || ""}`,
           hostingStyle:
             "You are on the Skill Tree lesson map! Briefly tell the learner their current level and next unlocked lesson title, and ask if they want to start it (call next_item or start_daily_focus), pick another lesson by name (call submit_answer), or navigate somewhere else (navigate_app).",

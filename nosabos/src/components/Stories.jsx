@@ -76,8 +76,17 @@ import { evaluateAttemptStrict, speechReasonTips } from "../utils/speechEvaluati
 import { SpeakSuccessCard } from "./SpeakSuccessCard";
 import { useSpeechPractice } from "../hooks/useSpeechPractice";
 import useHandsFreeVoiceStore, {
+  holdHandsFreeMic,
+  noteHandsFreeAudioTap,
+  noteHandsFreeHandAction,
   useHandsFreeVoiceAdapter,
 } from "../hooks/useHandsFreeVoiceStore";
+import { voiceHandBeat } from "../utils/lessonVoiceHands";
+import {
+  buildSpeakingStoryVoiceConfig,
+  speakingFeedbackRelay,
+  speakingStoryStage,
+} from "../features/stories/storySpeakingVoice";
 import VoiceWaveIcon from "./VoiceWaveIcon";
 import StoryLoadingScreen from "../features/stories/StoryLoadingScreen";
 import RandomCharacter from "./RandomCharacter";
@@ -1327,18 +1336,15 @@ function SpeakingStoryMode({
     }
   };
 
-  const toggleSentenceTranslation = useCallback(async (index, sentence) => {
+  // Shows a line's translation under it (the Translate button's "on" path).
+  // Resolves to the text that appeared ("" if none), so the voice can press
+  // Translate and read exactly what the screen shows.
+  const revealSentenceTranslation = async (index, sentence) => {
     const key = `${index}::${sentence?.tgt || ""}`;
-    if (!sentence?.tgt) return;
-    playSound(selectSound);
-
-    if (revealedTranslations[key]) {
-      setRevealedTranslations((value) => ({ ...value, [key]: false }));
-      return;
-    }
-
+    if (!sentence?.tgt) return "";
     setRevealedTranslations((value) => ({ ...value, [key]: true }));
-    if (sentenceTranslations[key] || translatingSentences[key]) return;
+    if (sentenceTranslations[key]) return sentenceTranslations[key];
+    if (translatingSentences[key]) return "";
 
     setTranslatingSentences((value) => ({ ...value, [key]: true }));
     try {
@@ -1349,14 +1355,30 @@ function SpeakingStoryMode({
       );
       if (translated) {
         setSentenceTranslations((value) => ({ ...value, [key]: translated }));
+        return translated;
       }
+      setRevealedTranslations((value) => ({ ...value, [key]: false }));
+      return "";
     } catch (error) {
       console.warn("[Stories] Practice translation request failed", error);
       setRevealedTranslations((value) => ({ ...value, [key]: false }));
+      return "";
     } finally {
       setTranslatingSentences((value) => ({ ...value, [key]: false }));
     }
-  }, [playSound, revealedTranslations, sentenceTranslations, translatingSentences, targetLang, supportLang]);
+  };
+
+  const toggleSentenceTranslation = (index, sentence) => {
+    const key = `${index}::${sentence?.tgt || ""}`;
+    if (!sentence?.tgt) return;
+    playSound(selectSound);
+
+    if (revealedTranslations[key]) {
+      setRevealedTranslations((value) => ({ ...value, [key]: false }));
+      return;
+    }
+    void revealSentenceTranslation(index, sentence);
+  };
 
   const setupBoundaryHighlighting = useCallback(
     (text, onComplete) => {
@@ -1512,17 +1534,18 @@ function SpeakingStoryMode({
           targetLabel: targetDisplayName,
         });
 
+        const failExplanation =
+          tips.length > 0
+            ? tips.join(" ")
+            : t(effectiveLang, "practice_try_again_hint") ||
+              copy.speechIncorrect ||
+              "Try saying the sentence again clearly.";
         setLastSuccessInfo(null);
         setSentenceCompleted(false);
         setLastFeedback({
           ok: false,
           label: uiText.almost,
-          explanation:
-            tips.length > 0
-              ? tips.join(" ")
-              : t(effectiveLang, "practice_try_again_hint") ||
-                copy.speechIncorrect ||
-                "Try saying the sentence again clearly.",
+          explanation: failExplanation,
         });
         setIsEvaluatingAnswer(false);
 
@@ -1556,7 +1579,13 @@ function SpeakingStoryMode({
           xpAwarded: 0,
           method,
         }).catch(() => {});
-        return;
+        // What the feedback card now shows (the voice relays it).
+        return {
+          ok: false,
+          label: uiText.almost,
+          score: evaluation.score,
+          tips: failExplanation,
+        };
       }
 
       const sentenceKey = `${currentSentenceIndex}::${target}`;
@@ -1612,6 +1641,12 @@ function SpeakingStoryMode({
 
       // Mark sentence as completed, wait for user to click "Next"
       setSentenceCompleted(true);
+      return {
+        ok: true,
+        label: uiText.wellDone,
+        score: typeof evaluation.score === "number" ? evaluation.score : null,
+        xp: xpAwarded,
+      };
     },
     [
       currentSentence,
@@ -1644,6 +1679,16 @@ function SpeakingStoryMode({
   const isRecording = isSpeakRecording;
   const isConnecting = isSpeakConnecting;
   const isEvaluating = isSpeakEvaluating;
+
+  // Voice mode: while the screen's own mic records (and grades) the learner,
+  // the voice stays quiet and deaf — it must not answer the line as talk.
+  const voiceModeActive = useHandsFreeVoiceStore((s) => s.active);
+  const screenMicBusy = isSpeakConnecting || isSpeakRecording || isSpeakEvaluating;
+  useEffect(() => {
+    if (!voiceModeActive || !screenMicBusy) return undefined;
+    const release = holdHandsFreeMic();
+    return release;
+  }, [voiceModeActive, screenMicBusy]);
 
   const handleTestSubmit = useCallback(
     (isCorrect = true) => {
@@ -1689,6 +1734,7 @@ function SpeakingStoryMode({
   );
 
   const handleRecordPress = useCallback(async () => {
+    noteHandsFreeAudioTap("Record");
     stopAllAudio();
     if (isSpeakRecording) {
       stopSpeakRecording();
@@ -1829,106 +1875,236 @@ function SpeakingStoryMode({
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  useHandsFreeVoiceAdapter(
-    !isLoading && !generationError && currentSentence?.tgt
-      ? {
-          id: "lesson-stories",
-          courseKind: "learn",
-          priority: 45,
-          itemKey: `story:${storyData?.title || ""}:line-${currentSentenceIndex}:${currentSentence.tgt}`,
-          hostingStyle:
-            "Host this story line-by-line as a repeat-after-me coach using the characters' own native voices! On line 1, briefly tell the learner in their support language to listen to the character and repeat each line, then IMMEDIATELY call play_reference_audio so the character voices the line in their own personality and native accent. On later lines, immediately call play_reference_audio (or add a 2-3 word cue like 'Next line:' before calling it) — do NOT read lineToRepeat aloud yourself unless play_reference_audio fails. After the character clip finishes, stay quiet (or say 'Your turn.' on line 1) and wait for the learner to repeat the line, then call submit_answer with what they said. Once it passes, celebrate briefly and ask if they're ready for the next line before calling next_item.",
-          snapshot: {
-            lineNumber: currentSentenceIndex + 1,
-            totalLines: totalSentences || undefined,
-            character: isCharacterStory ? currentSentence.character || "" : "",
-            lineToRepeat: currentSentence.tgt,
-            translation: currentSentence.sup || "",
-            result: sentenceCompleted ? "correct" : "unanswered",
-            isLastLine: isLastSentence,
-          },
-          allowedTools: [
-            "submit_answer",
-            "play_reference_audio",
-            "next_item",
-            "skip_item",
-            "pause_or_end_voice_mode",
-          ],
-          handlers: {
-            submitAnswer: async (payload = {}) => {
-              const spoken = String(payload.answer || "").trim();
-              if (!spoken) {
-                return { ok: false, error: "No spoken line repeat received." };
-              }
-              const evaluation = evaluateAttemptStrict({
-                recognizedText: spoken,
-                confidence: 0.9,
-                targetSentence: currentSentence.tgt || "",
-                lang: targetLang,
-              });
-              await handleEvaluationResult({
-                evaluation,
-                recognizedText: spoken,
-                confidence: 0.9,
-                method: "gemini-live-hands-free",
-              });
-              return {
-                ok: true,
-                correct: Boolean(evaluation.pass),
-                score: evaluation.score,
-                lineToRepeat: currentSentence.tgt,
-              };
-            },
-            playReferenceClip: async () => {
-              const name = isCharacterStory
-                ? currentSentence?.character || "Sheilfer"
-                : "Sheilfer";
-              await playTargetTTS(
-                currentSentence.tgt,
-                isCharacterStory
-                  ? getStoryCharacterVoice(name, user)
-                  : STORY_NARRATOR_VOICE,
-                getStoryCharacterPersonality(name),
-                { waitForEnd: true },
-              );
-              return {
-                ok: true,
-                played: currentSentence.tgt,
-                character: name,
-                instruction:
-                  currentSentenceIndex === 0
-                    ? "The character just spoke line 1 aloud. Do NOT repeat the target line yourself — say at most 'Your turn.' (or stay silent) and wait for the learner to repeat it."
-                    : "The character just spoke the line aloud. Do NOT repeat the target line yourself — stay completely silent and wait for the learner to repeat it.",
-              };
-            },
-            nextItem: async () => {
-              await handleNextSentence();
-              return { ok: true };
-            },
-            skipItem: async () => {
-              if (onSkip) {
-                handleSkipModule();
-              } else {
-                await handleNextSentence();
-              }
-              return { ok: true };
-            },
-          },
+  // On-screen buttons that move the story on: voice mode follows the hand at
+  // once (drops its old sentence and hosts the next screen as the tap). Voice
+  // tools call handleNextSentence / handleSkipModule directly instead.
+  const nextSentenceTap = () => {
+    noteHandsFreeHandAction(isLastSentence ? "Finish" : "Next sentence");
+    handleNextSentence();
+  };
+  const skipStoryTap = () => {
+    noteHandsFreeHandAction("Skip");
+    handleSkipModule();
+  };
+  const retryStoryTap = () => {
+    noteHandsFreeHandAction("Try again");
+    setGenerationError(false);
+    generateStoryGeminiStream();
+  };
+
+  // ---- Hands-free voice: relays this screen and acts as the learner's hands ----
+  const speakingStage = speakingStoryStage({
+    isLoading,
+    hasStory: Boolean(storyData),
+    generationError,
+    hasLine: Boolean(currentSentence?.tgt),
+  });
+  const currentLineKey = `${currentSentenceIndex}::${currentSentence?.tgt || ""}`;
+  const currentLineCharacter =
+    isCharacterStory && currentSentence?.character ? currentSentence.character : "";
+  // The same voice the line's speaker button uses on screen.
+  const currentLineVoice = currentLineCharacter
+    ? getStableCharacterVoice(currentLineCharacter)
+    : STORY_NARRATOR_VOICE;
+  const currentLinePersonality = currentLineCharacter
+    ? getStoryCharacterPersonality(currentLineCharacter)
+    : isCharacterStory
+      ? null
+      : getStoryCharacterPersonality("Sheilfer");
+  const currentLineFeedback = lastFeedback
+    ? {
+        ok: Boolean(lastFeedback.ok),
+        label: lastFeedback.label || "",
+        score: lastFeedback.ok ? (lastSuccessInfo?.score ?? null) : null,
+        xp: lastFeedback.xp || 0,
+        tips: lastFeedback.ok ? "" : lastFeedback.explanation || "",
+      }
+    : null;
+
+  const speakingVoiceConfig = buildSpeakingStoryVoiceConfig({
+    stage: speakingStage,
+    title: displaySpeakingTitle,
+    errorMessage: copy.generationError,
+    retryLabel: copy.retry || "Try again",
+    skipLabel: copy.skip || t(effectiveLang, "practice_skip_question"),
+    canSkip: Boolean(onSkip),
+    lineIndex: currentSentenceIndex,
+    totalLines: totalSentences,
+    moreLinesComing: isStreaming,
+    isCharacterStory,
+    character: currentLineCharacter,
+    line: currentSentence?.tgt || "",
+    isLastLine: isLastSentence,
+    checking: isEvaluatingAnswer || isSpeakEvaluating,
+    feedback: currentLineFeedback,
+    progressPercent: lessonProgress ? lessonProgress.pct : null,
+    translationOnScreen: revealedTranslations[currentLineKey]
+      ? sentenceTranslations[currentLineKey] || ""
+      : "",
+    translating: Boolean(translatingSentences[currentLineKey]),
+    sessionXp,
+    screenMicListening: isSpeakRecording,
+    recordLabel: copy.record || uiText.record,
+    nextLabel: isLastSentence ? finishLabel : nextSentenceLabel,
+  });
+
+  const restartStoryGeneration = () => {
+    setGenerationError(false);
+    generateStoryGeminiStream();
+  };
+
+  useHandsFreeVoiceAdapter({
+    ...speakingVoiceConfig,
+    handlers: {
+      recover: async () => {
+        restartStoryGeneration();
+        return { ok: true, recovered: true };
+      },
+      // The answer lands the way a Record tap's would: the card shows
+      // "checking", a short beat, then the app's verdict.
+      submitAnswer: async (payload = {}) => {
+        if (!currentSentence?.tgt) {
+          return { ok: false, error: "The line is still loading on screen. Wait for it." };
         }
-      : null,
-  );
+        if (sentenceCompleted) {
+          return {
+            ok: false,
+            error: "This line already passed. Ask if they're ready for the next line (next_item).",
+          };
+        }
+        const spoken = String(payload.answer || "").trim();
+        if (!spoken) {
+          return { ok: false, error: "No spoken line repeat received." };
+        }
+        const lineIndex = currentSentenceIndex;
+        const evaluation = evaluateAttemptStrict({
+          recognizedText: spoken,
+          confidence: 0.9,
+          targetSentence: currentSentence.tgt || "",
+          lang: targetLang,
+        });
+        stopAllAudio();
+        setLastSuccessInfo(null);
+        setLastFeedback(null);
+        setIsEvaluatingAnswer(true);
+        await voiceHandBeat();
+        const outcome = await handleEvaluationResult({
+          evaluation,
+          recognizedText: spoken,
+          confidence: 0.9,
+          method: "gemini-live-hands-free",
+        });
+        if (!outcome) {
+          setIsEvaluatingAnswer(false);
+          return { ok: false, error: "Could not grade that attempt. Ask them to try again." };
+        }
+        const progressPercent =
+          totalSentences > 0
+            ? Math.round(((lineIndex + (outcome.ok ? 1 : 0)) / totalSentences) * 100)
+            : null;
+        const relay = speakingFeedbackRelay(outcome, { progressPercent });
+        return {
+          ok: true,
+          correct: outcome.ok,
+          score: outcome.score,
+          lineToRepeat: currentSentence.tgt,
+          relay,
+          instruction: outcome.ok
+            ? isLastSentence
+              ? `First relay the feedback card (\`relay\`) in 1 short sentence. That was the story's last line: ask if they're ready to finish. DO NOT call next_item until they confirm — then next_item presses '${finishLabel}', which ends the story.`
+              : "First relay the feedback card (`relay`) in 1 short sentence, then ask if they're ready for the next line. DO NOT call next_item until they confirm."
+            : "First relay the tips on screen (`relay`) in 1 short sentence. Offer to play the line again (play_reference_audio) and invite them to say it again; call submit_answer with their next attempt. DO NOT call next_item.",
+        };
+      },
+      // The line's speaker button: the character says it in their own voice.
+      playReferenceClip: async () => {
+        if (!currentSentence?.tgt) {
+          return { ok: false, error: "No line is on screen yet." };
+        }
+        const lineText = currentSentence.tgt;
+        setPlayingLineIndex(currentSentenceIndex);
+        try {
+          await playTargetTTS(lineText, currentLineVoice, currentLinePersonality, {
+            waitForEnd: true,
+          });
+        } finally {
+          setPlayingLineIndex(null);
+        }
+        return {
+          ok: true,
+          played: lineText,
+          ...(currentLineCharacter ? { character: currentLineCharacter } : {}),
+          instruction:
+            currentSentenceIndex === 0 && !lastFeedback
+              ? "The line just played aloud. Do NOT repeat it yourself — say at most 'Your turn.' and wait for the learner to repeat it."
+              : "The line just played aloud. Do NOT repeat it yourself — stay quiet and wait for the learner to repeat it.",
+        };
+      },
+      // The line's Translate button: the voice reads what appears under it.
+      reveal: async () => {
+        if (!currentSentence?.tgt) {
+          return { ok: false, error: "No line is on screen yet." };
+        }
+        if (translatingSentences[currentLineKey]) {
+          return {
+            ok: false,
+            error: "The translation is still appearing on screen. Say it's coming and ask again in a moment.",
+          };
+        }
+        const text = await revealSentenceTranslation(currentSentenceIndex, currentSentence);
+        if (!text) {
+          return {
+            ok: false,
+            error: "The translation didn't load on screen. Don't make one up; offer to try again.",
+          };
+        }
+        return {
+          ok: true,
+          translation: text,
+          instruction:
+            "The translation now shows under the line. Read it aloud naturally in the support language, then go back to the line.",
+        };
+      },
+      nextItem: async () => {
+        if (speakingStage === "error") {
+          restartStoryGeneration();
+          return { ok: true };
+        }
+        if (!sentenceCompleted) {
+          return {
+            ok: false,
+            error: "This line hasn't passed yet. Invite them to say it (submit_answer), or skip the story (skip_item).",
+          };
+        }
+        const finishing = isLastSentence;
+        const passedLines = Math.min(totalSentences, rewardedSentenceKeysRef.current.size);
+        await handleNextSentence();
+        return finishing
+          ? {
+              ok: true,
+              storyFinished: true,
+              relay: `Story complete: ${passedLines} of ${totalSentences} lines, +${passedLines * PRACTICE_STORY_TURN_XP} XP.`,
+            }
+          : { ok: true };
+      },
+      skipItem: async () => {
+        if (!onSkip) {
+          return { ok: false, error: "Skipping isn't available here." };
+        }
+        handleSkipModule();
+        return { ok: true };
+      },
+    },
+  });
 
   /* ----------------------------- Loading / Empty ----------------------------- */
   if (generationError && !storyData) {
     return (
       <StoryLoadingScreen
         error={copy.generationError}
-        onRetry={() => {
-          setGenerationError(false);
-          generateStoryGeminiStream();
-        }}
+        onRetry={retryStoryTap}
         retryLabel={copy.retry}
-        onSkip={onSkip ? handleSkipModule : null}
+        onSkip={onSkip ? skipStoryTap : null}
         skipLabel={copy.skip || t(effectiveLang, "practice_skip_question")}
         variant="practice"
       />
@@ -1940,7 +2116,7 @@ function SpeakingStoryMode({
       <StoryLoadingScreen
         title={copy.loading || uiText.generatingTitle}
         subtitle={copy.loadingSub || uiText.generatingSub}
-        onSkip={onSkip ? handleSkipModule : null}
+        onSkip={onSkip ? skipStoryTap : null}
         skipLabel={copy.skip || t(effectiveLang, "practice_skip_question")}
         variant="practice"
       />
@@ -2067,6 +2243,7 @@ function SpeakingStoryMode({
                           />
                           <IconButton
                             onClick={() => {
+                              noteHandsFreeAudioTap("Play line");
                               setPlayingLineIndex(idx);
                               playTargetTTS(
                                 sentence.tgt,
@@ -2215,6 +2392,7 @@ function SpeakingStoryMode({
                           />
                           <IconButton
                             onClick={() => {
+                              noteHandsFreeAudioTap("Play line");
                               setPlayingLineIndex(idx);
                               playTargetTTS(
                                 sentence.tgt,
@@ -2362,7 +2540,7 @@ function SpeakingStoryMode({
                   >
                     {onSkip && (
                       <Button
-                        onClick={handleSkipModule}
+                        onClick={skipStoryTap}
                         variant="ghost"
                         color={APP_TEXT_PRIMARY}
                         _hover={{ bg: APP_SURFACE_MUTED }}
@@ -2410,7 +2588,7 @@ function SpeakingStoryMode({
                   explanationText={lastFeedback?.explanation}
                   lessonProgress={lessonProgress}
                   showNext={lastFeedback?.ok}
-                  onNext={handleNextSentence}
+                  onNext={nextSentenceTap}
                   nextLabel={isLastSentence ? finishLabel : nextSentenceLabel}
                   t={(k) => t(effectiveLang, k)}
                   userLanguage={effectiveLang}

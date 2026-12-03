@@ -182,6 +182,7 @@ export default defineConfig(({ mode, command }) => {
             "**/legacyScenario-*.js",
             "**/CitizenshipGuide-*.js",
             "**/OrbingPlayground-*.js",
+            "**/NahuatlVillage-*",
             "**/SquirclePlayground-*.js",
             "**/ProficiencyTest-*.js",
             "**/ProficiencyTestModal-*.js",

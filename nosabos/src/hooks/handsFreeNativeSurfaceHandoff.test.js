@@ -26,6 +26,10 @@ function fakeBridge(options) {
     setOutputGain() {},
     setResponseInstructionsSuffix() {},
     interruptPlayback() {},
+    // Audio still queued to play (the voice mid-sentence).
+    pendingOutputMs() {
+      return Math.max(0, (globalThis.__voiceHandoffTest.speakingUntil || 0) - Date.now());
+    },
     async resetLiveSession() {},
     async close() {
       this.closed = true;
@@ -157,5 +161,44 @@ test("a surface that never finishes closing does not strand the conductor", asyn
   await useHandsFreeVoiceStore.getState().leaveNativeVoiceSurface("tutor", stuck);
   await sleep(200);
   assert.equal(openBridges().length, 1, "conductor reopened after the stop timeout");
+  await useHandsFreeVoiceStore.getState().stopSession();
+});
+
+// Speech is a transition: a live surface taking the mic waits for the
+// conductor's current sentence instead of cutting it off mid-word.
+test("a live surface takes the mic only after the conductor's sentence ends", async () => {
+  harness.bridges.length = 0;
+  harness.log.length = 0;
+  const store = useHandsFreeVoiceStore.getState();
+  assert.equal(await store.startSession({ targetLang: "es", supportLang: "en" }), true);
+  harness.speakingUntil = Date.now() + 160;
+  let yielded = false;
+  const yielding = store.yieldToNativeVoiceSurface("realtime_chat", {}).then(() => {
+    yielded = true;
+  });
+  await sleep(60);
+  assert.equal(yielded, false, "still finishing its sentence");
+  assert.equal(openBridges().length, 1, "the sentence keeps playing");
+  assert.equal(useHandsFreeVoiceStore.getState().status, "yielding", "no longer listening");
+  await yielding;
+  assert.equal(openBridges().length, 0, "closed once the sentence ended");
+  harness.speakingUntil = 0;
+  await useHandsFreeVoiceStore.getState().stopSession();
+});
+
+test("leaving the surface while the conductor finishes its sentence still reconnects it", async () => {
+  harness.bridges.length = 0;
+  harness.log.length = 0;
+  const store = useHandsFreeVoiceStore.getState();
+  assert.equal(await store.startSession({ targetLang: "es", supportLang: "en" }), true);
+  harness.speakingUntil = Date.now() + 160;
+  const yielding = store.yieldToNativeVoiceSurface("realtime_chat", {});
+  await sleep(40);
+  await useHandsFreeVoiceStore.getState().leaveNativeVoiceSurface("realtime_chat", async () => {});
+  await yielding;
+  harness.speakingUntil = 0;
+  await sleep(200);
+  assert.equal(openBridges().length, 1, "exactly one fresh conductor session");
+  assert.equal(useHandsFreeVoiceStore.getState().yieldingSurface, null);
   await useHandsFreeVoiceStore.getState().stopSession();
 });

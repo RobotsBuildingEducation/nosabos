@@ -1,0 +1,59 @@
+import { useEffect, useRef } from "react";
+import { codexEntries } from "./villageCodex.js";
+import { paintCodexIcon } from "./villageIcons.js";
+import VillageScroll, { ScrollClose } from "./VillageScroll.jsx";
+
+function Glyph({ kind, locked }) {
+  const canvas = useRef(null);
+  useEffect(() => {
+    paintCodexIcon(canvas.current, kind, locked);
+  }, [kind, locked]);
+  return <canvas ref={canvas} className="codex-glyph" aria-hidden="true" />;
+}
+
+// An amate-paper scroll listing what the walk has taught so far.
+export default function VillageCodex({ onClose, onLearn, copy, locale, firstQuest, quest }) {
+  const entries = codexEntries.map((entry) => ({
+    ...entry,
+    status: entry.id === "introduction" ? firstQuest : "locked",
+  }));
+  const learned = entries.filter((entry) => entry.status === "learned").length;
+
+  return (
+    <VillageScroll label={copy.log} dir={locale.pageDirection} onClose={onClose}>
+      <header>
+        <p className="codex-kicker" lang="nah">Amoxtli</p>
+        <h2>{copy.log}</h2>
+        <p className="codex-count">
+          {learned} / {entries.length}
+          <span className="codex-pips" aria-hidden="true">
+            {entries.map((entry) => <i key={entry.id} className={`is-${entry.status}`} />)}
+          </span>
+        </p>
+        <ScrollClose label={locale.translations.close} onClose={onClose} />
+      </header>
+      <ol className="codex-list" tabIndex={0} aria-label={copy.log}>
+        {entries.map((entry) => {
+          const locked = entry.status === "locked";
+          return (
+            <li key={entry.id} className={`codex-entry is-${entry.status}`}>
+              <Glyph kind={entry.icon} locked={locked} />
+              <div className="codex-text">
+                {locked ? (
+                  <strong className="codex-word" aria-label="…">· · ·</strong>
+                ) : (
+                  <>
+                    <strong className="codex-word">{quest.quest}</strong>
+                    <button className="codex-text-action" type="button" onClick={onLearn}>{quest.learn}</button>
+                  </>
+                )}
+              </div>
+              {entry.status === "active" && <span className="codex-tag">{copy.active}</span>}
+              {entry.status === "learned" && <span className="codex-seal">{copy.learned}</span>}
+            </li>
+          );
+        })}
+      </ol>
+    </VillageScroll>
+  );
+}

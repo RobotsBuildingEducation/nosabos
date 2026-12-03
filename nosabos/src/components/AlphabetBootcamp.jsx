@@ -5,8 +5,23 @@ import { awardProgressionAchievements } from "../utils/achievements.js";
 import useGoalFocusStore from "../hooks/useGoalFocusStore";
 import useUserStore from "../hooks/useUserStore";
 import useHandsFreeVoiceStore, {
+  holdHandsFreeMic,
+  holdHandsFreeMicForAudio,
+  noteHandsFreeAudioTap,
+  noteHandsFreeHandAction,
   useHandsFreeVoiceAdapter,
+  waitForHandsFreeSpeechToFinish,
 } from "../hooks/useHandsFreeVoiceStore";
+import {
+  buildPhonicsCardVoiceConfig,
+  buildPhonicsDeckVoiceConfig,
+  phonicsCardStage,
+  phonicsDeckStage,
+  phonicsResultRelay,
+  registerPhonicsLevelBrowser,
+  resolvePhonicsLevelBrowse,
+} from "../utils/phonicsVoice";
+import { voiceHandBeat } from "../utils/lessonVoiceHands";
 import { questionWorthForUser } from "../utils/performanceEloModel";
 import { assessGeneratedQuestionWorth } from "../utils/questionDifficultyAssessment";
 import { currentGoalFocus, recordGoalAttempt } from "../utils/learningIntelligence";
@@ -845,6 +860,10 @@ function LetterCard({
   onPracticeWordUpdated,
   onCardCollected,
   pauseMs = 2000,
+  // Hands-free voice: false while the deck may still change (not hosted yet).
+  voiceReady = true,
+  // { level, progress: { collected, total }, showIntro } from the deck screen.
+  voiceContext = null,
 }) {
   const uiLang = normalizeSupportLanguage(appLanguage, DEFAULT_SUPPORT_LANGUAGE);
   const questionWorthRef = useRef(null);
@@ -883,6 +902,10 @@ function LetterCard({
     normalizeMeaning(initialPracticeWordMeaning || letter.practiceWordMeaning),
   );
   const [correctCount, setCorrectCount] = useState(initialCorrectCount);
+  // The card was opened before (so its front now is a "Back" revisit) and
+  // the XP the last graded attempt earned — both voiced in hands-free mode.
+  const [hasOpenedPractice, setHasOpenedPractice] = useState(false);
+  const [lastXp, setLastXp] = useState(0);
   const wordPlayerRef = useRef(null);
   const wordPlaybackRequestRef = useRef(0);
   const toast = useToast();
@@ -964,8 +987,18 @@ function LetterCard({
     timeoutMs: pauseMs,
   });
 
+  // Voice mode: while the card's own mic records (and grades) the learner,
+  // the voice stays quiet and deaf — it must not answer the word as talk.
+  const voiceModeActive = useHandsFreeVoiceStore((s) => s.active);
+  const screenMicBusy = isConnecting || isRecording || isEvaluating;
+  useEffect(() => {
+    if (!voiceModeActive || !screenMicBusy) return undefined;
+    return holdHandsFreeMic();
+  }, [voiceModeActive, screenMicBusy]);
+
   const checkAnswerWithAI = async (answer) => {
     setIsGrading(true);
+    setLastXp(0);
 
     try {
       const response = await callResponses({
@@ -993,6 +1026,7 @@ function LetterCard({
 
       setIsCorrect(isYes);
       setShowResult(true);
+      setLastXp(isYes && npub ? xp : 0);
       const assessedWorth = await questionWorthPromiseRef.current;
       void recordGradedOutcome({ npub, targetLang, success: isYes,
         questionLevel: letter?.cefrLevel || cefrLevel,
@@ -1097,6 +1131,7 @@ function LetterCard({
     setIsPracticeMode(true);
     setIsFlipped(true);
     setShowResult(false);
+    setHasOpenedPractice(true);
 
     // Reload the fixed practice word if a collected card has no word state.
     if (!practiceWord && !isGeneratingWord) {
@@ -1134,6 +1169,9 @@ function LetterCard({
   };
 
   const handleRecord = async () => {
+    // On-screen mic only (the voice grades through submit_answer): the voice
+    // stops talking so it never speaks over the learner's attempt.
+    noteHandsFreeAudioTap("Record");
     if (isRecording) {
       stopRecording();
       return;
@@ -1335,72 +1373,200 @@ function LetterCard({
     };
   }, [stopWordPlayback]);
 
+  // ---- Hands-free voice: relays this card and acts as the learner's hands ----
+  const voiceLabels = {
+    practice: uiText(uiLang, "practice"),
+    next: onCardCollected ? uiText(uiLang, "next") : PHONICS_CONTROLS[uiLang].repeat,
+    record: uiText(uiLang, "record"),
+    tryAgain: uiText(uiLang, "tryAgain"),
+    back: uiText(uiLang, "back"),
+    sayThisWord: uiText(uiLang, "sayThisWord"),
+    correct: uiText(uiLang, "correct"),
+  };
+  const passedBefore = Boolean(onCardCollected) && correctCount > 0;
+  const voiceStage = phonicsCardStage({
+    isFlipped,
+    loadingWord: isGeneratingWord && !practiceWord,
+    checking: isGrading || isEvaluating,
+    screenMicListening: isRecording || isConnecting,
+    showResult,
+    isCorrect,
+  });
+  const voiceConfig =
+    onCardCollected && letter
+      ? buildPhonicsCardVoiceConfig({
+          cardId: letter.id || "",
+          courseKind: letter.isRepair ? "repair" : letter.isGoal ? "goal" : "phonics",
+          ready: voiceReady,
+          stage: voiceStage,
+          revisit: hasOpenedPractice,
+          passedBefore,
+          level: voiceContext?.level || "",
+          progress: voiceContext?.progress || null,
+          sound: letter.letter || "",
+          // Authored cards are all "Sound"; vowel/consonant/sign badges say more.
+          typeLabel: letter.type === "sound" ? "" : typeLabel,
+          name: displayName,
+          soundNote: sound,
+          tip,
+          showIntro: Boolean(voiceContext?.showIntro),
+          practiceWord,
+          meaning: practiceWordMeaningText,
+          highlighted: highlightedPracticeWord.some((part) => part.highlight)
+            ? practiceMarker
+            : "",
+          stars: correctCount,
+          xpEarned: lastXp,
+          labels: voiceLabels,
+        })
+      : null;
+
   useHandsFreeVoiceAdapter(
-    Boolean(onCardCollected && letter)
+    voiceConfig
       ? {
-          id: "phonics-active-card",
-          courseKind: letter?.isRepair
-            ? "repair"
-            : letter?.isGoal
-              ? "goal"
-              : "phonics",
-          priority: 50,
-          itemKey: `phonics:${letter?.id || ""}:${practiceWord || ""}`,
-          hostingStyle:
-            "Coach this phonics sound/letter card! Briefly explain the sound and say the practice word clearly yourself, then ask the learner to repeat it after you (only call play_reference_audio if the learner explicitly asks to hear the reference audio clip). When they attempt it, call submit_answer with what they said. Once correct, congratulate briefly and call next_item when ready.",
-          snapshot: {
-            letter: letter?.letter || "",
-            phoneme: letter?.phoneme || "",
-            practiceWord: practiceWord || "",
-            meaning:
-              typeof practiceWordMeaningData === "string"
-                ? practiceWordMeaningData
-                : practiceWordMeaningData?.[uiLang] ||
-                  practiceWordMeaningData?.en ||
-                  "",
-            showResult,
-            isCorrect: showResult ? isCorrect : undefined,
-          },
-          allowedTools: [
-            "submit_answer",
-            "play_reference_audio",
-            "next_item",
-            "skip_item",
-            "pause_or_end_voice_mode",
-          ],
+          ...voiceConfig,
           handlers: {
+            // The answer lands the way a Record tap's would: the card clears
+            // its last verdict, shows "Grading…", then the app's verdict.
             submitAnswer: async (payload = {}) => {
               const spoken = String(payload.answer || "").trim();
               if (!spoken) {
-                return { ok: false, error: "No spoken pronunciation received." };
+                return { ok: false, error: "No spoken attempt received." };
               }
-              if (!isPracticeMode) {
-                setIsPracticeMode(true);
-                setIsFlipped(true);
-              }
-              return (
-                (await checkAnswerWithAI(spoken)) || {
+              if (!isFlipped || !practiceWord) {
+                return {
                   ok: false,
-                  error: "Could not grade pronunciation.",
-                }
-              );
+                  error: `The word to say isn't on screen yet. Call next_item first (it presses '${voiceLabels.practice}').`,
+                };
+              }
+              if (isGrading || isEvaluating || isRecording || isConnecting) {
+                return {
+                  ok: false,
+                  error: "The app is already checking an attempt on screen. Wait for its result.",
+                };
+              }
+              if (showResult && isCorrect) {
+                return {
+                  ok: false,
+                  error: "This card already passed. Ask if they're ready for the next card (next_item).",
+                };
+              }
+              stopWordPlayback();
+              setShowResult(false);
+              setIsCorrect(false);
+              setIsGrading(true);
+              await voiceHandBeat();
+              const graded = await checkAnswerWithAI(spoken);
+              if (!graded?.ok) {
+                return {
+                  ok: false,
+                  error:
+                    graded?.error ||
+                    "Couldn't grade that attempt. Ask them to say it again.",
+                };
+              }
+              const relay = phonicsResultRelay({
+                correct: graded.correct,
+                xp: npub ? graded.xpEarned : 0,
+                labels: voiceLabels,
+              });
+              return {
+                ok: true,
+                correct: graded.correct,
+                xpEarned: npub ? graded.xpEarned : 0,
+                practiceWord,
+                relay,
+                instruction: graded.correct
+                  ? "First relay the screen's verdict (`relay`) in 1 short sentence. Then ask if they're ready for the next card. DO NOT call next_item until they confirm."
+                  : "First relay the screen's verdict (`relay`) in a few words. The app gives no pronunciation tips here — never invent any. Offer to play the word again (play_reference_audio) and invite them to say it again; call submit_answer with their next attempt. DO NOT call next_item.",
+              };
             },
+            // The speaker button on the face that is showing.
             playReferenceClip: async () => {
+              if (!isFlipped) {
+                if (!onPlay) {
+                  return { ok: false, error: "This card has no sound button." };
+                }
+                await onPlay(letter, { waitForEnd: true });
+                return {
+                  ok: true,
+                  played: letter.tts || letter.letter || "",
+                  instruction:
+                    "The card's sound just played from the app. Don't repeat it yourself; carry on with the card.",
+                };
+              }
+              if (!practiceWord) {
+                return { ok: false, error: "The word isn't on screen yet." };
+              }
               await handlePlayWord({ waitForEnd: true });
-              return { ok: true, played: practiceWord || "" };
+              return {
+                ok: true,
+                played: practiceWord,
+                instruction:
+                  voiceStage === "unanswered"
+                    ? "The word just played from the app. Don't repeat it yourself — say 'Your turn' and wait for their attempt."
+                    : "The word just played from the app. Don't repeat it yourself — stay quiet and wait for the learner.",
+              };
             },
+            // The card's main button: Practice (flip) on the front, Next
+            // once the word passed. The press lands when the voice's lead-in
+            // ends, so the card never changes under a sentence about it.
             nextItem: async () => {
-              await handleNext();
-              return { ok: true };
-            },
-            skipItem: async () => {
-              await handleNext();
-              return { ok: true };
+              const canPress = !isFlipped || (showResult && isCorrect);
+              if (canPress) await waitForHandsFreeSpeechToFinish();
+              if (!isFlipped) {
+                if (passedBefore) {
+                  await handleNext();
+                  return { ok: true, pressed: voiceLabels.next };
+                }
+                await handlePracticeClick();
+                return { ok: true, pressed: voiceLabels.practice };
+              }
+              if (showResult && isCorrect) {
+                await handleNext();
+                return { ok: true, pressed: voiceLabels.next };
+              }
+              return {
+                ok: false,
+                error: `'${voiceLabels.next}' isn't on screen yet — it appears once the word is said correctly. Invite them to say it (submit_answer).`,
+              };
             },
           },
         }
       : null,
   );
+
+  // On-screen taps. A tap that moves the card (Practice, Back, Next) cuts the
+  // voice and hands it the new face; a tap that only plays or records cuts
+  // the voice and hosts nothing. Collected cards don't move the deck.
+  const noteCardTap = (label) => {
+    if (onCardCollected) noteHandsFreeHandAction(label);
+    else noteHandsFreeAudioTap(label);
+  };
+  const handlePracticeTap = () => {
+    noteCardTap("Practice");
+    void handlePracticeClick();
+  };
+  const handleNextTap = () => {
+    noteCardTap("Next");
+    void handleNext();
+  };
+  const handleBackTap = () => {
+    noteCardTap("Back");
+    handleFlipBack();
+  };
+  const handleTryAgainTap = () => {
+    noteHandsFreeAudioTap("Try again");
+    handleTryAgain();
+  };
+  const handlePlayWordTap = () => {
+    noteHandsFreeAudioTap("Play word");
+    void handlePlayWord();
+  };
+  const handlePlaySoundTap = () => {
+    noteHandsFreeAudioTap("Play sound");
+    onPlay?.(letter);
+  };
 
   return (
     <Box
@@ -1476,8 +1642,8 @@ function LetterCard({
                     }
                     onClick={
                       onCardCollected && correctCount > 0
-                        ? handleNext
-                        : handlePracticeClick
+                        ? handleNextTap
+                        : handlePracticeTap
                     }
                     isLoading={isGeneratingWord}
                     fontSize="xs"
@@ -1518,7 +1684,7 @@ function LetterCard({
                   p={2}
                   _hover={{ bg: APP_SURFACE }}
                   color={isLoading || isPlaying ? "teal.500" : APP_TEXT_PRIMARY}
-                  onClick={() => onPlay(letter)}
+                  onClick={handlePlaySoundTap}
                 >
                   {isLoading ? (
                     <Spinner size={"xs"} />
@@ -1586,7 +1752,7 @@ function LetterCard({
             position="absolute"
             top={2}
             right={2}
-            onClick={handleFlipBack}
+            onClick={handleBackTap}
             _hover={{ bg: APP_SURFACE_MUTED }}
           />
 
@@ -1620,7 +1786,7 @@ function LetterCard({
                 color={
                   isLoadingTts || isPlayingWord ? "teal.500" : APP_TEXT_PRIMARY
                 }
-                onClick={handlePlayWord}
+                onClick={handlePlayWordTap}
                 isDisabled={isLoadingTts}
                 _hover={{ bg: APP_SURFACE_MUTED }}
               />
@@ -1671,7 +1837,7 @@ function LetterCard({
                       <Button
                         size="xs"
                         colorScheme="green"
-                        onClick={handleNext}
+                        onClick={handleNextTap}
                         _hover={{ bg: "green.400" }}
                       >
                         {onCardCollected ? uiText(uiLang, "next") : PHONICS_CONTROLS[uiLang].repeat}
@@ -1685,7 +1851,7 @@ function LetterCard({
                         size="xs"
                         variant="ghost"
                         color={APP_TEXT_PRIMARY}
-                        onClick={handleTryAgain}
+                        onClick={handleTryAgainTap}
                         _hover={{ bg: APP_SURFACE_MUTED }}
                       >
                         {uiText(uiLang, "tryAgain")}
@@ -1697,7 +1863,7 @@ function LetterCard({
                   size="xs"
                   variant="ghost"
                   color={APP_TEXT_PRIMARY}
-                  onClick={handleFlipBack}
+                  onClick={handleBackTap}
                   _hover={{ bg: APP_SURFACE_MUTED }}
                 >
                   {uiText(uiLang, "back")}
@@ -1773,12 +1939,12 @@ function LetterCard({
                   onClick={
                     !isPracticeMode
                       ? onCardCollected && correctCount > 0
-                        ? handleNext
-                        : handlePracticeClick
+                        ? handleNextTap
+                        : handlePracticeTap
                       : showResult
                       ? isCorrect
-                        ? handleNext
-                        : handleTryAgain
+                        ? handleNextTap
+                        : handleTryAgainTap
                       : handleRecord
                   }
                 >
@@ -1799,11 +1965,11 @@ function LetterCard({
               }
             >
               {isPracticeMode ? (
-                <Button variant="ghost" onClick={handleFlipBack}>
+                <Button variant="ghost" onClick={handleBackTap}>
                   {uiText(uiLang, "back")}
                 </Button>
               ) : onCardCollected && correctCount > 0 ? (
-                <Button variant="ghost" onClick={handlePracticeClick}>
+                <Button variant="ghost" onClick={handlePracticeTap}>
                   {uiText(uiLang, "practice")}
                 </Button>
               ) : null}
@@ -1919,11 +2085,22 @@ export default function AlphabetBootcamp({
   generationScopeRef.current = generationScope;
   const generationRequestRef = useRef(0);
   const [isGeneratingDeck, setIsGeneratingDeck] = useState(false);
+  // The last New round failed (the toast said so) — voiced on the done screen.
+  const [deckError, setDeckError] = useState(false);
+  // The 2.5s offline fallback showed a deck before saved progress arrived:
+  // it may still change, so the voice doesn't host it yet.
+  const [deckProvisional, setDeckProvisional] = useState(false);
   const toast = useToast();
   useEffect(() => {
     setIsGeneratingDeck(false);
+    setDeckError(false);
     return () => { generationRequestRef.current += 1; };
   }, [generationScope]);
+  useEffect(() => {
+    if (!deckProvisional) return undefined;
+    const timer = setTimeout(() => setDeckProvisional(false), 4000);
+    return () => clearTimeout(timer);
+  }, [deckProvisional]);
   const handleNextLevel = useCallback(() => {
     const index = PHONICS_LEVELS.indexOf(activeLevel);
     if (index < PHONICS_LEVELS.length - 1) {
@@ -1936,6 +2113,7 @@ export default function AlphabetBootcamp({
     const request = ++generationRequestRef.current;
     playSound(selectSound);
     setIsGeneratingDeck(true);
+    setDeckError(false);
     try {
       const savedRounds = generatedRecordsRef.current.scope === accountScope ? generatedRecordsRef.current.records : [];
       const newCards = await generateSupplementalPhonicsDeck({
@@ -1971,7 +2149,10 @@ export default function AlphabetBootcamp({
       setDeck(newCards);
     } catch (error) {
       console.warn("New phonics deck unavailable:", error);
-      if (request === generationRequestRef.current && generationScopeRef.current === generationScope) toast({ title: uiText(uiLang, "generateDeckError"), status: "error", duration: 4000 });
+      if (request === generationRequestRef.current && generationScopeRef.current === generationScope) {
+        toast({ title: uiText(uiLang, "generateDeckError"), status: "error", duration: 4000 });
+        setDeckError(true);
+      }
     } finally {
       if (request === generationRequestRef.current) setIsGeneratingDeck(false);
     }
@@ -2050,8 +2231,9 @@ export default function AlphabetBootcamp({
     setLoadingId(null);
   }, []);
 
+  // `waitForEnd` (the voice's speaker press) resolves once the clip ends.
   const handlePlayLetterAudio = useCallback(
-    async (data) => {
+    async (data, { waitForEnd = false } = {}) => {
       const text = (data?.tts || data?.letter || "").toString().trim();
       if (!text) return;
 
@@ -2060,7 +2242,9 @@ export default function AlphabetBootcamp({
         loadingId === data.id ||
         Boolean(playerRef.current?.audio && !playerRef.current.audio.paused);
 
-      if (isSameCardActive && isPlaybackActuallyActive) {
+      // A second tap on the playing speaker stops it; the voice's press
+      // always plays from the start.
+      if (!waitForEnd && isSameCardActive && isPlaybackActuallyActive) {
         stopLetterPlayback();
         return;
       }
@@ -2068,6 +2252,16 @@ export default function AlphabetBootcamp({
       stopLetterPlayback();
       const requestId = playbackRequestRef.current;
       setLoadingId(data.id);
+
+      let resolveEnded = () => {};
+      const ended = new Promise((resolve) => {
+        resolveEnded = resolve;
+      });
+      const safetyTimer = waitForEnd ? setTimeout(() => resolveEnded(), 15000) : null;
+      const finishWait = () => {
+        if (safetyTimer) clearTimeout(safetyTimer);
+        resolveEnded();
+      };
 
       try {
         const player = await getTTSPlayer({
@@ -2078,6 +2272,7 @@ export default function AlphabetBootcamp({
 
         if (requestId !== playbackRequestRef.current) {
           player.cleanup?.();
+          finishWait();
           return;
         }
 
@@ -2086,13 +2281,17 @@ export default function AlphabetBootcamp({
 
         if (requestId !== playbackRequestRef.current) {
           player.cleanup?.();
+          finishWait();
           return;
         }
 
         let didFinishPlayback = false;
         let detachCompletionWatcher = () => {};
         const finishPlayback = () => {
-          if (requestId !== playbackRequestRef.current) return;
+          if (requestId !== playbackRequestRef.current) {
+            finishWait();
+            return;
+          }
           if (didFinishPlayback) return;
           didFinishPlayback = true;
           detachCompletionWatcher();
@@ -2100,6 +2299,7 @@ export default function AlphabetBootcamp({
           setLoadingId(null);
           playerRef.current = null;
           player.cleanup?.();
+          finishWait();
         };
 
         const audio = player.audio;
@@ -2107,11 +2307,15 @@ export default function AlphabetBootcamp({
           player,
           finishPlayback,
         );
+        // Voice mode: the voice's mic stays shut while the app speaks.
+        holdHandsFreeMicForAudio(audio, { until: player.finalize });
 
         setLoadingId(null);
         setPlayingId(data.id);
         await audio.play();
+        if (waitForEnd) await ended;
       } catch (err) {
+        finishWait();
         if (requestId !== playbackRequestRef.current) return;
         console.error("AlphabetBootcamp TTS failed", err);
         stopLetterPlayback();
@@ -2130,9 +2334,10 @@ export default function AlphabetBootcamp({
     setDeck([]);
     setCollectedLetters([]);
     setIsInitialized(false);
+    setDeckProvisional(false);
     if (!phonicsPackSettled) return undefined;
     let cancelled = false;
-    const apply = (cards, documents, initializeLevel = true, srsWords = []) => {
+    const apply = (cards, documents, initializeLevel = true, srsWords = [], provisional = false) => {
       if (cancelled) return;
       const known = knownCountsRef.current.scope === accountScope ? knownCountsRef.current.counts : {};
       const optimistic = Object.entries({ ...known, ...localCompletionRef.current }).map(([letterId, correctCount]) => ({ letterId, correctCount, targetLang }));
@@ -2149,10 +2354,11 @@ export default function AlphabetBootcamp({
       setDeck(prioritizePhonicsCardsBySrsWords(progress.remaining, srsWords));
       setCollectedLetters(progress.collected);
       setIsInitialized(true);
+      setDeckProvisional(provisional);
     };
     // Never substitute ordinary cards for a focused objective while its
     // captured outcomes load. Ordinary authored cards remain usable offline.
-    const fallback = focusedPractice ? null : setTimeout(() => apply(alphabet, [], false), 2500);
+    const fallback = focusedPractice ? null : setTimeout(() => apply(alphabet, [], false, [], true), 2500);
     const load = async () => {
       try {
         if (focusedPractice) {
@@ -2189,6 +2395,141 @@ export default function AlphabetBootcamp({
     return () => { cancelled = true; clearTimeout(fallback); };
   }, [npub, targetLang, alphabet, focusedPractice, onFocusedPracticeUnavailable, curriculumCards, placementLevel, cefrLevel, scope, rememberCourseCounts, accountScope, generationScope, uiLang, activeLevel, phonicsPackSettled]);
 
+  // ---- Hands-free voice: the deck screen around the active card ----
+  const voiceModeActive = useHandsFreeVoiceStore((s) => s.active);
+  const focusedKind = focusedPractice
+    ? focusedPractice === activeGoal
+      ? "goal"
+      : "repair"
+    : "phonics";
+  const voiceProgress = focusedPractice
+    ? { collected: collectedLetters.length, total: totalCards }
+    : { collected: displayCompleted, total: totalCards };
+  const activeDeckCard = isInitialized && deck.length ? deck[0] : null;
+  // A card's note and tip repeat across a level: the voice relays them only
+  // on the first card that shows them in this voice session.
+  const voiceIntroRef = useRef({ active: false, cards: new Map() });
+  if (voiceIntroRef.current.active !== voiceModeActive) {
+    voiceIntroRef.current = { active: voiceModeActive, cards: new Map() };
+  }
+  let activeCardShowsIntro = false;
+  if (voiceModeActive && activeDeckCard && !deckProvisional) {
+    const introKey = [
+      activeLevel,
+      getLetterSound(activeDeckCard, uiLang),
+      getLetterTip(activeDeckCard, uiLang),
+    ].join("|");
+    const introCards = voiceIntroRef.current.cards;
+    if (!introCards.has(introKey)) introCards.set(introKey, activeDeckCard.id);
+    activeCardShowsIntro = introCards.get(introKey) === activeDeckCard.id;
+  }
+  const activeCardVoiceContext = {
+    level: focusedPractice ? "" : activeLevel,
+    progress: voiceProgress,
+    showIntro: activeCardShowsIntro,
+  };
+
+  const nextPhonicsLevel = PHONICS_LEVELS[PHONICS_LEVELS.indexOf(activeLevel) + 1] || "";
+  const canOpenNextLevel =
+    Boolean(nextPhonicsLevel) &&
+    canAccessPhonicsLevel(nextPhonicsLevel, courseProgress.unlockedLevel, masterUnlocked);
+  const deckVoiceStage = phonicsDeckStage({
+    isInitialized,
+    provisional: deckProvisional,
+    hasLetters: Boolean(hasLetters),
+    deckCount: deck.length,
+    generating: isGeneratingDeck,
+  });
+  const deckVoiceLabels = {
+    complete: controls.complete,
+    newRound: uiText(uiLang, "newRound"),
+    nextLevel: controls.next,
+    generateDeckError: uiText(uiLang, "generateDeckError"),
+    loadError: uiText(uiLang, "loadError"),
+  };
+  const canPressDeckButtons = deckVoiceStage === "complete" && Boolean(isComplete) && !focusedPractice;
+  const deckVoiceConfig = buildPhonicsDeckVoiceConfig({
+    stage: deckVoiceStage,
+    courseKind: focusedKind,
+    level: focusedPractice ? "" : activeLevel,
+    focused: Boolean(focusedPractice),
+    progress: voiceProgress,
+    canNewRound: canPressDeckButtons,
+    canNextLevel: canPressDeckButtons && Boolean(nextPhonicsLevel),
+    deckError,
+    labels: deckVoiceLabels,
+  });
+
+  useHandsFreeVoiceAdapter({
+    ...deckVoiceConfig,
+    handlers: {
+      // "New round": the app makes a fresh deck; its first card is hosted
+      // once it appears (the wait is never filled with made-up cards).
+      nextItem: async () => {
+        if (!canPressDeckButtons) {
+          return { ok: false, error: `'${deckVoiceLabels.newRound}' isn't on screen right now.` };
+        }
+        await waitForHandsFreeSpeechToFinish();
+        void handleNewRound();
+        return { ok: true, pressed: deckVoiceLabels.newRound };
+      },
+      // "Next level".
+      skipItem: async () => {
+        if (!canPressDeckButtons || !nextPhonicsLevel) {
+          return { ok: false, error: `'${deckVoiceLabels.nextLevel}' isn't on screen right now.` };
+        }
+        if (!canOpenNextLevel) {
+          return { ok: false, error: `${nextPhonicsLevel} phonics is still locked.` };
+        }
+        await waitForHandsFreeSpeechToFinish();
+        handleNextLevel();
+        return { ok: true, pressed: deckVoiceLabels.nextLevel, level: nextPhonicsLevel };
+      },
+    },
+  });
+
+  // control_app('browse_level') while Phonics is open = a level-picker tap.
+  const phonicsLevelBrowseRef = useRef(null);
+  useEffect(() => {
+    phonicsLevelBrowseRef.current = (level) => {
+      const browse = resolvePhonicsLevelBrowse({
+        level,
+        levels: PHONICS_LEVELS,
+        activeLevel,
+        unlockedLevel: courseProgress.unlockedLevel,
+        masterUnlocked,
+        focused: Boolean(focusedPractice),
+      });
+      if (!browse.ok || browse.unchanged) return browse;
+      handleLevelChange(browse.level);
+      return {
+        ...browse,
+        action: "browse_level",
+        message: `Showing ${browse.level} in phonics.`,
+        instruction:
+          "Say in a few words that phonics is switching to this level. Its first card is hosted automatically once it's on screen — don't describe or invent it.",
+      };
+    };
+  });
+  useEffect(
+    () => registerPhonicsLevelBrowser((level) => phonicsLevelBrowseRef.current?.(level)),
+    [],
+  );
+
+  // On-screen taps that move the screen: the voice stops and follows them.
+  const handleLevelTap = useCallback((level) => {
+    noteHandsFreeHandAction(`Level ${level}`);
+    handleLevelChange(level);
+  }, [handleLevelChange]);
+  const handleNewRoundTap = () => {
+    noteHandsFreeHandAction("New round");
+    void handleNewRound();
+  };
+  const handleNextLevelTap = () => {
+    noteHandsFreeHandAction("Next level");
+    handleNextLevel();
+  };
+
   useEffect(() => {
     return () => {
       stopLetterPlayback();
@@ -2212,7 +2553,7 @@ export default function AlphabetBootcamp({
       ) : (
         <Box w="100%" zIndex={10}>
           <CEFRLevelNavigator currentLevel={courseProgress.unlockedLevel} activeCEFRLevel={activeLevel}
-            onLevelChange={handleLevelChange} levelProgress={courseProgress.levels[activeLevel].percentage}
+            onLevelChange={handleLevelTap} levelProgress={courseProgress.levels[activeLevel].percentage}
             supportLang={uiLang} levelCompletionStatus={courseProgress.levels} masterUnlocked={masterUnlocked} showCompletionBadge={false} />
           <CourseProgressHeader activeLevel={activeLevel}
             progressCount={{ completed: displayCompleted, total: totalCards, label: uiText(uiLang, "progress") }}
@@ -2281,6 +2622,8 @@ export default function AlphabetBootcamp({
                     }
                     initialCorrectCount={savedCorrectCounts[deck[0].id] || 0}
                     onCardCollected={handleCardCollected}
+                    voiceReady={!deckProvisional}
+                    voiceContext={activeCardVoiceContext}
                     isPlaying={playingId === deck[0].id}
                     isLoading={loadingId === deck[0].id}
                     onPlay={handlePlayLetterAudio}
@@ -2316,11 +2659,11 @@ export default function AlphabetBootcamp({
               {isComplete && !focusedPractice && (
                 <VStack spacing={3} w="full">
                   <Button w="full" variant="outline" colorScheme="teal" size="lg"
-                    leftIcon={<RiRefreshLine />} onClick={handleNewRound} isLoading={isGeneratingDeck}
+                    leftIcon={<RiRefreshLine />} onClick={handleNewRoundTap} isLoading={isGeneratingDeck}
                     spinner={<VoiceOrb variant="tutor" state="thinking" size={32} force3D showShadow={false} />}>
                     {uiText(uiLang, "newRound")}
                   </Button>
-                  {activeLevel !== "C2" && <Button variant="ghost" onClick={handleNextLevel} isDisabled={isGeneratingDeck}>{controls.next}</Button>}
+                  {activeLevel !== "C2" && <Button variant="ghost" onClick={handleNextLevelTap} isDisabled={isGeneratingDeck}>{controls.next}</Button>}
                 </VStack>
               )}
             </VStack>

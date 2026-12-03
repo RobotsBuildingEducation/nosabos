@@ -14,6 +14,12 @@ import {
   resolveVoiceTokensFromSentence,
 } from "../utils/handsFreeVoice";
 import { evaluateAttemptStrict } from "../utils/speechEvaluation";
+import {
+  placeMaChoices,
+  placeMcChoice,
+  syncMatchBank,
+  voiceHandBeat,
+} from "../utils/lessonVoiceHands";
 
 export function useLessonVoiceAdapter({
   moduleType = "vocabulary",
@@ -23,7 +29,13 @@ export function useLessonVoiceAdapter({
   lessonTitle = "",
   // Active question state
   loading = false,
+  // Submit was pressed and the app is grading (the screen shows "checking…").
+  checking = false,
   generationFailed = false,
+  // On-screen progress: final-quiz tally and the lesson XP bar (shown after a
+  // correct answer). Both are voiced so no screen-only info is lost.
+  quizProgress = null,
+  lessonProgress = null,
   lastOk = null,
   recentXp = 0,
   xpPending = false,
@@ -67,6 +79,20 @@ export function useLessonVoiceAdapter({
     }
   })();
 
+  const quizTally =
+    isFinalQuiz && quizProgress
+      ? {
+          answered: Number(quizProgress.answered) || 0,
+          total: Number(quizProgress.total) || 0,
+          correct: Number(quizProgress.correct) || 0,
+          neededToPass: Number(quizProgress.passingScore) || 0,
+        }
+      : null;
+  const lessonBarPercent =
+    lastOk === true && lessonProgress?.total > 0
+      ? Math.round(Math.min(100, Number(lessonProgress.pct) || 0))
+      : null;
+
   let itemKey = "";
   let snapshot = {
     mode,
@@ -75,6 +101,9 @@ export function useLessonVoiceAdapter({
     result: lastOk === null ? "unanswered" : lastOk ? "correct" : "incorrect",
     xpEarned: recentXp || 0,
     ...(xpPending ? { xpPending: true } : {}),
+    ...(checking ? { checking: true } : {}),
+    ...(quizTally ? { finalQuizProgress: quizTally } : {}),
+    ...(lessonBarPercent !== null ? { lessonProgressPercent: lessonBarPercent } : {}),
   };
 
   if (mode === "fill" && fill.sentence) {
@@ -167,20 +196,72 @@ export function useLessonVoiceAdapter({
     !loading &&
     (generationFailed || (Boolean(mode) && !itemKey));
 
+  // Final quiz finished: the screen swaps the question for a results card
+  // (passed / not yet, score, "Try again", "Back to skill tree"). The voice
+  // hosts that card and presses its buttons like a hand would.
+  const quizResultAdapter =
+    quizTally && quizProgress?.completed
+      ? (() => {
+          const passed = Boolean(quizProgress.passed);
+          return {
+            id: `lesson-${moduleType}`,
+            courseKind: "learn",
+            priority: 40,
+            itemKey: `quiz-result:${passed ? "passed" : "not-passed"}:${quizTally.correct}/${quizTally.answered}`,
+            hostingStyle: passed
+              ? "The final quiz is over and the learner PASSED. Celebrate in 1-2 warm sentences with their score (correct, and neededToPass to pass), then ask if they're ready to head back to the lesson map — when they say yes, call next_item (the 'Back to skill tree' button)."
+              : "The final quiz is over and the learner didn't pass this time. Encourage them in 1-2 warm sentences with their score (correct, and neededToPass to pass), then ask: try again (call next_item = the 'Try again' button) or go back to the lesson map (call skip_item = the 'Back to skill tree' button)?",
+            snapshot: {
+              screen: "final_quiz_result",
+              lessonTitle,
+              passed,
+              ...quizTally,
+              buttons: passed ? ["Back to skill tree"] : ["Try again", "Back to skill tree"],
+            },
+            allowedTools: ["next_item", ...(!passed ? ["skip_item"] : []), "pause_or_end_voice_mode"],
+            handlers: {
+              nextItem: async () => {
+                if (passed) handlers.exitQuiz?.();
+                else handlers.retryQuiz?.();
+                return { ok: true };
+              },
+              skipItem: async () => {
+                handlers.exitQuiz?.();
+                return { ok: true };
+              },
+            },
+          };
+        })()
+      : null;
+
   useHandsFreeVoiceAdapter(
-    isReady && itemKey
+    quizResultAdapter
+      ? quizResultAdapter
+      : isReady && itemKey
       ? {
           id: `lesson-${moduleType}`,
           courseKind: "learn",
           priority: 40,
           itemKey,
-          hostingStyle: xpPending ? "The answer is correct. The XP save is unconfirmed. Use submit_answer to retry saving, or next_item to move on." : hostingStyle,
+          hostingStyle: xpPending
+            ? "The answer is correct. The XP save is unconfirmed. Use submit_answer to retry saving, or next_item to move on."
+            : checking
+              ? "The app is checking the learner's answer on screen right now. Say at most a couple of words (like 'checking') and wait — the result arrives on its own."
+              : `${hostingStyle}${
+                  quizTally
+                    ? " FINAL QUIZ: hints are off. After each graded answer, say the running score from finalQuizProgress (e.g. '4 of 10 done, 3 correct; you need 8 to pass')."
+                    : lessonBarPercent !== null
+                      ? " After a correct answer, also mention the lesson progress (lessonProgressPercent)."
+                      : ""
+                }`,
           snapshot,
           allowedTools: [
             ...(xpPending || (lastOk !== true && !(isFinalQuiz && lastOk === false)) ? ["submit_answer"] : []),
             ...(mode === "flashcard" ? ["reveal_answer"] : []),
-            "request_hint",
-            "request_explanation",
+            // Same as the screen: the assistant is hidden in the final quiz,
+            // and "Explain the answer" appears only after a wrong answer.
+            ...(!isFinalQuiz ? ["request_hint"] : []),
+            ...(lastOk === false ? ["request_explanation"] : []),
             "bookmark_current_item",
             ...(lastOk !== null || mode === "flashcard" ? ["next_item"] : []),
             ...(!isFinalQuiz ? ["skip_item"] : []),
@@ -197,10 +278,14 @@ export function useLessonVoiceAdapter({
                   { ok: false, error: "The flashcard is not ready." };
               }
 
+              // Every answer is placed on screen first, exactly where the
+              // learner's hand would put it, then submitted after a short
+              // beat so they see it land before the grade.
               if (mode === "fill") {
                 const answer = String(payload.answer || "").trim();
                 if (!answer) return { ok: false, error: "No answer text provided." };
                 fill.setAnswer?.(answer);
+                await voiceHandBeat();
                 return (await handlers.submitFill?.(answer)) || { ok: true };
               }
 
@@ -214,6 +299,16 @@ export function useLessonVoiceAdapter({
                 }
                 const chosen = mc.choices[idx];
                 mc.setPick?.(chosen);
+                if (mc.layout === "drag" && mc.setSlotIndex && mc.setBankOrder) {
+                  const placed = placeMcChoice({
+                    choiceIdx: idx,
+                    slotIndex: mc.slotIndex,
+                    bankOrder: mc.bankOrder,
+                  });
+                  mc.setBankOrder(placed.bankOrder);
+                  mc.setSlotIndex(placed.slotIndex);
+                }
+                await voiceHandBeat();
                 return (await handlers.submitMC?.(chosen)) || { ok: true };
               }
 
@@ -225,7 +320,20 @@ export function useLessonVoiceAdapter({
                     error: "Could not match those choices. Ask which options (A, B, C, D) apply.",
                   };
                 }
-                ma.setPicks?.(indices);
+                if (ma.layout === "drag" && ma.setSlots && ma.setBankOrder) {
+                  // The drag layout derives its picks from the slots.
+                  const placed = placeMaChoices({
+                    indices,
+                    slotCount: (ma.slots || []).length,
+                    slots: ma.slots,
+                    bankOrder: ma.bankOrder,
+                  });
+                  ma.setBankOrder(placed.bankOrder);
+                  ma.setSlots(placed.slots);
+                } else {
+                  ma.setPicks?.(indices);
+                }
+                await voiceHandBeat();
                 return (await handlers.submitMA?.(indices)) || { ok: true };
               }
 
@@ -237,6 +345,7 @@ export function useLessonVoiceAdapter({
                   translate.wordBank || [],
                 );
                 translate.setSubmittedWords?.(tokens);
+                await voiceHandBeat();
                 return (await handlers.submitTranslate?.(tokens)) || { ok: true };
               }
 
@@ -256,6 +365,14 @@ export function useLessonVoiceAdapter({
                   };
                 }
                 match.setSlots?.(resolved.nextSlots);
+                // Tiles that landed in a slot leave the bank (no duplicates).
+                match.setBank?.(
+                  syncMatchBank({
+                    nextSlots: resolved.nextSlots,
+                    bank: match.bank,
+                    rightCount: rightItems.length,
+                  }),
+                );
 
                 if (!resolved.readyToSubmit) {
                   const summary = resolved.matchedPairs
@@ -267,6 +384,7 @@ export function useLessonVoiceAdapter({
                     message: `Paired ${summary}. Remaining left items: ${resolved.remainingLeftItems.join(", ")}.`,
                   };
                 }
+                await voiceHandBeat();
                 return (await handlers.submitMatch?.(resolved.nextSlots)) || { ok: true };
               }
 
@@ -298,22 +416,33 @@ export function useLessonVoiceAdapter({
               return { ok: false, error: "Nothing to reveal on this question." };
             },
 
+            // The voice only relays what the app's assistant generated; with
+            // nothing on screen it says so instead of improvising one.
             requestHint: async () => {
+              if (isFinalQuiz) {
+                return { ok: false, error: "Hints are off during the final quiz." };
+              }
               const generated = await handlers.askAssistant?.();
               const text = String(generated || assistantSupportText || "").trim();
-              return {
-                ok: true,
-                hint: text,
-              };
+              if (!text) {
+                return {
+                  ok: false,
+                  error: "The assistant's hint isn't on screen yet (it may still be loading). Do NOT make one up; say it's on its way and to ask again in a moment.",
+                };
+              }
+              return { ok: true, hint: text };
             },
 
             requestExplanation: async () => {
               const generated = await handlers.explainAnswer?.();
               const text = String(generated || explanationText || "").trim();
-              return {
-                ok: true,
-                explanation: text,
-              };
+              if (!text) {
+                return {
+                  ok: false,
+                  error: "The explanation isn't on screen yet (it may still be loading). Do NOT make one up; say it's on its way and to ask again in a moment.",
+                };
+              }
+              return { ok: true, explanation: text };
             },
 
             bookmarkNote: async () => {

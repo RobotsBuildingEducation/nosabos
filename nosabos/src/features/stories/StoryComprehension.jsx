@@ -40,12 +40,17 @@ import { t } from "../../utils/translation";
 import { useSoundSettings } from "../../hooks/useSoundSettings";
 import { useSpeechPractice } from "../../hooks/useSpeechPractice";
 import useHandsFreeVoiceStore, {
+  noteHandsFreeAudioTap,
+  noteHandsFreeHandAction,
   useHandsFreeVoiceAdapter,
+  waitForHandsFreeSpeechToFinish,
 } from "../../hooks/useHandsFreeVoiceStore";
+import { voiceHandBeat } from "../../utils/lessonVoiceHands";
 import {
   buildStoryComprehensionVoiceConfig,
   evaluateStorySpeechTurn,
   resolveStoryComprehensionAnswer,
+  storyQuestionRelay,
 } from "./storyComprehensionVoice";
 import VoiceWaveIcon from "../../components/VoiceWaveIcon";
 import { evaluateAttemptStrict, speechReasonTips } from "../../utils/speechEvaluation";
@@ -79,6 +84,8 @@ const resolveStoryTitleText = (value, uiLang = "en", supportLang = "en", targetL
   const str = String(value).trim();
   return str === "[object Object]" ? "" : str;
 };
+
+const speechTranslationKey = (turn) => `speech:${turn?.target || ""}`;
 
 export default function StoryComprehension({ mode, targetLang, supportLang, targetName, supportName, uiLang, cefrLevel, npub, lesson, lessonContent, onSkip, onNewStory, lessonEarnedXp = 0, services = storyServices, useSpeech = useSpeechPractice }) {
   const user = useUserStore((s) => s.user);
@@ -140,33 +147,43 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     }
   }, [playSound, revealedTranslations, turnTranslations, services, targetName, targetLang, supportName, supportLang]);
 
-  const toggleSpeechTranslation = useCallback(async (turn) => {
+  // Shows the "Your turn" line's translation. Resolves to the text on screen
+  // ("" if none) so the voice can press Translate and read what appeared.
+  // Cached per line: a later turn never shows an earlier turn's translation.
+  const revealSpeechTranslation = async (turn) => {
+    setSpeechTranslation(true);
+    const key = speechTranslationKey(turn);
+    const existing = turnTranslations[key] || turn?.support || "";
+    if (existing) return existing;
+    if (typeof services?.translate !== "function" || !turn?.target) return "";
+    setTranslatingKeys((value) => ({ ...value, [key]: true }));
+    try {
+      const translated = await services.translate(
+        turn.target,
+        targetName || targetLang,
+        supportName || supportLang
+      );
+      if (translated) {
+        setTurnTranslations((value) => ({ ...value, [key]: translated }));
+        return translated;
+      }
+      return "";
+    } catch (err) {
+      console.warn("[Stories] Speech translation request failed", err);
+      return "";
+    } finally {
+      setTranslatingKeys((value) => ({ ...value, [key]: false }));
+    }
+  };
+
+  const toggleSpeechTranslation = (turn) => {
     playSound(selectSound);
     if (speechTranslation) {
       setSpeechTranslation(false);
       return;
     }
-    setSpeechTranslation(true);
-    if (turnTranslations["speech"] || turn?.support) return;
-
-    if (typeof services?.translate === "function" && turn?.target) {
-      setTranslatingKeys((value) => ({ ...value, speech: true }));
-      try {
-        const translated = await services.translate(
-          turn.target,
-          targetName || targetLang,
-          supportName || supportLang
-        );
-        if (translated) {
-          setTurnTranslations((value) => ({ ...value, speech: translated }));
-        }
-      } catch (err) {
-        console.warn("[Stories] Speech translation request failed", err);
-      } finally {
-        setTranslatingKeys((value) => ({ ...value, speech: false }));
-      }
-    }
-  }, [playSound, speechTranslation, turnTranslations, services, targetName, targetLang, supportName, supportLang]);
+    void revealSpeechTranslation(turn);
+  };
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
@@ -831,6 +848,62 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
   const cleanTitle = rawTitle.replace(new RegExp(`^(?:${escapedPrefixes}):\\s*`, "i"), "").trim();
   const displayTitle = cleanTitle ? `${prefix}: ${cleanTitle}` : prefix;
 
+  // ---- On-screen taps in voice mode ----
+  // Buttons that move the story on (Next, Finish, Skip, Try again): the voice
+  // drops its old sentence and hosts the next screen as the learner's tap.
+  // Buttons that start the app's own audio or mic (Play, Replay, a line's
+  // speaker, Listen, Record, Retry): the voice goes quiet so two voices never
+  // overlap. Voice tools call the underlying actions directly instead.
+  const isFinalPart = part >= (episode?.segments?.length || 1) - 1;
+  const playTap = () => {
+    noteHandsFreeAudioTap("Play");
+    togglePlayback();
+  };
+  const replayTap = () => {
+    noteHandsFreeAudioTap("Replay");
+    replaySegment();
+  };
+  const playTurnTap = (turns) => {
+    noteHandsFreeAudioTap("Play line");
+    play(turns);
+  };
+  const recordTap = () => {
+    noteHandsFreeAudioTap("Record");
+    recordLine();
+  };
+  const retrySpeechTap = () => {
+    noteHandsFreeAudioTap("Retry");
+    retrySpeech();
+  };
+  const continueSpeechTap = () => {
+    noteHandsFreeHandAction("Next");
+    continueSpeech();
+  };
+  const nextPartTap = () => {
+    noteHandsFreeHandAction(isFinalPart ? "Finish" : "Next");
+    if (isFinalPart) finish();
+    else advance();
+  };
+  const skipTap = () => {
+    noteHandsFreeHandAction("Skip");
+    stop();
+    onSkip?.();
+  };
+  const retryStoryTap = () => {
+    noteHandsFreeHandAction("Try again");
+    (onNewStory || restart)();
+  };
+
+  // ---- Hands-free voice: relays this screen and acts as the learner's hands ----
+  const voiceTotalParts = episode?.segments?.length || 0;
+  const voiceProgressPercent =
+    voiceTotalParts > 0
+      ? awaitingSpeech
+        ? Math.min(100, Math.round(((part + (speechResult?.correct ? 0.5 : 0)) / voiceTotalParts) * 100))
+        : Math.round(((part + (result === true ? 1 : 0)) / voiceTotalParts) * 100)
+      : null;
+  const speechKey = speechTranslationKey(currentTurn);
+
   const voiceConfig = buildStoryComprehensionVoiceConfig({
     mode,
     episode,
@@ -845,213 +918,263 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     awaitingSpeech,
     currentTurn,
     speechResult,
-    speechTranslationText: turnTranslations["speech"] || "",
+    speechTranslationText: turnTranslations[speechKey] || currentTurn?.support || "",
+    speechTranslationShown: speechTranslation,
+    translating: Boolean(translatingKeys[speechKey]),
     selected,
     questionVisible,
     result,
-    canSkip: Boolean(onSkip || onNewStory),
+    canSkip: Boolean(onSkip),
+    audioError,
+    saveError,
+    screenMicListening: isRecording || isConnecting,
+    progressPercent: voiceProgressPercent,
+    errorMessage: copy.generationError,
+    labels: {
+      play: copy.play,
+      replay: copy.replay,
+      listen: copy.listen,
+      record: copy.record,
+      check: copy.check,
+      next: copy.next,
+      finish: copy.finish,
+      retry: copy.retry,
+      skip: copy.skip,
+      correct: copy.correct,
+      incorrect: copy.incorrect,
+      speechIncorrect: copy.speechIncorrect,
+    },
   });
 
-  useHandsFreeVoiceAdapter(
-    voiceConfig
-      ? {
-          ...voiceConfig,
-          handlers: {
-            recover: async () => {
-              (onNewStory || restart)();
-              return { ok: true, recovered: true };
-            },
-            submitAnswer: async (payload = {}) => {
-              if (awaitingSpeech && currentTurn) {
-                if (speechResult?.correct === true) {
-                  return { ok: false, error: "This line was already completed." };
-                }
-                const evalRes = evaluateStorySpeechTurn(currentTurn, payload, {
-                  targetLang,
-                  effectiveLang,
-                  targetName,
-                  copy,
-                  evaluateAttempt: evaluateAttemptStrict,
-                  getReasonTips: speechReasonTips,
-                });
-                if (!evalRes.ok) return evalRes;
-                speechTurnRef.current = null;
-                setSpeechError("");
-                setSpeechResult({
-                  correct: evalRes.correct,
-                  explanation: evalRes.explanation,
-                });
-                playSound(evalRes.correct ? completeSound : clickSound);
-                return {
-                  ok: true,
-                  correct: evalRes.correct,
-                  score: evalRes.score,
-                  lineToSay: evalRes.lineToSay,
-                  ...(evalRes.correct
-                    ? {
-                        instruction:
-                          "Celebrate briefly in 1 short sentence and ask if they're ready to hear the rest of the scene. DO NOT call next_item yet — wait for them to confirm.",
-                      }
-                    : {
-                        feedback: evalRes.explanation,
-                        instruction:
-                          "Give brief, warm feedback in 1 sentence on what to adjust, offer to replay the line with play_reference_audio if helpful, and invite them to try saying it again (call submit_answer with their next attempt).",
-                      }),
-                };
-              }
-              if (questionVisible && question) {
-                if (result !== null || checkedPartRef.current === part) {
-                  return { ok: false, error: "This question has already been graded." };
-                }
-                const resolved = resolveStoryComprehensionAnswer(
-                  question,
-                  payload,
-                  selected,
-                );
-                if (!resolved.ok) return resolved;
-                setSelected(resolved.selected);
-                if (!resolved.readyToSubmit) {
-                  return {
-                    ok: true,
-                    partial: true,
-                    message: resolved.message,
-                  };
-                }
-                const graded = check(resolved.selected);
-                if (!graded) {
-                  return { ok: false, error: "This question has already been graded." };
-                }
-                const isLastPart = part >= (episode?.segments?.length || 1) - 1;
-                const rightAnswerText = (question.answer || [])
-                  .map((i) => question.options?.[i])
-                  .filter(Boolean)
-                  .join(question.type === "order_words" ? " " : ", ");
-                return {
-                  ok: true,
-                  correct: Boolean(graded.correct),
-                  explanation: graded.explanation,
-                  ...(graded.correct
-                    ? isLastPart
-                      ? {
-                          instruction:
-                            "Celebrate warmly in 1 brief sentence and ask if they're ready to wrap up this story. Wait for their confirmation before calling next_item.",
-                        }
-                      : {}
-                    : {
-                        instruction: `Give brief, warm feedback in 1 sentence sharing the right answer (${rightAnswerText}${graded.explanation ? ` — ${graded.explanation}` : ""}) and ask if they're ready to ${isLastPart ? "wrap up this story" : "move on to the next part"}. Do NOT offer to retry this question and do NOT call next_item yet — wait for them to confirm.`,
-                      }),
-                };
-              }
-              return {
-                ok: false,
-                error: "Play the story scene with play_reference_audio first before answering.",
-              };
-            },
-            playReferenceClip: async () => {
-              if (awaitingSpeech && currentTurn) {
-                const res = await playPreviewAndWait([currentTurn]);
-                if (res.outcome === "error") {
-                  return { ok: false, error: "Could not play the line right now." };
-                }
-                return {
-                  ok: true,
-                  played: currentTurn.target,
-                  instruction:
-                    "The target line just played. Stay quiet or say 'Your turn.' and wait for the learner to repeat it.",
-                };
-              }
-              if (questionVisible && question) {
-                const excerptTurn =
-                  listeningQuestion && segment?.turns?.[question.audioTurn]
-                    ? segment.turns[question.audioTurn]
-                    : null;
-                const res = excerptTurn
-                  ? await playPreviewAndWait([excerptTurn])
-                  : await startSegmentAndWait(segment, true);
-                if (res.outcome === "error") {
-                  return { ok: false, error: "Could not replay the story audio right now." };
-                }
-                return {
-                  ok: true,
-                  played: true,
-                  instruction:
-                    "The audio replay just finished. Stay brief and wait for the learner's answer.",
-                };
-              }
-              if (segment) {
-                const res = await startSegmentAndWait(segment, false);
-                if (res.outcome === "error") {
-                  return {
-                    ok: false,
-                    error: "Story audio failed to play. Offer to try replaying or skip.",
-                  };
-                }
-                if (res.outcome === "completed" || res.outcome === "awaiting_speech") {
-                  return {
-                    ok: true,
-                    played: true,
-                    stage: res.outcome,
-                    instruction:
-                      "The scene audio just finished and the next step is appearing now. Stay completely silent — you will be prompted automatically.",
-                  };
-                }
-                return { ok: true, played: true };
-              }
-              return { ok: false, error: "Story audio is not ready yet." };
-            },
-            nextItem: async () => {
-              if (generationError && !episode) {
-                (onNewStory || restart)();
-                return { ok: true, recovered: true };
-              }
-              if (!questionVisible && !awaitingSpeech && segment) {
-                const res = await useHandsFreeVoiceStore
-                  .getState()
-                  .runWithMicMuted(() => startSegmentAndWait(segment, false));
-                if (res.outcome === "error") {
-                  return { ok: false, error: "Story audio failed to play." };
-                }
-                return { ok: true };
-              }
-              if (awaitingSpeech) {
-                if (speechResult?.correct) {
-                  audioErrorRef.current = false;
-                  const settlePromise = waitForAudioSettle();
-                  const resumed = continueSpeech();
-                  if (resumed) {
-                    await useHandsFreeVoiceStore
-                      .getState()
-                      .runWithMicMuted(() => settlePromise);
-                  }
-                  return { ok: true };
-                }
-                return {
-                  ok: false,
-                  error:
-                    "The learner hasn't passed this spoken line yet. Invite them to say the line again and call submit_answer, or use skip_item.",
-                };
-              }
-              if (questionVisible && result !== null) {
-                await advance({ waitForAudio: true });
-                return { ok: true };
-              }
-              return { ok: false, error: "Cannot advance yet." };
-            },
-            skipItem: async () => {
-              stop();
-              if (onSkip) {
-                onSkip();
-              } else if (onNewStory) {
-                onNewStory();
-              } else {
-                restart();
-              }
-              return { ok: true };
-            },
-          },
+  useHandsFreeVoiceAdapter({
+    ...voiceConfig,
+    handlers: {
+      recover: async () => {
+        (onNewStory || restart)();
+        return { ok: true, recovered: true };
+      },
+      submitAnswer: async (payload = {}) => {
+        if (awaitingSpeech && currentTurn) {
+          if (speechResult?.correct === true) {
+            return { ok: false, error: "This line was already completed." };
+          }
+          const evalRes = evaluateStorySpeechTurn(currentTurn, payload, {
+            targetLang,
+            effectiveLang,
+            targetName,
+            copy,
+            evaluateAttempt: evaluateAttemptStrict,
+            getReasonTips: speechReasonTips,
+          });
+          if (!evalRes.ok) return evalRes;
+          // Hands: a failed card clears (as Retry does), a beat, then the
+          // app's verdict lands — the same moves as an on-screen attempt.
+          stopPreview();
+          speechTurnRef.current = null;
+          setSpeechError("");
+          if (speechResult) setSpeechResult(null);
+          await voiceHandBeat();
+          setSpeechResult({
+            correct: evalRes.correct,
+            explanation: evalRes.explanation,
+          });
+          playSound(evalRes.correct ? completeSound : clickSound);
+          const pct =
+            voiceTotalParts > 0
+              ? Math.min(100, Math.round(((part + (evalRes.correct ? 0.5 : 0)) / voiceTotalParts) * 100))
+              : null;
+          const relay = evalRes.correct
+            ? [`${copy.correct || "Correct"}.`, pct !== null ? `Story progress: ${pct}%.` : ""]
+                .filter(Boolean)
+                .join(" ")
+            : [`${copy.speechIncorrect || "Not quite"}.`, evalRes.explanation || ""]
+                .filter(Boolean)
+                .join(" ");
+          return {
+            ok: true,
+            correct: evalRes.correct,
+            score: evalRes.score,
+            lineToSay: evalRes.lineToSay,
+            relay,
+            ...(evalRes.correct ? {} : { feedback: evalRes.explanation }),
+            instruction: evalRes.correct
+              ? "First relay the feedback card (`relay`) in 1 short sentence, then ask if they're ready to hear the rest of the scene. DO NOT call next_item until they confirm — next_item presses 'Next' and the scene continues."
+              : "First relay the tips on screen (`relay`) in 1 short sentence. Offer to play the line (play_reference_audio) and invite them to say it again; call submit_answer with their next attempt.",
+          };
         }
-      : null,
-  );
+        if (questionVisible && question) {
+          if (result !== null || checkedPartRef.current === part) {
+            return { ok: false, error: "This question has already been graded." };
+          }
+          const resolved = resolveStoryComprehensionAnswer(question, payload, selected);
+          if (!resolved.ok) return resolved;
+          // Hands: the picked tiles light up / land in the answer box first.
+          setSelected(resolved.selected);
+          if (!resolved.readyToSubmit) {
+            return { ok: true, partial: true, message: resolved.message };
+          }
+          await voiceHandBeat();
+          const graded = check(resolved.selected);
+          if (!graded) {
+            return { ok: false, error: "This question has already been graded." };
+          }
+          const pct =
+            voiceTotalParts > 0
+              ? Math.round(((part + (graded.correct ? 1 : 0)) / voiceTotalParts) * 100)
+              : null;
+          return {
+            ok: true,
+            correct: Boolean(graded.correct),
+            explanation: graded.explanation,
+            relay: storyQuestionRelay(question, Boolean(graded.correct), {
+              correctLabel: copy.correct,
+              incorrectLabel: copy.incorrect,
+              progressPercent: pct,
+            }),
+            instruction: `First relay the feedback card (\`relay\`) in 1-2 short sentences${graded.correct ? ", celebrating briefly" : ""}. Then ask if they're ready to ${isFinalPart ? "finish the story" : "hear the next part"}. Do NOT offer to retry this question and DO NOT call next_item until they confirm.`,
+          };
+        }
+        return {
+          ok: false,
+          error: "The question isn't on screen yet — the scene plays first (play_reference_audio).",
+        };
+      },
+      playReferenceClip: async () => {
+        if (awaitingSpeech && currentTurn) {
+          const res = await playPreviewAndWait([currentTurn]);
+          if (res.outcome === "error") {
+            return { ok: false, error: "Could not play the line right now." };
+          }
+          return {
+            ok: true,
+            played: currentTurn.target,
+            instruction:
+              "The line just played. Stay quiet or say 'Your turn.' and wait for the learner to say it.",
+          };
+        }
+        if (questionVisible && question) {
+          const excerptTurn =
+            listeningQuestion && segment?.turns?.[question.audioTurn]
+              ? segment.turns[question.audioTurn]
+              : null;
+          if (!excerptTurn) setIsReplaying(true);
+          const res = excerptTurn
+            ? await playPreviewAndWait([excerptTurn])
+            : await startSegmentAndWait(segment, true);
+          if (res.outcome === "error") {
+            return { ok: false, error: "Could not replay the story audio right now." };
+          }
+          return {
+            ok: true,
+            played: true,
+            instruction: "The audio just finished. Stay brief and wait for the learner's answer.",
+          };
+        }
+        if (segment) {
+          const res = await startSegmentAndWait(segment, false);
+          if (res.outcome === "error") {
+            return {
+              ok: false,
+              error: "Story audio failed to play. Offer to try again or skip.",
+            };
+          }
+          if (res.outcome === "completed" || res.outcome === "awaiting_speech") {
+            // The scene ended on a question or paused for the learner's line:
+            // the store hands that screen to the voice in this same reply.
+            return { ok: true, played: true, stage: res.outcome, screenAdvanced: true };
+          }
+          return { ok: true, played: true };
+        }
+        return { ok: false, error: "Story audio is not ready yet." };
+      },
+      // The "Your turn" Translate button: the voice reads what appears.
+      reveal: async () => {
+        if (!awaitingSpeech || !currentTurn) {
+          return { ok: false, error: "There's no line to translate on screen right now." };
+        }
+        if (translatingKeys[speechKey]) {
+          return {
+            ok: false,
+            error: "The translation is still appearing on screen. Say it's coming and ask again in a moment.",
+          };
+        }
+        const text = await revealSpeechTranslation(currentTurn);
+        if (!text) {
+          return {
+            ok: false,
+            error: "The translation didn't load on screen. Don't make one up; offer to try again.",
+          };
+        }
+        return {
+          ok: true,
+          translation: text,
+          instruction:
+            "The translation now shows under the line. Read it aloud naturally in the support language, then go back to their turn.",
+        };
+      },
+      // Every voice-started story audio waits for the voice's own sentence
+      // to finish first, so the hand-over never clips it.
+      nextItem: async () => {
+        if (generationError && !episode) {
+          (onNewStory || restart)();
+          return { ok: true, recovered: true };
+        }
+        if (!questionVisible && !awaitingSpeech && segment) {
+          await waitForHandsFreeSpeechToFinish();
+          const res = await useHandsFreeVoiceStore
+            .getState()
+            .runWithMicMuted(() => startSegmentAndWait(segment, false));
+          if (res.outcome === "error") {
+            return { ok: false, error: "Story audio failed to play." };
+          }
+          return { ok: true };
+        }
+        if (awaitingSpeech) {
+          if (!speechResult?.correct) {
+            return {
+              ok: false,
+              error:
+                "The learner hasn't passed this spoken line yet. Invite them to say the line again and call submit_answer, or use skip_item.",
+            };
+          }
+          await waitForHandsFreeSpeechToFinish();
+          audioErrorRef.current = false;
+          const settlePromise = waitForAudioSettle();
+          const resumed = continueSpeech();
+          if (resumed) {
+            await useHandsFreeVoiceStore.getState().runWithMicMuted(() => settlePromise);
+          }
+          return { ok: true };
+        }
+        if (questionVisible && result !== null) {
+          const willAward = Boolean(npub) && !awarded.current;
+          const finalScore = score;
+          await waitForHandsFreeSpeechToFinish();
+          const res = await advance({ waitForAudio: true });
+          if (res?.outcome === "finished") {
+            return {
+              ok: true,
+              storyFinished: true,
+              relay: `Story complete: ${finalScore} of ${voiceTotalParts} checkpoints right${willAward ? ", +6 XP" : ""}.`,
+            };
+          }
+          return { ok: true };
+        }
+        return { ok: false, error: "Cannot advance yet." };
+      },
+      skipItem: async () => {
+        stop();
+        if (onSkip) {
+          onSkip();
+        } else if (onNewStory) {
+          onNewStory();
+        } else {
+          restart();
+        }
+        return { ok: true };
+      },
+    },
+  });
 
   if (!episode) {
     return (
@@ -1059,9 +1182,9 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
         title={copy.loading}
         subtitle={copy.loadingSub}
         error={generationError ? copy.generationError : null}
-        onRetry={onNewStory || restart}
+        onRetry={retryStoryTap}
         retryLabel={copy.retry}
-        onSkip={onSkip}
+        onSkip={onSkip ? skipTap : null}
         skipLabel={copy.skip}
         variant={mode === "radio" ? "radio" : "conversation"}
         minH="60vh"
@@ -1214,7 +1337,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
           variant="ghost"
           leftIcon={isReplaying && (playback === "playing" || playback === "loading") ? <Spinner size="xs" /> : <FiRotateCcw />}
           isDisabled={saving || playback === "playing" || playback === "loading"}
-          onClick={replaySegment}
+          onClick={replayTap}
           aria-label={copy.replay || "Replay"}
         >
           {copy.replay || "Replay"}
@@ -1245,7 +1368,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
                     variant="ghost"
                     aria-label={`${copy.play}: ${speakerDisplay}`}
                     icon={<FiVolume2 />}
-                    onClick={() => play([turn])}
+                    onClick={() => playTurnTap([turn])}
                     isDisabled={saving || (!heard && isAudioSessionActive && !awaitingSpeech)}
                   />
                   <IconButton
@@ -1298,7 +1421,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
                     variant="ghost"
                     aria-label={`${copy.play}: ${copy.you || "You"}`}
                     icon={<FiVolume2 />}
-                    onClick={() => play([{ speaker: "You", target: question.options[question.answer[0]], support: question.explanation }])}
+                    onClick={() => playTurnTap([{ speaker: "You", target: question.options[question.answer[0]], support: question.explanation }])}
                     isDisabled={saving}
                   />
                   {question.explanation && (
@@ -1342,7 +1465,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
         variant="ghost"
         leftIcon={isReplaying && (playback === "playing" || playback === "loading") ? <Spinner size="xs" /> : <FiRotateCcw />}
         isDisabled={saving || playback === "playing" || playback === "loading"}
-        onClick={replaySegment}
+        onClick={replayTap}
         aria-label={copy.replay || "Replay"}
       >
         {copy.replay || "Replay"}
@@ -1355,7 +1478,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
           <IconButton
             size="sm" variant="ghost" icon={<FiVolume2 />}
             aria-label={`${copy.play}: ${isUserCharacter(currentTurn.speaker, user) ? (copy.you || currentTurn.speaker) : currentTurn.speaker}`}
-            onClick={() => play([currentTurn])} isDisabled={saving}
+            onClick={() => playTurnTap([currentTurn])} isDisabled={saving}
           />
           <IconButton
             size="sm" variant="ghost" icon={<MdOutlineTranslate size={18} />}
@@ -1369,13 +1492,13 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
       <Text fontSize="lg" {...getBidiTextProps(targetLang)}>{currentTurn.target}</Text>
       {speechTranslation && (
         <Box mt={2}>
-          {translatingKeys["speech"] ? (
+          {translatingKeys[speechTranslationKey(currentTurn)] ? (
             <Box py={1}>
               <AnimatedEllipsis color="teal.400" ariaLabel={copy.preparingAudio || "Loading"} justify="flex-start" />
             </Box>
           ) : (
             <Text color="var(--app-text-secondary)" {...getBidiTextProps(supportLang)}>
-              {turnTranslations["speech"] || currentTurn.support}
+              {turnTranslations[speechTranslationKey(currentTurn)] || currentTurn.support}
             </Text>
           )}
         </Box>
@@ -1385,7 +1508,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     {audioError && <Text role="alert" color="orange.400">{copy.audioError}</Text>}
     {questionVisible && question && <VStack {...panel} p={{ base: 4, md: 6 }} align="stretch" spacing={4}>
       <Text fontSize="lg" fontWeight="600" {...getBidiTextProps(supportLang)}>{question.prompt}</Text>
-      {listeningQuestion && <Button variant="outline" alignSelf="start" leftIcon={<FiVolume2 />} isDisabled={saving} onClick={() => play([segment.turns[question.audioTurn]])}>{copy.listen}</Button>}
+      {listeningQuestion && <Button variant="outline" alignSelf="start" leftIcon={<FiVolume2 />} isDisabled={saving} onClick={() => playTurnTap([segment.turns[question.audioTurn]])}>{copy.listen}</Button>}
       {question.type === "order_words" && <Box p={3} minH="60px" borderWidth="1px" borderColor="var(--app-border)" rounded="xl" aria-label={copy.answer}>
         <HStack flexWrap="wrap" {...getBidiTextProps(targetLang)}>{selected.map((index) => <Button key={index} size="sm" isDisabled={result !== null} onClick={() => { playSound(selectSound); setSelected((value) => value.filter((i) => i !== index)); }}>{question.options[index]}</Button>)}</HStack>
       </Box>}
@@ -1531,7 +1654,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
                   (!questionVisible && (playback === "loading" || playback === "playing"))
                 }
                 leftIcon={!questionVisible ? (awaitingSpeech ? (!isRecording ? <FiMic /> : undefined) : <FiPlay />) : undefined}
-                onClick={questionVisible ? check : awaitingSpeech ? recordLine : togglePlayback}
+                onClick={questionVisible ? check : awaitingSpeech ? recordTap : playTap}
                 aria-label={
                   !questionVisible && !awaitingSpeech
                     ? (playback === "playing" ? "Playing..." : copy.play)
@@ -1556,10 +1679,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
               <Button
                 variant="ghost"
                 isDisabled={saving}
-                onClick={() => {
-                  stop();
-                  onSkip();
-                }}
+                onClick={skipTap}
               >
                 {copy.skip}
               </Button>
@@ -1596,7 +1716,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
           explanationText={speechResult.explanation}
           lessonProgress={speechProgress}
           showNext={true}
-          onNext={speechResult.correct ? continueSpeech : retrySpeech}
+          onNext={speechResult.correct ? continueSpeechTap : retrySpeechTap}
           nextLabel={speechResult.correct ? copy.next : copy.retry}
           t={(k) => t(effectiveLang, k)}
           userLanguage={effectiveLang}
@@ -1614,7 +1734,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
           }
           lessonProgress={storyProgress}
           showNext={true}
-          onNext={part === episode.segments.length - 1 ? finish : advance}
+          onNext={nextPartTap}
           nextLabel={part === episode.segments.length - 1 ? copy.finish : copy.next}
           t={(k) => t(effectiveLang, k)}
           userLanguage={effectiveLang}

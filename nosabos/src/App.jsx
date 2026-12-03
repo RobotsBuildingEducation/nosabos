@@ -236,6 +236,7 @@ import {
   resolveImmersionTaskIndices,
   resolveVoiceLevelBrowse,
 } from "./utils/handsFreeVoice";
+import { browsePhonicsLevelByVoice } from "./utils/phonicsVoice";
 import { subscribeToTeamInvites } from "./utils/teamInvites";
 import { GAME_LOADING_MESSAGES } from "./utils/gameLoadingMessages";
 import DailyPlateHome from "./components/DailyPlateHome";
@@ -10830,17 +10831,14 @@ export default function App() {
     if (store.active || store.status === "connecting") return;
     // The proficiency modal (proficiencyTestOpen) is an adapter screen the
     // orchestrator hosts itself, not a live speaking surface, so it must not
-    // defer the bridge (that left voice mode stuck in "yielding").
+    // defer the bridge (that left voice mode stuck in "yielding"). Neither is
+    // the lesson Chat tab: the voice relays its goal and presses Start itself
+    // (a call already running there takes the mic back on its own).
     const onNativeVoiceSurface =
-      (viewMode === "skillTree" &&
-        (pathMode === "tutor" || pathMode === "conversations")) ||
-      (viewMode === "lesson" && currentTab === "realtime");
+      viewMode === "skillTree" &&
+      (pathMode === "tutor" || pathMode === "conversations");
     const initialYieldSurface =
-      viewMode === "lesson" && currentTab === "realtime"
-        ? "realtime_chat"
-        : pathMode === "conversations"
-          ? "conversations"
-          : "tutor";
+      pathMode === "conversations" ? "conversations" : "tutor";
 
     const started = await store.startSession({
       targetLang: resolvedTargetLang,
@@ -10867,7 +10865,6 @@ export default function App() {
     }
   }, [
     appLanguage,
-    currentTab,
     pathMode,
     plateSnapshot.courses,
     repairLessonCefrLevel,
@@ -11520,6 +11517,12 @@ export default function App() {
           };
         }
         case "browse_level": {
+          // Phonics open (or named): its own level picker takes the tap.
+          const phonicsBrowse = browsePhonicsLevelByVoice({
+            level: args.level,
+            mode: args.mode,
+          });
+          if (phonicsBrowse) return phonicsBrowse;
           // Navigation only: move a skill tree to a level the learner has
           // unlocked. Never touches their proficiency level or Score.
           const levelIndex = (level) => CEFR_LEVELS.indexOf(level);

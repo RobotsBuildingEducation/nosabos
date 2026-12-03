@@ -59,8 +59,17 @@ import { RiBookmarkLine } from "react-icons/ri";
 import { FiHelpCircle } from "react-icons/fi";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useHandsFreeVoiceStore, {
+  holdHandsFreeMic,
+  noteHandsFreeAudioTap,
+  noteHandsFreeHandAction,
   useHandsFreeVoiceAdapter,
 } from "../hooks/useHandsFreeVoiceStore";
+import { voiceHandBeat } from "../utils/lessonVoiceHands";
+import {
+  buildFlashcardVoiceState,
+  flashcardRatingRelay,
+  ratingDelayLabel,
+} from "../utils/flashcardVoice";
 import {
   SOFT_STOP_BUTTON_BG,
   SOFT_STOP_BUTTON_GLOW,
@@ -283,6 +292,9 @@ export default function FlashcardPractice({
   const [aiSuggestedRating, setAiSuggestedRating] = useState(null);
   const [assessmentMode, setAssessmentMode] = useState(null);
   const [isSavingReview, setIsSavingReview] = useState(false);
+  // Bumped only when the learner taps Try again by hand, so the voice hosts
+  // the fresh card face that tap brought back.
+  const [handRetryCount, setHandRetryCount] = useState(0);
   const streamingRef = useRef(false);
   const explanationStreamingRef = useRef(false);
   const audioRef = useRef(null);
@@ -580,6 +592,14 @@ export default function FlashcardPractice({
     timeoutMs: pauseMs,
   });
 
+  // The card's own mic is recording the learner: keep the voice's mic shut so
+  // it never treats that answer as talk meant for it (and grades it twice).
+  const speechCaptureBusy = isConnecting || isRecording || isEvaluating;
+  useEffect(() => {
+    if (!speechCaptureBusy) return undefined;
+    return holdHandsFreeMic();
+  }, [speechCaptureBusy]);
+
   const checkAnswerWithAI = async (answer) => {
     setIsGrading(true);
 
@@ -648,8 +668,7 @@ export default function FlashcardPractice({
     }
   };
 
-  const handleTryAgain = () => {
-    playSound(selectSound);
+  const resetAttempt = () => {
     setTextAnswer("");
     setRecognizedText("");
     setShowResult(false);
@@ -666,6 +685,18 @@ export default function FlashcardPractice({
     explanationStreamingRef.current = false;
     setExplanationText("");
     setIsLoadingExplanation(false);
+  };
+
+  const handleTryAgain = () => {
+    playSound(selectSound);
+    resetAttempt();
+  };
+
+  // On-screen Try again: the learner's hand moved the card back to its front.
+  const handleTryAgainTap = () => {
+    noteHandsFreeHandAction("Try again");
+    setHandRetryCount((count) => count + 1);
+    handleTryAgain();
   };
 
   const handleReviewRating = async (rating) => {
@@ -777,12 +808,19 @@ export default function FlashcardPractice({
   };
 
   const handleCancel = () => {
+    noteHandsFreeHandAction("Closed the card");
     playSound(selectSound);
     handleClose();
   };
 
+  const handleModalCloseByHand = () => {
+    noteHandsFreeHandAction("Closed the card");
+    handleClose();
+  };
+
   const handleCreateNote = async () => {
-    if (isCreatingNote || noteCreated) return;
+    if (noteCreated) return true;
+    if (isCreatingNote) return false;
 
     playSound(selectSound);
     setIsCreatingNote(true);
@@ -816,6 +854,7 @@ export default function FlashcardPractice({
       addNote(note);
       setNoteCreated(true);
       triggerDoneAnimation();
+      return true;
     } catch (error) {
       console.error("Error creating note:", error);
       toast({
@@ -824,6 +863,7 @@ export default function FlashcardPractice({
         status: "error",
         duration: 2500,
       });
+      return false;
     } finally {
       setIsCreatingNote(false);
       setNotesLoading(false);
@@ -843,6 +883,7 @@ export default function FlashcardPractice({
       return;
     }
 
+    noteHandsFreeAudioTap("Record answer");
     // Clear previous results
     setShowResult(false);
     setRecognizedText("");
@@ -879,10 +920,14 @@ export default function FlashcardPractice({
     }
   };
 
-  const revealAnswer = async (enterSelfAssessment = false) => {
-    if (isStreaming) return;
+  // `fresh`: the caller just reset the card in this same handler (voice
+  // retry), so this render's flipped/answer state is already stale.
+  const revealAnswer = async (requestSelfAssessment = false, { fresh = false } = {}) => {
+    if (isStreaming && !fresh) return;
+    // A graded card keeps its verdict: revealing there only shows the answer.
+    const enterSelfAssessment = requestSelfAssessment && !showResult;
 
-    if (isFlipped && streamedAnswer) {
+    if (!fresh && isFlipped && streamedAnswer) {
       if (enterSelfAssessment) {
         setAssessmentMode("self");
         setAiSuggestedRating("again");
@@ -1035,16 +1080,27 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
     return resolvedExplanation;
   };
 
-  const handleListenToAnswer = async (e, { waitForEnd = false } = {}) => {
+  const handleListenToAnswer = async (
+    e,
+    { waitForEnd = false, text = "" } = {},
+  ) => {
     e?.stopPropagation?.(); // Prevent card flip when clicking listen button
 
-    if (!streamedAnswer || loadingTts) return;
+    // The voice passes the answer it just revealed (this render's
+    // streamedAnswer may still be empty).
+    const phrase = String(text || streamedAnswer || "").trim();
+    if (!phrase || loadingTts) return;
 
     if (!waitForEnd && useHandsFreeVoiceStore.getState().active) {
+      // Tapped by hand: the voice stops so the card's audio never overlaps it.
+      noteHandsFreeAudioTap("Listen");
       return useHandsFreeVoiceStore
         .getState()
         .runWithMicMuted(() =>
-          handleListenToAnswer({ stopPropagation: () => {} }, { waitForEnd: true }),
+          handleListenToAnswer(
+            { stopPropagation: () => {} },
+            { waitForEnd: true, text: phrase },
+          ),
         );
     }
 
@@ -1075,7 +1131,7 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
 
     try {
       const player = await getTTSPlayer({
-        text: streamedAnswer,
+        text: phrase,
         langTag: TTS_LANG_TAG[targetLang] || TTS_LANG_TAG.es,
         voice: getPreferredTTSVoice(),
         responseFormat: LOW_LATENCY_TTS_FORMAT,
@@ -1132,6 +1188,49 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
     ? getConceptText(card, effectiveCardLanguage)
     : "";
 
+  // What the modal shows right now, as the voice should relay it.
+  const voiceCard = buildFlashcardVoiceState({
+    cardId: card?.id || "",
+    attempt: handRetryCount,
+    prompt: currentConceptText,
+    translateTo: LANG_NAME(targetLang),
+    cefrLevel: card?.cefrLevel || "A1",
+    trickyCard: isLeechFlashcardSnapshot(card?.reviewProgress),
+    isGrading,
+    showResult,
+    assessmentMode,
+    isCorrect,
+    isFlipped,
+    revealedAnswer: streamedAnswer,
+    isRevealing: isStreaming,
+    learnerAnswer: textAnswer || recognizedText,
+    xpEarned: xpAwarded,
+    explanation: explanationText,
+    isExplaining: isLoadingExplanation,
+    aiSuggestedRating,
+    ratingOptions,
+    dailyDone: dailyDoneToday,
+    dailyTarget,
+    noteSaved: noteCreated,
+  });
+  const voiceSuggestedRating =
+    voiceCard.snapshot.suggestedRating || (isCorrect ? "good" : "again");
+
+  // A rating button pressed for the learner: the voice confirms what that
+  // button showed (rating + when the card comes back) as it moves on.
+  const pressRatingForVoice = async (rating, { answer = "" } = {}) => {
+    await handleReviewRating(rating);
+    return {
+      ok: true,
+      rating,
+      relay: flashcardRatingRelay({
+        rating,
+        delayLabel: ratingDelayLabel(ratingOptions, rating),
+        answer,
+      }),
+    };
+  };
+
   useHandsFreeVoiceAdapter(
     isOpen && card
       ? {
@@ -1142,33 +1241,14 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
               ? "goal"
               : "review",
           priority: 80,
-          itemKey: `flashcard:${card.id}`,
-          hostingStyle:
-            "Ask the learner to translate this flashcard prompt aloud into the target language. When they speak a translation, call submit_answer. After submit_answer returns, NEVER robotically list the four rating buttons ('Again, Hard, Good, Easy') aloud! Instead: if correct, celebrate warmly in 1 brief phrase and naturally ask how that card felt (e.g. 'Nice! How did that one feel?' or 'Spot on — did that come easily?'), then STOP and wait for their open-ended reply; if wrong or unsure, share the revealed translation gently (with authentic native target pronunciation) and ask naturally how it felt or if they'd like to hear why before reviewing it again. Based on their natural reply, intelligently map their feeling to grade_flashcard: 'easy' (effortless, instant, piece of cake), 'good' (solid, comfortable, got it), 'hard' (tricky, hesitated, took effort), or 'again' (blanked, missed, wants to see it again soon). If they simply say 'next' or 'keep going', call grade_flashcard with suggestedRating (or 'good' if correct, 'again' if wrong).",
-          snapshot: {
-            cardNumber: (Number(dailyReviewed) || 0) + 1,
-            dailyGoal: Number(dailyTarget) || 5,
-            concept: currentConceptText,
-            cefrLevel: card.cefrLevel || "A1",
-            isFlipped,
-            revealedTranslation: streamedAnswer || undefined,
-            showResult,
-            isCorrect: showResult ? isCorrect : undefined,
-            aiSuggestedRating: aiSuggestedRating || undefined,
-            explanationText: explanationText || undefined,
-          },
-          allowedTools: [
-            "submit_answer",
-            "reveal_answer",
-            "grade_flashcard",
-            "request_explanation",
-            "bookmark_current_item",
-            "play_reference_audio",
-            "next_item",
-            "skip_item",
-            "pause_or_end_voice_mode",
-          ],
+          itemKey: voiceCard.itemKey,
+          hostingStyle: voiceCard.hostingStyle,
+          snapshot: voiceCard.snapshot,
+          allowedTools: voiceCard.allowedTools,
           handlers: {
+            // Hands: after a wrong answer the voice presses Try again, types
+            // the spoken answer into the field, and presses Submit after a
+            // beat — the same moves the learner would make on screen.
             submitAnswer: async (payload = {}) => {
               const spoken = String(payload.answer || "").trim();
               if (!spoken) {
@@ -1177,74 +1257,125 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
                   error: "No spoken translation was provided.",
                 };
               }
-              setRecognizedText(spoken);
+              if (isGrading) {
+                return { ok: false, error: "The app is still grading the last answer." };
+              }
+              if (showResult) {
+                if (assessmentMode !== "ai" || isCorrect) {
+                  return {
+                    ok: false,
+                    error: "This card is already graded — ask how it felt and call grade_flashcard.",
+                  };
+                }
+                handleTryAgain();
+              }
+              setRecognizedText("");
               setTextAnswer(spoken);
+              await voiceHandBeat();
+              playSound(submitActionSound);
               setExplanationText("");
               const graded = await checkAnswerWithAI(spoken);
               if (!graded?.ok) {
                 return graded || { ok: false, error: "Could not grade answer." };
               }
-              let revealed = streamedAnswer || "";
+              let revealed = "";
               if (!graded.correct) {
-                revealed = (await revealAnswer(false)) || revealed;
+                revealed = (await revealAnswer(false, { fresh: true })) || "";
               }
+              // The daily-target line the result card shows after this answer.
+              const doneAfter = getFlashcardReviewPreviewCount(
+                dailyReviewed,
+                card.isGoal || card.isRepair ? null : Number(dailyReviewed) || 0,
+              );
+              const todayTarget =
+                graded.correct && dailyTarget > 0
+                  ? ` and today's flashcard target (${doneAfter}/${dailyTarget})`
+                  : "";
               return {
                 ok: true,
                 correct: graded.correct,
                 xpEarned: graded.xpEarned,
                 suggestedRating: graded.suggestedRating,
+                comesBackIn:
+                  ratingDelayLabel(ratingOptions, graded.suggestedRating) || undefined,
                 revealedTranslation: revealed || undefined,
                 instruction: graded.correct
-                  ? "Celebrate warmly in 1 brief phrase and naturally ask how that card felt (e.g. 'Nice! How did that one feel?' or 'Did that come easily?'). Do NOT list the button names ('Again, Hard, Good, Easy') and do NOT call grade_flashcard yet — wait for their reply, then map their feeling to grade_flashcard."
-                  : "Share the revealed translation gently (pronouncing it in authentic native target accent), and ask naturally if they'd like a quick explanation or if we should review it again soon. Do NOT list the four rating button names — wait for their reply, then call request_explanation or grade_flashcard.",
+                  ? `The card shows Correct with +${graded.xpEarned} XP${todayTarget}. Celebrate in 1 brief phrase with the XP${todayTarget ? " and today's progress" : ""}, then ask naturally how that card felt and stop. Do NOT list the rating buttons and do NOT call grade_flashcard yet — wait for their reply, then map their feeling to grade_flashcard.`
+                  : `The card shows Incorrect${revealed ? " and the correct answer (revealedTranslation) — say it gently with native pronunciation" : ""}. Then offer, in 1 short sentence, what the screen offers: try again, an explanation, or moving on. Do NOT list the rating buttons — wait for their reply.`,
               };
             },
+            // Same as the card's flip button. On the card front the learner
+            // gave up, so the screen moves to "rate your recall".
             reveal: async () => {
               const revealed = await revealAnswer(true);
+              const answer = String(revealed || streamedAnswer || "").trim();
+              if (!answer) {
+                return {
+                  ok: false,
+                  error: "The answer didn't load. Do NOT make one up; offer to try again.",
+                };
+              }
               return {
                 ok: true,
-                revealedTranslation: revealed || streamedAnswer || "",
+                revealedTranslation: answer,
+                instruction: showResult
+                  ? "The card now shows the answer (revealedTranslation). Say it with native pronunciation in 1 short sentence, then wait."
+                  : `The card flipped to the answer (revealedTranslation) and now asks them to rate their recall (the highlighted button is "again"${
+                      ratingDelayLabel(ratingOptions, "again")
+                        ? `, back in ${ratingDelayLabel(ratingOptions, "again")}`
+                        : ""
+                    }). Say the answer with native pronunciation, then ask naturally how well they knew it — never list the rating buttons — and wait.`,
               };
             },
             gradeCard: async (rating) => {
-              const resolvedRating = rating || aiSuggestedRating || (isCorrect ? "good" : "again");
-              await handleReviewRating(resolvedRating);
-              return { ok: true, rating: resolvedRating };
+              const resolvedRating = rating || voiceSuggestedRating;
+              return pressRatingForVoice(resolvedRating);
             },
+            // Reads the app's own explanation; never asks the model for one.
             requestExplanation: async () => {
-              const text = await handleExplainAnswer();
-              return {
-                ok: true,
-                explanation:
-                  text ||
-                  "Give a concise 2-sentence explanation of the correct translation.",
-              };
+              const text = String((await handleExplainAnswer()) || explanationText || "").trim();
+              if (!text) {
+                return {
+                  ok: false,
+                  error: "The app's explanation isn't on screen (it may have failed to load). Do NOT make one up; say so and offer to try again or move on.",
+                };
+              }
+              return { ok: true, explanation: text };
             },
             bookmarkNote: async () => {
-              await handleCreateNote();
-              return { ok: true, message: "Saved flashcard to notebook." };
+              const saved = await handleCreateNote();
+              return saved
+                ? { ok: true, message: "The bookmark button saved this card to Notes." }
+                : { ok: false, error: "The note couldn't be saved. Say so briefly." };
             },
+            // The Listen button sits on the card's answer side: flip first
+            // when needed (as a hand would), then play the app's audio.
             playReferenceClip: async () => {
-              let phrase = streamedAnswer;
+              let phrase = String(streamedAnswer || "").trim();
               if (!phrase) {
-                phrase = await revealAnswer(false);
+                phrase = String((await revealAnswer(false)) || "").trim();
               }
               if (!phrase) return { ok: false, error: "No audio available yet." };
               await handleListenToAnswer(
                 { stopPropagation: () => {} },
-                { waitForEnd: true },
+                { waitForEnd: true, text: phrase },
               );
-              return { ok: true, played: phrase };
+              return {
+                ok: true,
+                played: phrase,
+                instruction:
+                  "The app just played the answer aloud. Don't repeat it; ask in a few words if they want to try saying it.",
+              };
             },
-            nextItem: async () => {
-              const rating =
-                aiSuggestedRating || (isCorrect ? "good" : "again");
-              await handleReviewRating(rating);
-              return { ok: true, rating };
-            },
+            // "Next" presses the highlighted rating button.
+            nextItem: async () => pressRatingForVoice(voiceSuggestedRating),
+            // Skipping from the card front: flip it (the answer shows), then
+            // press Again — never grade a card the learner didn't see.
             skipItem: async () => {
-              await handleReviewRating("again");
-              return { ok: true, rating: "again" };
+              if (showResult) return pressRatingForVoice("again");
+              const answer = String((await revealAnswer(true)) || "").trim();
+              await voiceHandBeat();
+              return pressRatingForVoice("again", { answer });
             },
           },
         }
@@ -1254,7 +1385,7 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
   return (
     <Modal
       isOpen={isOpen}
-      onClose={handleClose}
+      onClose={handleModalCloseByHand}
       size="xl"
       isCentered
       motionPreset="none"
@@ -1759,6 +1890,68 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
                           ) : null}
                         </HStack>
 
+                        {/* The revealed answer stays visible on the result
+                            card (rate-your-recall needs it; the voice says it). */}
+                        {streamedAnswer || isStreaming ? (
+                          <HStack
+                            spacing={3}
+                            w="100%"
+                            px={4}
+                            py={3}
+                            borderRadius="xl"
+                            bg={isLightTheme ? APP_SURFACE_MUTED : "whiteAlpha.100"}
+                            border="1px solid"
+                            borderColor={isLightTheme ? APP_BORDER : "whiteAlpha.200"}
+                          >
+                            <VStack align="start" spacing={0} flex={1} minW={0}>
+                              <Text
+                                fontSize="xs"
+                                fontWeight="medium"
+                                color={isLightTheme ? APP_TEXT_SECONDARY : "whiteAlpha.800"}
+                              >
+                                {getTranslation("flashcard_answer_label")}
+                              </Text>
+                              {isStreaming && !streamedAnswer ? (
+                                <AnimatedEllipsis
+                                  ariaLabel={
+                                    getTranslation("flashcard_loading") || "Loading"
+                                  }
+                                />
+                              ) : (
+                                <Text
+                                  fontSize="lg"
+                                  fontWeight="bold"
+                                  color={isLightTheme ? APP_TEXT_PRIMARY : "white"}
+                                  {...targetInlineTextProps}
+                                >
+                                  {streamedAnswer}
+                                </Text>
+                              )}
+                            </VStack>
+                            {streamedAnswer && !isStreaming ? (
+                              <IconButton
+                                aria-label={
+                                  loadingTts
+                                    ? getTranslation("flashcard_loading") || "Loading"
+                                    : getTranslation("flashcard_listen")
+                                }
+                                size="sm"
+                                variant="ghost"
+                                color={isLightTheme ? APP_TEXT_PRIMARY : "white"}
+                                icon={
+                                  loadingTts ? (
+                                    <Spinner size="xs" />
+                                  ) : (
+                                    <RiVolumeUpLine size={16} />
+                                  )
+                                }
+                                onClick={handleListenToAnswer}
+                                flexShrink={0}
+                              />
+                            ) : null}
+                          </HStack>
+                        ) : null}
+
                         {assessmentMode === "ai" && isCorrect ? (
                           <HStack spacing={2} color="yellow.400">
                             <RiStarLine size={20} />
@@ -1772,7 +1965,7 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
                               size="lg"
                               bg={isLightTheme ? "#56a89b" : "teal"}
                               colorScheme="teal"
-                              onClick={handleTryAgain}
+                              onClick={handleTryAgainTap}
                               w="100%"
                             >
                               {getTranslation("flashcard_try_again")}
@@ -1991,9 +2184,12 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
                                     opacity: 1,
                                     cursor: "progress",
                                   }}
-                                  onClick={() =>
-                                    handleReviewRating(option.rating)
-                                  }
+                                  onClick={() => {
+                                    noteHandsFreeHandAction(
+                                      `Rated ${option.rating}`,
+                                    );
+                                    handleReviewRating(option.rating);
+                                  }}
                                   isLoading={isSavingReview}
                                 >
                                   <VStack

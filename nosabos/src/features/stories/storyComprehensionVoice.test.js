@@ -183,26 +183,33 @@ test("buildStoryComprehensionVoiceConfig models all stages and removes submit_an
     ],
   };
 
-  // While streaming (not ready yet): returns null so audio doesn't start on partial episode
-  assert.equal(
-    buildStoryComprehensionVoiceConfig({
-      mode: "radio",
-      episode,
-      episodeReady: false,
-      segment: episode.segments[0],
-    }),
-    null,
-  );
+  // While streaming (not ready yet): registered but not hostable, so the voice
+  // never describes (or starts audio on) a half-written episode, and the
+  // stall watchdog doesn't mistake the wait for a blank screen.
+  const loading = buildStoryComprehensionVoiceConfig({
+    mode: "radio",
+    episode,
+    episodeReady: false,
+    segment: episode.segments[0],
+    canSkip: true,
+  });
+  assert.equal(loading.ready, false);
+  assert.equal(loading.snapshot.status, "creating_story");
+  assert.deepEqual(loading.allowedTools, ["skip_item", "pause_or_end_voice_mode"]);
 
-  // Generation error: recovery adapter
+  // Generation error: the voice relays the screen and offers its buttons
+  // (it doesn't press Try again on its own).
   const failed = buildStoryComprehensionVoiceConfig({
     mode: "radio",
     episode: null,
     generationError: true,
     canSkip: true,
+    labels: { retry: "Try again", skip: "Skip" },
   });
   assert.equal(failed.snapshot.screenStatus, "generation_failed");
+  assert.deepEqual(failed.snapshot.buttons, ["Try again", "Skip"]);
   assert.ok(failed.allowedTools.includes("next_item"));
+  assert.doesNotMatch(failed.hostingStyle, /immediately call next_item/);
 
   // Stage 1: listen
   const listen = buildStoryComprehensionVoiceConfig({
@@ -293,4 +300,88 @@ test("buildStoryComprehensionVoiceConfig models all stages and removes submit_an
   assert.equal(qGraded.snapshot.result, "correct");
   assert.ok(!qGraded.allowedTools.includes("submit_answer"));
   assert.ok(qGraded.allowedTools.includes("next_item"));
+});
+
+test("storyQuestionRelay says what the checkpoint's feedback card shows", async () => {
+  const { storyQuestionRelay } = await import("./storyComprehensionVoice.js");
+  const q = {
+    type: "choice",
+    options: ["To order coffee", "To complain"],
+    answer: [0],
+    explanation: "She asks for a latte.",
+  };
+  assert.equal(
+    storyQuestionRelay(q, true, { correctLabel: "Correct", progressPercent: 50 }),
+    "Correct. She asks for a latte. Story progress: 50%.",
+  );
+  assert.equal(
+    storyQuestionRelay(q, false, { incorrectLabel: "Not quite" }),
+    "Not quite. The answer: To order coffee. She asks for a latte.",
+  );
+  const order = { type: "order_words", options: ["café", "un", "quiero"], answer: [2, 1, 0], explanation: "" };
+  assert.equal(
+    storyQuestionRelay(order, false, { incorrectLabel: "Not quite" }),
+    "Not quite. The answer: quiero un café.",
+  );
+});
+
+test("a learner's line only exposes a translation once Translate shows it", () => {
+  const episode = {
+    title: "Café",
+    segments: [{ turns: [{ speaker: "Ana", target: "Hola" }, { speaker: "You", target: "¿Qué tal?", support: "How are you?" }], question: { type: "choice", prompt: "?", options: ["a", "b"], answer: [0] } }],
+  };
+  const base = {
+    mode: "conversation",
+    episode,
+    episodeReady: true,
+    segment: episode.segments[0],
+    awaitingSpeech: true,
+    currentTurn: episode.segments[0].turns[1],
+    speechTranslationText: "How are you?",
+    labels: { record: "Record", retry: "Try again", next: "Next" },
+  };
+  const hidden = buildStoryComprehensionVoiceConfig(base);
+  assert.equal(hidden.snapshot.translationOnScreen, undefined);
+  assert.equal(hidden.snapshot.translation, undefined);
+  assert.ok(hidden.allowedTools.includes("reveal_answer"));
+  assert.deepEqual(hidden.snapshot.buttons, ["Record"]);
+
+  const shown = buildStoryComprehensionVoiceConfig({ ...base, speechTranslationShown: true });
+  assert.equal(shown.snapshot.translationOnScreen, "How are you?");
+
+  const failed = buildStoryComprehensionVoiceConfig({
+    ...base,
+    speechResult: { correct: false, explanation: "Stress 'tal'." },
+    progressPercent: 0,
+  });
+  assert.deepEqual(failed.snapshot.buttons, ["Try again"]);
+  assert.equal(failed.snapshot.feedback, "Stress 'tal'.");
+
+  const recording = buildStoryComprehensionVoiceConfig({ ...base, screenMicListening: true });
+  assert.match(recording.hostingStyle, /stay completely quiet/);
+});
+
+test("a graded checkpoint shows the right answer, progress and Finish on the last part", () => {
+  const episode = {
+    title: "Café",
+    segments: [{ turns: [{ speaker: "Ana", target: "Hola" }], question: { type: "choice", prompt: "Why?", options: ["a", "b"], answer: [1], explanation: "Because b." } }],
+  };
+  const graded = buildStoryComprehensionVoiceConfig({
+    mode: "radio",
+    episode,
+    episodeReady: true,
+    segment: episode.segments[0],
+    question: episode.segments[0].question,
+    questionVisible: true,
+    selected: [0],
+    result: false,
+    progressPercent: 0,
+    labels: { finish: "Finish" },
+  });
+  assert.equal(graded.snapshot.result, "incorrect");
+  assert.equal(graded.snapshot.rightAnswer, "b");
+  assert.equal(graded.snapshot.explanation, "Because b.");
+  assert.equal(graded.snapshot.progressPercent, 0);
+  assert.deepEqual(graded.snapshot.buttons, ["Finish"]);
+  assert.match(graded.hostingStyle, /completes the story/);
 });

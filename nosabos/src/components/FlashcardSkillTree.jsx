@@ -1,7 +1,11 @@
 import { awardXp } from "../utils/utils";
 import { isContentUnlockedByPlacement } from "../utils/proficiencyPlacement.js";
 import useGoalFocusStore from "../hooks/useGoalFocusStore";
-import { useHandsFreeVoiceAdapter } from "../hooks/useHandsFreeVoiceStore";
+import {
+  noteHandsFreeHandAction,
+  useHandsFreeVoiceAdapter,
+} from "../hooks/useHandsFreeVoiceStore";
+import { buildFlashcardDeckVoiceState } from "../utils/flashcardVoice";
 import {
   currentGoalFocus,
   recordGoalAttempt,
@@ -1228,6 +1232,9 @@ export default function FlashcardSkillTree({
 
   const handleCardClick = useCallback(
     (card, status) => {
+      if (status === "active" || status === "due") {
+        noteHandsFreeHandAction("Opened a flashcard");
+      }
       if (status === "active") {
         openPracticeCard(card, "learn", "active");
       }
@@ -1240,6 +1247,10 @@ export default function FlashcardSkillTree({
   );
 
   const userDismissedFocusCardsRef = useRef(false);
+  const [focusCardsDismissed, setFocusCardsDismissed] = useState(false);
+  // Today's Focus has opened a card on this visit: from here on the deck is
+  // only the backdrop between cards (the next card, or the course hand-off).
+  const [focusCardsFlowed, setFocusCardsFlowed] = useState(false);
   const lastCompletedCardIdRef = useRef(null);
   const sessionReviewedIdsRef = useRef(new Set());
   const sessionWeakReviewedCountRef = useRef(0);
@@ -1250,6 +1261,8 @@ export default function FlashcardSkillTree({
   useEffect(() => {
     if (isActive && plateSessionActive) {
       userDismissedFocusCardsRef.current = false;
+      setFocusCardsDismissed(false);
+      setFocusCardsFlowed(false);
       lastCompletedCardIdRef.current = null;
       sessionReviewedIdsRef.current = new Set();
       sessionWeakReviewedCountRef.current = 0;
@@ -1317,6 +1330,7 @@ export default function FlashcardSkillTree({
   const handleClosePractice = useCallback(() => {
     if (plateSessionActive) {
       userDismissedFocusCardsRef.current = true;
+      setFocusCardsDismissed(true);
     }
     closeFlashcardPractice();
   }, [closeFlashcardPractice, plateSessionActive]);
@@ -1359,37 +1373,80 @@ export default function FlashcardSkillTree({
     weakCards,
   ]);
 
+  // Today's Focus still has cards for this screen to open by itself (same
+  // conditions as the auto-open effect below): the deck is only a backdrop.
+  const focusReviewCourse = dailyPlateSnapshot?.byKind?.review;
+  const focusFlowWantsCard =
+    plateSessionActive &&
+    (activePracticeFocus
+      ? isLoadingRepairDeck ||
+        (repairDeck.length > 0 &&
+          repairAnsweredCount <
+            (activePracticeFocus.blueprint
+              ? Math.min(3, repairDeck.length)
+              : repairDeck.length))
+      : Boolean(focusReviewCourse) &&
+        !focusReviewCourse.done &&
+        reviewedTodayCount < effectiveDailyTarget);
+
+  // Today's Focus card closed by hand: pick up the focus flow where it was.
+  const resumeFocusCards = useCallback(() => {
+    userDismissedFocusCardsRef.current = false;
+    setFocusCardsDismissed(false);
+    setFocusAdvanceTick((n) => n + 1);
+    return true;
+  }, []);
+
+  const deckVoice = buildFlashcardDeckVoiceState({
+    isViewReady: isFlashcardViewReady,
+    waitingForFocusCard:
+      plateSessionActive &&
+      !focusCardsDismissed &&
+      (focusFlowWantsCard || focusCardsFlowed),
+    focusPaused: focusFlowWantsCard && focusCardsDismissed,
+    level: activeCEFRLevel || "",
+    dueCount: dueCards?.length || 0,
+    newCount: newCards?.length || 0,
+    masteredCount: completedCards?.length || 0,
+    reviewedToday: reviewedTodayCount || 0,
+    dailyTarget: effectiveDailyTarget || 0,
+    dailyPercent: dailyProgressPct,
+    allDone:
+      !activePracticeFocus &&
+      !firstNewCard &&
+      completedCards.length === 0 &&
+      !isLoadingFlashcards,
+  });
+
+  // The deck registers while it loads (ready: false) instead of vanishing, so
+  // the voice waits for it rather than treating the screen as blank.
   useHandsFreeVoiceAdapter(
-    isActive && isFlashcardViewReady && !plateSessionActive
+    isActive
       ? {
           id: "flashcard-browser",
           courseKind: "review",
           priority: 25,
-          itemKey: `flashcard-browser:${activeCEFRLevel || ""}:${dueCards?.length || 0}:${newCards?.length || 0}`,
-          hostingStyle:
-            "You are on the Flashcards deck! Briefly tell the learner how many cards are due or ready to learn, and ask if they want to open the next card (call next_item or start_daily_focus when they confirm).",
-          snapshot: {
-            level: activeCEFRLevel || "",
-            dueCount: dueCards?.length || 0,
-            newCount: newCards?.length || 0,
-            reviewedToday: reviewedTodayCount || 0,
-          },
-          allowedTools: [
-            "start_daily_focus",
-            "next_item",
-            "navigate_app",
-            "get_progress_summary",
-            "pause_or_end_voice_mode",
-          ],
+          ready: deckVoice.ready,
+          itemKey: deckVoice.itemKey,
+          hostingStyle: deckVoice.hostingStyle,
+          snapshot: deckVoice.snapshot,
+          allowedTools: deckVoice.ready
+            ? [
+                ...(deckVoice.snapshot.allDone ? [] : ["next_item"]),
+                ...(plateSessionActive ? [] : ["start_daily_focus"]),
+                "navigate_app",
+                "get_progress_summary",
+                "pause_or_end_voice_mode",
+              ]
+            : [],
           handlers: {
-            startFlow: () => {
-              const opened = openNextStandaloneFlashcard();
-              return { ok: opened };
-            },
-            nextItem: () => {
-              const opened = openNextStandaloneFlashcard();
-              return { ok: opened };
-            },
+            startFlow: () => ({ ok: openNextStandaloneFlashcard() }),
+            nextItem: () => ({
+              ok:
+                focusFlowWantsCard && focusCardsDismissed
+                  ? resumeFocusCards()
+                  : openNextStandaloneFlashcard(),
+            }),
           },
         }
       : null,
@@ -1451,6 +1508,7 @@ export default function FlashcardSkillTree({
         return;
       }
       openPracticeCard(pick.card, pick.practiceMode, pick.practiceStatus);
+      setFocusCardsFlowed(true);
     }, delayMs);
 
     return () => window.clearTimeout(timer);

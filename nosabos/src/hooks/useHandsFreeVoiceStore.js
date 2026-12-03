@@ -153,6 +153,16 @@ const runtime = {
   toolCallInFlight: false,
   needsPromptAfterTool: false,
   activeResponseInFlight: false,
+  // The screen changed while the voice was mid-sentence: host it once that
+  // sentence ends (never cut the voice off). See scheduleAdapterPrompt.
+  promptDeferredForSpeech: false,
+  deferredPromptTimer: null,
+  // `${adapterKey}|${result}` of the last answer graded through a voice tool,
+  // so the re-render it causes isn't mistaken for a hand-submitted answer.
+  voiceResultSig: "",
+  // When the learner last tapped Next/Skip by hand: the next screen that
+  // settles is hosted as their tap (at once), not as a deferred continuation.
+  handActionAt: 0,
   transition: null,
   transitionWaiter: null,
   lastFastTransitionAt: 0,
@@ -286,6 +296,40 @@ async function resolvePendingConfirmation(decision, { source = "voice" } = {}) {
     { kind: "confirmation_declined", action, source },
   );
   return { ok: true, canceled: true };
+}
+
+// Beat between the voice's last word and app audio it hands over to (a story
+// character, a reference clip), like a presenter pausing before a clip.
+const SPEECH_HANDOVER_BEAT_MS = 180;
+
+/**
+ * Resolves once the voice's current sentence has finished playing out (or
+ * right away when it is silent). App audio started by a VOICE tool waits on
+ * this so it never clips the voice mid-sentence ("Listen to part two—").
+ * Hand taps don't wait: they cut the voice at once (noteHandsFreeAudioTap).
+ */
+export function waitForHandsFreeSpeechToFinish({ maxMs = 8000 } = {}) {
+  const startedAt = Date.now();
+  const pendingMs = () => {
+    const bridge = runtime.bridge;
+    if (!bridge || bridge.closed || runtime.paused) return 0;
+    if (!useHandsFreeVoiceStore.getState().active) return 0;
+    const ms = Number(bridge.pendingOutputMs?.() || 0);
+    return Number.isFinite(ms) ? ms : 0;
+  };
+  if (pendingMs() <= 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const check = () => {
+      const left = pendingMs();
+      const waited = Date.now() - startedAt;
+      if (left <= 0 || waited >= maxMs) {
+        setTimeout(resolve, left <= 0 ? SPEECH_HANDOVER_BEAT_MS : 0);
+        return;
+      }
+      setTimeout(check, Math.min(250, Math.max(30, left + 20)));
+    };
+    check();
+  });
 }
 
 function cancelActiveSpeech() {
@@ -476,7 +520,7 @@ async function wakeFromDoze(reason = "speech") {
     const bridge = await openLiveBridge(epoch);
     if (!bridge || epoch !== runtime.epoch || runtime.paused) return;
     const adapter = getTopAdapter();
-    if (adapter && !isTransientDuringTransition(adapter)) {
+    if (adapter && !isUnsettledAdapter(adapter)) {
       runtime.lastPromptedKey = adapterKey(adapter);
       runtime.lastCourseKind = adapter.courseKind || runtime.lastCourseKind;
       useHandsFreeVoiceStore.setState({ activeAdapterId: adapter.id });
@@ -518,8 +562,13 @@ export function getHandsFreeAudioGraph() {
   return runtime.audioGraph;
 }
 
+// A screen that is still visibly loading (spinner/skeleton) registers with
+// `ready: false`. Its key carries a loading marker so the flip to ready is a
+// key change that prompts exactly once — the voice never describes a screen
+// the learner can't see yet.
 function adapterKey(adapter) {
-  return adapter ? `${adapter.id}::${adapter.itemKey || ""}` : "";
+  if (!adapter) return "";
+  return `${adapter.id}::${adapter.itemKey || ""}${adapter.ready === false ? "::loading" : ""}`;
 }
 
 function isStalledAdapter(adapter) {
@@ -647,9 +696,13 @@ function armStallWatchdog(fromKey = "", timeoutMs = STALL_RECOVERY_TIMEOUT_MS) {
   }, timeoutMs);
 }
 
-function isTransientDuringTransition(adapter) {
+// Not hostable yet: still loading, or the outgoing/lobby screen lingering
+// behind a mode transition.
+function isUnsettledAdapter(adapter) {
+  if (!adapter) return false;
+  if (adapter.ready === false) return true;
   const tr = runtime.transition;
-  if (!tr || !adapter) return false;
+  if (!tr) return false;
   if (tr.fromAdapterId && adapter.id === tr.fromAdapterId) return true;
   if (!tr.allowLobby && LOBBY_ADAPTER_IDS.has(adapter.id)) return true;
   return false;
@@ -694,7 +747,9 @@ function beginModeTransition({
     runtime.transition = null;
     if (!runtime.transitionWaiter && !runtime.toolCallInFlight && !runtime.yieldingSurface) {
       const top = getTopAdapter();
-      if (top && adapterKey(top) !== runtime.lastPromptedKey) {
+      // A destination still loading prompts itself from registerAdapter the
+      // moment it turns ready; until then, settle instead of "thinking".
+      if (top && !isUnsettledAdapter(top) && adapterKey(top) !== runtime.lastPromptedKey) {
         scheduleAdapterPrompt("item_changed", 80);
       } else {
         // Already on that screen (nothing new to host): don't stay "thinking".
@@ -713,7 +768,7 @@ function resolveTransitionWaiterIfReady() {
     return;
   }
   const top = getTopAdapter();
-  if (!top || isTransientDuringTransition(top)) return;
+  if (!top || isUnsettledAdapter(top)) return;
   if (waiter.predicate && !waiter.predicate(top)) return;
 
   if (waiter.settleTimer) clearTimeout(waiter.settleTimer);
@@ -724,7 +779,7 @@ function resolveTransitionWaiterIfReady() {
       return;
     }
     const settled = getTopAdapter();
-    if (!settled || isTransientDuringTransition(settled)) return;
+    if (!settled || isUnsettledAdapter(settled)) return;
     if (waiter.predicate && !waiter.predicate(settled)) return;
     clearModeTransition();
     clearTransitionWaiter(settled);
@@ -752,7 +807,7 @@ function waitForSettledAdapter(
       if (runtime.transitionWaiter !== waiter) return;
       const top = getTopAdapter();
       const matched =
-        top && !isTransientDuringTransition(top) && (!predicate || predicate(top))
+        top && !isUnsettledAdapter(top) && (!predicate || predicate(top))
           ? top
           : null;
       clearTransitionWaiter(matched);
@@ -769,6 +824,7 @@ function commitUnifiedHandoffResult(baseResult, destAdapter) {
   runtime.lastCourseKind = destAdapter.courseKind || runtime.lastCourseKind;
   runtime.awaitingPostSubmitConfirmationKey = "";
   runtime.needsPromptAfterTool = false;
+  clearDeferredSpeechPrompt();
   if (runtime.pendingPromptTimer) {
     clearTimeout(runtime.pendingPromptTimer);
     runtime.pendingPromptTimer = null;
@@ -788,6 +844,9 @@ function commitUnifiedHandoffResult(baseResult, destAdapter) {
       supportLang: runtime.sessionConfig?.supportLang,
     }),
     instruction:
+      (baseResult?.relay
+        ? "First relay what the screen just showed (`relay`) in 1 short spoken sentence. Then "
+        : "") +
       "The next screen is already loaded right now. Smoothly transition in 1 brief phrase straight into hosting this new screen immediately (do not say you are loading or repeat the previous screen).",
   };
 }
@@ -1019,6 +1078,77 @@ async function maybeRotateSessionAtSeam(nextAdapter) {
   }
 }
 
+const GRADED_RESULTS = new Set(["correct", "incorrect"]);
+
+function wasAnsweredOnScreen(prevAdapter, nextAdapter) {
+  const prevResult = prevAdapter?.snapshot?.result;
+  const nextResult = nextAdapter?.snapshot?.result;
+  if (!GRADED_RESULTS.has(nextResult) || prevResult === nextResult) return false;
+  if (runtime.toolCallInFlight) return false;
+  return `${adapterKey(nextAdapter)}|${nextResult}` !== runtime.voiceResultSig;
+}
+
+// The learner pressed Submit on screen (the screen now shows "checking…")
+// while no voice tool is grading it.
+function wasSubmittedOnScreen(prevAdapter, nextAdapter) {
+  if (!nextAdapter?.snapshot?.checking || prevAdapter?.snapshot?.checking) return false;
+  return !runtime.toolCallInFlight;
+}
+
+// How long a hand tap on Next/Skip claims the next screen that settles (it
+// may take a few seconds to generate).
+const HAND_ACTION_TTL_MS = 15000;
+
+function hasFreshHandAction() {
+  return (
+    runtime.handActionAt > 0 && Date.now() - runtime.handActionAt < HAND_ACTION_TTL_MS
+  );
+}
+
+// The learner's own hand moved the screen on (Next, Skip, Submit): whatever
+// the voice was saying is about the screen they just left, so it stops now —
+// the same instant the screen changed — instead of finishing its sentence.
+function stopSpeechForHandAction() {
+  clearDeferredSpeechPrompt();
+  if (runtime.activeResponseInFlight) cancelActiveSpeech();
+}
+
+// Reasons that host the screen as it is: re-hosting the key that was just
+// hosted is a no-op.
+const DEDUPED_PROMPT_REASONS = new Set(["item_changed", "after_speech"]);
+// The learner acted on the screen by hand: the voice follows at once, the
+// same way the screen did (these never wait behind speech).
+const HAND_PROMPT_REASONS = new Set(["user_tapped", "answered_on_screen"]);
+// Safety net if a response.done never arrives for the speech a screen prompt
+// is waiting behind (dropped event): host the new screen anyway.
+const SPEECH_DEFER_FALLBACK_MS = 9000;
+
+function clearDeferredSpeechPrompt() {
+  runtime.promptDeferredForSpeech = false;
+  if (runtime.deferredPromptTimer) {
+    clearTimeout(runtime.deferredPromptTimer);
+    runtime.deferredPromptTimer = null;
+  }
+}
+
+function flushDeferredSpeechPrompt(delayMs = 80) {
+  if (!runtime.promptDeferredForSpeech) return;
+  clearDeferredSpeechPrompt();
+  scheduleAdapterPrompt("after_speech", delayMs);
+}
+
+function deferPromptUntilSpeechEnds() {
+  runtime.promptDeferredForSpeech = true;
+  if (runtime.deferredPromptTimer) return;
+  const epoch = runtime.epoch;
+  runtime.deferredPromptTimer = setTimeout(() => {
+    runtime.deferredPromptTimer = null;
+    if (epoch !== runtime.epoch || !runtime.promptDeferredForSpeech) return;
+    runtime.activeResponseInFlight = false;
+    flushDeferredSpeechPrompt(0);
+  }, SPEECH_DEFER_FALLBACK_MS);
+}
+
 function scheduleAdapterPrompt(reason = "item_changed", delayMs = 110) {
   if (runtime.pendingPromptTimer) {
     clearTimeout(runtime.pendingPromptTimer);
@@ -1035,9 +1165,24 @@ function scheduleAdapterPrompt(reason = "item_changed", delayMs = 110) {
     }
 
     const adapter = getTopAdapter();
-    if (!adapter || isTransientDuringTransition(adapter)) return;
+    if (!adapter || isUnsettledAdapter(adapter)) return;
     const compositeKey = adapterKey(adapter);
-    if (reason === "item_changed" && compositeKey === runtime.lastPromptedKey) {
+    if (DEDUPED_PROMPT_REASONS.has(reason) && compositeKey === runtime.lastPromptedKey) {
+      return;
+    }
+
+    // A screen the learner reached with their own Next/Skip tap is hosted as
+    // that tap: right away, never as a continuation of the old sentence.
+    const byHand = DEDUPED_PROMPT_REASONS.has(reason) && hasFreshHandAction();
+    const hostReason = byHand ? "user_tapped" : reason;
+
+    // Speech is a transition like any visual one: a screen that changes on
+    // its own (a load finishing, an async item swap) never cuts the voice off
+    // mid-sentence. The new state waits for the sentence to end and is then
+    // voiced as a continuation of it. Only the learner's own tap supersedes
+    // speech immediately, the same way it supersedes the screen.
+    if (runtime.activeResponseInFlight && !HAND_PROMPT_REASONS.has(hostReason)) {
+      deferPromptUntilSpeechEnds();
       return;
     }
 
@@ -1050,14 +1195,20 @@ function scheduleAdapterPrompt(reason = "item_changed", delayMs = 110) {
       runtime.yieldingSurface ||
       isDozing() ||
       runtime.transitionWaiter ||
-      isTransientDuringTransition(latestAdapter)
+      isUnsettledAdapter(latestAdapter)
     ) {
       return;
     }
     const latestKey = adapterKey(latestAdapter);
-    if (reason === "item_changed" && latestKey === runtime.lastPromptedKey) {
+    if (DEDUPED_PROMPT_REASONS.has(reason) && latestKey === runtime.lastPromptedKey) {
       return;
     }
+    if (runtime.activeResponseInFlight && !HAND_PROMPT_REASONS.has(hostReason)) {
+      deferPromptUntilSpeechEnds();
+      return;
+    }
+    clearDeferredSpeechPrompt();
+    if (byHand) runtime.handActionAt = 0;
     runtime.lastPromptedKey = latestKey;
     runtime.lastCourseKind = latestAdapter.courseKind || runtime.lastCourseKind;
     runtime.awaitingPostSubmitConfirmationKey = "";
@@ -1071,15 +1222,15 @@ function scheduleAdapterPrompt(reason = "item_changed", delayMs = 110) {
     const memoryHighlight = runtime.memoryHighlightPending;
     runtime.memoryHighlightPending = null;
     const prompt = buildAdapterStatePrompt(latestAdapter, {
-      reason,
+      reason: hostReason,
       timerNotice,
       memoryHighlight,
       targetLang: runtime.sessionConfig?.targetLang,
       supportLang: runtime.sessionConfig?.supportLang,
     });
-    // Only interrupt if an outdated response is actively playing so we never
-    // inject spurious cancel frames into clean transitions.
+    // A tap made the speech in flight outdated: cut it, as the screen did.
     if (
+      HAND_PROMPT_REASONS.has(hostReason) &&
       runtime.activeResponseInFlight &&
       runtime.bridge &&
       !runtime.bridge.closed &&
@@ -1091,11 +1242,16 @@ function scheduleAdapterPrompt(reason = "item_changed", delayMs = 110) {
         // ignore if nothing is playing
       }
     }
-    sendPromptToBridge(prompt, {
+    const sent = sendPromptToBridge(prompt, {
       kind: "screen_state",
       adapterId: latestAdapter.id,
       itemKey: latestAdapter.itemKey || "",
     });
+    // Same rule as a voice-submitted answer: react, then wait for the learner
+    // before advancing (the guard lifts when this turn's speech ends).
+    if (sent && reason === "answered_on_screen") {
+      runtime.awaitingPostSubmitConfirmationKey = latestKey;
+    }
   }, delayMs);
 }
 
@@ -1443,6 +1599,11 @@ async function executeToolCall(call) {
       case "submit_answer":
         if (handlers.submitAnswer) {
           result = (await handlers.submitAnswer(args)) || { ok: true };
+          if (result.correct === true || result.correct === false) {
+            runtime.voiceResultSig = `${adapterKey(adapter)}|${
+              result.correct ? "correct" : "incorrect"
+            }`;
+          }
           if (result.correct === true) {
             emitOrbFeedback("correct");
           } else if (result.correct === false) {
@@ -1455,15 +1616,22 @@ async function executeToolCall(call) {
               ? ` Also mention warmly in one short phrase that their ${timerCue.minutes}-minute focus timer just finished and ask if they want to keep going, add another timer, or wrap up (call manage_session_timer if they respond about it).`
               : "";
             if (!result.instruction) {
+              // `relay`: what the screen now shows beyond right/wrong (a
+              // feedback card, a score). The voice says it first so nothing
+              // on screen is lost.
+              const relayLead = result.relay
+                ? "First relay the on-screen feedback in `relay` in 1-2 short spoken sentences (no markdown, no reading of labels). "
+                : "";
               result = {
                 ...result,
                 awaitingConfirmation: true,
-                instruction:
+                instruction: relayLead + (
                   result.correct === true
                     ? `Celebrate warmly in 1 brief sentence, then ask if they are ready for the next question. DO NOT call next_item yet — stop speaking and wait for the learner to confirm. When they confirm (e.g. 'yes', 'sure', 'ready', 'next'), you MUST call next_item to load the next screen — NEVER invent a question yourself.${timerNote}`
                     : result.correct === false
                       ? `Give brief, warm feedback in 1 sentence and offer to explain why, try again, or move on. DO NOT call next_item yet — stop speaking and wait for the learner.${timerNote}`
-                      : `Acknowledge their submission briefly and wait for the learner before calling next_item.${timerNote}`,
+                      : `Acknowledge their submission briefly and wait for the learner before calling next_item.${timerNote}`
+                ),
               };
             }
           }
@@ -1510,6 +1678,7 @@ async function executeToolCall(call) {
         }
         if (handlers.gradeCard) {
           const fallbackRating =
+            adapter?.snapshot?.suggestedRating ||
             adapter?.snapshot?.aiSuggestedRating ||
             (adapter?.snapshot?.isCorrect === false ? "again" : "good");
           const rating = resolveVoiceFlashcardRating(
@@ -1590,12 +1759,30 @@ async function executeToolCall(call) {
 
       case "play_reference_audio":
         if (handlers.playReferenceClip) {
+          const fromKey = adapterKey(adapter);
+          // The voice usually leads in ("Listen:") and calls this in the same
+          // turn: let that sentence finish before the app's audio starts.
+          await waitForHandsFreeSpeechToFinish();
           result =
             (await useHandsFreeVoiceStore
               .getState()
               .runWithMicMuted(() => handlers.playReferenceClip())) || {
               ok: true,
             };
+          // The clip moved the screen on (a story scene ends and its question
+          // appears): hand the voice that screen in this same reply so it
+          // speaks once, without a gap or a second start.
+          if (result.ok !== false && result.screenAdvanced) {
+            const nextAdapter = await waitForSettledAdapter(
+              (top) => adapterKey(top) !== fromKey,
+              { timeoutMs: 900, settleMs: 60 },
+            );
+            if (runtime.yieldingSurface) {
+              result = { ...result, yieldedToNativeVoice: true };
+            } else if (nextAdapter && !isStalledAdapter(nextAdapter)) {
+              result = commitUnifiedHandoffResult(result, nextAdapter);
+            }
+          }
         } else {
           result = { ok: false, error: "No reference clip available for this item." };
         }
@@ -1815,9 +2002,20 @@ async function handleBridgeEvent(epoch, rawEvent) {
         }
         scheduleSilenceDisconnect(SILENCE_AUTO_DISCONNECT_MS);
       }
+      // Speech that just finished on its own (not a learner barge-in, which
+      // already reset the flag) hands over to any screen change that waited
+      // behind it, voiced as a continuation rather than a fresh start.
       if (runtime.needsPromptAfterTool && !runtime.transitionWaiter) {
         runtime.needsPromptAfterTool = false;
-        scheduleAdapterPrompt("item_changed", 80);
+        clearDeferredSpeechPrompt();
+        scheduleAdapterPrompt(wasActiveResponse ? "after_speech" : "item_changed", 80);
+      } else if (
+        runtime.promptDeferredForSpeech &&
+        wasActiveResponse &&
+        !runtime.transitionWaiter &&
+        !runtime.toolCallInFlight
+      ) {
+        flushDeferredSpeechPrompt(80);
       }
       applyPendingVoiceRefresh();
       break;
@@ -1931,7 +2129,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
           const top = getTopAdapter();
           if (
             top &&
-            !isTransientDuringTransition(top) &&
+            !isUnsettledAdapter(top) &&
             adapterKey(top) !== fromKey &&
             adapterKey(top) !== runtime.lastPromptedKey &&
             !runtime.pendingPromptTimer &&
@@ -2053,7 +2251,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
             const top = getTopAdapter();
             if (
               top &&
-              !isTransientDuringTransition(top) &&
+              !isUnsettledAdapter(top) &&
               adapterKey(top) !== fromKey &&
               adapterKey(top) !== runtime.lastPromptedKey &&
               !runtime.pendingPromptTimer &&
@@ -2138,6 +2336,9 @@ async function handleBridgeEvent(epoch, rawEvent) {
         runtime.awaitingPostSubmitConfirmationKey = "";
       }
       runtime.toolCallInFlight = true;
+      // The voice is driving now; an earlier hand tap no longer owns the
+      // next screen.
+      runtime.handActionAt = 0;
       applyMicGate();
       useHandsFreeVoiceStore.setState({ status: "thinking" });
       try {
@@ -2561,6 +2762,9 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     runtime.needsPromptAfterTool = false;
     runtime.activeResponseInFlight = false;
     runtime.lastFastTransitionAt = 0;
+    clearDeferredSpeechPrompt();
+    runtime.voiceResultSig = "";
+    runtime.handActionAt = 0;
     runtime.awaitingPostSubmitConfirmationKey = "";
     runtime.pendingTimerNotice = null;
     setPendingConfirmation(null);
@@ -2659,6 +2863,9 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     runtime.needsPromptAfterTool = false;
     runtime.activeResponseInFlight = false;
     runtime.lastFastTransitionAt = 0;
+    clearDeferredSpeechPrompt();
+    runtime.voiceResultSig = "";
+    runtime.handActionAt = 0;
     runtime.awaitingPostSubmitConfirmationKey = "";
     runtime.pendingTimerNotice = null;
     setPendingConfirmation(null);
@@ -2777,11 +2984,33 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     runtime.reclaimedSurface = null;
     runtime.activeResponseInFlight = false;
     setPendingConfirmation(null);
+    clearDeferredSpeechPrompt();
     clearModeTransition();
     clearTransitionWaiter(null);
     clearStallWatchdog({ resetAttempts: true });
     set({ status: "yielding", yieldingSurface: runtime.yieldingSurface });
-    await closeLiveBridge();
+    // Speech is a transition like any visual one: the voice stops listening
+    // now but finishes the sentence it's on ("Connecting you now") before the
+    // live surface (which awaits this) takes the mic. A fresh hand tap cut it
+    // already, so that path doesn't wait.
+    applyMicGate();
+    const yieldedBridge = runtime.bridge;
+    if (hasFreshHandAction()) cancelActiveSpeech();
+    else await waitForHandsFreeSpeechToFinish({ maxMs: 6000 });
+    if (runtime.bridge === yieldedBridge) {
+      await closeLiveBridge();
+    } else if (yieldedBridge && !yieldedBridge.closed) {
+      try {
+        await yieldedBridge.close();
+      } catch {
+        // already closing
+      }
+    }
+    // The surface handed the mic back while that sentence finished: the
+    // yielded bridge is gone, so reconnect fresh.
+    if (get().active && !runtime.yieldingSurface && !runtime.bridge) {
+      get().resumeFromNativeVoiceSurface();
+    }
   },
 
   /**
@@ -2814,6 +3043,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     runtime.paused = false;
     runtime.activeResponseInFlight = false;
     runtime.lastPromptedKey = "";
+    clearDeferredSpeechPrompt();
     clearModeTransition();
     clearTransitionWaiter(null);
     set({ status: "connecting", yieldingSurface: null });
@@ -3034,6 +3264,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     if (!adapter?.id) return;
     const prevTop = getTopAdapter();
     const prevKey = adapterKey(prevTop);
+    const prevSame = runtime.adapters.get(adapter.id);
     runtime.adapters.set(adapter.id, adapter);
     const nextTop = getTopAdapter();
     const nextKey = adapterKey(nextTop);
@@ -3042,7 +3273,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
 
     // Ignore outgoing or transient background lobby adapters while a mode
     // transition is actively loading the real destination screen.
-    if (isTransientDuringTransition(nextTop)) {
+    if (isUnsettledAdapter(nextTop)) {
       return;
     }
 
@@ -3056,6 +3287,32 @@ const useHandsFreeVoiceStore = create((set, get) => ({
 
     if (runtime.transition) {
       clearModeTransition();
+    }
+
+    // Same question, Submit pressed on screen (now "checking…"): the learner
+    // answered by hand, so the voice stops talking about the open question.
+    // The verdict that follows is voiced as answered_on_screen.
+    if (
+      nextKey === prevKey &&
+      nextTop.id === adapter.id &&
+      wasSubmittedOnScreen(prevSame, adapter)
+    ) {
+      pushRecentEvent(`Submitted on screen (${adapter.id}); checking`);
+      stopSpeechForHandAction();
+      return;
+    }
+
+    // Same question, new verdict, and no voice tool graded it: the learner
+    // answered on screen by hand. The voice reacts to that result right away,
+    // as the screen did.
+    if (
+      nextKey === prevKey &&
+      nextTop.id === adapter.id &&
+      wasAnsweredOnScreen(prevSame, adapter)
+    ) {
+      pushRecentEvent(`Answered on screen (${adapter.id}): ${adapter.snapshot.result}`);
+      scheduleAdapterPrompt("answered_on_screen", 90);
+      return;
     }
 
     // If a mounted screen reports a blank/failed generation state, attempt
@@ -3084,7 +3341,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     runtime.adapters.delete(id);
     if (wasTop && get().active) {
       const nextTop = getTopAdapter();
-      if (!nextTop || isTransientDuringTransition(nextTop)) {
+      if (!nextTop || isUnsettledAdapter(nextTop)) {
         return;
       }
       if (runtime.transitionWaiter) {
@@ -3107,8 +3364,84 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     }
   },
 
+  // The learner tapped Next/Skip (or a similar screen-moving control) by
+  // hand: stop the outdated sentence now, and host whatever screen settles
+  // next as their tap. Never call this from a voice tool's path.
+  noteHandAction: (note = "") => {
+    if (!get().active || runtime.paused || runtime.yieldingSurface || isDozing()) return;
+    scheduleSilenceDisconnect(SILENCE_AUTO_DISCONNECT_MS);
+    if (note) pushRecentEvent(`User tapped: ${note}`);
+    runtime.handActionAt = Date.now();
+    runtime.awaitingPostSubmitConfirmationKey = "";
+    stopSpeechForHandAction();
+  },
+
   getSharedAudioContext: () => runtime.audioContext,
 }));
+
+/** On-screen Next/Skip buttons call this (see noteHandAction). */
+export function noteHandsFreeHandAction(note = "") {
+  useHandsFreeVoiceStore.getState().noteHandAction(note);
+}
+
+/**
+ * The learner tapped an on-screen control that starts the app's own audio or
+ * recorder (Read all, a sentence, Start mic) while the screen stays where it
+ * is: the voice stops its sentence now so two voices never overlap, and
+ * nothing new is hosted (unlike noteHandsFreeHandAction).
+ */
+export function noteHandsFreeAudioTap(note = "") {
+  const state = useHandsFreeVoiceStore.getState();
+  if (!state.active || runtime.paused || runtime.yieldingSurface || isDozing()) return;
+  scheduleSilenceDisconnect(SILENCE_AUTO_DISCONNECT_MS);
+  if (note) pushRecentEvent(`User tapped: ${note}`);
+  if (runtime.activeResponseInFlight) cancelActiveSpeech();
+}
+
+/**
+ * Keep the voice's mic muted while the screen records the learner itself
+ * (e.g. Reading's on-screen mic), so the voice never treats that as talk
+ * meant for it. Returns a release function (idempotent).
+ */
+export function holdHandsFreeMic({ maxMs = 190000 } = {}) {
+  const store = useHandsFreeVoiceStore.getState();
+  if (!store.active) return () => {};
+  let release = () => {};
+  const done = new Promise((resolve) => {
+    release = resolve;
+  });
+  const timer = setTimeout(release, maxMs);
+  void store.runWithMicMuted(() => done).finally(() => clearTimeout(timer));
+  return release;
+}
+
+/**
+ * A screen plays its own audio (question TTS, a reference clip) while voice
+ * mode is on: mute the voice's mic until that audio ends, pauses, or errors,
+ * so the voice never "hears" the app as the learner. Call before play();
+ * returns a release function (also safe to never call). Pass the TTS
+ * player's `finalize` promise as `until`: streamed (WebRTC) audio may never
+ * fire "ended".
+ */
+export function holdHandsFreeMicForAudio(audio, { maxMs = 30000, until = null } = {}) {
+  const store = useHandsFreeVoiceStore.getState();
+  if (!store.active || !audio?.addEventListener) return () => {};
+  const events = ["ended", "pause", "error", "abort", "emptied"];
+  let release = () => {};
+  const done = new Promise((resolve) => {
+    release = resolve;
+  });
+  events.forEach((type) => audio.addEventListener(type, release, { once: true }));
+  if (until && typeof until.then === "function") until.then(release, release);
+  const timer = setTimeout(release, maxMs);
+  void store
+    .runWithMicMuted(() => done)
+    .finally(() => {
+      clearTimeout(timer);
+      events.forEach((type) => audio.removeEventListener?.(type, release));
+    });
+  return release;
+}
 
 /**
  * React hook for screens/components to register their VoiceAdapter while mounted.
@@ -3123,6 +3456,8 @@ export function useHandsFreeVoiceAdapter(adapterConfig) {
   const courseKind = adapterConfig?.courseKind || "";
   const priority = adapterConfig?.priority ?? 40;
   const itemKey = adapterConfig?.itemKey || "";
+  // false while the screen still shows its loading state (spinner/skeleton).
+  const ready = adapterConfig ? adapterConfig.ready !== false : true;
   const hostingStyle = adapterConfig?.hostingStyle || "";
   const snapshotJson = adapterConfig ? JSON.stringify(adapterConfig.snapshot || {}) : "";
   const allowedToolsJson = adapterConfig
@@ -3151,12 +3486,13 @@ export function useHandsFreeVoiceAdapter(adapterConfig) {
       courseKind,
       priority,
       itemKey,
+      ready,
       hostingStyle,
       snapshot: snapshotJson ? JSON.parse(snapshotJson) : {},
       allowedTools: allowedToolsJson ? JSON.parse(allowedToolsJson) : [],
       handlers: stableHandlers,
     });
-  }, [active, id, courseKind, priority, itemKey, hostingStyle, snapshotJson, allowedToolsJson]);
+  }, [active, id, courseKind, priority, itemKey, ready, hostingStyle, snapshotJson, allowedToolsJson]);
 
   useEffect(() => {
     if (!id) return undefined;

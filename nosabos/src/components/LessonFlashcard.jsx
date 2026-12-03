@@ -1,5 +1,6 @@
 import { getSpeechPracticeErrorFeedback } from "../utils/speechPracticeFeedback.js";
 import ActivityActionRow from "./ActivityActionRow";
+import { noteHandsFreeHandAction } from "../hooks/useHandsFreeVoiceStore";
 // components/LessonFlashcard.jsx
 // Inline flashcard question UI for Vocabulary/Grammar modules.
 // AI-generates a card from the lesson context. Collected cards form a
@@ -883,6 +884,17 @@ export default function LessonFlashcard({
     onNext?.();
   };
 
+  // On-screen buttons only: voice mode hears that the learner's hand moved
+  // on (the voice path goes through the ref's next()).
+  const handleAdvanceTap = () => {
+    noteHandsFreeHandAction("Next");
+    handleAdvance();
+  };
+  const handleNextQuestionTap = () => {
+    noteHandsFreeHandAction("Next question");
+    handleNextQuestion();
+  };
+
   const handleCollect = () => {
     if (collected) return;
     setCollected(true);
@@ -1399,7 +1411,7 @@ Provide a brief response in ${LANG_NAME(supportLang)} with two parts:
               {onSkip && (
                 <Button
                   variant="ghost"
-                  onClick={handleAdvance}
+                  onClick={handleAdvanceTap}
                   color={APP_TEXT_PRIMARY}
                   _hover={{ bg: APP_SURFACE_MUTED }}
                   px={{ base: 4, md: 6 }}
@@ -1423,7 +1435,7 @@ Provide a brief response in ${LANG_NAME(supportLang)} with two parts:
               {onSkip && (
                 <Button
                   variant="ghost"
-                  onClick={handleAdvance}
+                  onClick={handleAdvanceTap}
                   color={APP_TEXT_PRIMARY}
                   _hover={{ bg: APP_SURFACE_MUTED }}
                   px={{ base: 4, md: 6 }}
@@ -1443,7 +1455,7 @@ Provide a brief response in ${LANG_NAME(supportLang)} with two parts:
             loading={isGrading}
             xp={xpAwarded}
             showNext={isCorrect}
-            onNext={handleNextQuestion}
+            onNext={handleNextQuestionTap}
             nextLabel={t("next")}
             t={(k) => (k === "flashcard_explain_answer" ? t("explain") : t(k)) || k}
             userLanguage={userLanguage}

@@ -3,6 +3,7 @@ import test from "node:test";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { createWorker } from "../src/index.js";
 import { verifyAppCheck } from "../src/app-check.js";
+import { encodeTTSWav } from "../../src/utils/ttsCacheAudio.js";
 
 const sdp = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
 const env = {
@@ -350,6 +351,64 @@ test("audio cache GET negative-caches 404 responses at edge", async () => {
   assert.equal(res2.status, 404);
   assert.equal(r2GetCount, 1); // R2 was not queried again!
   assert.equal(res2.headers.get("X-TTS-Cache"), "HIT-EDGE");
+});
+
+test("a cold village dialogue can be filled once and read from another edge immediately", async () => {
+  const { worker: firstEdge } = setup({ getCache: () => null });
+  const remoteCache = new Map();
+  const { worker: secondEdge } = setup({
+    getCache: () => ({
+      match: async (req) => remoteCache.get(req.url)?.clone(),
+      put: async (req, response) => { remoteCache.set(req.url, response.clone()); },
+    }),
+  });
+  const objects = new Map();
+  const bindings = {
+    ...env,
+    AUDIO_CACHE: {
+      async get(key) { return objects.get(key); },
+      async put(key, body, options) {
+        assert.equal(options.onlyIf.get("If-None-Match"), "*");
+        if (objects.has(key)) return null;
+        const object = { body, httpMetadata: options.httpMetadata, httpEtag: '"dialogue-v1"' };
+        objects.set(key, object);
+        return object;
+      },
+    },
+  };
+  const url = `https://worker.test/audio/nahuatl-dialogue-v1-${"a".repeat(64)}`;
+  const get = () => secondEdge.fetch(new Request(url), bindings);
+  const put = (body, token = "valid") => firstEdge.fetch(new Request(url, {
+    method: "PUT",
+    headers: { "Content-Type": "audio/wav", "X-Firebase-AppCheck": token },
+    body,
+  }), bindings);
+  function wav(amplitude) {
+    return encodeTTSWav({
+      length: 4,
+      numberOfChannels: 1,
+      sampleRate: 24000,
+      getChannelData: () => Float32Array.of(amplitude, -amplitude, amplitude, -amplitude),
+    });
+  }
+  const miss = await get();
+  assert.equal(miss.status, 404);
+  assert.equal(miss.headers.get("Cache-Control"), "no-store");
+  assert.equal(remoteCache.size, 0);
+  assert.equal((await put(wav(0.5), "invalid")).status, 401);
+  assert.equal((await put(wav(0))).status, 400);
+  assert.equal((await put(new Uint8Array([1, 2, 3]))).status, 400);
+
+  const first = wav(0.5);
+  const writes = await Promise.all([put(first), put(wav(0.25))]);
+  assert.deepEqual(writes.map(({ status }) => status), [201, 200]);
+  assert.equal((await writes[1].json()).status, "already-cached");
+
+  const hit = await get();
+  assert.equal(hit.status, 200);
+  assert.equal(hit.headers.get("X-TTS-Cache"), "HIT-R2");
+  assert.deepEqual(await hit.arrayBuffer(), await first.arrayBuffer());
+  assert.equal((await get()).headers.get("X-TTS-Cache"), "HIT-EDGE");
 });
 
 test("audio cache PUT stores audio and subsequent GET serves with immutable headers", async () => {
