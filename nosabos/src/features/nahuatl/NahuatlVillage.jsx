@@ -6,6 +6,10 @@ import VillageGreeting from "./VillageGreeting.jsx";
 import { VillageIntroductionNote, VillageQuestNotice } from "./VillageIntroduction.jsx";
 import { getVillageIntroCopy } from "./villageIntroCopy.js";
 import VillageSettings from "./VillageSettings.jsx";
+import { VillageSaveKey, VillageWelcome } from "./VillageAccount.jsx";
+import {
+  furthestQuest, readStoryProgress, restoreVillageAccount, saveStoryProgress, saveVillageAccount,
+} from "./villageAccount.js";
 import { getVillageCopy } from "./villageCopy.js";
 import { restoreFirstQuest, saveFirstQuest } from "./villageQuest.js";
 import { createVillageVoice, greeting, repeatGreeting, saveVoicePreference, voicePreference } from "./villageVoice.js";
@@ -89,9 +93,14 @@ export default function NahuatlVillage() {
   const speech = useRef(null);
   const [musicOn, setMusicOn] = useState(musicPreference);
   const [voice, setVoice] = useState(voicePreference);
-  const [panel, setPanel] = useState(null);
+  const [joined] = useState(restoreVillageAccount);
+  const accountRef = useRef(joined);
+  // A device that hasn't joined yet opens on the welcome page.
+  const startsOnWelcome = useRef(!joined);
+  const [panel, setPanel] = useState(() => (joined ? null : "welcome"));
   const [introduction, setIntroduction] = useState("");
   const [firstQuest, setFirstQuest] = useState(restoreFirstQuest);
+  const firstQuestRef = useRef(firstQuest);
   const locale = useLinksLanguage();
   const copy = getVillageCopy(locale.language);
   const quest = getVillageIntroCopy(locale.language);
@@ -103,12 +112,67 @@ export default function NahuatlVillage() {
     setIntroduction("");
     cue("select");
   }, []);
-  const profile = usePublicProfile(identity, locale.translations, closePanel);
 
-  const updateQuest = useCallback((next) => {
+  const rememberAccount = useCallback((next) => {
+    accountRef.current = next;
+    saveVillageAccount(next);
+  }, []);
+
+  const restoreQuest = useCallback((next) => {
+    firstQuestRef.current = next;
     setFirstQuest(next);
     saveFirstQuest(next);
   }, []);
+
+  const updateQuest = useCallback((next) => {
+    restoreQuest(next);
+    const npub = accountRef.current?.npub;
+    if (npub) saveStoryProgress(npub, { firstQuest: next });
+  }, [restoreQuest]);
+
+  // Joining (or switching accounts) links this device to the account's user
+  // document: the furthest quest progress on either side wins, and the
+  // onboarding is recorded the first time the account joins NahuaStory.
+  const joinAccount = useCallback(async (npub, method) => {
+    rememberAccount({ npub, method, keyPrompted: method === "signedIn" });
+    let saved;
+    try {
+      saved = await readStoryProgress(npub);
+    } catch (error) {
+      console.warn("Could not read NahuaStory progress", error);
+      return;
+    }
+    if (accountRef.current?.npub !== npub) return;
+    const progress = furthestQuest(firstQuestRef.current, saved?.firstQuest);
+    if (progress !== firstQuestRef.current) restoreQuest(progress);
+    if (saved?.keyPromptedAt && !accountRef.current.keyPrompted) {
+      rememberAccount({ ...accountRef.current, keyPrompted: true });
+    }
+    saveStoryProgress(npub, {
+      firstQuest: progress,
+      ...(saved?.onboarding?.completed ? {} : {
+        onboarding: { completed: true, method, completedAt: new Date().toISOString() },
+      }),
+    });
+  }, [rememberAccount, restoreQuest]);
+
+  const { generateNostrKeys } = identity;
+  // One click: the keys this device holds (or makes now) are the account.
+  const createAccount = useCallback(async () => {
+    const keys = await generateNostrKeys("");
+    const npub = keys?.npub || localStorage.getItem("local_npub");
+    if (!npub) throw new Error("No account key was created");
+    void joinAccount(npub, "created");
+    closePanel();
+  }, [closePanel, generateNostrKeys, joinAccount]);
+
+  // Signing in from the welcome page and switching from settings both land here.
+  const accountSwitched = useCallback(() => {
+    const npub = localStorage.getItem("local_npub");
+    if (npub) void joinAccount(npub, "signedIn");
+    closePanel();
+  }, [closePanel, joinAccount]);
+  const profile = usePublicProfile(identity, locale.translations, accountSwitched);
 
   useEffect(() => {
     scene.current = createVillageScene(canvas.current, {
@@ -116,6 +180,7 @@ export default function NahuatlVillage() {
       onInteract: (event) => cue(event.type),
       xochitlTarget: xochitlTarget.current,
     });
+    if (startsOnWelcome.current) scene.current.setPaused(true);
     return () => {
       scene.current.destroy();
       scene.current = null;
@@ -198,6 +263,20 @@ export default function NahuatlVillage() {
     cue("open");
   }
 
+  // The first quest ends with the account's key, once, for accounts made here.
+  const finishQuestNotice = useCallback(() => {
+    const current = accountRef.current;
+    if (current?.method !== "created" || current.keyPrompted) {
+      closePanel();
+      return;
+    }
+    rememberAccount({ ...current, keyPrompted: true });
+    saveStoryProgress(current.npub, { keyPromptedAt: new Date().toISOString() });
+    setIntroduction("");
+    setPanel("saveKey");
+    cue("open");
+  }, [closePanel, rememberAccount]);
+
   function finishIntroduction(line) {
     updateQuest("learned");
     setIntroduction(line);
@@ -246,11 +325,17 @@ export default function NahuatlVillage() {
       )}
       {panel === "quest" && (
         <VillageQuestNotice quest={quest} next={copy.next} locale={locale} introduction={introduction}
-          onLearn={openNote} onClose={closePanel} />
+          onLearn={openNote} onClose={introduction ? finishQuestNotice : closePanel} />
       )}
       {panel === "note" && (
         <VillageIntroductionNote quest={quest} locale={locale} completed={firstQuest === "learned"}
           onComplete={finishIntroduction} onClose={closePanel} />
+      )}
+      {panel === "welcome" && (
+        <VillageWelcome copy={copy} locale={locale} profile={profile} onCreate={createAccount} />
+      )}
+      {panel === "saveKey" && (
+        <VillageSaveKey copy={copy} quest={quest} locale={locale} profile={profile} onClose={closePanel} />
       )}
     </main>
   );

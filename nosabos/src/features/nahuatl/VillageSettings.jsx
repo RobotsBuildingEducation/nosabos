@@ -52,12 +52,6 @@ export default function VillageSettings({ onClose, locale, copy, profile, voice,
                 <input value={profile.usernameInput} placeholder={translations.enterUsername}
                   onChange={(event) => profile.setUsernameInput(event.target.value)} />
               </label>
-              <label className="village-field">
-                <span>{translations.profilePictureUrl}</span>
-                <input dir="ltr" type="text" inputMode="url" value={profile.profilePictureUrlInput}
-                  placeholder={translations.profilePicturePlaceholder}
-                  onChange={(event) => profile.setProfilePictureUrlInput(event.target.value)} />
-              </label>
               <button className="village-action" type="submit" disabled={profile.isSaving || profile.isSwitching}>
                 {profile.isSaving ? "…" : translations.saveProfile}
               </button>

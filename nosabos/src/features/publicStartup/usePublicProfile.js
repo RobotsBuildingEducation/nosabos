@@ -188,8 +188,12 @@ export function usePublicProfile(identity, translations, onAccountSwitched) {
   };
 
   // Handle switch account
-  const handleSwitchAccount = async () => {
-    if (!nsecInput.trim() || !nsecInput.startsWith("nsec")) {
+  const handleSwitchAccount = async ({
+    successTitle = translations.accountSwitched,
+    successDescription = translations.loginSuccess,
+  } = {}) => {
+    const key = nsecInput.trim();
+    if (!key.startsWith("nsec")) {
       toast({
         title: translations.invalidKey,
         description: translations.enterValidNsec,
@@ -202,7 +206,7 @@ export function usePublicProfile(identity, translations, onAccountSwitched) {
 
     setIsSwitching(true);
     try {
-      const result = await auth(nsecInput.trim());
+      const result = await auth(key);
       if (result) {
         const newNpub = result.user.npub;
         setNsecInput("");
@@ -233,8 +237,8 @@ export function usePublicProfile(identity, translations, onAccountSwitched) {
 
         toast({
           position: "top",
-          title: translations.accountSwitched,
-          description: translations.loginSuccess,
+          title: successTitle,
+          description: successDescription,
           status: "success",
           duration: 3000,
           isClosable: true,

@@ -745,3 +745,126 @@
     border-top: 2px solid var(--codex-red);
   }
 }
+
+/* Onboarding: the first page of the codex. Joining needs no form. */
+.village-scroll--welcome { width: min(430px, calc(100% - 52px)); }
+.village-welcome {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: 22px clamp(14px, 4vw, 30px) 16px;
+  text-align: center;
+}
+.village-welcome h2 { margin: 0; }
+.village-welcome h2:focus { outline: none; }
+.village-welcome-portraits {
+  display: flex;
+  gap: 12px;
+}
+.village-welcome-portraits canvas {
+  width: 64px;
+  height: 64px;
+  padding: 2px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 9px;
+  background: #9fcbd2;
+  box-shadow: inset 0 0 0 2px var(--codex-gesso-lit), 2px 2px 0 var(--codex-ink);
+  image-rendering: pixelated;
+}
+.village-welcome-portraits canvas + canvas { background: #f3d99a; }
+.village-welcome-actions {
+  display: grid;
+  gap: 10px;
+  width: min(100%, 290px);
+}
+.village-welcome .codex-action,
+.village-key-body .codex-action { margin: 0; }
+.village-welcome-actions .codex-action { width: 100%; padding-block: 11px; font-size: 15px; }
+.codex-action--quiet {
+  color: var(--codex-ink);
+  background: var(--codex-gesso-lit);
+}
+.codex-action--quiet:hover:not(:disabled) { background: #f3d99a; }
+.village-welcome-error {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--codex-red);
+}
+.village-sign-in {
+  justify-items: stretch;
+  text-align: start;
+}
+.village-sign-in .codex-action { justify-self: end; }
+.village-back {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 13px 6px 9px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 3px;
+  color: var(--codex-ink);
+  background: var(--codex-gesso-lit);
+  box-shadow: 2px 2px 0 var(--codex-ink);
+  font: 700 14px/1.1 "DM Sans", sans-serif;
+  cursor: pointer;
+}
+.village-back:hover:not(:disabled) { background: #f3d99a; }
+.village-back:active:not(:disabled) { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--codex-ink); }
+.village-back:disabled { opacity: .6; cursor: default; }
+.village-back-arrow { font-size: 17px; line-height: 1; }
+[dir="rtl"] .village-back-arrow { transform: scaleX(-1); }
+
+/* The key is the account: shown once, when the first quest ends. */
+.village-scroll--key { width: min(480px, calc(100% - 52px)); }
+.village-scroll--key h2:focus { outline: none; }
+.village-key-body {
+  display: grid;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 15px clamp(10px, 3vw, 22px) 12px;
+  font: 400 15px/1.55 "DM Sans", sans-serif;
+}
+.village-key-body > .codex-action { justify-self: start; }
+.village-key-body h3 {
+  margin-bottom: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--codex-blue);
+}
+.village-apps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.village-apps a {
+  display: grid;
+  gap: 2px;
+  padding: 10px 13px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 3px;
+  color: var(--codex-ink);
+  background: var(--codex-gesso-lit);
+  box-shadow: 2px 2px 0 var(--codex-ink);
+  text-decoration: none;
+}
+.village-apps a:hover { background: #f3d99a; }
+.village-apps strong { font: 700 17px/1.2 Georgia, serif; }
+.village-apps span {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--codex-red);
+}
+.village-key-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 12px;
+  border-top: 2px solid var(--codex-red);
+}

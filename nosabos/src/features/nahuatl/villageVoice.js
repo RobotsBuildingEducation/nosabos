@@ -7,7 +7,9 @@ import {
 } from "./villageVoiceCache.js";
 
 const VOICE_KEY = "nahuatl-village:voice";
-const NAHUATL_DIRECTION = "You are speaking Nahuatl. Use Nahuatl pronunciation and say the line exactly as written";
+// Part of each clip's cache key: changing it re-records every line.
+const NAHUATL_DIRECTION = "You are speaking Nahuatl. Use Nahuatl pronunciation and say the line exactly as written. "
+  + "Pronounce \"Piyali\" as \"pillali\".";
 const mexicanVoices = getPracticeLanguageVoiceOptions("es");
 const dogVoices = {
   female: mexicanVoices.find(({ type }) => type === "girl").value,
