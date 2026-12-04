@@ -6,10 +6,6 @@
 
 import { buildVoicePersonaPolicy } from "./voicePersonaPrompt.js";
 
-export function isHandsFreeVoiceAvailable() {
-  return ["localhost", "127.0.0.1", "[::1]", "::1"].includes(globalThis.location?.hostname);
-}
-
 function pickCopy(lang, copy) {
   if (!copy || typeof copy !== "object") return "";
   const normalized =
@@ -275,16 +271,17 @@ export function isVoiceRestingStatus(status) {
 /**
  * Visual mode for the top-bar voice orchestrator glyph.
  * When the voice orchestrator is not active, it stays `"off"` (headphones)
- * regardless of standalone Tutor or native-voice speech.
+ * regardless of standalone Tutor or native-voice speech. While a live call
+ * (Tutor, Conversations, Chat) has the mic, the guide is standing by, so the
+ * glyph shows listening and never mirrors the speaking partner.
  */
 export function resolveTopBarVoiceVisualMode({
   voiceActive = false,
   voiceStatus = "idle",
-  tutorSpeaking = false,
 } = {}) {
   if (!voiceActive) return "off";
   if (voiceStatus === "speaking") return "speaking";
-  if (voiceStatus === "yielding" && tutorSpeaking) return "speaking";
+  if (voiceStatus === "yielding") return "listening";
   if (voiceStatus === "thinking" || voiceStatus === "connecting") {
     return "thinking";
   }
@@ -734,6 +731,61 @@ export function confirmationCardCopy(lang = "en", pending = null) {
   };
 }
 
+// On-screen choice for the two places where one word names two panels:
+// "lessons" in Tutor and "settings" in Conversations.
+const PANEL_CHOICE_CARD_COPY = {
+  tutor: {
+    en: "Which lessons?", es: "¿Qué lecciones?", pt: "Quais lições?", fr: "Quelles leçons ?",
+    it: "Quali lezioni?", de: "Welche Lektionen?", ja: "どのレッスン？", zh: "哪个课程？",
+    ru: "Какие уроки?", ar: "أي دروس؟", hi: "कौन-से पाठ?",
+  },
+  conversations: {
+    en: "Which settings?", es: "¿Qué ajustes?", pt: "Quais configurações?", fr: "Quels réglages ?",
+    it: "Quali impostazioni?", de: "Welche Einstellungen?", ja: "どの設定？", zh: "哪个设置？",
+    ru: "Какие настройки?", ar: "أي إعدادات؟", hi: "कौन-सी सेटिंग्स?",
+  },
+  tutor_lessons: {
+    en: "Tutor lessons", es: "Lecciones del tutor", pt: "Lições do tutor", fr: "Leçons du tuteur",
+    it: "Lezioni del tutor", de: "Tutor-Lektionen", ja: "チューターのレッスン", zh: "导师课程",
+    ru: "Уроки с тьютором", ar: "دروس المدرّس", hi: "ट्यूटर पाठ",
+  },
+  lessons: {
+    en: "Main lessons", es: "Lecciones principales", pt: "Lições principais", fr: "Leçons principales",
+    it: "Lezioni principali", de: "Hauptlektionen", ja: "メインのレッスン", zh: "主课程",
+    ru: "Основные уроки", ar: "الدروس الرئيسية", hi: "मुख्य पाठ",
+  },
+  conversation_settings: {
+    en: "Conversation settings", es: "Ajustes de conversación", pt: "Configurações da conversa",
+    fr: "Réglages de conversation", it: "Impostazioni della conversazione", de: "Gesprächseinstellungen",
+    ja: "会話の設定", zh: "对话设置", ru: "Настройки разговора", ar: "إعدادات المحادثة", hi: "बातचीत सेटिंग्स",
+  },
+  settings: {
+    en: "App settings", es: "Ajustes de la app", pt: "Configurações do app", fr: "Réglages de l'app",
+    it: "Impostazioni dell'app", de: "App-Einstellungen", ja: "アプリの設定", zh: "应用设置",
+    ru: "Настройки приложения", ar: "إعدادات التطبيق", hi: "ऐप सेटिंग्स",
+  },
+  hint: {
+    en: "Tap one, or say it.", es: "Toca una o dila.", pt: "Toque em uma ou diga.",
+    fr: "Touche un choix ou dis-le.", it: "Tocca una scelta o dilla.", de: "Tippe eine an oder sag sie.",
+    ja: "タップするか、声で選んでください。", zh: "点一下或说出来。", ru: "Нажми или скажи вслух.",
+    ar: "اضغط على اختيار أو قوله.", hi: "एक पर टैप करें या बोलें।",
+  },
+};
+
+export function panelChoiceCardCopy(lang = "en", surface = "") {
+  const panel = VOICE_PANELS_BY_SURFACE[surface];
+  if (!panel) return null;
+  return {
+    title: pickCopy(lang, PANEL_CHOICE_CARD_COPY[surface]),
+    hint: pickCopy(lang, PANEL_CHOICE_CARD_COPY.hint),
+    cancelLabel: pickCopy(lang, CONFIRM_CARD_COPY.cancel),
+    options: [panel.local, panel.global].map((destination) => ({
+      destination,
+      label: pickCopy(lang, PANEL_CHOICE_CARD_COPY[destination]),
+    })),
+  };
+}
+
 /**
  * Returns true when a learner explicitly asks to skip the current question /
  * exercise (deterministic fast-path so saying "skip" always advances cleanly).
@@ -852,7 +904,7 @@ const VOICE_DESTINATION_ALIASES = {
   ],
   home: ["home", "daily focus", "today", "todays focus", "plate", "inicio", "enfoque", "foco"],
   start_daily_focus: ["start daily", "start tasks", "daily tasks", "empezar tareas", "comenzar tareas"],
-  next_lesson: ["next lesson", "start lesson", "my lesson", "siguiente leccion", "empezar leccion"],
+  next_lesson: ["next lesson", "siguiente leccion"],
   lessons: ["lessons", "lesson", "skill tree", "path", "lecciones", "leccion", "arbol", "camino"],
   tutor_lessons: [],
   flashcards: ["flashcards", "flash cards", "flashcard", "cards", "review", "tarjetas", "repaso"],
@@ -940,8 +992,10 @@ export function resolveVoiceDestination(raw = "") {
   }
   const panel = detectVoicePanelIntent(norm);
   if (panel?.destination) return panel.destination;
+  if (detectVoiceActivityIntent(norm, { surface: "lesson_detail" })) return "";
+  if (isConversationNavigation(norm)) return "conversations";
   for (const [canonical, aliases] of Object.entries(VOICE_DESTINATION_ALIASES)) {
-    if (aliases.some((alias) => norm === alias || norm.includes(alias))) {
+    if (aliases.some((alias) => norm === alias || (canonical !== "conversations" && norm.includes(alias)))) {
       return canonical;
     }
   }
@@ -968,10 +1022,9 @@ const EXPLICIT_NAV_DEST_PATTERNS = [
   ["journey", /\b((?:voice )?journey|trayectoria)\b/],
   ["notes", /\b(saved notes|my notes|notes(?: drawer| tab)?|notebook|notas|cuaderno)\b/],
   ["flashcards", /\b(flash\s*cards?|flashcards?|tarjetas|repaso)\b/],
-  ["next_lesson", /\b(next lesson|start (?:my |the )?lesson|siguiente leccion|empezar leccion)\b/],
+  ["next_lesson", /\b(next lesson|siguiente leccion)\b/],
   ["lessons", /\b(lessons?|skill tree|lecciones?)\b/],
   ["stories", /\b(stories|story mode|historias|cuentos)\b/],
-  ["conversations", /\b(conversations?|conversaciones?)\b/],
   ["tutor", /\b(tutor|profesor)\b/],
   ["phonics", /\b(phonics|alphabet|fonetica|alfabeto)\b/],
   ["vocabulary", /\b(vocabulary|vocab|vocabulario)\b/],
@@ -997,14 +1050,14 @@ const EXPLICIT_NAV_DEST_PATTERNS = [
 
 const NAV_COMMANDS = {
   en: {
-    verbs: /\b(go to|go back to|switch to|move to|move on to|jump to|head to|take me to|bring me to|open|show(?: me)?|pull up|launch|edit|customize|personalize|skip (?:this |it |that )?(?:and |to )?(?:go to |move to |do |start )?|let s (?:do|start|practice)|lets (?:do|start|practice))\b/,
+    verbs: /\b(go to|go back to|navigate to|switch to|move to|move on to|jump to|head to|take me to|bring me to|open|show(?: me)?|pull up|launch|edit|customize|personalize|skip (?:this |it |that )?(?:and |to )?(?:go to |move to |do |start )?|let s (?:do|start|practice)|lets (?:do|start|practice))\b/,
     startPractice: /^(?:please\s+)?(?:start|do|practice|begin)\s+(?:my\s+|the\s+)?(?:repair|goal|daily|next\s+lesson|placement|proficiency)\b/,
     close: /^(please )?(close|dismiss|hide) (the )?(menu|drawer|modal|teams|teams drawer|settings|account|subscription|notes|repairs|goals|memory|journey|activity|heatmap|heat map|achievements|help|help chat|goal manager|daily goal|timer|this|it)$/,
     nextTask: /^(let s |lets |please )?(skip this task|skip to the next task|skip to next task|go to the next task|go to next task|next task|next course|move on to the next task)$/,
     home: /^(go home|back home|go back home)$/,
   },
   es: {
-    verbs: /\b(ir a|vamos a|cambia a|cambiar a|abre|abrir|muestra|llevame a|editar|personalizar|saltar a|salta a|pasar a|pasa a)\b/,
+    verbs: /\b(ir a|vamos a|navega a|navegar a|cambia a|cambiar a|abre|abrir|muestra|llevame a|editar|personalizar|saltar a|salta a|pasar a|pasa a)\b/,
     startPractice: /^(?:por favor\s+)?(?:empezar|practicar)\s+(?:mi\s+|la\s+|el\s+)?(?:reparacion|meta|repaso|siguiente\s+leccion|prueba)\b/,
     close: /^(por favor )?(cerrar|cierra) (el |la |los |las )?(menu|cajon|modal|equipos|ajustes|configuracion|cuenta|suscripcion|notas|reparaciones|metas|memoria|actividad|logros|ayuda|temporizador|esto)$/,
     nextTask: /^(por favor )?(siguiente tarea|proxima tarea|siguiente curso|saltar esta tarea)$/,
@@ -1044,9 +1097,170 @@ function stripCommandLead(norm) {
   return norm.replace(COMMAND_LEAD_RE, "");
 }
 
+const ACTIVITY_COMMANDS = {
+  en: {
+    activity: /^(?:(?:the|this|that|my|our|current|selected) )*(?:lesson|session|call|conversation|chat|tutor(?: session)?|speaking (?:session|practice))$/,
+    conversation: /^(?:(?:a|the|this|my|our|current|new) )*conversations?$/,
+    currentCall: /^(?:this|that|the|my|our|current) (?:current )?(?:conversation|call|session|lesson)$/,
+    microphone: /^(?:(?:the|my) )?(?:mic|microphone)$/,
+    // Said alone, these are controls even in the practice language: speech
+    // recognition often hears a spoken "pause" as the practice word.
+    soloControl: /^(?:pause|mute|unmute|hang up|resume)$/,
+    // Natural speech around a control: "yeah, wait, pause this for a second".
+    lead: /^(?:(?:yeah|yes|wait|actually|hey|hold on|hang on|sorry|ok|okay|so|alright|please)\s+)+/,
+    politeEnd: /(?: (?:please|for now|for a (?:second|sec|moment|minute|bit)|right now|now))+$/,
+    verbs: {
+      start: /^(?:start|begin|initiate|launch|connect to|connect)\b/,
+      resume: /^(?:resume|continue|play|unpause)\b/,
+      end: /^(?:hang up|end|stop|finish|terminate|disconnect from|disconnect)\b/,
+      // "Quit the conversation" hangs up; "exit tutor" (a screen) still navigates.
+      leave: /^(?:quit|exit|leave)\b/,
+      pause: /^pause\b/,
+      mute: /^(?:mute|turn off(?= ))\b/,
+      unmute: /^(?:unmute|turn on(?= ))\b/,
+    },
+  },
+  es: {
+    activity: /^(?:(?:el|la|mi|esta|este) )*(?:leccion(?: seleccionada)?|sesion|llamada|conversacion|chat|tutor)$/,
+    conversation: /^(?:(?:la|una|esta|mi|nuestra|nueva) )*conversacion(?:es)?$/,
+    currentCall: /^(?:esta|la|mi|nuestra) (?:conversacion|llamada|sesion|leccion)(?: actual)?$/,
+    microphone: /^(?:(?:el|mi) )?(?:micro|microfono)$/,
+    soloControl: /^(?:pausa|pausar|silencia|silenciar|cuelga|colgar|reanuda|reanudar)$/,
+    lead: /^(?:(?:si|espera|oye|perdon|bueno|vale|a ver|por favor)\s+)+/,
+    politeEnd: /(?: (?:por favor|por ahora|un (?:momento|segundo|rato)|ahora))+$/,
+    verbs: {
+      start: /^(?:empieza|empezar|inicia|iniciar|comienza|comenzar|conecta(?:te)?(?: con)?)\b/,
+      resume: /^(?:reanuda|reanudar|continua|continuar|reproduce|reproducir)\b/,
+      end: /^(?:cuelga|colgar|termina|terminar|finaliza|finalizar|deten|detener|para|parar|desconecta(?:te)?(?: de)?)\b/,
+      leave: /^(?:sal|salir|abandona|abandonar)(?: de)?\b/,
+      pause: /^(?:pausa|pausar)\b/,
+      mute: /^(?:silencia|silenciar)\b/,
+      unmute: /^(?:activa|activar)(?= )/,
+    },
+  },
+};
+
+// One console line per learner utterance in Voice-Only Mode, so a test shows
+// which side handled it (filter the console by "voice-route").
+export function logVoiceRoute(owner, transcript, decision) {
+  traceVoiceRoute(`${owner} heard "${transcript}" -> ${decision}`);
+}
+
+export function traceVoiceRoute(message) {
+  if (!import.meta.env?.DEV) return;
+  try {
+    console.info(`[voice-route] ${message}`);
+    globalThis.__voiceRouteSink?.(message);
+  } catch {
+    // Logging is best-effort.
+  }
+}
+
+export function isSpeakingVoiceSurface(surface) {
+  return surface === "tutor" || surface === "conversations" || surface === "realtime_chat";
+}
+
+const CONVERSATIONS_NAVIGATION = {
+  en: /(?:^|\b(?:and|then) )(?:go to|go back to|navigate to|switch to|change to|move to|move on to|jump to|head to|take me to|bring me to|open|show(?: me)?) (?:(?:the )?(?:custom )?conversations?(?: (?:mode|screen|tab))?|(?:the )?chat mode)(?: please)?$/,
+  es: /(?:^|\b(?:y|luego) )(?:ve a|ir a|vamos a|navega a|navegar a|cambia a|cambiar a|abre|abrir|muestra|llevame a|pasar a|pasa a) (?:(?:la |las )?conversacion(?:es)?|(?:el )?modo (?:de )?conversacion(?:es)?)(?: por favor)?$/,
+};
+
+export function isConversationNavigation(transcript = "") {
+  const norm = normalizeVoiceText(transcript);
+  if (!norm || NEGATION_RE.test(norm)) return false;
+  const body = stripCommandLead(norm);
+  return Object.values(CONVERSATIONS_NAVIGATION).some((request) => request.test(body));
+}
+
+// Short utterances with an app word ("can we take a break", "hold the
+// session") go to the guide's model before the speaking partner hears them.
+const APP_REQUEST_WORDS = /\b(?:pause|paused|stop|end|finish|quit|exit|leave|hang|mute|unmute|mic|microphone|resume|continue|start|begin|restart|break|hold|wait|lessons?|settings?|menu|conversations?|flashcards?|cards|stories|story|tutor|chat|screen|app|voice|skip|navigate|switch|pausa|pausar|detener|terminar|termina|salir|colgar|cuelga|silencia|reanuda|reanudar|empieza|empezar|descanso|leccion|lecciones|ajustes|configuracion|conversacion|conversaciones|tarjetas|historias|pantalla|saltar|salta)\b/;
+
+export function mightBeAppRequest(transcript = "") {
+  const norm = normalizeVoiceText(transcript);
+  if (!norm || norm.split(" ").length > 16) return false;
+  return APP_REQUEST_WORDS.test(norm);
+}
+
+const LIVE_INTENTS = new Set([
+  "practice", "pause", "resume", "end", "mute", "unmute", "start",
+  "open_lessons", "open_tutor_lessons", "open_main_lessons",
+  "open_settings", "open_conversation_settings", "open_app_settings", "navigate",
+]);
+const LIVE_NAV_DESTINATIONS = ["flashcards", "stories", "lessons", "conversations", "tutor", "home", "next_task", "notes", "settings"];
+const LIVE_SURFACE_LABELS = { tutor: "Tutor", conversations: "Conversations", realtime_chat: "lesson Chat" };
+
+// The guide's model decides one utterance said during a live speaking call.
+export function buildLiveIntentRequest({ surface = "", transcript = "", targetLang = "", supportLang = "", screen = "" } = {}) {
+  const prompt = [
+    `A language learner is in a live ${LIVE_SURFACE_LABELS[surface] || "speaking"} session in a language-learning app, practicing ${languageDisplayName(targetLang)} (support language ${languageDisplayName(supportLang)}).${screen ? ` On screen: ${screen}.` : ""}`,
+    `They just said: "${String(transcript).slice(0, 300)}"`,
+    "Decide whether this is a request to the APP or something said to their speaking partner as practice (answering, asking about the language, chatting, practicing a word).",
+    "App requests: pause (pause the call), resume (continue a paused call), end (hang up / stop / finish the session), mute, unmute, start (start or connect the call or the selected lesson),",
+    "open_lessons (lessons, not saying which), open_tutor_lessons, open_main_lessons, open_settings (settings, not saying which), open_conversation_settings, open_app_settings,",
+    `navigate (leave for another screen; destination one of: ${LIVE_NAV_DESTINATIONS.join(", ")}).`,
+    "'This conversation', 'the call', 'the session' and 'the lesson' mean the current call. When unsure, answer practice.",
+    'Return only JSON: {"intent": "<one of the intents or practice>", "destination": "<only for navigate>"}',
+  ].join("\n");
+  return { contents: [{ role: "user", parts: [{ text: prompt }] }] };
+}
+
+export function parseLiveIntent(raw = "") {
+  try {
+    const match = String(raw).match(/\{[\s\S]*\}/);
+    const data = JSON.parse(match ? match[0] : raw);
+    const intent = String(data?.intent || "").trim().toLowerCase();
+    if (!LIVE_INTENTS.has(intent)) return null;
+    const destination = String(data?.destination || "").trim().toLowerCase();
+    if (intent === "navigate" && !LIVE_NAV_DESTINATIONS.includes(destination)) return null;
+    return intent === "navigate" ? { intent, destination } : { intent };
+  } catch {
+    return null;
+  }
+}
+
+// Accept complete commands so a practice sentence about starting or ending
+// something does not interrupt the call.
+export function detectVoiceActivityIntent(transcript = "", { targetLang = "", surface = "", guideOwnsMic = false } = {}) {
+  const norm = normalizeVoiceText(transcript);
+  if (!norm || NEGATION_RE.test(norm)) return "";
+  const body = stripCommandLead(norm);
+  const inCall = isSpeakingVoiceSurface(surface);
+  const target = baseLanguage(targetLang);
+
+  for (const [lang, commands] of Object.entries(ACTIVITY_COMMANDS)) {
+    const request = body.replace(commands.lead, "").replace(commands.politeEnd, "");
+    for (const [action, verb] of Object.entries(commands.verbs)) {
+      const match = verb.exec(request);
+      if (!match) continue;
+      const object = request.slice(match[0].length).trim();
+      const isMicAction = action === "mute" || action === "unmute";
+      const objectPattern = isMicAction ? commands.microphone : commands.activity;
+      // A directed control is usable in the practice language on a call.
+      // Keep isolated practice words with the partner, even if the guide would
+      // recognize them as controls after it takes the mic back.
+      const namesCurrentControl = (isMicAction ? commands.microphone : commands.currentCall).test(object);
+      const soloControl = !object && commands.soloControl.test(request);
+      if (lang === target && (!inCall || (!guideOwnsMic && !namesCurrentControl && !soloControl))) continue;
+      if (action === "start" && commands.conversation.test(object)) return inCall ? "start" : "start_conversation";
+      // Elsewhere "start the lesson" is left to normal navigation; only an
+      // open lesson card has something to start.
+      if (!inCall && !(action === "start" && surface === "lesson_detail")) continue;
+      if (action === "leave") {
+        if (namesCurrentControl) return "end";
+        continue;
+      }
+      if (object ? objectPattern.test(object) : inCall || surface === "lesson_detail") return action;
+    }
+  }
+  return "";
+}
+
 const VOICE_PANEL_NAMES = {
   en: {
-    articles: /^(?:the |my )/,
+    // "Let me see the lessons", "can I see settings": asking to look at a panel.
+    viewLead: /^(?:let me (?:see|look at|check|view)|i (?:want|d like|would like|wanna) to (?:see|look at|check)|i (?:want|wanna) to|can i (?:see|look at|check)|could i (?:see|look at)|see|view|look at|check)\s+/,
+    articles: /^(?:(?:in|on) )?(?:the |my |all (?:the |my )?)?/,
     politeEnd: / please$/,
     tutor_lessons: /^(?:tutor(?: s)? (?:lessons?(?: (?:modal|panel|list|picker))?|skill tree)|lessons?(?: (?:modal|panel|list|picker))? (?:in|for) (?:the )?tutor)$/,
     lessons: /^(?:(?:main|regular|global) lessons(?: (?:screen|tab|skill tree))?|(?:main |global )?(?:lessons )?skill tree|lessons (?:screen|tab))$/,
@@ -1056,7 +1270,7 @@ const VOICE_PANEL_NAMES = {
     cancel: /^(?:no|cancel|never mind|nevermind)$/,
     choiceLead: /^(?:yes|yeah|i mean|i meant) /,
     tutor: {
-      ambiguous: /^lessons$/,
+      ambiguous: /^lessons?$/,
       localRequest: /^lessons? (?:modal|list|picker)$/,
       localChoice: /^(?:tutor(?: s)?(?: one| modal)?|(?:lessons? )?(?:modal|picker)|first(?: one)?)$/,
       globalChoice: /^(?:main(?: one)?|second(?: one)?)$/,
@@ -1068,7 +1282,8 @@ const VOICE_PANEL_NAMES = {
     },
   },
   es: {
-    articles: /^(?:el |la |los |las |mi |mis )/,
+    viewLead: /^(?:dejame ver|quiero ver|puedo ver|ver|mira|mirar|muestrame)\s+/,
+    articles: /^(?:el |la |los |las |mi |mis |todas las |todos los )/,
     politeEnd: / por favor$/,
     tutor_lessons: /^(?:lecciones? (?:del|de|en el|en) tutor|(?:modal|lista|arbol) de lecciones? (?:del|de|en el|en) tutor)$/,
     lessons: /^(?:arbol(?: principal)? de lecciones|arbol principal|(?:pantalla|pestana) de lecciones|lecciones principales)$/,
@@ -1078,7 +1293,7 @@ const VOICE_PANEL_NAMES = {
     cancel: /^(?:no|cancela|cancelar|olvidalo)$/,
     choiceLead: /^(?:si|me refiero a) /,
     tutor: {
-      ambiguous: /^lecciones$/,
+      ambiguous: /^lecciones?$/,
       localRequest: /^(?:modal|lista) de lecciones$/,
       localChoice: /^(?:tutor|(?:el )?modal|primer[oa](?: opcion)?)$/,
       globalChoice: /^(?:principal|segund[oa](?: opcion)?)$/,
@@ -1121,6 +1336,7 @@ export function detectVoicePanelIntent(
     const lead = awaitingChoice ? commandBody.replace(names.choiceLead, "") : commandBody;
     const verb = NAV_COMMANDS[lang].verbs.exec(lead);
     const body = (verb?.index === 0 ? lead.slice(verb[0].length).trim() : lead)
+      .replace(names.viewLead, "")
       .replace(names.articles, "")
       .replace(names.politeEnd, "");
     if (panel && awaitingChoice && names.cancel.test(body)) return { dismissed: true };
@@ -1145,8 +1361,41 @@ export function detectVoicePanelIntent(
 
 export const VOICE_PANEL_CLARIFICATION = "voice_panel_clarification";
 
+// Tutor has its own lessons and Conversations its own settings. A screen
+// switch to either one of a pair (from the model or a loose phrase) only goes
+// through when the learner's words say which; otherwise ask.
+export function resolveSurfacePanelDestination(
+  destination = "",
+  transcript = "",
+  { surface = "", targetLang = "" } = {},
+) {
+  const panel = VOICE_PANELS_BY_SURFACE[surface];
+  if (!panel || (destination !== panel.local && destination !== panel.global)) {
+    return { destination };
+  }
+  const named = detectVoicePanelIntent(transcript, { surface, targetLang })?.destination;
+  if (named === panel.local || named === panel.global) return { destination: named };
+  return { question: panel.question };
+}
+
 export function buildVoicePanelQuestionInstructions(question, supportLang) {
   return `The learner is choosing an app panel. Ask only this question in ${languageDisplayName(supportLang)}: "${question}" Then wait for their choice. Do not navigate, call tools, grade the learner, or continue the speaking activity in this reply.`;
+}
+
+// A line the APP says through a live call (what it just did on screen, or
+// what it needs). Same response kind as the panel question, so surfaces keep
+// it out of the lesson transcript and never grade it.
+export function buildVoiceAppLineResponse(line, supportLang) {
+  return {
+    type: "response.create",
+    response: {
+      conversation: "none",
+      input: [],
+      tool_choice: "none",
+      instructions: `Say only this to the learner, in ${languageDisplayName(supportLang)}, in one short sentence: "${line}" Then stop and wait. Do not teach, grade, continue the lesson, claim any other action, or call tools.`,
+      metadata: { kind: VOICE_PANEL_CLARIFICATION },
+    },
+  };
 }
 
 export function buildVoicePanelQuestionResponse(question, supportLang) {
@@ -1207,6 +1456,11 @@ export function detectVoiceNavigationIntent(
     if (commandBody.split(" ").length > MAX_COMMAND_WORDS) return "";
   }
 
+  // "Start the lesson" is a start request wherever it is said, never a trip
+  // to the Lessons screen.
+  if (detectVoiceActivityIntent(norm, { targetLang, surface: "lesson_detail" })) return "";
+  if (isConversationNavigation(norm)) return "conversations";
+
   // Close drawer / menu / modal commands
   if (matchesAny(langs, "close", commandBody)) return "close_overlays";
 
@@ -1247,7 +1501,7 @@ export function detectVoiceNavigationIntent(
 
 const NATIVE_ESCAPE = {
   en: {
-    stop: /^(stop|end|exit|quit|turn off|disable)\s+(the\s+)?(voice mode|hands free|voice only)\b/,
+    stop: /^(?:(?:stop|end|exit|quit|turn off|disable)\s+(?:the\s+)?(?:voice mode|hands free|voice only)|switch to tap mode)\b/,
     pause: /^(pause)\s+(the\s+)?(voice mode|voice|hands free)\b/,
     // Explicit "skip the current task" phrasing → next task.
     skip: /^(skip|skipping|move on|go to the next|next task|next mode|next course|next activity|i m done with this|im done with this)\b/,
@@ -1293,6 +1547,7 @@ export function detectNativeVoiceEscapeIntent(
 
   if (has("stop")) return { action: "stop_voice" };
   if (has("pause")) return { action: "pause_voice" };
+  if (isConversationNavigation(norm)) return { action: "navigate", destination: "conversations" };
 
   const panel = detectVoicePanelIntent(norm, { targetLang });
   if (panel?.destination) return { action: "navigate", destination: panel.destination };
@@ -1587,6 +1842,14 @@ export function buildHandsFreeLiveTools(Schema) {
         }),
       },
       {
+        name: "control_activity",
+        description: "Use the current activity's controls. In Tutor, Conversations, or Chat, the learner's 'this conversation' or 'this call' always refers to the current screen. Use start to connect or start the selected lesson, resume to play a paused call, pause to save the current call, end to hang up, and mute or unmute for the microphone. When the learner asks to start a conversation outside those speaking activities, use start_conversation to open Conversations and connect. Use navigate_app only for a request to go to a different screen.",
+        parameters: Schema.object({
+          properties: { action: Schema.string({ description: "One of: start, start_conversation, resume, end, pause, mute, unmute" }) },
+          optionalProperties: [],
+        }),
+      },
+      {
         name: "navigate_app",
         description:
           "Open or navigate to a screen, drawer, tab, menu, or modal in Nosabos. Use tutor_lessons for the Tutor lessons modal and lessons for the main Lessons skill tree. Use conversation_settings for the Conversation settings drawer and settings for the app's General Settings tab. Ask which panel they want for ambiguous lessons requests on the Tutor screen or ambiguous settings requests on the Conversations screen, and wait before opening either. Elsewhere use normal navigation intent. Other destinations include 'activity' (Daily Activity heatmap), 'companion' (Companion view on Daily Focus), 'edit_companion' (Customize Pet modal), 'achievements', 'daily_goal' (Daily XP Goal Manager), 'repairs', 'goals', 'notes', and 'journey' (Memory drawer tabs), 'start_repair', 'start_goal', 'settings_account', 'settings_subscription', and 'proficiency' (Proficiency Placement).",
@@ -1829,8 +2092,9 @@ export function buildHandsFreeSystemInstructions({
     "- SCREEN IS THE SOURCE OF TRUTH — NEVER INVENT QUESTIONS (CRITICAL): You are operating the live screen, and you do NOT know what the next question is until the app loads it. NEVER make up, improvise, or read aloud a new question, prompt, or exercise from memory. Whenever the learner confirms they are ready to move on ('yes', 'yeah', 'sure', 'okay', 'ready', 'let's go', 'next', 'sí', 'listo', etc.), IMMEDIATELY call next_item first so the screen actually advances and hands you the real next item. If the app reports a blank/stalled or failed screen, NEVER stall with 'just a moment' — acknowledge it briefly and recover by calling next_item/skip_item or offering to switch modes with navigate_app.",
     "- NEVER call next_item in the same turn or immediately after submit_answer. After submit_answer returns { correct: true }, celebrate warmly in 1 brief sentence (e.g. 'Spot on! Nice work.') and ask 'Ready for the next one?' (or similar), then STOP speaking and wait for the learner to confirm before calling next_item.",
     "- After submit_answer returns { correct: false }, give warm, concise feedback without dumping a lecture, offer 'Want me to explain why, try again, or move on?', and STOP speaking to wait for the learner.",
-    "- Respect universal learner voice verbs anytime: 'repeat' / 'slower' (just repeat clearly/slower, no tool needed), 'I need help' / 'hint' (call request_hint and read the generated assistant text aloud naturally without inventing separate advice), 'explain' / 'why' (call request_explanation and read the generated explanation aloud naturally), 'save that' / 'bookmark' (call bookmark_current_item), 'skip' (call skip_item for one question, or navigate_app('next_task') when they want to skip the whole task/mode), 'next' / 'ready' (call next_item or advance_to_next_course), 'pause' (call pause_or_end_voice_mode('pause')), 'stop voice mode' (call pause_or_end_voice_mode('end')).",
+    "- Respect universal learner voice verbs anytime: 'repeat' / 'slower' (just repeat clearly/slower, no tool needed), 'I need help' / 'hint' (call request_hint and read the generated assistant text aloud naturally without inventing separate advice), 'explain' / 'why' (call request_explanation and read the generated explanation aloud naturally), 'save that' / 'bookmark' (call bookmark_current_item), 'skip' (call skip_item for one question, or navigate_app('next_task') when they want to skip the whole task/mode), 'next' / 'ready' (call next_item or advance_to_next_course), 'pause voice mode' (call pause_or_end_voice_mode('pause')), 'stop voice mode' (call pause_or_end_voice_mode('end')).",
     "- FULL APP-WIDE VOICE CONTROL & INTENT-FIRST UX: The entire Nosabos app is operable by voice! Act directly on the learner's END INTENT rather than mimicking manual clicking steps: if they say 'set my daily goal to 400', call control_app('set_daily_goal', { dailyGoalXp: 400 }) directly; if they say 'change my personal learning goal to ordering food in Tokyo' or 'clear my goal', call control_app('set_learning_goal' / 'clear_learning_goal'); if they ask to change ANY setting (support/app language, target learning language, proficiency level, unlocked CEFR level on lessons/flashcards, tutor voice Naomi/John/Zephyr/Michael, tutor personality, volume, theme, sound effects, translations on/off, pronunciation practice on/off, pause time), call control_app directly! If they say 'open my account settings' or 'open subscription', call navigate_app('settings_account' or 'settings_subscription'). If they say 'start repair' or 'start my goal course', call navigate_app('start_repair' or 'start_goal'). If they want to hear their Repairs list, delete/play a saved Note, hear their Achievements progress, or list/record/play a Voice Journey milestone, call control_app('list_repairs' / 'delete_note' / 'play_note_audio' / 'list_achievements' / 'voice_journey'). If they say 'open the session timer, set it to 20 minutes, then pause it', call manage_session_timer('start', { minutes: 20, startPaused: true }); if they say 'ask the assistant ...', call control_app('ask_help', { message }) and read the reply aloud; if they ask about or want to check off/uncheck any or all real-world Daily Immersion Tasks, call manage_immersion_tasks directly (NEVER call start_daily_focus for immersion tasks!). Anywhere in the app, honor navigate_app, control_app, manage_immersion_tasks, get_progress_summary, list_saved_notes, and manage_session_timer.",
+    "- CALL CONTROLS: In Tutor, Conversations, and Chat, 'this conversation' refers to the current call. 'Start this conversation', 'pause this conversation', 'play', 'hang up', and microphone requests are control_activity actions. Outside those screens, 'start a conversation' uses control_activity(start_conversation) to open Conversations and connect. Only a request such as 'go to Conversations' uses navigate_app to open that screen; no call starts until the learner asks. 'Start the lesson' starts what is selected or on screen, 'Go to Lessons' opens the lesson list, and 'Stop voice mode' exits the guide itself.",
     "- If the learner asks a quick follow-up question about grammar, pronunciation, or vocabulary before moving on, answer briefly in 1-2 sentences, then invite them to continue.",
     // The learner's tutor personality applies here too, so the host sounds
     // like the same character they picked for the Tutor.
@@ -1840,6 +2104,7 @@ export function buildHandsFreeSystemInstructions({
 
 export const GLOBAL_VOICE_TOOLS = [
   "navigate_app",
+  "control_activity",
   "control_app",
   "manage_session_timer",
   "manage_immersion_tasks",

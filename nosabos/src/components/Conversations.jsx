@@ -120,10 +120,16 @@ import {
   getRandomFallbackTopic,
 } from "../data/conversationTopics";
 import useSoundSettings from "../hooks/useSoundSettings";
-import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
+import useHandsFreeVoiceStore, {
+  useHandsFreeCallControls,
+  useHandsFreeSurfaceCallReport,
+  useHandsFreeVoiceAdapter,
+  waitForHandsFreeSpeechToFinish,
+} from "../hooks/useHandsFreeVoiceStore";
+import { buildSpeakingSurfaceVoiceConfig } from "../utils/speakingSurfaceVoice";
 import {
+  buildVoiceAppLineResponse,
   buildVoicePanelQuestionResponse,
-  detectNativeVoiceEscapeIntent,
   VOICE_PANEL_CLARIFICATION,
 } from "../utils/handsFreeVoice";
 import useModalStore from "../hooks/useModalStore";
@@ -1080,6 +1086,7 @@ export default function Conversations({
   maxProficiencyLevel = "A1",
   onConnectionStatusChange,
   isActive = true,
+  autoStartOnEntry = true,
 }) {
   const aliveRef = useRef(false);
   const autoStopTimerRef = useRef(null);
@@ -2233,6 +2240,33 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
   }
 
   const handsFreeVoiceActive = useHandsFreeVoiceStore((s) => s.active);
+  useHandsFreeCallControls({
+    surface: "conversations", isActive, status, isMutedRef, start, stop, togglePause, toggleMute,
+  });
+  useHandsFreeSurfaceCallReport("conversations", isActive && (status === "connected" || status === "connecting"));
+  // What the voice guide says about this screen while the call is off.
+  const conversationsVoiceStage = !isActive
+    ? ""
+    : isPaused || status === "paused"
+      ? "paused"
+      : status === "disconnected"
+        ? "ready"
+        : "live";
+  useHandsFreeVoiceAdapter(
+    conversationsVoiceStage
+      ? {
+          ...buildSpeakingSurfaceVoiceConfig({ surface: "conversations", stage: conversationsVoiceStage }),
+          handlers: {
+            nextItem: async () => {
+              await waitForHandsFreeSpeechToFinish();
+              return useHandsFreeVoiceStore
+                .getState()
+                .controlVoiceActivity(conversationsVoiceStage === "paused" ? "resume" : "start", "conversations");
+            },
+          },
+        }
+      : null,
+  );
   const handsFreeAutoStartedRef = useRef(false);
   const handsFreeStopRef = useRef(null);
   const handsFreeStartRef = useRef(null);
@@ -2267,25 +2301,33 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       await handsFreeStopRef.current?.();
     }
   }
+  const handsFreeEntryRef = useRef({ voice: false, isActive: false });
   useEffect(() => {
+    const previous = handsFreeEntryRef.current;
+    handsFreeEntryRef.current = { voice: handsFreeVoiceActive, isActive };
     if (!handsFreeVoiceActive || !isActive) {
       handsFreeAutoStartedRef.current = false;
       return undefined;
     }
     let cancelled = false;
-    (async () => {
-      await useHandsFreeVoiceStore
-        .getState()
-        .yieldToNativeVoiceSurface(
+    // Voice mode was just turned on while this screen was already open: the
+    // guide describes the screen and waits for "start". Only arriving here
+    // (by voice or the Daily Focus flow) applies the screen's entry policy.
+    const turnedOnHere = !previous.voice && previous.isActive;
+    const autoStart = autoStartOnEntry && !turnedOnHere;
+    if (autoStart || aliveRef.current || connectionTransitionRef.current) {
+      void (async () => {
+        await useHandsFreeVoiceStore.getState().yieldToNativeVoiceSurface(
           "conversations",
           getHandsFreeYieldHandlers(),
         );
-      if (cancelled || handsFreeAutoStartedRef.current) return;
-      handsFreeAutoStartedRef.current = true;
-      if (status === "disconnected" && !connectionTransitionRef.current) {
-        void start();
-      }
-    })();
+        if (cancelled || handsFreeAutoStartedRef.current) return;
+        handsFreeAutoStartedRef.current = true;
+        if (autoStart && status === "disconnected" && !connectionTransitionRef.current) {
+          void start();
+        }
+      })();
+    }
     return () => {
       cancelled = true;
       // Conversations stays mounted (hidden) when the learner taps to another
@@ -2294,7 +2336,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
         .getState()
         .leaveNativeVoiceSurface("conversations", stopHiddenHandsFreeSession);
     };
-    // Intentionally triggers when Conversations becomes active under Voice-Only Mode
+    // Apply the entry policy only when Conversations becomes active in Voice-Only Mode.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handsFreeVoiceActive, isActive]);
 
@@ -3579,36 +3621,25 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
       const text = (data.transcript || data.text || "").trim();
       const voice = useHandsFreeVoiceStore.getState();
       if (text && voice.active) {
-        const panel = voice.routeVoicePanelTurn(text, "conversations", targetLangRef.current);
-        const opensOverlay = panel?.destination === "conversation_settings" || panel?.destination === "settings";
-        if (panel?.question || panel?.dismissed || opensOverlay) {
-          if (panel.question && dcRef.current?.readyState === "open") {
-            try {
-              dcRef.current.send(JSON.stringify(buildVoicePanelQuestionResponse(panel.question, supportLangRef.current)));
-              manualResponseRequestedRef.current = true;
-              return;
-            } catch {
-              voice.clearVoicePanelChoice("conversations");
+        // Voice-Only Mode: the voice guide decides what the learner meant
+        // before the partner may answer. Only practice reaches the partner.
+        const decision = await voice.decideLiveUtterance("conversations", text);
+        if (!decision.practice) {
+          if (aliveRef.current && !decision.handingOff && !decision.leftSurface) {
+            const response = decision.question
+              ? buildVoicePanelQuestionResponse(decision.question, supportLangRef.current)
+              : decision.line
+                ? buildVoiceAppLineResponse(decision.line, supportLangRef.current)
+                : null;
+            let spoken = false;
+            if (response && dcRef.current?.readyState === "open") {
+              try {
+                dcRef.current.send(JSON.stringify(response));
+                manualResponseRequestedRef.current = true;
+                spoken = true;
+              } catch { /* The call is closing. */ }
             }
-          } else if (opensOverlay) {
-            await voice.navigateVoiceOverlay(panel.destination);
-          }
-          resumeConversationListening();
-          return;
-        }
-        const escapeIntent = panel?.destination
-          ? { action: "navigate", destination: panel.destination }
-          : detectNativeVoiceEscapeIntent(text, { targetLang: targetLangRef.current });
-        if (escapeIntent) {
-          await stop();
-          if (escapeIntent.action === "stop_voice") {
-            void useHandsFreeVoiceStore.getState().stopSession();
-          } else if (escapeIntent.action === "pause_voice") {
-            useHandsFreeVoiceStore.getState().setPaused(true);
-          } else if (escapeIntent.destination) {
-            void useHandsFreeVoiceStore
-              .getState()
-              .resumeAndNavigate(escapeIntent.destination);
+            if (!spoken) resumeConversationListening();
           }
           return;
         }

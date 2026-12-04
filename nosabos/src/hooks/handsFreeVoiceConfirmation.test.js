@@ -27,6 +27,10 @@ function fakeBridge(options) {
     toolResponses,
     readyState: "open",
     closed: false,
+    claims: 0,
+    claimLearnerTurn() {
+      this.claims += 1;
+    },
     send(raw) {
       sent.push(JSON.parse(raw));
     },
@@ -154,6 +158,285 @@ test("Daily Focus keeps normal navigation and can open a specifically named pane
   await say(bridge, "open the Tutor lessons modal");
   assert.deepEqual(harness.navigationCalls, ["settings", "tutor_lessons"]);
   assert.ok(!bridge.sent.some((message) => message.response?.metadata?.kind === "voice_panel_clarification"));
+});
+
+test("after a Tutor hang-up, the guide can start that call again without navigating to Lessons", async (t) => {
+  const firstGuide = await startSession("tutor");
+  const voice = useHandsFreeVoiceStore.getState();
+  const actions = [];
+  harness.screen.voiceActivity = "tutor";
+  const unregister = voice.registerVoiceActivity("tutor", async (action) => {
+    actions.push(action);
+    if (action === "start") {
+      await voice.yieldToNativeVoiceSurface("tutor");
+      return { ok: true, handingOff: true };
+    }
+    return { ok: true, message: "The call ended." };
+  });
+  t.after(async () => { unregister(); await voice.stopSession(); });
+
+  await voice.yieldToNativeVoiceSurface("tutor");
+  assert.equal(firstGuide.closed, true);
+  await voice.controlVoiceActivity("end", "tutor");
+  voice.resumeFromNativeVoiceSurface("tutor", { immediate: true });
+  await new Promise((resolve) => setTimeout(resolve, 35));
+  const secondGuide = harness.bridges.at(-1);
+  assert.notEqual(secondGuide, firstGuide);
+  await say(secondGuide, "start the lesson");
+  assert.deepEqual(actions, ["end", "start"]);
+  assert.deepEqual(harness.navigationCalls, []);
+  assert.equal(secondGuide.closed, true);
+});
+
+test("the guide uses current Tutor call controls instead of a guessed Conversations navigation", async (t) => {
+  const bridge = await startSession("tutor");
+  const voice = useHandsFreeVoiceStore.getState();
+  const actions = [];
+  harness.screen.voiceActivity = "tutor";
+  const unregister = voice.registerVoiceActivity("tutor", (action) => {
+    actions.push(action);
+    return { ok: true, message: "Current call updated." };
+  });
+  t.after(async () => { unregister(); await voice.stopSession(); });
+  const tool = { type: "tool.call", functionCalls: [{ id: "nav", name: "navigate_app", args: { destination: "conversations" } }] };
+  await emit(bridge, tool);
+  assert.equal(bridge.toolResponses.at(-1).response.ok, false);
+  await emit(bridge, { ...tool, learnerTranscript: "pause this" });
+  assert.equal(bridge.toolResponses.at(-1).response.ok, false);
+  assert.equal(bridge.claims, 0);
+  await emit(bridge, { ...tool, learnerTranscript: "pause this conversation" });
+  assert.equal(bridge.claims, 1);
+  await say(bridge, "start this conversation");
+  await say(bridge, "play the call");
+  await say(bridge, "hang up this conversation");
+  assert.deepEqual(actions, ["pause", "start", "resume", "end"]);
+  assert.equal(useHandsFreeVoiceStore.getState().active, true);
+  assert.deepEqual(harness.navigationCalls, []);
+  await emit(bridge, { ...tool, learnerTranscript: "navigate to Conversations" });
+  assert.deepEqual(harness.navigationCalls, ["conversations"]);
+  await say(bridge, "stop voice mode");
+  assert.equal(useHandsFreeVoiceStore.getState().active, false);
+});
+
+test("from Daily Focus, a conversation start and a mode switch keep distinct destinations", async (t) => {
+  const bridge = await startSession();
+  t.after(() => useHandsFreeVoiceStore.getState().stopSession());
+  await emit(bridge, {
+    type: "tool.call",
+    functionCalls: [{ id: "start", name: "control_activity", args: { action: "start_conversation" } }],
+  });
+  assert.deepEqual(harness.navigationCalls, []);
+  await say(bridge, "start a conversation");
+  await say(bridge, "go to Conversations");
+  assert.deepEqual(harness.navigationCalls, ["start_conversation", "conversations"]);
+});
+
+test("a lesson preview starts the selected lesson even when the model calls navigation first", async (t) => {
+  const bridge = await startSession("path");
+  const voice = useHandsFreeVoiceStore.getState();
+  harness.screen.voiceActivity = "lesson_detail";
+  const actions = [];
+  const unregister = voice.registerVoiceActivity("lesson_detail", (action) => {
+    actions.push(action);
+    return { ok: true, handingOff: true };
+  });
+  t.after(async () => { unregister(); await voice.stopSession(); });
+  await emit(bridge, {
+    type: "tool.call",
+    learnerTranscript: "start the lesson",
+    functionCalls: [{ id: "nav", name: "navigate_app", args: { destination: "lessons" } }],
+  });
+  assert.deepEqual(actions, ["start"]);
+  assert.deepEqual(harness.navigationCalls, []);
+});
+
+test("in Tutor, loose lesson phrasing and the model's lessons guess both ask which lessons", async (t) => {
+  const bridge = await startSession("tutor");
+  t.after(() => useHandsFreeVoiceStore.getState().stopSession());
+  await say(bridge, "show me my lessons please");
+  assert.deepEqual(harness.navigationCalls, []);
+  assert.equal(bridge.sent.at(-1)?.response?.metadata?.kind, "voice_panel_clarification");
+  assert.ok(bridge.claims > 0, "the model's own navigation for that utterance is dropped");
+  await say(bridge, "the main one");
+  assert.deepEqual(harness.navigationCalls, ["lessons"]);
+
+  harness.navigationCalls.length = 0;
+  await emit(bridge, {
+    type: "tool.call",
+    learnerTranscript: "I want to look at lessons",
+    functionCalls: [{ id: "nav", name: "navigate_app", args: { destination: "lessons" } }],
+  });
+  assert.deepEqual(harness.navigationCalls, []);
+  assert.equal(bridge.toolResponses.at(-1).response.needsClarification, true);
+  await say(bridge, "tutor");
+  assert.deepEqual(harness.navigationCalls, ["tutor_lessons"]);
+
+  harness.navigationCalls.length = 0;
+  await emit(bridge, {
+    type: "tool.call",
+    learnerTranscript: "take me to the main lessons skill tree",
+    functionCalls: [{ id: "nav", name: "navigate_app", args: { destination: "tutor_lessons" } }],
+  });
+  assert.deepEqual(harness.navigationCalls, ["lessons"]);
+});
+
+test("in Conversations, 'take me to settings' asks; elsewhere it just opens settings", async (t) => {
+  const bridge = await startSession("conversations");
+  await say(bridge, "take me to settings");
+  assert.deepEqual(harness.navigationCalls, []);
+  assert.equal(bridge.sent.at(-1)?.response?.metadata?.kind, "voice_panel_clarification");
+  await say(bridge, "the conversation one");
+  assert.deepEqual(harness.navigationCalls, ["conversation_settings"]);
+  await useHandsFreeVoiceStore.getState().stopSession();
+
+  const daily = await startSession("plate");
+  t.after(() => useHandsFreeVoiceStore.getState().stopSession());
+  await say(daily, "take me to settings");
+  assert.deepEqual(harness.navigationCalls, ["settings"]);
+});
+
+test("off a call, the guide never runs a model call-control without the learner's words", async (t) => {
+  const bridge = await startSession("tutor");
+  const voice = useHandsFreeVoiceStore.getState();
+  harness.screen.voiceActivity = "tutor";
+  const actions = [];
+  const unregister = voice.registerVoiceActivity("tutor", (action) => {
+    actions.push(action);
+    return { ok: true, message: "done" };
+  });
+  t.after(async () => { unregister(); await voice.stopSession(); });
+  await emit(bridge, { type: "tool.call", functionCalls: [{ id: "c", name: "control_activity", args: { action: "end" } }] });
+  await emit(bridge, { type: "tool.call", learnerTranscript: "hmm", functionCalls: [{ id: "p", name: "pause_or_end_voice_mode", args: { action: "pause" } }] });
+  assert.deepEqual(actions, []);
+  assert.notEqual(useHandsFreeVoiceStore.getState().status, "paused");
+  assert.equal(useHandsFreeVoiceStore.getState().active, true);
+});
+
+test("the which-lessons choice shows on screen, and a tap opens that panel", async (t) => {
+  const bridge = await startSession("tutor");
+  t.after(() => useHandsFreeVoiceStore.getState().stopSession());
+  await say(bridge, "let me see the lessons");
+  assert.deepEqual(harness.navigationCalls, []);
+  assert.equal(useHandsFreeVoiceStore.getState().panelChoice?.surface, "tutor");
+  await useHandsFreeVoiceStore.getState().chooseVoicePanel("tutor_lessons");
+  assert.deepEqual(harness.navigationCalls, ["tutor_lessons"]);
+  assert.equal(useHandsFreeVoiceStore.getState().panelChoice, null);
+
+  // Answering by voice clears the card too; closing it changes nothing.
+  await say(bridge, "show me the lessons");
+  assert.ok(useHandsFreeVoiceStore.getState().panelChoice);
+  await say(bridge, "main lessons");
+  assert.equal(useHandsFreeVoiceStore.getState().panelChoice, null);
+  assert.deepEqual(harness.navigationCalls, ["tutor_lessons", "lessons"]);
+  await say(bridge, "can I see my lessons");
+  useHandsFreeVoiceStore.getState().dismissVoicePanelChoice();
+  assert.equal(useHandsFreeVoiceStore.getState().panelChoice, null);
+  assert.deepEqual(harness.navigationCalls, ["tutor_lessons", "lessons"]);
+});
+
+test("with the call off, the guide hands lesson-list commands to the open list first", async (t) => {
+  const bridge = await startSession("tutor");
+  const voice = useHandsFreeVoiceStore.getState();
+  const heard = [];
+  const unregister = voice.registerVoiceScreenCommand("tutor_lessons", (text) => {
+    heard.push(text);
+    return text.includes("second") ? { ok: true, line: "Showing lesson 2." } : null;
+  });
+  t.after(async () => { unregister(); await voice.stopSession(); });
+  await say(bridge, "let me see the second lesson");
+  assert.deepEqual(heard, ["let me see the second lesson"]);
+  assert.equal(bridge.sent.at(-1)?.response?.metadata?.kind, "screen_command");
+  assert.ok(bridge.claims > 0);
+  assert.deepEqual(harness.navigationCalls, []);
+});
+
+test("on a live call the guide decides every utterance before the partner hears it", async (t) => {
+  await startSession("tutor");
+  const voice = useHandsFreeVoiceStore.getState();
+  harness.screen.voiceActivity = "tutor";
+  await voice.yieldToNativeVoiceSurface("tutor");
+  const actions = [];
+  const unregister = voice.registerVoiceActivity("tutor", (action) => {
+    actions.push(action);
+    return { ok: true, message: `done ${action}` };
+  });
+  const classified = [];
+  voice.registerGlobalHandlers({
+    classifyLiveIntent: async ({ transcript }) => {
+      classified.push(transcript);
+      return transcript.includes("breather") ? { intent: "pause" } : { intent: "practice" };
+    },
+  });
+  t.after(async () => {
+    unregister();
+    voice.registerGlobalHandlers({ classifyLiveIntent: undefined });
+    await voice.stopSession();
+  });
+
+  assert.equal((await voice.decideLiveUtterance("tutor", "Pause.")).line, "done pause");
+  assert.equal((await voice.decideLiveUtterance("tutor", "Pausa.")).line, "done pause");
+  assert.deepEqual(await voice.decideLiveUtterance("tutor", "Mi abuelo es alto"), { practice: true });
+  assert.match((await voice.decideLiveUtterance("tutor", "let me see the lessons")).question, /Tutor lessons/);
+  assert.equal(useHandsFreeVoiceStore.getState().panelChoice?.surface, "tutor");
+  assert.equal((await voice.decideLiveUtterance("tutor", "can we take a breather, I need a break")).line, "done pause");
+  assert.deepEqual(await voice.decideLiveUtterance("tutor", "I take a break at noon"), { practice: true });
+  assert.deepEqual(classified, ["can we take a breather, I need a break", "I take a break at noon"]);
+
+  const leaving = await voice.decideLiveUtterance("tutor", "go to flashcards");
+  assert.equal(leaving.leftSurface, true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(actions, ["pause", "pause", "pause", "end"]);
+  assert.deepEqual(harness.navigationCalls, ["flashcards"]);
+});
+
+test("an open picker gets every utterance; anything else asks again instead of reaching the partner", async (t) => {
+  await startSession("tutor");
+  const voice = useHandsFreeVoiceStore.getState();
+  const unregister = voice.registerVoiceScreenCommand(
+    "tutor_lessons",
+    (text) => (text.includes("second") ? { ok: true, line: "Showing lesson 2." } : null),
+    { fallbackLine: "Say a lesson's number or name." },
+  );
+  t.after(async () => { unregister(); await voice.stopSession(); });
+  assert.equal((await voice.decideLiveUtterance("tutor", "let me see the second lesson")).line, "Showing lesson 2.");
+  assert.equal((await voice.decideLiveUtterance("tutor", "I like that one")).line, "Say a lesson's number or name.");
+});
+
+test("with the Tutor lessons open, the model's 'lessons' guess never asks which lessons again", async (t) => {
+  const bridge = await startSession("tutor");
+  const voice = useHandsFreeVoiceStore.getState();
+  const unregister = voice.registerVoiceScreenCommand("tutor_lessons", (text) =>
+    /tutor lessons/i.test(text) ? { ok: true, line: "The Tutor lessons for B2 are open." } : null);
+  t.after(async () => { unregister(); await voice.stopSession(); });
+  await emit(bridge, {
+    type: "tool.call",
+    learnerTranscript: "In Tutor lessons.",
+    functionCalls: [{ id: "nav", name: "navigate_app", args: { destination: "tutor_lessons" } }],
+  });
+  assert.match(bridge.toolResponses.at(-1).response.instruction, /Tutor lessons for B2 are open/);
+  await emit(bridge, {
+    type: "tool.call",
+    learnerTranscript: "show me what lessons there are",
+    functionCalls: [{ id: "nav1", name: "navigate_app", args: { destination: "lessons" } }],
+  });
+  assert.match(bridge.toolResponses.at(-1).response.instruction, /already open/);
+  assert.equal(useHandsFreeVoiceStore.getState().panelChoice, null);
+  assert.deepEqual(harness.navigationCalls, []);
+  await emit(bridge, {
+    type: "tool.call",
+    learnerTranscript: "take me to the main lessons skill tree",
+    functionCalls: [{ id: "nav2", name: "navigate_app", args: { destination: "lessons" } }],
+  });
+  assert.deepEqual(harness.navigationCalls, ["lessons"]);
+});
+
+test("the store knows which speaking screen has a live call", () => {
+  const voice = useHandsFreeVoiceStore.getState();
+  assert.equal(voice.isSurfaceCallLive("tutor"), false);
+  voice.reportSurfaceCall("tutor", true);
+  assert.equal(voice.isSurfaceCallLive("tutor"), true);
+  voice.reportSurfaceCall("tutor", false);
+  assert.equal(voice.isSurfaceCallLive("tutor"), false);
 });
 
 function askToDelete(bridge) {

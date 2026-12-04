@@ -24,6 +24,17 @@ import RouteLoadingFallback from "./components/RouteLoadingFallback.jsx";
 import AppLoadBoundary from "./components/AppLoadBoundary.jsx";
 import { initAppUpdateCoordinator } from "./pwa/appUpdateCoordinator";
 
+// Dev only: mirror the Voice-Only Mode route trace to voice-route.log.
+if (import.meta.env.DEV && typeof window !== "undefined") {
+  globalThis.__voiceRouteSink = (line) => {
+    try {
+      void fetch("/__voice-route", { method: "POST", body: String(line), keepalive: true });
+    } catch {
+      // Tracing is best-effort.
+    }
+  };
+}
+
 // Keep the one-time cache-busting recovery parameter out of the visible URL
 // once the fresh application entry point has loaded.
 if (typeof window !== "undefined") {

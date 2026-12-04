@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
 import process from "node:process";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
@@ -28,6 +29,34 @@ function startupPreloadPlugin() {
           `<script>${script}</script>`,
         );
       },
+    },
+  };
+}
+
+// Dev only: the Voice-Only Mode route trace ("[voice-route] ...") is also
+// appended to voice-route.log (gitignored) so a voice test can be read back
+// without copying the browser console.
+function voiceRouteLogPlugin() {
+  return {
+    name: "voice-route-log",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.method !== "POST" || (req.url || "").split("?")[0] !== "/__voice-route") {
+          next();
+          return;
+        }
+        let body = "";
+        req.on("data", (chunk) => {
+          if (body.length < 4000) body += chunk;
+        });
+        req.on("end", () => {
+          const line = body.replace(/\s+/g, " ").slice(0, 2000);
+          fs.appendFile("voice-route.log", `${new Date().toISOString()} ${line}\n`, () => {});
+          res.statusCode = 204;
+          res.end();
+        });
+      });
     },
   };
 }
@@ -166,6 +195,7 @@ export default defineConfig(({ mode, command }) => {
     },
     plugins: [
       react(),
+      voiceRouteLogPlugin(),
       startupPreloadPlugin(),
       pwaVersionMetadataPlugin({ buildId, builtAt }),
       VitePWA({

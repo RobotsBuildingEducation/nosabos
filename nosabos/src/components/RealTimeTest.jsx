@@ -115,6 +115,7 @@ import useSoundSettings from "../hooks/useSoundSettings";
 import useHandsFreeVoiceStore, {
   noteHandsFreeAudioTap,
   noteHandsFreeHandAction,
+  useHandsFreeCallControls,
   useHandsFreeVoiceAdapter,
   waitForHandsFreeSpeechToFinish,
 } from "../hooks/useHandsFreeVoiceStore";
@@ -122,7 +123,7 @@ import {
   buildRealtimeChatVoiceConfig,
   realtimeChatStage,
 } from "../utils/realtimeChatVoice";
-import { detectNativeVoiceEscapeIntent } from "../utils/handsFreeVoice";
+import { buildVoiceAppLineResponse, VOICE_PANEL_CLARIFICATION } from "../utils/handsFreeVoice";
 import { submitActionSound, nextButtonSound, deliciousSound } from "../constants/sounds";
 import { useThemeStore } from "../useThemeStore";
 import { APP_MESSAGE_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
@@ -1491,6 +1492,7 @@ export default function RealTimeTest({
       silence_duration_ms: pauseMsRef.current || 2000,
       threshold: 0.35,
       prefix_padding_ms: 120,
+      create_response: !allowBargeIn,
       interrupt_response: allowBargeIn,
     };
   }
@@ -1616,13 +1618,7 @@ export default function RealTimeTest({
       dcRef.current.send(
         JSON.stringify({
           type: "session.update",
-          session: buildRealtimeVadSession({
-            type: "server_vad",
-            silence_duration_ms: pauseMsRef.current || 2000,
-            threshold: 0.35,
-            prefix_padding_ms: 120,
-            interrupt_response: isHandsFreeBargeInActive(),
-          }),
+          session: buildRealtimeVadSession(buildTurnDetectionConfig()),
         }),
       );
     } catch {}
@@ -1887,7 +1883,7 @@ export default function RealTimeTest({
               voice: voiceName,
               turnDetection: buildTurnDetectionConfig(),
               transcription: true,
-              transcriptionLanguage: sttLang,
+              transcriptionLanguage: isHandsFreeBargeInActive() ? undefined : sttLang,
             }),
           }),
         );
@@ -1944,7 +1940,14 @@ export default function RealTimeTest({
     }
   }
 
+  // The rid of a line the app is speaking through the call (not the partner).
+  const appLineRidRef = useRef(null);
   const handsFreeVoiceActive = useHandsFreeVoiceStore((s) => s.active);
+  useEffect(() => {
+    if (!isActive || !aliveRef.current || dcRef.current?.readyState !== "open") return;
+    // A call already on screen can switch between tap and hands-free mode.
+    setAssistantInputLocked(assistantInputLockedRef.current);
+  }, [handsFreeVoiceActive, isActive]);
   const handsFreeAutoStartedRef = useRef(false);
   const handsFreeStopRef = useRef(null);
   const handsFreeStartRef = useRef(null);
@@ -1993,21 +1996,6 @@ export default function RealTimeTest({
         .leaveNativeVoiceSurface("realtime_chat", stopHiddenHandsFreeSession);
     };
   }, [handsFreeVoiceActive, isActive]);
-
-  // The call ended or paused (goal met, End, Pause, quiet auto-close, failed
-  // connect): hand the mic back to the voice so someone is listening, and it
-  // relays what the screen shows now.
-  const handsFreeLastStatusRef = useRef(status);
-  useEffect(() => {
-    const previous = handsFreeLastStatusRef.current;
-    handsFreeLastStatusRef.current = status;
-    if (!handsFreeVoiceActive || !isActive || previous === status) return;
-    if (status !== "disconnected" && status !== "paused") return;
-    const store = useHandsFreeVoiceStore.getState();
-    if (store.active && store.yieldingSurface === "realtime_chat") {
-      store.resumeFromNativeVoiceSurface("realtime_chat");
-    }
-  }, [status, handsFreeVoiceActive, isActive]);
 
   async function stop({ preservePause = false } = {}) {
     const stopEpoch = ++connectionEpochRef.current;
@@ -3600,6 +3588,13 @@ Return ONLY JSON:
       .trim();
   }
 
+  function requestHandsFreeChatReply() {
+    if (dcRef.current?.readyState !== "open") return;
+    try {
+      dcRef.current.send(JSON.stringify({ type: "response.create" }));
+    } catch { /* connection is closing */ }
+  }
+
   async function handleRealtimeEvent(evt) {
     const eventEpoch = connectionEpochRef.current;
     if (isPausedRef.current) return;
@@ -3677,6 +3672,13 @@ Return ONLY JSON:
       disableVAD();
       setAssistantInputLocked(true);
       const mdKind = data?.response?.metadata?.kind;
+      if (mdKind === VOICE_PANEL_CLARIFICATION) {
+        // The app speaking (what it did / what it needs), not the partner.
+        appLineRidRef.current = rid;
+        setUiState("speaking");
+        setMood("happy");
+        return;
+      }
       if (mdKind === "replay") {
         replayRidSetRef.current.add(rid);
         const mid = data?.response?.metadata?.mid;
@@ -3693,30 +3695,39 @@ Return ONLY JSON:
       return;
     }
 
-    if (
-      (t === "conversation.item.input_audio_transcription.completed" ||
-        t === "input_audio_transcription.completed") &&
-      (data?.transcript || data?.text)
-    ) {
+    if (t === "conversation.item.input_audio_transcription.failed" || t === "input_audio_transcription.failed") {
+      if (isHandsFreeBargeInActive()) requestHandsFreeChatReply();
+      return;
+    }
+
+    if (t === "conversation.item.input_audio_transcription.completed" || t === "input_audio_transcription.completed") {
       const text = (data.transcript || data.text || "").trim();
-      if (text && useHandsFreeVoiceStore.getState().active) {
-        const escapeIntent = detectNativeVoiceEscapeIntent(text, {
-          targetLang: targetLangRef.current,
-        });
-        if (escapeIntent) {
-          await stop();
-          if (escapeIntent.action === "stop_voice") {
-            void useHandsFreeVoiceStore.getState().stopSession();
-          } else if (escapeIntent.action === "pause_voice") {
-            useHandsFreeVoiceStore.getState().setPaused(true);
-          } else if (escapeIntent.destination) {
-            void useHandsFreeVoiceStore
-              .getState()
-              .resumeAndNavigate(escapeIntent.destination);
+      const voice = useHandsFreeVoiceStore.getState();
+      if (text && voice.active) {
+        // Voice-Only Mode: the voice guide decides what the learner meant
+        // before the partner may answer. Only practice reaches the partner.
+        const decision = await voice.decideLiveUtterance("realtime_chat", text);
+        if (!decision.practice) {
+          if (aliveRef.current && !decision.handingOff && !decision.leftSurface) {
+            const line = decision.question || decision.line;
+            let spoken = false;
+            if (line && dcRef.current?.readyState === "open") {
+              try {
+                dcRef.current.send(JSON.stringify(buildVoiceAppLineResponse(line, supportLangRef.current)));
+                spoken = true;
+              } catch { /* The call is closing. */ }
+            }
+            if (!spoken) {
+              setAssistantInputLocked(false);
+              setUiState("listening");
+              setMood("neutral");
+              scheduleAutoStop();
+            }
           }
           return;
         }
       }
+      if (voice.active && !text) requestHandsFreeChatReply();
       if (text) {
         const now = Date.now();
         if (
@@ -3726,6 +3737,7 @@ Return ONLY JSON:
           return;
         }
         lastTranscriptRef.current = { text, ts: now };
+        if (voice.active) requestHandsFreeChatReply();
         // Find the most recent AI message and set user timestamp BEFORE it
         // This ensures proper display order (AI response appears after user message when sorted newest-first)
         const msgs = messagesRef.current;
@@ -3748,6 +3760,18 @@ Return ONLY JSON:
         await persistUserTurn(text, "en").catch(() => {});
       if (eventEpoch !== connectionEpochRef.current || isPausedRef.current) return;
         evaluateAndMaybeAdvanceGoal(text).catch(() => {});
+      }
+      return;
+    }
+
+    if (rid && rid === appLineRidRef.current) {
+      if (t === "response.completed" || t === "response.done" || t === "response.canceled") {
+        appLineRidRef.current = null;
+        if (t === "response.canceled") {
+          setAssistantInputLocked(false);
+          setUiState("listening");
+          scheduleAutoStop();
+        }
       }
       return;
     }
@@ -4223,6 +4247,14 @@ Return ONLY JSON:
     isPaused,
     goalCompleted,
     error: err,
+  });
+  useHandsFreeCallControls({
+    surface: "realtime_chat", isActive, status, isMutedRef, start, stop, togglePause, toggleMute,
+    startSelected: () => {
+      if (chatVoiceStage === "loading") return { ok: false, message: "The chat goal is still loading." };
+      if (chatVoiceStage === "complete") return { ok: false, message: "This chat goal is complete. Say next for a new goal." };
+      return null;
+    },
   });
   const chatVoiceConfig = buildRealtimeChatVoiceConfig({
     stage: chatVoiceStage,

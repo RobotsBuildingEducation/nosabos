@@ -223,6 +223,7 @@ import {
 import useNotesStore from "./hooks/useNotesStore";
 import { lockedInToastText } from "./utils/companionMemoryCopy";
 import VoiceConfirmationCard from "./components/VoiceConfirmationCard";
+import VoicePanelChoiceCard from "./components/VoicePanelChoiceCard";
 import useRepairFocusStore from "./hooks/useRepairFocusStore";
 import useHandsFreeVoiceStore, {
   useHandsFreeVoiceAdapter,
@@ -230,7 +231,6 @@ import useHandsFreeVoiceStore, {
 import {
   canonicalControlAction,
   handsFreeCopy,
-  isHandsFreeVoiceAvailable,
   isVoiceRestingStatus,
   normalizeSpokenCefrLevel,
   resolveImmersionTaskIndices,
@@ -2248,10 +2248,7 @@ function TopBar({
 
               <Spacer />
 
-              {/* RIGHT: Global Voice Orchestrator controls — hidden on live/production;
-                  kept available on localhost for testing before shipping. */}
-              {isHandsFreeVoiceAvailable() && (
-                <HStack spacing={2} flexShrink={0} align="center">
+              <HStack spacing={2} flexShrink={0} align="center">
                 {voiceActive ? (
                   voiceStatus === "yielding" ? (
                     <>
@@ -2404,8 +2401,7 @@ function TopBar({
                     }}
                   />
                 )}
-                </HStack>
-              )}
+              </HStack>
             </HStack>
           )}
         </GlassContainer>
@@ -4599,7 +4595,7 @@ export default function App() {
   // one-shot "pathModeHandoff" key, written by flows on other routes that need
   // to land somewhere specific on remount; it's consumed here so it can't leak
   // into later loads. Invalid values are sanitized to "plate" by the validation effect below.
-  const [pathMode, setPathMode] = useState(() => {
+  const [pathMode, setPathModeState] = useState(() => {
     if (typeof window !== "undefined") {
       try {
         const handoff = localStorage.getItem("pathModeHandoff");
@@ -4611,6 +4607,11 @@ export default function App() {
     }
     return "plate";
   });
+  const [autoStartConversations, setAutoStartConversations] = useState(true);
+  const setPathMode = useCallback((mode, { autoStart = true } = {}) => {
+    setAutoStartConversations(autoStart);
+    setPathModeState(mode);
+  }, []);
   const [hasVisitedSkillTree, setHasVisitedSkillTree] = useState(
     () => pathMode !== "plate",
   );
@@ -10529,7 +10530,7 @@ export default function App() {
   // Internal navigation used by the plate (does NOT end the guided session,
   // unlike the bottom-bar mode switcher).
   const goToSkillTreeMode = useCallback(
-    (mode) => {
+    (mode, options) => {
       const goalFocus = useGoalFocusStore.getState().focus;
       if (goalFocus && goalFocus.surface !== mode)
         useGoalFocusStore.getState().clearFocus();
@@ -10542,9 +10543,9 @@ export default function App() {
       if (typeof window !== "undefined") {
         window.scrollTo({ top: 0, behavior: "auto" });
       }
-      setPathMode(mode);
+      setPathMode(mode, options);
     },
-    [handleReturnToSkillTree, viewMode],
+    [handleReturnToSkillTree, setPathMode, viewMode],
   );
 
   const handlePhonicsFocusUnavailable = useCallback((focus) => {
@@ -10834,11 +10835,14 @@ export default function App() {
     // defer the bridge (that left voice mode stuck in "yielding"). Neither is
     // the lesson Chat tab: the voice relays its goal and presses Start itself
     // (a call already running there takes the mic back on its own).
-    const onNativeVoiceSurface =
-      viewMode === "skillTree" &&
-      (pathMode === "tutor" || pathMode === "conversations");
+    // Turning voice on while on Tutor/Conversations never starts their call:
+    // the guide stands back only when that call is already connected.
     const initialYieldSurface =
       pathMode === "conversations" ? "conversations" : "tutor";
+    const onNativeVoiceSurface =
+      viewMode === "skillTree" &&
+      (pathMode === "tutor" || pathMode === "conversations") &&
+      store.isSurfaceCallLive(initialYieldSurface);
 
     const started = await store.startSession({
       targetLang: resolvedTargetLang,
@@ -11071,8 +11075,11 @@ export default function App() {
           goToSkillTreeMode("tutor");
           return { ok: true, destination: "tutor" };
         case "conversations":
-          goToSkillTreeMode("conversations");
-          return { ok: true, destination: "conversations" };
+        case "start_conversation":
+          if (viewMode !== "skillTree" || pathMode !== "conversations") {
+            goToSkillTreeMode("conversations", { autoStart: destination === "start_conversation" });
+          }
+          return { ok: true, destination: "conversations", message: "Opened Conversations." };
         case "phonics":
           goToSkillTreeMode("alphabet");
           return { ok: true, destination: "phonics" };
@@ -11227,7 +11234,7 @@ export default function App() {
           setSettingsOpen(true);
           return { ok: true, destination: "settings", message: "Opened Settings." };
         case "conversation_settings":
-          if (viewMode !== "skillTree" || pathMode !== "conversations") goToSkillTreeMode("conversations");
+          if (viewMode !== "skillTree" || pathMode !== "conversations") goToSkillTreeMode("conversations", { autoStart: false });
           useModalStore.getState().openConversationSettings();
           return { ok: true, destination, message: "Opened Conversation settings." };
         case "settings_account":
@@ -12386,6 +12393,16 @@ export default function App() {
       viewMode,
       pathMode,
       currentTab,
+      voiceActivity:
+        viewMode === "skillTree"
+          ? pathMode === "tutor" || pathMode === "conversations"
+            ? pathMode
+            : pathMode === "path" && useModalStore.getState().lessonDetailOpen
+              ? "lesson_detail"
+              : ""
+          : (viewMode === "lesson" || viewMode === "random") && currentTab === "realtime"
+            ? "realtime_chat"
+            : "",
       activeLessonId: activeLesson?.id || "",
       activeLessonTitle:
         typeof activeLesson?.title === "string"
@@ -12633,6 +12650,9 @@ export default function App() {
         globalVoiceNavRef.current?.getScreenContext?.(),
       recoverStalledScreen: () =>
         globalVoiceNavRef.current?.recoverStalledScreen?.(),
+      // Loaded only when a live call hears something command-like.
+      classifyLiveIntent: (args) =>
+        import("./utils/voiceIntentClassifier").then((module) => module.classifyLiveIntent(args)),
     });
   }, []);
 
@@ -13734,6 +13754,10 @@ export default function App() {
         appLanguage={appLanguage}
         dir={getLanguageDirection(appLanguage) === "rtl" ? "rtl" : "ltr"}
       />
+      <VoicePanelChoiceCard
+        appLanguage={appLanguage}
+        dir={getLanguageDirection(appLanguage) === "rtl" ? "rtl" : "ltr"}
+      />
 
       {notesDrawerMounted && (
         <FeatureErrorBoundary>
@@ -13902,6 +13926,7 @@ export default function App() {
                   }
                 >
                   <SkillTree
+                    autoStartConversations={autoStartConversations}
                     targetLang={resolvedTargetLang}
                     level={resolvedLevel}
                     supportLang={resolvedSupportLang}

@@ -1,5 +1,5 @@
 import useUserStore from "../hooks/useUserStore";
-import { useHandsFreeVoiceAdapter } from "../hooks/useHandsFreeVoiceStore";
+import { useHandsFreeActivityControl, useHandsFreeVoiceAdapter } from "../hooks/useHandsFreeVoiceStore";
 import { resolveVoiceChoiceIndex } from "../utils/handsFreeVoice";
 import { prepareSkillTreeLesson, preparationContext } from "../features/lessonPreparation/runtime";
 import { lessonPreparationScope } from "../features/lessonPreparation/session";
@@ -1801,6 +1801,7 @@ export function LessonDetailModal({
   const modalContentRef = useRef(null);
   const generationTokenRef = useRef(0);
   const preparationRef = useRef(null);
+  const startingLessonRef = useRef(null);
   const preparationUser = useUserStore((state) => state.user);
   const prepareContext = preparationContext({ lesson: lesson && unit
     ? { ...lesson, gameReviewContext: buildGameReviewContext({ lesson, unit, targetLang }) } : lesson, account: activeNpub, targetLang, supportLang, user: preparationUser });
@@ -1871,30 +1872,13 @@ export function LessonDetailModal({
 
   const handleCancelGameLoading = useCallback(() => {
     generationTokenRef.current += 1;
+    startingLessonRef.current = null;
     setGameLoading(false);
     setLoadingMsgIdx(0);
     onClose();
   }, [onClose]);
 
-  if (!isOpen || !lesson || !unit) return null;
-
-  const lessonTitle = getUIDisplayText(lesson.title);
-  const unitTitle = getUIDisplayText(unit.title);
-  const lessonDescription = getUIDisplayText(lesson.description);
-  const lessonAgendaItems = isTutorStarterLesson(lesson)
-    ? getTutorStarterPreviewAgendaItems({
-        targetLang,
-        supportLang: resolvedSupportLang,
-      })
-    : getLessonAgenda(lesson, { unit, targetLang });
-  const reviewContext = buildGameReviewContext({ lesson, unit, targetLang });
-  const lessonWithReviewContext = reviewContext
-    ? { ...lesson, gameReviewContext: reviewContext }
-    : lesson;
-
   const handleStartStandardLesson = async () => {
-    if (lessonLoading || gameLoading) return;
-
     setLessonLoading(true);
 
     try {
@@ -1902,15 +1886,15 @@ export function LessonDetailModal({
       if (!didStartLesson) {
         setLessonLoading(false);
       }
+      return didStartLesson;
     } catch (error) {
       console.error("Failed to start lesson from modal:", error);
       setLessonLoading(false);
+      return false;
     }
   };
 
   const handleStartGame = async () => {
-    if (gameLoading || lessonLoading) return;
-
     // Prepare authored Game Reviews behind the existing companion mini-map
     // transition. Only content is prepared here; the original RPG renderer
     // still owns the actual game screen.
@@ -1944,13 +1928,14 @@ export function LessonDetailModal({
         );
         if (requestToken !== generationTokenRef.current) return;
         if (!didStartLesson) setGameLoading(false);
+        return didStartLesson;
       } catch (error) {
         console.error("Failed to start episode game:", error);
         if (requestToken === generationTokenRef.current) {
           setGameLoading(false);
         }
       }
-      return;
+      return false;
     }
 
     captureModalSize();
@@ -1980,6 +1965,7 @@ export function LessonDetailModal({
       if (!didStartLesson) {
         setGameLoading(false);
       }
+      return didStartLesson;
     } catch (e) {
       if (requestToken !== generationTokenRef.current) return;
       console.error("Failed to generate game scenario:", e);
@@ -1991,6 +1977,7 @@ export function LessonDetailModal({
         if (!didStartLesson) {
           setGameLoading(false);
         }
+        return didStartLesson;
       } catch (startError) {
         if (requestToken !== generationTokenRef.current) return;
         console.error(
@@ -1998,9 +1985,42 @@ export function LessonDetailModal({
           startError,
         );
         setGameLoading(false);
+        return false;
       }
     }
   };
+
+  async function startSelectedLesson() {
+    if (!isOpen || !lesson || !unit || startingLessonRef.current || isTransitioningToLesson) return false;
+    const attempt = {};
+    startingLessonRef.current = attempt;
+    try {
+      return await (lesson.isGame ? handleStartGame() : handleStartStandardLesson());
+    } finally {
+      if (startingLessonRef.current === attempt) startingLessonRef.current = null;
+    }
+  }
+
+  useHandsFreeActivityControl(isOpen && lesson && unit ? "lesson_detail" : "", async (action) => {
+    if (action !== "start") return { ok: false, message: "Start the selected lesson first." };
+    const started = await startSelectedLesson();
+    return started
+      ? { ok: true, handingOff: true, instruction: "The selected lesson is opening." }
+      : { ok: false, message: "The selected lesson could not start." };
+  });
+
+  if (!isOpen || !lesson || !unit) return null;
+
+  const lessonTitle = getUIDisplayText(lesson.title);
+  const unitTitle = getUIDisplayText(unit.title);
+  const lessonDescription = getUIDisplayText(lesson.description);
+  const lessonAgendaItems = isTutorStarterLesson(lesson)
+    ? getTutorStarterPreviewAgendaItems({ targetLang, supportLang: resolvedSupportLang })
+    : getLessonAgenda(lesson, { unit, targetLang });
+  const reviewContext = buildGameReviewContext({ lesson, unit, targetLang });
+  const lessonWithReviewContext = reviewContext
+    ? { ...lesson, gameReviewContext: reviewContext }
+    : lesson;
 
   return (
     <Modal
@@ -2567,13 +2587,7 @@ export function LessonDetailModal({
                 <Button
                   size="lg"
                   h="60px"
-                  onClick={() => {
-                    if (lesson.isGame) {
-                      handleStartGame();
-                    } else {
-                      handleStartStandardLesson();
-                    }
-                  }}
+                  onClick={startSelectedLesson}
                   isLoading={lessonLoading}
                   loadingText={t("skill_tree_starting_lesson")}
                   bgGradient={`linear(135deg, ${unit.color}, ${unit.color}dd)`}
@@ -2607,6 +2621,7 @@ export function LessonDetailModal({
  * Main SkillTree Component
  */
 export default function SkillTree({
+  autoStartConversations = true,
   targetLang = "es",
   level = "A1",
   supportLang = "en",
@@ -3321,6 +3336,7 @@ export default function SkillTree({
                 <FeatureErrorBoundary>
                   <Suspense fallback={<SkillTreeModeFallback />}>
                     <KeepAliveConversations key="conversations"
+                      autoStartOnEntry={autoStartConversations}
                       activeNpub={activeNpub}
                       targetLang={targetLang}
                       supportLang={supportLang}
@@ -3402,6 +3418,7 @@ export default function SkillTree({
               <FeatureErrorBoundary>
                 <Suspense fallback={<SkillTreeModeFallback />}>
                   <KeepAliveConversations key="conversations"
+                    autoStartOnEntry={autoStartConversations}
                     activeNpub={activeNpub}
                     targetLang={targetLang}
                     supportLang={supportLang}

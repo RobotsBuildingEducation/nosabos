@@ -10,12 +10,17 @@ import {
   buildRollingResetSummary,
   detectNativeVoiceEscapeIntent,
   detectVoiceNavigationIntent,
+  detectVoiceActivityIntent,
   detectVoicePanelIntent,
   adapterExpectsSpokenAnswer,
   buildMemoryHighlightCue,
   voiceStatusLabelKey,
   isVoiceRestingStatus,
   resolveTopBarVoiceVisualMode,
+  panelChoiceCardCopy,
+  mightBeAppRequest,
+  parseLiveIntent,
+  buildLiveIntentRequest,
   isExplicitVoiceConsent,
   isClarifyingVoiceQuestion,
   confirmationCardCopy,
@@ -74,6 +79,7 @@ test("buildHandsFreeLiveTools builds all Phase 1 + Phase 2 function declarations
     "skip_item",
     "advance_to_next_course",
     "pause_or_end_voice_mode",
+    "control_activity",
     "navigate_app",
     "control_app",
     "manage_session_timer",
@@ -368,6 +374,82 @@ test("explicit voice panel requests name the local or app-wide destination", () 
   }
   assert.equal(resolveVoiceDestination("abre los ajustes de conversación"), "conversation_settings");
   assert.equal(resolveVoiceDestination("abre el modal de lecciones del tutor"), "tutor_lessons");
+});
+
+test("activity commands separate hang-up, pause, and mute from navigation", () => {
+  const options = { targetLang: "es", surface: "tutor" };
+  for (const [phrase, action] of [
+    ["stop the lesson", "end"], ["end this conversation", "end"], ["hang up", "end"],
+    ["pause the call", "pause"], ["mute my microphone", "mute"], ["turn on the mic", "unmute"],
+    ["start the lesson", "start"], ["launch this selected lesson", "start"], ["connect to the Tutor", "start"],
+    ["resume the session", "resume"],
+  ]) {
+    assert.equal(detectVoiceActivityIntent(phrase, options), action, phrase);
+    assert.equal(detectVoiceNavigationIntent(phrase, options), "", phrase);
+  }
+  assert.equal(detectVoiceActivityIntent("termina la lección", { targetLang: "en", surface: "tutor" }), "end");
+  assert.equal(detectVoiceActivityIntent("stop the lesson", { targetLang: "en", surface: "tutor" }), "end");
+  assert.equal(detectVoiceActivityIntent("stop", { targetLang: "en", surface: "tutor" }), "");
+  assert.equal(detectVoiceActivityIntent("pause the session timer", options), "");
+  assert.equal(detectVoiceActivityIntent("start the lesson with a greeting", options), "");
+  assert.equal(detectVoiceActivityIntent("don't stop the lesson", options), "");
+  assert.equal(detectVoiceActivityIntent("stop voice mode", options), "");
+  assert.equal(detectVoiceActivityIntent("start", { targetLang: "es" }), "");
+  assert.equal(detectVoiceActivityIntent("go to lessons", options), "");
+  assert.equal(detectVoiceNavigationIntent("go to lessons", options), "lessons");
+  assert.deepEqual(detectNativeVoiceEscapeIntent("navigate to lessons", options), { action: "navigate", destination: "lessons" });
+  assert.equal(detectVoiceNavigationIntent("start the next lesson", options), "next_lesson");
+  assert.equal(resolveVoiceDestination("start the lesson"), "");
+});
+
+test("conversation refers to the current call until the learner requests a mode change", () => {
+  for (const surface of ["tutor", "conversations", "realtime_chat"]) {
+    for (const [phrase, action] of [
+      ["pause this conversation", "pause"], ["start this conversation", "start"],
+      ["play the conversation", "resume"], ["hang up this conversation", "end"],
+      ["mute the mic", "mute"],
+    ]) {
+      assert.equal(detectVoiceActivityIntent(phrase, { surface, targetLang: "en" }), action, `${surface}: ${phrase}`);
+      assert.equal(detectVoiceNavigationIntent(phrase, { targetLang: "es" }), "", phrase);
+    }
+  }
+  assert.equal(detectVoiceActivityIntent("pausa esta conversación", { surface: "tutor", targetLang: "es" }), "pause");
+  // A lone control word counts in the practice language too (ASR often hears
+  // "pause" as "pausa"), but everyday words like "para" stay practice.
+  assert.equal(detectVoiceActivityIntent("Pausa.", { surface: "tutor", targetLang: "es" }), "pause");
+  assert.equal(detectVoiceActivityIntent("Para.", { surface: "tutor", targetLang: "es" }), "");
+  assert.equal(detectVoiceActivityIntent("pausa la clase", { surface: "tutor", targetLang: "es" }), "");
+  assert.equal(detectVoiceActivityIntent("play", { surface: "tutor", targetLang: "en" }), "");
+  assert.equal(detectVoiceActivityIntent("play", { surface: "tutor", targetLang: "en", guideOwnsMic: true }), "resume");
+  for (const surface of ["", "plate", "lesson_detail"]) {
+    assert.equal(detectVoiceActivityIntent("start a new conversation", { surface, targetLang: "es" }), "start_conversation");
+    assert.equal(detectVoiceActivityIntent("inicia una conversación", { surface, targetLang: "en" }), "start_conversation");
+    assert.equal(detectVoiceActivityIntent("pause this conversation", { surface, targetLang: "es" }), "");
+  }
+  for (const phrase of ["go to conversation", "navigate to Conversations", "switch to Conversations mode"]) {
+    assert.equal(detectVoiceNavigationIntent(phrase, { targetLang: "en" }), "conversations", phrase);
+    assert.deepEqual(detectNativeVoiceEscapeIntent(phrase, { targetLang: "es" }), { action: "navigate", destination: "conversations" });
+  }
+  assert.equal(detectVoiceNavigationIntent("conversation", { targetLang: "es" }), "");
+  assert.equal(detectVoiceNavigationIntent("show me how to start a conversation", { targetLang: "es" }), "");
+  assert.equal(detectVoiceNavigationIntent("let's practice conversation", { targetLang: "es" }), "");
+  assert.equal(resolveVoiceDestination("pause this conversation"), "");
+  assert.equal(detectVoiceActivityIntent("play my saved note", { surface: "tutor", targetLang: "es" }), "");
+});
+
+test("asking to see lessons in Tutor (or settings in Conversations) is a panel request", () => {
+  const tutor = { surface: "tutor", targetLang: "es" };
+  for (const phrase of ["let me see the lessons", "I want to see the lessons", "can I see my lessons", "let me look at the lessons please"]) {
+    assert.match(detectVoicePanelIntent(phrase, tutor)?.question || "", /Tutor lessons/, phrase);
+  }
+  assert.deepEqual(detectVoicePanelIntent("let me see the tutor lessons", tutor), { destination: "tutor_lessons" });
+  assert.match(detectVoicePanelIntent("let me see the settings", { surface: "conversations", targetLang: "es" }).question, /Conversation settings/);
+  assert.equal(detectVoicePanelIntent("I want to see my family", tutor), null);
+  assert.equal(detectVoicePanelIntent("let me see what the lessons are", tutor), null);
+  const card = panelChoiceCardCopy("es", "tutor");
+  assert.equal(card.title, "¿Qué lecciones?");
+  assert.deepEqual(card.options.map((option) => option.destination), ["tutor_lessons", "lessons"]);
+  assert.equal(panelChoiceCardCopy("en", "plate"), null);
 });
 
 test("only Tutor lessons and Conversations settings get a scoped choice", () => {
@@ -1044,14 +1126,15 @@ test("resolveTopBarVoiceVisualMode keeps the icon off (headphones) when orchestr
     "off",
   );
 
-  // When active and yielded to Tutor, the top-bar glyph reflects Tutor speech.
+  // While a live call has the mic, the guide stands by: listening, never
+  // mirroring the speaking partner.
   assert.equal(
     resolveTopBarVoiceVisualMode({
       voiceActive: true,
       voiceStatus: "yielding",
       tutorSpeaking: true,
     }),
-    "speaking",
+    "listening",
   );
   assert.equal(
     resolveTopBarVoiceVisualMode({
@@ -1059,7 +1142,7 @@ test("resolveTopBarVoiceVisualMode keeps the icon off (headphones) when orchestr
       voiceStatus: "yielding",
       tutorSpeaking: false,
     }),
-    "idle",
+    "listening",
   );
 
   // When active and not yielding, orchestrator status drives the glyph directly.
@@ -1111,4 +1194,19 @@ test("resolveTopBarVoiceVisualMode keeps the icon off (headphones) when orchestr
     }),
     "idle",
   );
+});
+
+test("the guide's model is asked only about short, command-like phrasing", () => {
+  assert.equal(mightBeAppRequest("can we take a break"), true);
+  assert.equal(mightBeAppRequest("hold the session for a second"), true);
+  assert.equal(mightBeAppRequest("Mi abuelo es alto y tiene el pelo blanco"), false);
+  assert.equal(mightBeAppRequest("I need a break " + "and more words ".repeat(8)), false);
+  assert.deepEqual(parseLiveIntent('{"intent":"pause"}'), { intent: "pause" });
+  assert.deepEqual(parseLiveIntent('```json\n{"intent":"navigate","destination":"flashcards"}\n```'), { intent: "navigate", destination: "flashcards" });
+  assert.equal(parseLiveIntent('{"intent":"navigate","destination":"bank"}'), null);
+  assert.equal(parseLiveIntent('{"intent":"delete_everything"}'), null);
+  assert.equal(parseLiveIntent("not json"), null);
+  const request = buildLiveIntentRequest({ surface: "tutor", transcript: "hold on", targetLang: "es", supportLang: "en" });
+  assert.match(request.contents[0].parts[0].text, /"hold on"/);
+  assert.match(request.contents[0].parts[0].text, /When unsure, answer practice/);
 });

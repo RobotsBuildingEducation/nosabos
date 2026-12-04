@@ -1,11 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { Box, HStack } from "@chakra-ui/react";
 import { FiHeadphones } from "react-icons/fi";
 import { getHandsFreeAudioGraph } from "../hooks/useHandsFreeVoiceStore";
-import {
-  getLiveAssistantSpeechSnapshot,
-  subscribeLiveAssistantSpeech,
-} from "../hooks/useTutorVoiceLevel";
 import { resolveTopBarVoiceVisualMode } from "../utils/handsFreeVoice";
 import {
   createTutorVoiceEnvelope,
@@ -99,14 +95,14 @@ function sampleAnalyserBands(analyser, freqCacheRef) {
  * Compact, icon-sized top-bar voice glyph with state-specific animations:
  * - Orchestrator off: static headphones, so the start button reads as
  *   "turn on voice mode" and never reacts to standalone Tutor speech
- * - Speaking (orchestrator speaking, or yielded to live Tutor while active):
- *   60fps speech-reactive 4-bar sound waves
+ * - Speaking (the orchestrator itself is talking): 60fps speech-reactive
+ *   4-bar sound waves
  * - Thinking / loading action / connecting: animated 3-dot ellipsis
- * - Listening: a soft nebula — translucent cloud layers drifting and morphing
+ * - Listening (including while a live Tutor/Conversations/Chat call has the
+ *   mic): a soft nebula — translucent cloud layers drifting and morphing
  *   around a breathing core, with faint ripples drawn inward; it swells and
  *   ripples harder while the learner speaks
- * - Active but idle / paused / dozing / yielding-silent: crisp static 4-bar
- *   sound wave (zero rAF)
+ * - Active but idle / paused / dozing: crisp static 4-bar sound wave (zero rAF)
  */
 export default function TopBarVoiceWaveIcon({
   voiceActive = false,
@@ -118,11 +114,6 @@ export default function TopBarVoiceWaveIcon({
   listeningSize,
   color = "currentColor",
 }) {
-  const shouldTrackLiveAssistantSpeech =
-    Boolean(voiceActive) && voiceStatus === "yielding";
-  const [tutorSpeaking, setTutorSpeaking] = useState(
-    () => shouldTrackLiveAssistantSpeech && getLiveAssistantSpeechSnapshot().active,
-  );
   const barRefs = useRef([]);
   const nebulaLayerRefs = useRef([]);
   const nebulaRingRefs = useRef([]);
@@ -130,23 +121,9 @@ export default function TopBarVoiceWaveIcon({
   const smoothRef = useRef([...RESTING_SCALES]);
   const freqCacheRef = useRef(null);
 
-  useEffect(() => {
-    if (!shouldTrackLiveAssistantSpeech) {
-      setTutorSpeaking(false);
-      return undefined;
-    }
-    const sync = () => {
-      const next = getLiveAssistantSpeechSnapshot().active;
-      setTutorSpeaking((prev) => (prev === next ? prev : next));
-    };
-    sync();
-    return subscribeLiveAssistantSpeech(sync);
-  }, [shouldTrackLiveAssistantSpeech]);
-
   const visualMode = resolveTopBarVoiceVisualMode({
     voiceActive,
     voiceStatus,
-    tutorSpeaking,
   });
 
   // 60fps speech-reactive bar driver when speaking (zero React re-renders)
@@ -179,50 +156,27 @@ export default function TopBarVoiceWaveIcon({
       const dt = prevNow == null ? 16 : Math.min(50, now - prevNow);
       prevNow = now;
 
-      const assistant = shouldTrackLiveAssistantSpeech
-        ? getLiveAssistantSpeechSnapshot()
-        : null;
       const graph = voiceActive ? getHandsFreeAudioGraph() : null;
       const fallbackPulse =
         0.14 + 0.08 * Math.sin(now * 0.011) + 0.04 * Math.sin(now * 0.019);
 
-      let targets = RESTING_SCALES;
-
-      if (assistant?.active) {
-        const bands = sampleAnalyserBands(assistant.analyser, freqCacheRef);
-        const level = Math.min(1, Math.max(0, assistant.level || 0));
-        targets = [0, 1, 2, 3].map((i) => {
-          const bandEnergy = bands ? bands[i] : 0;
-          const shapedLevel = Math.min(
-            1,
-            Math.max(
-              bandEnergy * 0.85,
-              level * BAR_WEIGHTS[i],
-              fallbackPulse * BAR_WEIGHTS[i],
-            ),
-          );
-          const phase = 0.06 * Math.sin(now * 0.014 + i * 1.45);
-          return Math.max(0.24, Math.min(1, 0.26 + shapedLevel * 0.72 + phase));
-        });
-      } else {
-        const bands = sampleAnalyserBands(graph?.analyser, freqCacheRef);
-        const rms = graph
-          ? speechEnvelope(sampleAnalyserRms(graph.analyser, graph.floatBuffer), dt)
-          : speechEnvelope(0, dt);
-        targets = [0, 1, 2, 3].map((i) => {
-          const bandEnergy = bands ? bands[i] : 0;
-          const energy = Math.min(
-            1,
-            Math.max(
-              bandEnergy * 0.85,
-              rms * BAR_WEIGHTS[i],
-              fallbackPulse * BAR_WEIGHTS[i],
-            ),
-          );
-          const phase = 0.06 * Math.sin(now * 0.014 + i * 1.45);
-          return Math.max(0.24, Math.min(1, 0.26 + energy * 0.72 + phase));
-        });
-      }
+      const bands = sampleAnalyserBands(graph?.analyser, freqCacheRef);
+      const rms = graph
+        ? speechEnvelope(sampleAnalyserRms(graph.analyser, graph.floatBuffer), dt)
+        : speechEnvelope(0, dt);
+      const targets = [0, 1, 2, 3].map((i) => {
+        const bandEnergy = bands ? bands[i] : 0;
+        const energy = Math.min(
+          1,
+          Math.max(
+            bandEnergy * 0.85,
+            rms * BAR_WEIGHTS[i],
+            fallbackPulse * BAR_WEIGHTS[i],
+          ),
+        );
+        const phase = 0.06 * Math.sin(now * 0.014 + i * 1.45);
+        return Math.max(0.24, Math.min(1, 0.26 + energy * 0.72 + phase));
+      });
 
       const stepUp = 1 - Math.exp(-(dt / 1000) * 26);
       const stepDown = 1 - Math.exp(-(dt / 1000) * 14);
@@ -249,7 +203,7 @@ export default function TopBarVoiceWaveIcon({
       if (rafId) cancelAnimationFrame(rafId);
       applyResting();
     };
-  }, [visualMode, voiceActive, shouldTrackLiveAssistantSpeech]);
+  }, [visualMode, voiceActive]);
 
   // 60fps nebula driver for the listening state (zero React re-renders)
   useEffect(() => {

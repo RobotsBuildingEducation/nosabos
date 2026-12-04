@@ -22,6 +22,7 @@ import { encodeTTSWav, isAudibleSpeech } from "./ttsCacheAudio.js";
 // values into modules that contain that exact text (`import.meta?.env` was
 // silently left empty in dev, so the Live model always fell to the default).
 const env = (typeof import.meta !== "undefined" && import.meta.env) || {};
+const VOICE_ROUTE_TRACING_ENABLED = import.meta.env?.DEV;
 
 const GEMINI_LIVE_PROVIDER = String(
   env.VITE_GEMINI_LIVE_PROVIDER || "ephemeral",
@@ -1598,6 +1599,19 @@ class GeminiLiveRealtimeBridge {
     this.nextStartTime = 0;
     this.inputTranscript = "";
     this.suppressAutoTurn = false;
+    // Navigation and call-control tool calls wait for the learner's final
+    // words (see receiveIntentToolCall).
+    this.intentToolSettleMs = 450;
+    this.intentToolMaxWaitMs = 1600;
+    this.parkedIntentToolCall = null;
+    this.lastLearnerTranscript = "";
+    this.lastLearnerTranscriptAt = 0;
+    this.learnerTurnClaimed = false;
+    // Intent tool calls are numbered; a claim drops every call received up
+    // to that point, even after the app's own reply clears the claim.
+    this.intentToolSeq = 0;
+    this.claimedThroughSeq = 0;
+    this.localSpeechStartedAt = 0;
     this.desiredInputAudioEnabled = !!inputAudioEnabled;
     this.inputAudioEnabled = !!inputAudioEnabled;
     this.inputSpeechActiveUntil = 0;
@@ -1940,6 +1954,9 @@ class GeminiLiveRealtimeBridge {
 
     const response = this.pendingManualResponses.shift();
     this.pendingResponses.push(response);
+    // From here the model answers the app's own request, whose tool calls
+    // are not duplicates of a learner command the app already handled.
+    this.learnerTurnClaimed = false;
     this.scheduleManualResponseStartTimeout(response);
     if (!this.allowBargeIn) {
       this.setInputAudioEnabled(false);
@@ -1955,6 +1972,144 @@ class GeminiLiveRealtimeBridge {
         this.handleError(error);
         this.dispatchNextManualResponse();
       });
+  }
+
+  clockNow() {
+    return typeof performance !== "undefined" && performance.now
+      ? performance.now()
+      : Date.now();
+  }
+
+  traceVoiceRoute(message) {
+    if (!VOICE_ROUTE_TRACING_ENABLED) return;
+    try {
+      const line = `gemini ${this.allowAutoTurns ? "guide" : "surface"}: ${message}`;
+      console.info(`[voice-route] ${line}`);
+      globalThis.__voiceRouteSink?.(line);
+    } catch {
+      // Logging is best-effort.
+    }
+  }
+
+  isIntentToolCall(call) {
+    return (
+      call?.name === "navigate_app" ||
+      call?.name === "control_activity" ||
+      call?.name === "control_app" ||
+      call?.name === "pause_or_end_voice_mode"
+    );
+  }
+
+  emitToolCall(functionCalls, learnerTranscript = "") {
+    this.emitOrBuffer(
+      {
+        type: "event",
+        event: {
+          type: "tool.call",
+          functionCalls,
+          ...(learnerTranscript ? { learnerTranscript } : {}),
+        },
+      },
+      0,
+    );
+  }
+
+  // The app acted on the learner's last utterance itself (a call control, a
+  // panel question, a screen switch). The model's own tool calls for that
+  // utterance are answered here and never reach the app.
+  claimLearnerTurn() {
+    this.learnerTurnClaimed = true;
+    this.claimedThroughSeq = this.intentToolSeq;
+  }
+
+  async declineClaimedToolCalls(functionCalls) {
+    await this.sendToolResponses(
+      functionCalls.map((call) => ({
+        id: call.id,
+        name: call.name,
+        response: {
+          ok: false,
+          handledByApp: true,
+          note: "The app already handled what the learner said. Do not call this again; wait for the learner.",
+        },
+      })),
+    );
+  }
+
+  // Screen changes and call controls follow what the learner actually said,
+  // not the model's guess. Gemini can send the call while speech recognition
+  // is still streaming, so hold it until the words settle and let the app see
+  // the final transcript first.
+  receiveIntentToolCall(functionCalls) {
+    this.traceVoiceRoute(`model called ${functionCalls.map((call) => `${call?.name}(${JSON.stringify(call?.args || {})})`).join(", ")}${this.learnerTurnClaimed ? " -> declined, app already handled it" : ""}`);
+    const seq = ++this.intentToolSeq;
+    if (this.learnerTurnClaimed) {
+      void this.declineClaimedToolCalls(functionCalls);
+      return;
+    }
+    if (this.parkedIntentToolCall) {
+      this.parkedIntentToolCall.functionCalls.push(...functionCalls);
+      this.parkedIntentToolCall.seq = seq;
+      return;
+    }
+    const transcriptIsFinal =
+      !this.inputTranscript.trim() &&
+      this.lastLearnerTranscript &&
+      this.lastLearnerTranscriptAt >= this.localSpeechStartedAt;
+    if (transcriptIsFinal) {
+      this.emitToolCall(functionCalls, this.lastLearnerTranscript);
+      return;
+    }
+    const parked = { functionCalls: [...functionCalls], seq, settleTimer: null, maxTimer: null };
+    this.parkedIntentToolCall = parked;
+    parked.maxTimer = setTimeout(
+      () => void this.flushParkedIntentToolCall(parked),
+      this.intentToolMaxWaitMs,
+    );
+    this.scheduleParkedIntentToolFlush();
+  }
+
+  dropParkedIntentToolCall() {
+    const parked = this.parkedIntentToolCall;
+    if (!parked) return;
+    this.parkedIntentToolCall = null;
+    clearTimeout(parked.settleTimer);
+    clearTimeout(parked.maxTimer);
+  }
+
+  scheduleParkedIntentToolFlush() {
+    const parked = this.parkedIntentToolCall;
+    if (!parked) return;
+    clearTimeout(parked.settleTimer);
+    parked.settleTimer = setTimeout(
+      () => void this.flushParkedIntentToolCall(parked),
+      this.intentToolSettleMs,
+    );
+  }
+
+  async flushParkedIntentToolCall(parked = this.parkedIntentToolCall) {
+    if (!parked || parked !== this.parkedIntentToolCall) return;
+    this.parkedIntentToolCall = null;
+    clearTimeout(parked.settleTimer);
+    clearTimeout(parked.maxTimer);
+    if (this.closed) return;
+    if (this.inputTranscript.trim()) {
+      this.autoTurnCanceledByClient = false;
+      await this.finalizeInputTranscript({ hasModelOutput: this.allowAutoTurns });
+      if (this.allowAutoTurns && this.autoTurnCanceledByClient) {
+        // Same as a fast path during an auto turn: drop the rest of the
+        // model's reply to that utterance.
+        this.autoTurnCanceledByClient = false;
+        this.suppressAutoTurn = true;
+      }
+    }
+    if (this.closed) return;
+    if (this.learnerTurnClaimed || parked.seq <= this.claimedThroughSeq) {
+      await this.declineClaimedToolCalls(parked.functionCalls);
+      return;
+    }
+    const recent = this.clockNow() - this.lastLearnerTranscriptAt < 8000;
+    this.emitToolCall(parked.functionCalls, recent ? this.lastLearnerTranscript : "");
   }
 
   // Answer a model tool call (e.g. markTurnSuccessful) so the live turn can
@@ -2064,11 +2219,6 @@ class GeminiLiveRealtimeBridge {
     // serverContent early-return below would silently drop them.
     if (message?.type === "toolCall" && Array.isArray(message.functionCalls)) {
       this.bargeInResponseId = null;
-      let learnerTranscript = "";
-      if (this.allowAutoTurns) {
-        learnerTranscript = this.inputTranscript.replace(/\s+/g, " ").trim();
-        this.inputTranscript = "";
-      }
       const response = this.activeResponse || this.pendingResponses[0];
       if (response?.metadata?.kind === "pause_resume") {
         // Resuming speech is not a new learner attempt. Enforce this locally
@@ -2080,17 +2230,13 @@ class GeminiLiveRealtimeBridge {
         })));
         return;
       }
-      this.emitOrBuffer(
-        {
-          type: "event",
-          event: {
-            type: "tool.call",
-            functionCalls: message.functionCalls,
-            ...(learnerTranscript ? { learnerTranscript } : {}),
-          },
-        },
-        delayRemaining,
-      );
+      if (message.functionCalls.some((call) => this.isIntentToolCall(call))) {
+        this.receiveIntentToolCall(message.functionCalls);
+        return;
+      }
+      const learnerTranscript = this.inputTranscript.replace(/\s+/g, " ").trim();
+      if (this.allowAutoTurns) this.inputTranscript = "";
+      this.emitToolCall(message.functionCalls, learnerTranscript);
       return;
     }
     if (message?.type === "toolCallCancellation") {
@@ -2116,7 +2262,16 @@ class GeminiLiveRealtimeBridge {
       serverContent.inputTranscription?.finished,
     );
     if (hasInputTranscriptionChunk) {
+      if (!this.inputTranscript.trim()) {
+        // A new utterance: the previous one's claim and transcript are done.
+        this.learnerTurnClaimed = false;
+        this.lastLearnerTranscript = "";
+      }
       this.inputTranscript += serverContent.inputTranscription.text;
+    }
+    if (this.parkedIntentToolCall && (hasInputTranscriptionChunk || inputTranscriptionFinished)) {
+      if (inputTranscriptionFinished) void this.flushParkedIntentToolCall();
+      else this.scheduleParkedIntentToolFlush();
     }
 
     const interruptedSuppressedAutoTurn =
@@ -2142,6 +2297,17 @@ class GeminiLiveRealtimeBridge {
 
     const hasModelTurn = !!serverContent.modelTurn;
     const hasOutput = hasModelTurn || !!serverContent.outputTranscription?.text;
+    if (hasOutput && this.activeResponse && this.serverTurnComplete) {
+      // The server already ended this reply; its audio is only still playing
+      // here. New output is a new turn (usually Gemini answering the learner
+      // on its own), never more of the old reply, so the app gets to decide
+      // what the learner said before anything else is played.
+      this.emit({
+        type: "response.output_audio.done",
+        response_id: this.activeResponse.id,
+      });
+      this.finishActiveResponse("response.done");
+    }
     const isUnrequestedOutput =
       hasOutput &&
       !this.activeResponse &&
@@ -2182,6 +2348,9 @@ class GeminiLiveRealtimeBridge {
       }
     } else {
       if (isUnrequestedOutput) {
+        if (!this.suppressAutoTurn) {
+          this.traceVoiceRoute("model began answering on its own -> held back until the app decides");
+        }
         // Gemini's default automatic VAD has already started an unsolicited model
         // turn. Gate manual dispatch BEFORE delivering the transcript: the transcript
         // callback synchronously queues the app-directed Tutor response, and setting
@@ -2336,6 +2505,7 @@ class GeminiLiveRealtimeBridge {
         now + (this.speechHoldMs || INPUT_SPEECH_HOLD_MS);
       if (!wasSpeechActive) {
         this.lastLocalSpeechActivityAt = now;
+        this.localSpeechStartedAt = now;
         void this.emit({ type: "input_audio_buffer.local_speech_started" });
       } else if (now - this.lastLocalSpeechActivityAt >= 1000) {
         this.lastLocalSpeechActivityAt = now;
@@ -2426,6 +2596,11 @@ class GeminiLiveRealtimeBridge {
   ensureActiveResponse(delayRemaining = 0) {
     if (this.activeResponse) return this.activeResponse;
     const queued = this.pendingResponses.shift();
+    this.traceVoiceRoute(queued
+      ? `reply playing for app request "${queued.metadata?.kind || "turn"}"`
+      : this.allowAutoTurns
+        ? "auto reply playing"
+        : "reply playing WITHOUT an app request");
     this.activeResponse = queued || {
       id: `gemini_${uid()}`,
       metadata: {},
@@ -2494,6 +2669,9 @@ class GeminiLiveRealtimeBridge {
     this.inputTranscript = "";
     this.bargeInResponseId = null;
     if (!transcript) return;
+    this.lastLearnerTranscript = transcript;
+    this.lastLearnerTranscriptAt = this.clockNow();
+    this.traceVoiceRoute(`heard "${transcript}"${this.activeResponse ? ` while reply ${this.activeResponse.metadata?.kind || this.activeResponse.id} is active` : ""}`);
     await this.emit({ type: "input_audio_buffer.speech_stopped" });
     await this.emit({ type: "input_audio_buffer.committed" });
     await this.emit({
@@ -2727,6 +2905,7 @@ class GeminiLiveRealtimeBridge {
     this.session = null;
     this.suppressAutoTurn = false;
     this.inputTranscript = "";
+    this.dropParkedIntentToolCall();
     try {
       await oldSession?.close?.();
     } catch {
@@ -2761,6 +2940,7 @@ class GeminiLiveRealtimeBridge {
     this.closed = true;
     this.abortCleanup?.();
     this.readyState = "closed";
+    this.dropParkedIntentToolCall();
     if (this.responseTimer) {
       clearTimeout(this.responseTimer);
       this.responseTimer = null;

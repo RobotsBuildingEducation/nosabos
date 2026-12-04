@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-globalThis.location = new URL("http://localhost");
+globalThis.location = new URL("https://piyali.app");
 
 const handsFreeVoiceUrl = new URL("../utils/handsFreeVoice.js", import.meta.url).href;
 
@@ -85,16 +85,19 @@ const useHandsFreeVoiceStore = storeModule.default;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const openBridges = () => harness.bridges.filter((bridge) => !bridge.closed);
 
-test("public hosts cannot start or defer an orchestrator session", async (t) => {
-  const local = globalThis.location;
-  t.after(() => { globalThis.location = local; });
-  globalThis.location = new URL("https://piyali.app");
+test("public hosts can start the guide or defer to a live speaking surface", async (t) => {
   const store = useHandsFreeVoiceStore.getState();
-  for (const deferBridgeOpen of [false, true]) {
-    assert.equal(await store.startSession({ deferBridgeOpen }), false);
-    assert.equal(useHandsFreeVoiceStore.getState().active, false);
-    assert.equal(harness.bridges.length, 0);
-  }
+  t.after(() => store.stopSession());
+
+  assert.equal(await store.startSession(), true);
+  assert.equal(useHandsFreeVoiceStore.getState().active, true);
+  assert.equal(openBridges().length, 1);
+  await store.stopSession();
+
+  assert.equal(await store.startSession({ deferBridgeOpen: true, initialYieldSurface: "tutor" }), true);
+  assert.equal(useHandsFreeVoiceStore.getState().status, "yielding");
+  assert.equal(useHandsFreeVoiceStore.getState().yieldingSurface, "tutor");
+  assert.equal(harness.bridges.length, 1, "deferring does not open a second bridge");
 });
 
 // Voice mode on, then the learner lands on Tutor: the conductor yields.

@@ -22,7 +22,6 @@ import {
   describeControlActionForConfirmation,
   normalizeSpokenCefrLevel,
   isClarifyingVoiceQuestion,
-  isHandsFreeVoiceAvailable,
   isExplicitVoiceConsent,
   isExplicitVoiceRefusal,
   buildAdapterStatePrompt,
@@ -31,12 +30,20 @@ import {
   buildHandsFreeSystemInstructions,
   buildRollingResetSummary,
   buildVoicePanelQuestionInstructions,
+  detectNativeVoiceEscapeIntent,
   detectVoiceNavigationIntent,
   detectVoicePanelIntent,
+  detectVoiceActivityIntent,
+  isConversationNavigation,
+  isSpeakingVoiceSurface,
+  logVoiceRoute,
+  traceVoiceRoute,
+  mightBeAppRequest,
   GLOBAL_VOICE_TOOLS,
   isAffirmativeVoiceConfirmation,
   isPostAnswerAdvanceConfirmation,
   isSkipVoiceCommand,
+  resolveSurfacePanelDestination,
   resolveVoiceDestination,
   resolveVoiceFlashcardRating,
   VOICE_PANEL_CLARIFICATION,
@@ -134,6 +141,12 @@ const runtime = {
   abortController: null,
   sessionConfig: null,
   adapters: new Map(), // id -> { id, courseKind, priority, itemKey, hostingStyle, snapshot, allowedTools, handlers }
+  activityControls: new Map(),
+  // Speaking surfaces whose own call is connected right now (any mode).
+  liveSurfaceCalls: new Set(),
+  // Screen-level voice commands for pickers the guide has no adapter for
+  // (e.g. the Tutor lessons list): name -> (transcript) => result | null.
+  screenCommands: new Map(),
   globalHandlers: {},
   activeAdapterId: null,
   lastPromptedKey: "",
@@ -622,6 +635,56 @@ function getVoicePanelSurface() {
   return context.viewMode === "skillTree" ? context.pathMode : "";
 }
 
+function getVoiceActivityIntent(transcript) {
+  const { voiceActivity } = describeCurrentAppContext();
+  return detectVoiceActivityIntent(transcript, {
+    targetLang: runtime.sessionConfig?.targetLang,
+    surface: voiceActivity,
+    guideOwnsMic: true,
+  });
+}
+
+async function controlVoiceActivity(action, activity = describeCurrentAppContext().voiceActivity) {
+  if (action === "start_conversation") {
+    if (isSpeakingVoiceSurface(activity)) return controlVoiceActivity("start", activity);
+    setVoicePanelChoice(null);
+    setPendingConfirmation(null);
+    const from = getTopAdapter();
+    beginModeTransition({ fromAdapterId: from?.id || "", fromKey: adapterKey(from), allowLobby: false });
+    try {
+      const result = await runtime.globalHandlers?.navigateApp?.("start_conversation");
+      if (result?.ok) return { ...result, handingOff: true, instruction: "Conversations is opening and the call is starting." };
+    } catch (error) {
+      console.warn("[hands-free-voice] Conversations could not open:", error);
+    }
+    clearModeTransition();
+    return { ok: false, message: "Conversations could not open. Try again in a moment." };
+  }
+  const control = runtime.activityControls.get(activity);
+  if (!control) {
+    traceVoiceRoute(`no call controls registered for "${activity || "this screen"}" (registered: ${[...runtime.activityControls.keys()].join(", ") || "none"})`);
+    const isStart = action === "start" || action === "resume";
+    return {
+      ok: false,
+      message: isStart
+        ? "No lesson or call is open on this screen. Ask which lesson they mean, or use navigate_app('next_lesson') if they want their next lesson."
+        : "There is no live call to control here.",
+    };
+  }
+  setVoicePanelChoice(null);
+  setPendingConfirmation(null);
+  try {
+    const result = await control(action);
+    if (action === "end" && result.ok && runtime.reclaimedSurface?.surfaceName === activity) {
+      runtime.reclaimedSurface = null;
+    }
+    return result;
+  } catch (error) {
+    console.warn("[hands-free-voice] activity control failed:", error);
+    return { ok: false, message: "That activity could not respond. Please try again." };
+  }
+}
+
 function isAwaitingVoicePanelChoice(surface) {
   const pending = runtime.pendingPanelChoice;
   return pending?.surface === surface && Date.now() < pending.expiresAt;
@@ -633,10 +696,247 @@ function routeVoicePanelTurn(transcript, surface, targetLang = runtime.sessionCo
     targetLang,
     awaitingChoice: isAwaitingVoicePanelChoice(surface),
   });
-  runtime.pendingPanelChoice = intent?.question
-    ? { surface, expiresAt: Date.now() + VOICE_PANEL_CHOICE_TTL_MS }
-    : null;
+  setVoicePanelChoice(intent?.question ? surface : null);
   return intent;
+}
+
+// The pending "which one?" choice is shown on screen (VoicePanelChoiceCard)
+// so it can be answered by tap or by voice, and expires on its own.
+function setVoicePanelChoice(surface) {
+  if (runtime.panelChoiceTimer) {
+    clearTimeout(runtime.panelChoiceTimer);
+    runtime.panelChoiceTimer = null;
+  }
+  if (!surface) {
+    runtime.pendingPanelChoice = null;
+    if (useHandsFreeVoiceStore.getState().panelChoice) {
+      useHandsFreeVoiceStore.setState({ panelChoice: null });
+    }
+    return;
+  }
+  runtime.pendingPanelChoice = { surface, expiresAt: Date.now() + VOICE_PANEL_CHOICE_TTL_MS };
+  runtime.panelChoiceSeq = (runtime.panelChoiceSeq || 0) + 1;
+  useHandsFreeVoiceStore.setState({ panelChoice: { id: runtime.panelChoiceSeq, surface } });
+  runtime.panelChoiceTimer = setTimeout(() => setVoicePanelChoice(null), VOICE_PANEL_CHOICE_TTL_MS);
+}
+
+// Voice-Only Mode on Tutor, Conversations and Chat: the guide decides what
+// every learner utterance means BEFORE the speaking partner may answer it.
+// The surface hands over the final transcript and lets its partner reply only
+// on { practice: true }. Otherwise the app already acted, and the surface
+// speaks `question` or `line` (if any) and keeps listening, unless the call
+// ended (`handingOff` / `leftSurface`).
+async function decideLiveUtterance(surface, transcript) {
+  const text = String(transcript || "").trim();
+  if (!text || !useHandsFreeVoiceStore.getState().active) return { practice: true };
+  const targetLang = runtime.sessionConfig?.targetLang;
+  const decided = (decision, why) => {
+    traceVoiceRoute(`${surface} heard "${text}" -> guide: ${why}`);
+    return decision;
+  };
+
+  // Voice mode itself ("stop voice mode", "pause voice mode").
+  const guideAction = detectNativeVoiceEscapeIntent(text, { targetLang })?.action;
+  if (guideAction === "stop_voice" || guideAction === "pause_voice") {
+    await controlVoiceActivity("end", surface);
+    const voice = useHandsFreeVoiceStore.getState();
+    if (guideAction === "stop_voice") await voice.stopSession();
+    else voice.setPaused(true);
+    return decided({ leftSurface: true }, guideAction);
+  }
+
+  // A picker open over the call (the Tutor lessons list).
+  const screen = await runVoiceScreenCommands(text);
+  if (screen) return decided(screen, `screen: ${screen.line || "handled"}`);
+
+  // Call controls: start, pause, resume, end, mute, unmute.
+  const action = detectVoiceActivityIntent(text, { targetLang, surface });
+  if (action) {
+    const result = await controlVoiceActivity(action, surface);
+    if (result.unhandled) return decided({ practice: true }, `practice (${action} while connected)`);
+    return decided({ ...result, line: result.handingOff ? "" : result.message || "" }, `call control ${action}`);
+  }
+
+  // Panels and screen changes.
+  const route = await routeLiveNavigation(surface, text, targetLang);
+  if (route) return decided(route, route.why);
+
+  // Phrasing the patterns don't cover: the guide's model decides.
+  if (mightBeAppRequest(text)) {
+    const intent = await classifyLiveIntent(surface, text);
+    if (intent && intent.intent !== "practice") {
+      const result = await applyLiveIntent(surface, intent, text);
+      if (result) return decided(result, `model ${intent.intent}${intent.destination ? ` ${intent.destination}` : ""}`);
+    }
+  }
+
+  // A picker that only expects picks: ask again rather than let the partner
+  // improvise ("I've opened it").
+  for (const entry of runtime.screenCommands.values()) {
+    if (entry.fallbackLine) return decided({ line: entry.fallbackLine }, "not a list command, asked again");
+  }
+  return decided({ practice: true }, "practice");
+}
+
+async function routeLiveNavigation(surface, text, targetLang) {
+  const panel = routeVoicePanelTurn(text, surface, targetLang);
+  if (panel?.question) return { question: panel.question, why: "ask which panel" };
+  if (panel?.dismissed) return { why: "panel choice cancelled" };
+  let destination = panel?.destination || "";
+  if (!destination) {
+    const escape = detectNativeVoiceEscapeIntent(text, { targetLang });
+    if (!escape?.destination) return null;
+    const resolved = resolveSurfacePanelDestination(escape.destination, text, { surface, targetLang });
+    if (resolved.question) {
+      setVoicePanelChoice(surface);
+      return { question: resolved.question, why: "ask which panel" };
+    }
+    destination = resolved.destination;
+  }
+  return openFromLiveSurface(surface, destination);
+}
+
+async function openFromLiveSurface(surface, destination) {
+  const dest = resolveVoiceDestination(destination);
+  if (!dest) return null;
+  if (SURFACE_TO_DEST[surface] === dest) {
+    return { line: `You're already in ${SURFACE_LABELS[surface] || "this activity"}.`, why: `already on ${dest}` };
+  }
+  if (OVERLAY_DESTINATIONS.has(dest)) {
+    // Panels open over the call, which keeps going underneath.
+    const result = await runtime.globalHandlers?.navigateApp?.(dest);
+    return { line: result?.message || `Opened ${dest.replace(/_/g, " ")}.`, why: `open ${dest}` };
+  }
+  // Leaving the screen ends this call first; the guide takes over there.
+  await controlVoiceActivity("end", surface);
+  void useHandsFreeVoiceStore.getState().resumeAndNavigate(dest);
+  return { leftSurface: true, why: `leave for ${dest}` };
+}
+
+const LIVE_PANEL_INTENTS = {
+  open_lessons: "lessons",
+  open_tutor_lessons: "tutor_lessons",
+  open_main_lessons: "lessons",
+  open_settings: "settings",
+  open_conversation_settings: "conversation_settings",
+  open_app_settings: "settings",
+};
+
+async function classifyLiveIntent(surface, text) {
+  const classify = runtime.globalHandlers?.classifyLiveIntent;
+  if (typeof classify !== "function") return null;
+  let timer = null;
+  try {
+    return await Promise.race([
+      Promise.resolve(classify({
+        surface,
+        transcript: text,
+        targetLang: runtime.sessionConfig?.targetLang,
+        supportLang: runtime.sessionConfig?.supportLang,
+      })),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), 3000);
+      }),
+    ]);
+  } catch (error) {
+    console.warn("[hands-free-voice] live intent check failed:", error);
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function applyLiveIntent(surface, intent, text) {
+  if (["pause", "resume", "end", "mute", "unmute", "start"].includes(intent.intent)) {
+    const result = await controlVoiceActivity(intent.intent, surface);
+    if (result.unhandled) return null;
+    return { ...result, line: result.handingOff ? "" : result.message || "" };
+  }
+  const destination = intent.intent === "navigate" ? intent.destination : LIVE_PANEL_INTENTS[intent.intent];
+  if (!destination) return null;
+  // "Lessons" in Tutor / "settings" in Conversations still need the
+  // learner's pick unless the model heard which one.
+  if (intent.intent === "open_lessons" || intent.intent === "open_settings" || intent.intent === "navigate") {
+    const resolved = resolveSurfacePanelDestination(destination, text, {
+      surface,
+      targetLang: runtime.sessionConfig?.targetLang,
+    });
+    if (resolved.question) {
+      setVoicePanelChoice(surface);
+      return { question: resolved.question };
+    }
+  }
+  return openFromLiveSurface(surface, destination);
+}
+
+async function runVoiceScreenCommands(transcript) {
+  for (const handler of runtime.screenCommands.values()) {
+    try {
+      const result = await handler(transcript);
+      if (result) return result;
+    } catch (error) {
+      console.warn("[hands-free-voice] screen command failed:", error);
+    }
+  }
+  return null;
+}
+
+// The app took the learner's last utterance as a command: the model's own
+// navigation/call-control tool calls for it are answered by the bridge.
+function claimLearnerTurn() {
+  try {
+    runtime.bridge?.claimLearnerTurn?.();
+  } catch {
+    // The bridge may be closing.
+  }
+}
+
+// Screen switches and call controls the model picks must match what the
+// learner said on this screen. Returns { response } to answer the call
+// without running it, or { call } (possibly with a corrected destination).
+function screenModelIntentCall(call, transcript, { surface, inCall }) {
+  const wait = (instruction) => ({ response: { ok: false, instruction } });
+  if (call.name === "navigate_app") {
+    const dest = resolveVoiceDestination(call.args?.destination);
+    // The Tutor lessons list is already up: "lessons" means this list.
+    if (surface === "tutor" && runtime.screenCommands.has("tutor_lessons") && (dest === "tutor_lessons" || dest === "lessons")
+      && resolveSurfacePanelDestination(dest, transcript, { surface, targetLang: runtime.sessionConfig?.targetLang }).destination !== "lessons") {
+      return wait("The Tutor lessons list is already open on screen. Do not open anything; ask which lesson they want, or tell them to say start if a lesson preview is open.");
+    }
+    if (dest === "conversations" && !isConversationNavigation(transcript)) {
+      return wait("Wait for the learner's request. 'This conversation' means the current activity; open Conversations only when the learner asks to go there.");
+    }
+    const panel = resolveSurfacePanelDestination(dest, transcript, {
+      surface,
+      targetLang: runtime.sessionConfig?.targetLang,
+    });
+    if (panel.question) {
+      setVoicePanelChoice(surface);
+      return {
+        response: {
+          ok: false,
+          needsClarification: true,
+          instruction: buildVoicePanelQuestionInstructions(panel.question, runtime.sessionConfig?.supportLang),
+        },
+      };
+    }
+    if (panel.destination !== dest) {
+      return { call: { ...call, args: { ...call.args, destination: panel.destination } } };
+    }
+    return { call };
+  }
+  if (call.name === "control_activity" && !transcript) {
+    return wait("Wait for the learner's request before using call controls.");
+  }
+  if (call.name === "pause_or_end_voice_mode" && inCall) {
+    // On Tutor, Conversations and Chat, "pause"/"stop" mean the call. Only
+    // "pause/stop voice mode" changes the guide itself.
+    const guideAction = detectNativeVoiceEscapeIntent(transcript)?.action;
+    if (guideAction === "stop_voice") return { call: { ...call, args: { action: "end" } } };
+    if (guideAction === "pause_voice") return { call: { ...call, args: { action: "pause" } } };
+    return wait("On this screen, pause, play, stop and mute control the call: use control_activity. Only 'pause voice mode' or 'stop voice mode' changes the voice guide.");
+  }
+  return { call };
 }
 
 async function attemptScreenSelfRecovery(reason = "stalled") {
@@ -1326,6 +1626,8 @@ async function executeToolCall(call) {
   // changed): a destructive action asked about earlier must not stay armed.
   if (!CONFIRMATION_SAFE_TOOLS.has(name)) setPendingConfirmation(null);
 
+  if (name === "control_activity") return controlVoiceActivity(args.action);
+
   if (name === "pause_or_end_voice_mode") {
     const action = String(args.action || "pause").toLowerCase();
     if (action === "end" || action === "stop") {
@@ -1360,12 +1662,14 @@ async function executeToolCall(call) {
     if (!nav) {
       return { ok: false, error: "App navigation is not ready right now." };
     }
-    if (OVERLAY_DESTINATIONS.has(dest)) {
+    const overlay = OVERLAY_DESTINATIONS.has(dest);
+    if (overlay || dest === "conversations") {
+      if (!overlay && runtime.reclaimedSurface?.surfaceName !== dest) runtime.reclaimedSurface = null;
       const navRes = (await nav(dest)) || { ok: true, destination: dest };
-      pushRecentEvent(`Overlay action: ${dest}`);
+      pushRecentEvent(overlay ? `Overlay action: ${dest}` : `Navigated to ${dest}`);
       return {
         ...navRes,
-        overlayAction: true,
+        overlayAction: overlay,
         instruction:
           navRes.instruction ||
           (dest === "close_overlays"
@@ -2058,6 +2362,52 @@ async function handleBridgeEvent(epoch, rawEvent) {
       runtime.awaitingPostSubmitConfirmationKey = "";
       useHandsFreeVoiceStore.setState({ status: "thinking" });
 
+      const guideAction = detectNativeVoiceEscapeIntent(transcript)?.action;
+      if (guideAction === "stop_voice" || guideAction === "pause_voice") {
+        claimLearnerTurn();
+        cancelActiveSpeech();
+        const voice = useHandsFreeVoiceStore.getState();
+        if (guideAction === "stop_voice") await voice.stopSession();
+        else voice.setPaused(true);
+        return;
+      }
+
+      const screenResult = await runVoiceScreenCommands(transcript);
+      if (screenResult) {
+        logVoiceRoute("guide (screen)", transcript, screenResult.line || "handled");
+        claimLearnerTurn();
+        cancelActiveSpeech();
+        if (runtime.yieldingSurface || screenResult.handingOff) {
+          if (!runtime.yieldingSurface) settleAfterSilentVoiceCommand();
+          return;
+        }
+        const prompted = sendPromptToBridge(
+          `The app did this on screen: ${screenResult.line} Tell the learner in one short sentence in their support language, then wait. Do not call a tool for this.`,
+          { kind: "screen_command" },
+        );
+        if (!prompted) settleAfterSilentVoiceCommand();
+        return;
+      }
+
+      const activityIntent = getVoiceActivityIntent(transcript);
+      logVoiceRoute(`guide (${describeCurrentAppContext().voiceActivity || getVoicePanelSurface() || "screen"})`, transcript,
+        activityIntent ? `call control ${activityIntent}` : "panels/navigation, else the guide's model");
+      if (activityIntent) {
+        claimLearnerTurn();
+        cancelActiveSpeech();
+        const result = await controlVoiceActivity(activityIntent);
+        if (!runtime.yieldingSurface && result.handingOff) {
+          settleAfterSilentVoiceCommand();
+        } else if (!runtime.yieldingSurface) {
+          const prompted = sendPromptToBridge(
+            `The app handled the activity request. Say this result briefly in the learner's support language and wait: ${result.message} Do not call a tool again for this request.`,
+            { kind: "activity_control", action: activityIntent },
+          );
+          if (!prompted) settleAfterSilentVoiceCommand();
+        }
+        return;
+      }
+
       // A destructive action is waiting on the learner's answer: the APP acts
       // on an explicit yes/no. Clarifying questions ("which note?", "wait, what?")
       // keep the confirmation armed until TTL expires or they answer/navigate.
@@ -2083,8 +2433,33 @@ async function handleBridgeEvent(epoch, rawEvent) {
       }
 
       const adapter = getTopAdapter();
-      const panel = routeVoicePanelTurn(transcript, getVoicePanelSurface());
+      const panelSurface = getVoicePanelSurface();
+      let panel = routeVoicePanelTurn(transcript, panelSurface);
+      // Low-latency deterministic app-navigation / overlay / task-switch fast-path:
+      // handles "open the menu then open the teams drawer", "open settings",
+      // "let's skip this and go to the next task", "skip to flashcards", etc.
+      // On Tutor/Conversations a loose phrase for the screen's own panel pair
+      // ("show me my lessons", "take me to settings") asks which one.
+      let navDest = panel?.destination || "";
+      if (!panel) {
+        const detected = detectVoiceNavigationIntent(transcript, {
+          targetLang: runtime.sessionConfig?.targetLang,
+          expectingAnswer: adapterExpectsSpokenAnswer(adapter),
+        });
+        const resolved = detected
+          ? resolveSurfacePanelDestination(detected, transcript, {
+              surface: panelSurface,
+              targetLang: runtime.sessionConfig?.targetLang,
+            })
+          : null;
+        if (resolved?.question) {
+          panel = resolved;
+          setVoicePanelChoice(panelSurface);
+        }
+        navDest = resolved?.destination || "";
+      }
       if (panel?.question) {
+        claimLearnerTurn();
         cancelActiveSpeech();
         const prompted = sendPromptToBridge(
           buildVoicePanelQuestionInstructions(panel.question, runtime.sessionConfig?.supportLang),
@@ -2094,19 +2469,14 @@ async function handleBridgeEvent(epoch, rawEvent) {
         return;
       }
       if (panel?.dismissed) {
+        claimLearnerTurn();
         cancelActiveSpeech();
         settleAfterSilentVoiceCommand();
         return;
       }
 
-      // Low-latency deterministic app-navigation / overlay / task-switch fast-path:
-      // handles "open the menu then open the teams drawer", "open settings",
-      // "let's skip this and go to the next task", "skip to flashcards", etc.
-      const navDest = panel?.destination || detectVoiceNavigationIntent(transcript, {
-        targetLang: runtime.sessionConfig?.targetLang,
-        expectingAnswer: adapterExpectsSpokenAnswer(adapter),
-      });
       if (navDest && typeof runtime.globalHandlers?.navigateApp === "function") {
+        claimLearnerTurn();
         setPendingConfirmation(null);
         pushRecentEvent(`Voice nav -> ${navDest}: "${transcript}"`);
         if (
@@ -2121,7 +2491,9 @@ async function handleBridgeEvent(epoch, rawEvent) {
             // ignore
           }
         }
-        if (OVERLAY_DESTINATIONS.has(navDest)) {
+        const overlay = OVERLAY_DESTINATIONS.has(navDest);
+        if (overlay || navDest === "conversations") {
+          if (!overlay && runtime.reclaimedSurface?.surfaceName !== navDest) runtime.reclaimedSurface = null;
           const navRes = await Promise.resolve(
             runtime.globalHandlers.navigateApp(navDest),
           );
@@ -2132,7 +2504,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
               : `Opened ${navDest.replace(/_/g, " ")}.`);
           sendPromptToBridge(
             `The learner said: "${transcript}". Action already completed on screen: ${summary}. Confirm briefly in 1 friendly sentence and ask what they'd like to do next (do NOT call navigate_app again).`,
-            { kind: "overlay_confirmed", destination: navDest },
+            { kind: overlay ? "overlay_confirmed" : "navigation_confirmed", destination: navDest },
           );
           return;
         }
@@ -2386,29 +2758,49 @@ async function handleBridgeEvent(epoch, rawEvent) {
       applyMicGate();
       useHandsFreeVoiceStore.setState({ status: "thinking" });
       try {
-        // Gemini can deliver a tool call before it emits a transcription event.
-        // Resolve the attached learner turn before accepting the model's destination.
+        // Navigation and call-control calls reach here only after the bridge
+        // has the learner's final words and the app did not already act on
+        // them. Other calls can still beat the transcript event, so a panel
+        // answer is resolved here too.
         const surface = getVoicePanelSurface();
-        const transcript = event.learnerTranscript?.trim();
-        const panel = transcript ? routeVoicePanelTurn(transcript, surface) : null;
+        const transcript = event.learnerTranscript?.trim() || "";
+        // An open picker (the Tutor lessons list) gets the words first, as
+        // on the spoken path.
+        const screenResult = transcript ? await runVoiceScreenCommands(transcript) : null;
+        const activityIntent = transcript && !screenResult ? getVoiceActivityIntent(transcript) : "";
+        const panel = transcript && !screenResult && !activityIntent ? routeVoicePanelTurn(transcript, surface) : null;
+        if (screenResult || activityIntent || panel) claimLearnerTurn();
         if (panel) setPendingConfirmation(null);
-        let panelResult = null;
-        if (panel?.question) {
-          panelResult = {
+        let routedResult = null;
+        if (screenResult) {
+          routedResult = {
+            ok: screenResult.ok !== false,
+            handledByApp: true,
+            instruction: `The app did this on screen: ${screenResult.line || "done"} Tell the learner in one short sentence; do not call a tool for it.`,
+          };
+        } else if (activityIntent) {
+          routedResult = await controlVoiceActivity(activityIntent);
+        } else if (panel?.question) {
+          routedResult = {
             ok: false,
             needsClarification: true,
             instruction: buildVoicePanelQuestionInstructions(panel.question, runtime.sessionConfig?.supportLang),
           };
         } else if (panel?.destination) {
-          panelResult = await executeToolCall({ name: "navigate_app", args: { destination: panel.destination } });
+          routedResult = await executeToolCall({ name: "navigate_app", args: { destination: panel.destination } });
         } else if (panel?.dismissed) {
-          panelResult = { ok: true, instruction: "Acknowledge the learner's cancellation briefly. Leave the current screen as it is." };
+          routedResult = { ok: true, instruction: "Acknowledge the learner's cancellation briefly. Leave the current screen as it is." };
         } else if (!transcript && isAwaitingVoicePanelChoice(surface)) {
-          panelResult = { ok: false, needsClarification: true, instruction: "Wait for the learner to name a panel before navigating or continuing the activity." };
+          routedResult = { ok: false, needsClarification: true, instruction: "Wait for the learner to name a panel before navigating or continuing the activity." };
         }
         const responses = [];
+        const inCall = isSpeakingVoiceSurface(describeCurrentAppContext().voiceActivity);
         for (const call of calls) {
-          const response = panelResult || await executeToolCall(call);
+          let response = routedResult;
+          if (!response) {
+            const screened = screenModelIntentCall(call, transcript, { surface, inCall });
+            response = screened.response || await executeToolCall(screened.call);
+          }
           responses.push({
             id: call.id,
             name: call.name,
@@ -2753,13 +3145,58 @@ const useHandsFreeVoiceStore = create((set, get) => ({
   // UI-safe summary of a destructive action awaiting confirmation (see
   // setPendingConfirmation): { id, action, targetLang, supportLang, level, noteLabel }.
   pendingConfirmation: null,
+  panelChoice: null,
 
   confirmPendingAction: () => resolvePendingConfirmation("confirm", { source: "tap" }),
   cancelPendingAction: () => resolvePendingConfirmation("cancel", { source: "tap" }),
+  controlVoiceActivity,
+  registerVoiceScreenCommand: (name, handler, { fallbackLine = "" } = {}) => {
+    const entry = Object.assign((text) => handler(text), { fallbackLine });
+    runtime.screenCommands.set(name, entry);
+    return () => {
+      if (runtime.screenCommands.get(name) === entry) runtime.screenCommands.delete(name);
+    };
+  },
+  decideLiveUtterance,
+  reportSurfaceCall: (surface, live) => {
+    if (live) runtime.liveSurfaceCalls.add(surface);
+    else runtime.liveSurfaceCalls.delete(surface);
+  },
+  isSurfaceCallLive: (surface) => runtime.liveSurfaceCalls.has(surface),
+  registerVoiceActivity: (activity, control) => {
+    runtime.activityControls.set(activity, control);
+    return () => {
+      if (runtime.activityControls.get(activity) === control) runtime.activityControls.delete(activity);
+    };
+  },
   routeVoicePanelTurn,
   isAwaitingVoicePanelChoice,
+  awaitVoicePanelChoice: (surface) => setVoicePanelChoice(surface),
   clearVoicePanelChoice: (surface) => {
-    if (runtime.pendingPanelChoice?.surface === surface) runtime.pendingPanelChoice = null;
+    if (runtime.pendingPanelChoice?.surface === surface) setVoicePanelChoice(null);
+  },
+  dismissVoicePanelChoice: () => setVoicePanelChoice(null),
+  // The learner tapped one of the two panels on the choice card.
+  chooseVoicePanel: async (destination) => {
+    const choice = get().panelChoice;
+    if (!choice || (!OVERLAY_DESTINATIONS.has(destination) && destination !== "lessons")) return { ok: false };
+    setVoicePanelChoice(null);
+    pushRecentEvent(`Panel tap -> ${destination}`);
+    // A live call has the mic: open it the way the on-screen button would.
+    // Leaving Tutor for the main Lessons stops the call through the usual
+    // hidden-surface hand-back.
+    if (runtime.yieldingSurface || !runtime.bridge || runtime.bridge.closed) {
+      return runtime.globalHandlers?.navigateApp?.(destination);
+    }
+    cancelActiveSpeech();
+    const result = await executeToolCall({ name: "navigate_app", args: { destination } });
+    if (OVERLAY_DESTINATIONS.has(destination)) {
+      sendPromptToBridge(
+        `The learner tapped "${destination.replace(/_/g, " ")}" on screen and it is open now. Confirm in one short sentence in their support language and wait.`,
+        { kind: "panel_choice_tap", destination },
+      );
+    }
+    return result;
   },
   navigateVoiceOverlay: (destination) => {
     if (!OVERLAY_DESTINATIONS.has(destination)) return;
@@ -2814,7 +3251,6 @@ const useHandsFreeVoiceStore = create((set, get) => ({
   },
 
   startSession: async (config = {}) => {
-    if (!isHandsFreeVoiceAvailable()) return false;
     // Unlock audio synchronously within the user tap gesture and play the
     // gentle wake chime immediately before the mic opens so the chime can
     // never bleed into Gemini Live's VAD.
@@ -2840,7 +3276,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     runtime.handActionAt = 0;
     runtime.awaitingPostSubmitConfirmationKey = "";
     runtime.pendingTimerNotice = null;
-    runtime.pendingPanelChoice = null;
+    setVoicePanelChoice(null);
     setPendingConfirmation(null);
     clearModeTransition();
     clearTransitionWaiter(null);
@@ -2942,7 +3378,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     runtime.handActionAt = 0;
     runtime.awaitingPostSubmitConfirmationKey = "";
     runtime.pendingTimerNotice = null;
-    runtime.pendingPanelChoice = null;
+    setVoicePanelChoice(null);
     setPendingConfirmation(null);
     clearModeTransition();
     clearTransitionWaiter(null);
@@ -2969,7 +3405,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     }
     stopDozeListener();
     runtime.paused = Boolean(paused);
-    if (runtime.paused) runtime.pendingPanelChoice = null;
+    if (runtime.paused) setVoicePanelChoice(null);
     if (runtime.paused && runtime.bridge && !runtime.bridge.closed) {
       try {
         runtime.bridge.send(JSON.stringify({ type: "response.cancel" }));
@@ -3059,7 +3495,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
           : null;
     runtime.reclaimedSurface = null;
     runtime.activeResponseInFlight = false;
-    runtime.pendingPanelChoice = null;
+    setVoicePanelChoice(null);
     setPendingConfirmation(null);
     clearDeferredSpeechPrompt();
     clearModeTransition();
@@ -3299,13 +3735,13 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     runtime.reclaimedSurface = null;
     runtime.awaitingPostSubmitConfirmationKey = "";
     const allowLobby = LOBBY_DESTINATIONS.has(dest);
-    if (active) {
+    if (active && dest !== "conversations") {
       beginModeTransition({
         fromAdapterId: "",
         fromKey: "",
         allowLobby,
       });
-    }
+    } else clearModeTransition();
     const navRes = (await nav(dest)) || { ok: true, destination: dest };
     if (navRes?.ok === false) {
       clearModeTransition();
@@ -3445,7 +3881,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
   // hand: stop the outdated sentence now, and host whatever screen settles
   // next as their tap. Never call this from a voice tool's path.
   noteHandAction: (note = "") => {
-    runtime.pendingPanelChoice = null;
+    setVoicePanelChoice(null);
     if (!get().active || runtime.paused || runtime.yieldingSurface || isDozing()) return;
     scheduleSilenceDisconnect(SILENCE_AUTO_DISCONNECT_MS);
     if (note) pushRecentEvent(`User tapped: ${note}`);
@@ -3460,6 +3896,77 @@ const useHandsFreeVoiceStore = create((set, get) => ({
 /** On-screen Next/Skip buttons call this (see noteHandAction). */
 export function noteHandsFreeHandAction(note = "") {
   useHandsFreeVoiceStore.getState().noteHandAction(note);
+}
+
+export function useHandsFreeActivityControl(activity, control) {
+  const controlRef = useRef(control);
+  controlRef.current = control;
+  useEffect(() => {
+    if (!activity) return undefined;
+    return useHandsFreeVoiceStore.getState().registerVoiceActivity(activity, (action) => controlRef.current(action));
+  }, [activity]);
+}
+
+// Tutor/Conversations tell the store when their own call is connected, so
+// turning voice mode on only stands the guide back for a call that's live.
+export function useHandsFreeSurfaceCallReport(surface, live) {
+  useEffect(() => {
+    useHandsFreeVoiceStore.getState().reportSurfaceCall(surface, Boolean(live));
+    return () => useHandsFreeVoiceStore.getState().reportSurfaceCall(surface, false);
+  }, [surface, live]);
+}
+
+// A picker screen's own voice commands while the guide has the mic. Pass a
+// falsy name when the screen isn't showing.
+export function useHandsFreeScreenCommand(name, handler, { fallbackLine = "" } = {}) {
+  const handlerRef = useRef(handler);
+  handlerRef.current = handler;
+  useEffect(() => {
+    if (!name) return undefined;
+    return useHandsFreeVoiceStore
+      .getState()
+      .registerVoiceScreenCommand(name, (text) => handlerRef.current(text), { fallbackLine });
+  }, [name, fallbackLine]);
+}
+
+export function useHandsFreeCallControls({ surface, isActive, status, isMutedRef, start, stop, togglePause, toggleMute, startSelected, switching = false }) {
+  const active = useHandsFreeVoiceStore((s) => s.active);
+  useHandsFreeActivityControl(active && isActive ? surface : "", async (action) => {
+    if (action === "start" || action === "resume") {
+      if (action === "start" && startSelected) {
+        const selected = await startSelected();
+        if (selected) return selected;
+      }
+      // Mid-call, "continue" or "start the lesson" is something to say to the
+      // speaking partner, not a control.
+      if (status === "connected") return { ok: true, unhandled: true, message: "The call is already connected." };
+      if (status !== "disconnected" && status !== "paused") {
+        return { ok: false, message: "The call is still changing. Try again in a moment." };
+      }
+      void start({ resume: status === "paused" });
+      return { ok: true, handingOff: true, instruction: "The call is connecting. Leave the audio to the speaking partner." };
+    }
+    if (action === "end" && (status === "connected" || status === "paused")) {
+      await stop();
+      return { ok: true, message: "The call ended." };
+    }
+    if (action === "pause" && status === "connected") {
+      await togglePause();
+      return { ok: true, message: "The call is paused." };
+    }
+    if (action === "pause" && status === "paused") return { ok: true, message: "The call is already paused." };
+    if ((action === "mute" || action === "unmute") && status === "connected") {
+      if (isMutedRef.current !== (action === "mute")) toggleMute();
+      return { ok: true, message: action === "mute" ? "Microphone muted." : "Microphone unmuted." };
+    }
+    return { ok: false, message: "That control is unavailable while the call is closed." };
+  });
+
+  useEffect(() => {
+    if (!active || !isActive || switching || (status !== "disconnected" && status !== "paused")) return;
+    const voice = useHandsFreeVoiceStore.getState();
+    if (voice.yieldingSurface === surface) voice.resumeFromNativeVoiceSurface(surface);
+  }, [active, isActive, status, surface, switching]);
 }
 
 /**

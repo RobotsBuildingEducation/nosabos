@@ -16,9 +16,10 @@ function extractClass(name, dependencies) {
   )(...Object.values(dependencies));
 }
 
-function createTestBridge(onEvent) {
+function createTestBridge(onEvent, { allowAutoTurns = true } = {}) {
   const playedAudio = [];
   const Bridge = extractClass("GeminiLiveRealtimeBridge", {
+    VOICE_ROUTE_TRACING_ENABLED: false,
     normalizeGeminiLiveVoice: (v) => v,
     INPUT_SPEECH_HOLD_MS: 1200,
     SESSION_RESPONSE_LIMIT: 4,
@@ -33,10 +34,11 @@ function createTestBridge(onEvent) {
         .map((p) => p?.inlineData)
         .filter((d) => d?.data && /^audio\//i.test(d?.mimeType || "")),
     uid: () => "test_id",
+    MANUAL_RESPONSE_START_TIMEOUT_MS: 60_000,
   });
   const bridge = new Bridge({
     voice: "test",
-    allowAutoTurns: true,
+    allowAutoTurns,
     onEvent,
   });
   bridge.readyState = "open";
@@ -119,4 +121,145 @@ test("toolCall in allowAutoTurns mode forwards accumulated learnerTranscript bef
   assert.ok(toolEvent);
   assert.equal(toolEvent.learnerTranscript, "Yes");
   assert.equal(bridge.inputTranscript, "");
+});
+
+function fastIntentHold(bridge) {
+  bridge.intentToolSettleMs = 5;
+  bridge.intentToolMaxWaitMs = 40;
+  bridge.toolResponses = [];
+  bridge.sendToolResponses = async (responses) => { bridge.toolResponses.push(...responses); };
+}
+const settle = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
+const navCall = { id: "nav", name: "navigate_app", args: { destination: "conversations" } };
+
+test("Tutor: a navigation tool waits for the learner's final words, which reach the app first", async () => {
+  const events = [];
+  const { bridge } = createTestBridge((raw) => events.push(JSON.parse(raw.data)), { allowAutoTurns: false });
+  fastIntentHold(bridge);
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: "pause this" } });
+  await bridge.handleServerMessage({ type: "toolCall", functionCalls: [navCall] });
+  assert.ok(!events.some((e) => e.type === "tool.call"), "the model's guess is held");
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: " conversation" } });
+  await settle();
+  const transcriptAt = events.findIndex((e) => e.type === "conversation.item.input_audio_transcription.completed");
+  const toolAt = events.findIndex((e) => e.type === "tool.call");
+  assert.equal(events[transcriptAt].transcript, "pause this conversation");
+  assert.ok(transcriptAt < toolAt, "the transcript is handled before the tool call");
+  assert.equal(events[toolAt].learnerTranscript, "pause this conversation");
+});
+
+test("the guide: a finished transcription releases a held navigation tool immediately", async () => {
+  const events = [];
+  const { bridge } = createTestBridge((raw) => events.push(JSON.parse(raw.data)));
+  fastIntentHold(bridge);
+  bridge.intentToolSettleMs = 10_000;
+  bridge.intentToolMaxWaitMs = 10_000;
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: "go to" } });
+  await bridge.handleServerMessage({ type: "toolCall", functionCalls: [navCall] });
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: " conversations", finished: true } });
+  await settle(5);
+  assert.equal(events.find((e) => e.type === "tool.call")?.learnerTranscript, "go to conversations");
+});
+
+test("a command the app already handled answers the model's tool call without running it", async () => {
+  const events = [];
+  let bridgeRef;
+  const { bridge } = createTestBridge((raw) => {
+    const event = JSON.parse(raw.data);
+    events.push(event);
+    if (event.type === "conversation.item.input_audio_transcription.completed") bridgeRef.claimLearnerTurn();
+  }, { allowAutoTurns: false });
+  bridgeRef = bridge;
+  fastIntentHold(bridge);
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: "start the lesson" } });
+  await bridge.handleServerMessage({
+    type: "toolCall",
+    functionCalls: [{ id: "nav", name: "navigate_app", args: { destination: "lessons" } }],
+  });
+  await settle();
+  assert.ok(!events.some((e) => e.type === "tool.call"));
+  assert.equal(bridge.toolResponses.at(-1).response.handledByApp, true);
+
+  // A late call for the same utterance is answered the same way...
+  await bridge.handleServerMessage({ type: "toolCall", functionCalls: [navCall] });
+  await settle(5);
+  assert.ok(!events.some((e) => e.type === "tool.call"));
+  assert.equal(bridge.toolResponses.length, 2);
+
+  // ...until the learner says something new.
+  bridgeRef = { claimLearnerTurn() {} };
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: "take me to flashcards" } });
+  await bridge.handleServerMessage({
+    type: "toolCall",
+    functionCalls: [{ id: "nav2", name: "navigate_app", args: { destination: "flashcards" } }],
+  });
+  await settle();
+  assert.equal(events.find((e) => e.type === "tool.call")?.learnerTranscript, "take me to flashcards");
+});
+
+test("a navigation tool after the transcript is final goes straight through with those words", async () => {
+  const events = [];
+  const { bridge } = createTestBridge((raw) => events.push(JSON.parse(raw.data)));
+  fastIntentHold(bridge);
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: "open my notes" } });
+  await bridge.handleServerMessage({ type: "serverContent", turnComplete: true });
+  await bridge.handleServerMessage({ type: "toolCall", functionCalls: [{ id: "n", name: "navigate_app", args: { destination: "notes" } }] });
+  assert.equal(events.at(-1).type, "tool.call");
+  assert.equal(events.at(-1).learnerTranscript, "open my notes");
+});
+
+test("other tool calls are not held", async () => {
+  const events = [];
+  const { bridge } = createTestBridge((raw) => events.push(JSON.parse(raw.data)), { allowAutoTurns: false });
+  fastIntentHold(bridge);
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: "hola" } });
+  await bridge.handleServerMessage({ type: "toolCall", functionCalls: [{ id: "g", name: "markTurnSuccessful", args: {} }] });
+  assert.equal(events.at(-1).type, "tool.call");
+  assert.equal(events.at(-1).learnerTranscript, "hola");
+  assert.equal(bridge.inputTranscript, "hola");
+});
+
+test("Tutor: Gemini's own answer to the learner never rides on the tutor's still-playing line", async () => {
+  const events = [];
+  const { bridge, playedAudio } = createTestBridge((raw) => events.push(JSON.parse(raw.data)), { allowAutoTurns: false });
+  bridge.session = { send: async () => {} };
+  bridge.requestResponse("kickoff", { kind: "tutor_kickoff" });
+  await bridge.handleServerMessage({ type: "serverContent", modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm", data: "TUTOR_LINE" } }] } });
+  bridge.clearManualResponseStartTimeout(bridge.activeResponse);
+  bridge.scheduledSources.add({ stop() {} }); // the line is still playing here
+  await bridge.handleServerMessage({ type: "serverContent", turnComplete: true });
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: "Pause this conversation." } });
+  await bridge.handleServerMessage({ type: "serverContent", modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm", data: "GEMINI_GUESS" } }] } });
+  assert.deepEqual(playedAudio, ["TUTOR_LINE"], "the model's unrequested reply is not played");
+  const transcript = events.find((e) => e.type === "conversation.item.input_audio_transcription.completed");
+  assert.equal(transcript?.transcript, "Pause this conversation.", "the app hears the learner right away");
+  assert.ok(events.findIndex((e) => e.type === "response.done") < events.indexOf(transcript));
+});
+
+test("a model guess held before the app handled the words stays dropped when the app replies at once", async () => {
+  const events = [];
+  let bridgeRef;
+  const { bridge } = createTestBridge((raw) => {
+    const event = JSON.parse(raw.data);
+    events.push(event);
+    if (event.type === "conversation.item.input_audio_transcription.completed") {
+      // The guide handles it and immediately asks the model to say so.
+      bridgeRef.claimLearnerTurn();
+      bridgeRef.requestResponse("Say: showing C1.", { kind: "screen_command" });
+    }
+  });
+  bridgeRef = bridge;
+  bridge.session = { send: async () => {} };
+  fastIntentHold(bridge);
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: "move to C1 and let me see" } });
+  await bridge.handleServerMessage({
+    type: "toolCall",
+    functionCalls: [{ id: "lvl", name: "control_app", args: { action: "browse_level", level: "C1" } }],
+  });
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: " the second lesson", finished: true } });
+  await settle();
+  assert.ok(!events.some((e) => e.type === "tool.call"), "the model's own level switch never runs");
+  assert.equal(bridge.toolResponses.at(-1).response.handledByApp, true);
+  assert.equal(bridge.learnerTurnClaimed, false, "the app's own reply may use tools again");
+  bridge.clearManualResponseStartTimeout(bridge.pendingResponses[0]);
 });
