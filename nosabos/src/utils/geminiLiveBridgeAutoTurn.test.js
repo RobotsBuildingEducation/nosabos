@@ -322,3 +322,79 @@ test("claiming a parked localized exercise tool declines it before sending the a
   assert.deepEqual(playedAudio, ["HINT_AUDIO"]);
   assert.equal(bridge.pendingResponses.length, 0);
 });
+
+test("ending a canceled auto reply while a localized command runs does not mute the app reply", { timeout: 2000 }, async (t) => {
+  let onHandling, finishAction, onSent;
+  const handling = new Promise((resolve) => { onHandling = resolve; });
+  const action = new Promise((resolve) => { finishAction = resolve; });
+  const sent = new Promise((resolve) => { onSent = resolve; });
+  const wireOrder = [];
+  const { bridge, playedAudio } = createTestBridge(async (raw) => {
+    const event = JSON.parse(raw.data);
+    if (event.type !== "conversation.item.input_audio_transcription.completed") return;
+    bridge.claimLearnerTurn();
+    bridge.send(JSON.stringify({ type: "response.cancel" }));
+    onHandling();
+    await action;
+    bridge.requestResponse("Read the hint.", { kind: "localized_tool_result" });
+  }, { settleExerciseToolsWithTranscript: true });
+  bridge.session = {
+    send: async () => { wireOrder.push("reply"); onSent(); },
+    sendFunctionResponses: async () => { wireOrder.push("decline"); },
+  };
+
+  t.after(() => {
+    for (const response of bridge.pendingResponses) bridge.clearManualResponseStartTimeout(response);
+  });
+  await bridge.handleServerMessage({
+    type: "serverContent",
+    modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm", data: "OLD_START" } }] },
+  });
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: "suggerimento" } });
+  await bridge.handleServerMessage({ type: "toolCall", functionCalls: [{ id: "h1", name: "request_hint", args: {} }] });
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { finished: true } });
+  await handling;
+
+  await bridge.handleServerMessage({
+    type: "serverContent",
+    modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm", data: "OLD_TAIL" } }] },
+    turnComplete: true,
+  });
+  finishAction();
+  await sent;
+  assert.deepEqual(wireOrder, ["decline", "reply"]);
+  await bridge.handleServerMessage({
+    type: "serverContent",
+    modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm", data: "APP_HINT" } }] },
+    turnComplete: true,
+  });
+  assert.deepEqual(playedAudio, ["OLD_START", "APP_HINT"]);
+});
+
+test("a tool-only terminal frame does not trigger a second app reply and hints run once per utterance", async () => {
+  const events = [];
+  const { bridge } = createTestBridge((raw) => events.push(JSON.parse(raw.data)), {
+    settleExerciseToolsWithTranscript: true,
+  });
+  fastIntentHold(bridge);
+  const hint = (id) => ({ type: "toolCall", functionCalls: [{ id, name: "request_hint", args: {} }] });
+  bridge.localSpeechStartedAt = bridge.clockNow();
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: "मुझे एक संकेत दीजिए" } });
+  await bridge.handleServerMessage(hint("first"));
+  await bridge.handleServerMessage({ type: "serverContent", turnComplete: true });
+  await settle();
+  const final = events.find((event) => event.type === "conversation.item.input_audio_transcription.completed");
+  assert.equal(final?.hasModelOutput, true);
+  assert.deepEqual(events.filter((event) => event.type === "tool.call").map((event) => event.functionCalls[0].id), ["first"]);
+
+  await bridge.handleServerMessage(hint("duplicate"));
+  assert.equal(bridge.toolResponses[0]?.id, "duplicate");
+  assert.equal(bridge.toolResponses[0]?.response.handledByApp, true);
+
+  bridge.localSpeechStartedAt = bridge.clockNow();
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: "फिर से संकेत दीजिए" } });
+  await bridge.handleServerMessage(hint("next-utterance"));
+  await bridge.handleServerMessage({ type: "serverContent", turnComplete: true });
+  await settle();
+  assert.deepEqual(events.filter((event) => event.type === "tool.call").map((event) => event.functionCalls[0].id), ["first", "next-utterance"]);
+});

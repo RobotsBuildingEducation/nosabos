@@ -6,6 +6,7 @@
 
 import { buildVoicePersonaPolicy } from "./voicePersonaPrompt.js";
 import {
+  hasLocalizedVoiceCommands,
   isLocalizedCommandNegated,
   localizedFlashcardRating,
   localizedPanelReference,
@@ -332,6 +333,11 @@ export function isAffirmativeVoiceConfirmation(transcript = "", { supportLang = 
   const norm = normalizeVoiceText(transcript);
   if (!norm) return false;
   if (["yes", "ready"].includes(localizedVoiceReply(norm, supportLang))) return true;
+  if (hasLocalizedVoiceCommands(supportLang)) {
+    // Keep short English/Spanish code-switches. A bare "yes" inside a longer
+    // localized question, instruction, or rating is not permission to advance.
+    return /^(?:yes|yeah|sure|ok|okay|ready|keep going|next(?: question| item)?|continue|let s go|si|claro|list[oa]|siguiente|vamos)$/.test(norm);
+  }
   if (
     /\b(no|not|wait|hold on|stop|pause|cancel|dont|don t|espera|pausa|todavia no|aun no|nicht|non|nein)\b/.test(
       norm,
@@ -1383,10 +1389,15 @@ export function detectVoicePanelIntent(
     }
   }
 
-  for (const lang of commandLanguagesFor(targetLang)) {
+  const support = baseLanguage(supportLang);
+  const langs = commandLanguagesFor(targetLang);
+  if (support === baseLanguage(targetLang) && VOICE_PANEL_NAMES[support]) langs.push(support);
+  for (const lang of langs) {
     const names = VOICE_PANEL_NAMES[lang];
     const lead = awaitingChoice ? commandBody.replace(names.choiceLead, "") : commandBody;
     const verb = NAV_COMMANDS[lang].verbs.exec(lead);
+    if (lang === baseLanguage(targetLang) && !awaitingChoice &&
+        verb?.index !== 0 && !names.viewLead.test(lead)) continue;
     const body = (verb?.index === 0 ? lead.slice(verb[0].length).trim() : lead)
       .replace(names.viewLead, "")
       .replace(names.articles, "")
@@ -1523,8 +1534,24 @@ export function detectVoiceNavigationIntent(
   if (matchesAny(langs, "nextTask", commandBody)) return "next_task";
   if (matchesAny(langs, "home", commandBody)) return "home";
 
-  const panel = detectVoicePanelIntent(norm, { targetLang });
+  const panel = detectVoicePanelIntent(norm, { targetLang, supportLang });
   if (panel?.destination) return panel.destination;
+
+  // Explicit requests in a shared support/practice language can route a
+  // destination named in full. Loose keyword matches stay with practice.
+  const support = baseLanguage(supportLang);
+  if (support === baseLanguage(targetLang) && NAV_COMMANDS[support]) {
+    const verb = NAV_COMMANDS[support].verbs.exec(commandBody);
+    if (verb?.index === 0) {
+      const object = commandBody.slice(verb[0].length).trim()
+        .replace(/^(?:the|my|el|la|los|las|mi) /, "")
+        .replace(/ (?:please|por favor)$/, "");
+      const exact = Object.keys(VOICE_DESTINATION_ALIASES).find(
+        (destination) => object === destination || VOICE_DESTINATION_ALIASES[destination].includes(object),
+      );
+      if (exact) return exact;
+    }
+  }
 
   // Must contain a clear navigation / task-switch verb phrase so ordinary
   // target-language sentences ("I like stories", "I practice reading every day") never match.
@@ -1604,11 +1631,12 @@ export function detectNativeVoiceEscapeIntent(
   if (!body || body.split(" ").length > MAX_COMMAND_WORDS) return null;
   const has = (key) => langs.some((lang) => NATIVE_ESCAPE[lang]?.[key]?.test(body));
 
-  if (has("stop")) return { action: "stop_voice" };
-  if (has("pause")) return { action: "pause_voice" };
+  const support = baseLanguage(supportLang);
+  if (has("stop") || NATIVE_ESCAPE[support]?.stop.test(body)) return { action: "stop_voice" };
+  if (has("pause") || NATIVE_ESCAPE[support]?.pause.test(body)) return { action: "pause_voice" };
   if (isConversationNavigation(norm)) return { action: "navigate", destination: "conversations" };
 
-  const panel = detectVoicePanelIntent(norm, { targetLang });
+  const panel = detectVoicePanelIntent(norm, { targetLang, supportLang });
   if (panel?.destination) return { action: "navigate", destination: panel.destination };
 
   const namedDestination = ({ excludeNativeSurfaces = false } = {}) => {
@@ -1643,6 +1671,7 @@ export function detectNativeVoiceEscapeIntent(
   // anchored the same way.
   const directNav = detectVoiceNavigationIntent(norm, {
     targetLang,
+    supportLang,
     expectingAnswer: true,
   });
   if (directNav) {
@@ -2407,6 +2436,13 @@ export function resolveVoiceChoiceIndices(payload = {}, choices = []) {
 
   const raw = String(payload.answer || "").trim();
   if (!raw) return [];
+  const spoken = normalizeVoiceText(raw);
+  const exact = choices.findIndex((choice) => {
+    const label = typeof choice === "string" ? choice : choice?.text || choice?.label;
+    return normalizeVoiceText(label) === spoken;
+  });
+  if (spoken && exact !== -1) return [exact];
+
   const parts = raw
     .split(/(?:\s*(?:,|،|、|&|\+)\s*|\s+(?:and|y|et|und|e|aur|और|و)\s+|(?<=[^\s])(?:と|和)(?=[^\s]))/i)
     .filter(Boolean);
@@ -2602,6 +2638,22 @@ export function resolveVoiceMorphologyPieces(spokenText = "", pieces = []) {
  * expected by `DelightQuestionLab` (`gradeDelightResponse` / `isDelightResponseReady`),
  * returning `{ nextResponse, readyToSubmit, partialMessage }`.
  */
+function resolveNaturalWeirdVerdict(answer, supportLang) {
+  const text = normalizeVoiceText(answer);
+  // Rewrite explicit negations before looking for the verdict word inside them.
+  const verdict = text
+    .replace(/\b(?:not|no es|non e|n est pas|nicht|nao e) (?:weird|strange|raro|rara|strano|bizarre|seltsam|estranho)\b|अजीब नहीं|ليس غريبا|不奇怪|変じゃない/g, " natural ")
+    .replace(/\b(?:not|no es|non e|n est pas|nicht|nao e) (?:natural|naturale|naturel|naturlich|normal|correct|good)\b|अस्वाभाविक|स्वाभाविक नहीं|ليس(?:ت)? طبيعي(?:ة)?|غير طبيعي(?:ة)?|不自然|自然じゃない/g, " weird ");
+  const natural = /\b(natural|naturale|normal|good|correct|corretto|giusto|right|fine|suena bien|correcto|bien|naturel|naturlich|sahi)\b|(?:स्वाभाविक|सामान्य|सही|ठीक|طبيعي|صحيح|自然|正常)/.test(verdict);
+  const weird = /\b(weird|strange|odd|off|wrong|unnatural|awkward|raro|rara|extrano|suena mal|bizarre|seltsam|strano|innaturale|sbagliato|estranho|esquisito|ajeeb|galat)\b|(?:अजीब|गलत|غريب|変|奇怪|不对)/.test(verdict);
+  if (natural && weird) return null;
+  if (natural || weird) return natural;
+  const reply = localizedVoiceReply(text, supportLang);
+  if (reply === "yes" || /^(?:yes|si|oui|sim|ja)$/.test(text)) return true;
+  if (reply === "no" || /^(?:no|non|nao|nein)$/.test(text)) return false;
+  return null;
+}
+
 export function resolveVoiceDelightResponse(
   question,
   payload = {},
@@ -2797,19 +2849,7 @@ export function resolveVoiceDelightResponse(
     }
 
     case "natural_or_weird": {
-      const raw = normalizeVoiceText(payload.verdict || payload.answer || "");
-      let choice = null;
-      if (
-        /\b(natural|naturale|normal|good|correct|corretto|giusto|right|fine|sounds right|sounds good|suena bien|suena natural|correcto|bien|si|yes|oui|sim|ja|naturel|naturlich|sahi)\b/.test(raw) ||
-        /(?:स्वाभाविक|सामान्य|सही|ठीक|طبيعي|صحيح|自然|正常)/.test(raw)
-      ) {
-        choice = true;
-      } else if (
-        /\b(weird|strange|odd|off|wrong|unnatural|awkward|raro|rara|extrano|suena raro|suena mal|bizarre|seltsam|strano|innaturale|sbagliato|estranho|esquisito|ajeeb|galat|no|non|nao|nein)\b/.test(raw) ||
-        /(?:अजीब|अस्वाभाविक|गलत|غريب|غير طبيعي|不自然|変|奇怪|不对)/.test(raw)
-      ) {
-        choice = false;
-      }
+      const choice = resolveNaturalWeirdVerdict(payload.verdict || payload.answer, payload.supportLang);
       if (choice === null) {
         return {
           nextResponse: currentResponse,

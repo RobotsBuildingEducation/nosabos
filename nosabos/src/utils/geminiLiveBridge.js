@@ -1609,6 +1609,7 @@ class GeminiLiveRealtimeBridge {
     this.intentToolMaxWaitMs = 1600;
     this.parkedIntentToolCall = null;
     this.holdingManualDispatch = false;
+    this.lastExerciseExplanationTurn = new Map();
     this.lastLearnerTranscript = "";
     this.lastLearnerTranscriptAt = 0;
     this.learnerTurnClaimed = false;
@@ -1875,6 +1876,11 @@ class GeminiLiveRealtimeBridge {
 
     if (payload?.type === "response.cancel") {
       this.autoTurnCanceledByClient = true;
+      if (this.holdingManualDispatch && this.activeResponse?.isAutoTurn && !this.serverTurnComplete) {
+        // Suppress the canceled turn immediately. Its terminal frame can
+        // arrive while the app is still awaiting the command's result.
+        this.suppressAutoTurn = true;
+      }
       this.pendingManualResponses = [];
       this.pendingResponses = [];
       this.finishActiveResponse("response.canceled");
@@ -2002,11 +2008,27 @@ class GeminiLiveRealtimeBridge {
       call?.name === "navigate_app" ||
       call?.name === "control_activity" ||
       call?.name === "control_app" ||
+      call?.name === "manage_session_timer" ||
       call?.name === "pause_or_end_voice_mode"
     );
   }
 
   emitToolCall(functionCalls, learnerTranscript = "") {
+    const speechTurn = this.localSpeechStartedAt || this.lastLearnerTranscriptAt;
+    if (this.allowAutoTurns && speechTurn) {
+      const duplicates = [];
+      functionCalls = functionCalls.filter((call) => {
+        if (call.name !== "request_hint" && call.name !== "request_explanation") return true;
+        if (this.lastExerciseExplanationTurn.get(call.name) === speechTurn) {
+          duplicates.push(call);
+          return false;
+        }
+        this.lastExerciseExplanationTurn.set(call.name, speechTurn);
+        return true;
+      });
+      if (duplicates.length) void this.declineClaimedToolCalls(duplicates);
+      if (!functionCalls.length) return;
+    }
     this.emitOrBuffer(
       {
         type: "event",
@@ -2104,16 +2126,10 @@ class GeminiLiveRealtimeBridge {
     // and canceling a parked tool turn does not swallow the app's own reply.
     this.holdingManualDispatch = true;
     try {
-      const hadActiveAutoTurn = Boolean(this.activeResponse?.isAutoTurn);
       if (this.inputTranscript.trim()) {
         this.autoTurnCanceledByClient = false;
         await this.finalizeInputTranscript({ hasModelOutput: this.allowAutoTurns });
-        if (this.allowAutoTurns && this.autoTurnCanceledByClient && hadActiveAutoTurn) {
-          // Same as a fast path during an auto turn: drop the rest of the
-          // model's reply to that utterance.
-          this.autoTurnCanceledByClient = false;
-          this.suppressAutoTurn = true;
-        }
+        this.autoTurnCanceledByClient = false;
       }
       if (this.closed) return;
       if (this.learnerTurnClaimed || parked.seq <= this.claimedThroughSeq) {
@@ -2240,13 +2256,15 @@ class GeminiLiveRealtimeBridge {
     if (message?.type === "toolCall" && Array.isArray(message.functionCalls)) {
       this.bargeInResponseId = null;
       const response = this.activeResponse || this.pendingResponses[0];
-      if (response?.metadata?.kind === "pause_resume") {
-        // Resuming speech is not a new learner attempt. Enforce this locally
-        // as well as in the prompt so replay cannot award XP or advance a test.
+      const responseKind = response?.metadata?.kind;
+      if (responseKind === "pause_resume" ||
+          (["localized_tool_result", "repeat_learner_turn"].includes(responseKind) && !this.inputTranscript.trim())) {
+        // These app prompts only speak an existing result or repeat a line.
+        // Do not run a second action unless a new learner transcript arrives.
         await this.sendToolResponses(message.functionCalls.map((call) => ({
           id: call.id,
           name: call.name,
-          response: { allowed: false, reason: "Finish the interrupted speech without grading or changing lesson progress." },
+          response: { allowed: false, reason: "Read the requested reply without using tools." },
         })));
         return;
       }
@@ -2297,9 +2315,11 @@ class GeminiLiveRealtimeBridge {
       }
       this.inputTranscript += serverContent.inputTranscription.text;
     }
-    if (this.parkedIntentToolCall && (hasInputTranscriptionChunk || inputTranscriptionFinished)) {
-      if (inputTranscriptionFinished) void this.flushParkedIntentToolCall();
-      else this.scheduleParkedIntentToolFlush();
+    if (this.parkedIntentToolCall) {
+      // A completed turn can be the only boundary signal. Let the parked tool
+      // own transcript finalization so the store does not also ask for a reply.
+      if (inputTranscriptionFinished || serverContent.turnComplete) void this.flushParkedIntentToolCall();
+      else if (hasInputTranscriptionChunk) this.scheduleParkedIntentToolFlush();
     }
 
     const interruptedSuppressedAutoTurn =

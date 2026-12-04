@@ -151,3 +151,52 @@ test("non-English support languages handle ratings, follow-ups, bare mute, multi
   assert.equal(resolveVoiceDelightResponse({ variant: "natural_or_weird" }, { answer: "अजीब" }).nextResponse.choice, false);
   assert.equal(resolveVoiceDelightResponse({ variant: "natural_or_weird" }, { answer: "स्वाभाविक" }).nextResponse.choice, true);
 });
+
+test("localized follow-ups and refusals do not advance and explicit continuations still do", () => {
+  for (const [supportLang, followup, ready] of [
+    ["pt", "sim, ajuda", "sim, próxima pergunta"],
+    ["it", "sì, aspetta", "sì, prossima domanda"],
+    ["fr", "oui, je ne comprends pas", "oui, prochaine question"],
+    ["de", "ja, ich verstehe das nicht", "ja, nächste Frage"],
+    ["hi", "हाँ, थोड़ा रुको", "हाँ, आगे बढ़ो"],
+    ["ar", "نعم، لا أفهم", "نعم، السؤال التالي"],
+    ["ja", "はい、まだわかりません", "はい、次の問題"],
+    ["zh", "是的，我没听懂", "是的，下一题"],
+  ]) {
+    assert.equal(isPostAnswerAdvanceConfirmation(followup, { supportLang }), false, followup);
+    assert.equal(isPostAnswerAdvanceConfirmation(ready, { supportLang }), true, ready);
+  }
+  assert.equal(localizedFlashcardRating("oui, difficile", "fr"), "hard");
+  assert.equal(localizedFlashcardRating("ja, das war schwer", "de"), "hard");
+  assert.equal(localizedFlashcardRating("हाँ, मुश्किल था", "hi"), "hard");
+  assert.deepEqual(readLocalizedVoiceCommand("मुझे एक संकेत दीजिए।", "hi"), { kind: "tool", name: "request_hint" });
+});
+
+test("multi-select keeps an option containing a conjunction intact", () => {
+  for (const [supportLang, left, right, answer] of [
+    ["en", "bread", "cheese", "bread and cheese"],
+    ["pt", "pão", "queijo", "pão e queijo"],
+    ["ja", "自然", "科学", "自然と科学"],
+    ["zh", "西班牙", "法国", "西班牙和法国"],
+  ]) {
+    assert.deepEqual(resolveVoiceChoiceIndices({ answer, supportLang }, [left, right, answer]), [2], answer);
+  }
+});
+
+test("explicit and negated verdicts take precedence over filler yes and no", () => {
+  const question = { variant: "natural_or_weird" };
+  for (const [supportLang, answer, choice] of [
+    ["en", "yes, it sounds weird", false],
+    ["en", "it's not natural", false],
+    ["es", "no es raro", true],
+    ["it", "non è strano", true],
+    ["hi", "अजीब नहीं है", true],
+    ["hi", "अस्वाभाविक", false],
+    ["ar", "ليست طبيعية", false],
+    ["ja", "自然じゃない", false],
+    ["zh", "不奇怪", true],
+    ["zh", "不自然", false],
+  ]) {
+    assert.equal(resolveVoiceDelightResponse(question, { answer, supportLang }).nextResponse.choice, choice, answer);
+  }
+});

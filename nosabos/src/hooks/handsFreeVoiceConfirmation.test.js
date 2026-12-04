@@ -682,3 +682,47 @@ test("Hindi exercise controls call the active adapter and respect its allowed ac
   assert.equal(bridge.claims, 2);
   assert.ok(bridge.sent.some((message) => message.response?.instructions?.includes("unavailable at this step")));
 });
+
+test("live call controls and spoken panel choices reach the same handlers across support locales", async () => {
+  const phrases = [
+    ["en", "start the call", "pause the call", "pause the timer", "open lessons", "the Tutor one"],
+    ["es", "inicia esta llamada", "pausa esta llamada", "pausa el temporizador", "abre las lecciones", "el tutor"],
+    ["pt", "inicie a chamada", "pause a chamada", "pause o temporizador", "abra as lições", "primeira"],
+    ["it", "inizia la chiamata", "metti in pausa la chiamata", "metti in pausa il timer", "apri le lezioni", "prima"],
+    ["fr", "démarre l’appel", "mets l’appel en pause", "mets le minuteur en pause", "ouvre les leçons", "première"],
+    ["de", "starte den Anruf", "pausiere den Anruf", "pausiere den Timer", "öffne die Lektionen", "erste"],
+    ["hi", "कॉल शुरू करो", "कॉल रोक दो", "टाइमर रोक दो", "मुझे पाठ दिखाओ", "पहला वाला"],
+    ["ar", "ابدأ المكالمة", "أوقف المكالمة مؤقتا", "أوقف المؤقت مؤقتا", "افتح الدروس", "الأول"],
+    ["ja", "通話を始めて", "通話を一時停止して", "タイマーを一時停止して", "レッスンを開いて", "一つ目"],
+    ["zh", "开始通话", "暂停通话", "暂停计时器", "打开课程", "第一个"],
+  ];
+  const voice = useHandsFreeVoiceStore.getState();
+  for (const [locale, start, pause, timerPause, open, pick] of phrases) {
+    await startSession("tutor", locale);
+    harness.screen.voiceActivity = "tutor";
+    const callActions = [];
+    const timerActions = [];
+    const unregister = voice.registerVoiceActivity("tutor", (action) => {
+      callActions.push(action);
+      return { ok: true, message: action };
+    });
+    voice.registerGlobalHandlers({
+      manageSessionTimer: ({ action }) => { timerActions.push(action); return { ok: true }; },
+    });
+    try {
+      await voice.yieldToNativeVoiceSurface("tutor");
+      await voice.decideLiveUtterance("tutor", start);
+      await voice.decideLiveUtterance("tutor", pause);
+      await voice.decideLiveUtterance("tutor", timerPause);
+      assert.match((await voice.decideLiveUtterance("tutor", open)).question, /Tutor lessons/, locale);
+      await voice.decideLiveUtterance("tutor", pick);
+      assert.deepEqual(callActions, ["start", "pause"], locale);
+      assert.deepEqual(timerActions, ["pause"], locale);
+      assert.deepEqual(harness.navigationCalls, ["tutor_lessons"], locale);
+    } finally {
+      unregister();
+      voice.registerGlobalHandlers({ manageSessionTimer: undefined });
+      await voice.stopSession();
+    }
+  }
+});

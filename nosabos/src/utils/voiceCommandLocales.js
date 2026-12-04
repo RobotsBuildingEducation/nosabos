@@ -45,7 +45,7 @@ const profiles = {
       proficiency: "teste de proficiência", citizenship: "cidadania|guia de cidadania",
       goals: "metas|metas de aprendizagem", repairs: "revisão de erros|reparações",
     },
-    yes: "sim|sim por favor", no: "não|cancelar", ready: "pronto|pronta|vamos|próximo|continuar",
+    yes: "sim|sim por favor", no: "não|cancelar", ready: "pronto|pronta|vamos|próximo|próxima pergunta|continuar|pode continuar",
     ordinal: [
       "primeiro|primeira|um|uma", "segundo|segunda|dois|duas", "terceiro|terceira|três",
       "quarto|quarta|quatro", "quinto|quinta|cinco", "sexto|sexta|seis",
@@ -67,7 +67,7 @@ const profiles = {
       proficiency: "test di livello|test di competenza", citizenship: "guida alla cittadinanza|cittadinanza",
       goals: "obiettivi|gli obiettivi", repairs: "ripasso degli errori|correzioni",
     },
-    yes: "sì|certo", no: "no|annulla", ready: "pronto|pronta|andiamo|avanti",
+    yes: "sì|certo", no: "no|annulla", ready: "pronto|pronta|andiamo|avanti|va bene|prossima domanda|continua",
     ordinal: [
       "primo|prima|uno", "secondo|seconda|due", "terzo|terza|tre",
       "quarto|quarta|quattro", "quinto|quinta|cinque", "sesto|sesta|sei",
@@ -89,7 +89,7 @@ const profiles = {
       proficiency: "test de niveau|le test de niveau", citizenship: "guide de citoyenneté|citoyenneté",
       goals: "objectifs|les objectifs", repairs: "révision des erreurs|corrections",
     },
-    yes: "oui|oui s'il te plaît|oui s'il vous plaît", no: "non|annule", ready: "prêt|prête|allons-y|suivant|on continue",
+    yes: "oui|oui s'il te plaît|oui s'il vous plaît", no: "non|annule", ready: "prêt|prête|allons-y|suivant|on continue|continue|prochaine question|d’accord",
     ordinal: [
       "premier|première|un|une", "deuxième|second|seconde|deux", "troisième|trois",
       "quatrième|quatre", "cinquième|cinq", "sixième|six",
@@ -112,7 +112,7 @@ const profiles = {
       proficiency: "einstufungstest|den einstufungstest", citizenship: "einbürgerung|einbürgerungsleitfaden",
       goals: "lernziele|die lernziele", repairs: "fehlertraining|das fehlertraining",
     },
-    yes: "ja|ja bitte", no: "nein|abbrechen", ready: "bereit|weiter|los geht's|nächste",
+    yes: "ja|ja bitte", no: "nein|abbrechen", ready: "bereit|weiter|los geht's|nächste|nächste frage|in ordnung",
     ordinal: [
       "erste|erster|erstes|eins", "zweite|zweiter|zweites|zwei", "dritte|dritter|drittes|drei",
       "vierte|vierter|viertes|vier", "fünfte|fünfter|fünftes|fünf", "sechste|sechster|sechstes|sechs",
@@ -135,7 +135,7 @@ const profiles = {
       proficiency: "レベルテスト", citizenship: "市民権ガイド",
       goals: "学習目標", repairs: "間違いの復習",
     },
-    yes: "はい|はいお願いします", no: "いいえ|キャンセル", ready: "準備できた|次へ|次|進めて",
+    yes: "はい|はいお願いします", no: "いいえ|キャンセル", ready: "準備できた|次へ|次|次の問題|進めて|続けて",
     ordinal: [
       "一番|一つ目|一番目|最初", "二番|二つ目|二番目", "三番|三つ目|三番目",
       "四番|四つ目|四番目", "五番|五つ目|五番目", "六番|六つ目|六番目",
@@ -156,7 +156,7 @@ const profiles = {
       notes: "الملاحظات", help: "المساعدة", menu: "القائمة", session_timer: "المؤقت", proficiency: "اختبار المستوى", citizenship: "دليل المواطنة",
       goals: "أهداف التعلم|الاهداف", repairs: "مراجعة الأخطاء|تصحيح الأخطاء",
     },
-    yes: "نعم|أجل|اجل", no: "لا|إلغاء|الغاء", ready: "جاهز|جاهزة|التالي|هيا",
+    yes: "نعم|أجل|اجل", no: "لا|إلغاء|الغاء", ready: "جاهز|جاهزة|التالي|هيا|السؤال التالي|تابع",
     ordinal: [
       "الأول|الاول|الأولى|واحد", "الثاني|الثانية|اثنان", "الثالث|الثالثة|ثلاثة",
       "الرابع|الرابعة|أربعة|اربعة", "الخامس|الخامسة|خمسة", "السادس|السادسة|ستة",
@@ -177,7 +177,7 @@ const profiles = {
       proficiency: "水平测试|分级测试", citizenship: "公民入籍指南",
       goals: "学习目标", repairs: "错题复习|纠错",
     },
-    yes: "是|是的|好|好的", no: "不|不是|取消", ready: "准备好了|继续|下一步",
+    yes: "是|是的|好|好的", no: "不|不是|取消", ready: "准备好了|继续|下一步|下一题|可以继续",
     ordinal: [
       "第一|第一个|一", "第二|第二个|二|两", "第三|第三个|三", "第四|第四个|四", "第五|第五个|五",
       "第六|第六个|六", "第七|第七个|七", "第八|第八个|八", "第九|第九个|九", "第十|第十个|十",
@@ -188,6 +188,11 @@ const profiles = {
 // Exact forms for frequently used controls. Less common phrasing goes through
 // the same support-language intent classifier as English and Spanish.
 const actions = [
+  [{ kind: "activity", action: "start" }, [
+    "inicie a chamada|comece a chamada|inicie esta lição", "avvia la chiamata|inizia la chiamata|inizia questa lezione",
+    "lance l'appel|démarre l'appel|commence cette leçon", "starte den anruf|beginne den anruf|starte diese lektion",
+    "通話を始めて|通話を開始して|このレッスンを始めて", "ابدأ المكالمة|ابدأ هذا الدرس", "开始通话|开始这节课",
+  ]],
   [{ kind: "pause" }, ["pausa|pausar", "pausa|metti in pausa", "pause|mets en pause", "pause|pausiere", "一時停止|止めて", "توقف|توقف قليلا", "暂停|停一下"]],
   [{ kind: "activity", action: "pause" }, ["pause a chamada", "metti in pausa la chiamata", "mets l'appel en pause", "pausiere den anruf", "通話を一時停止して", "أوقف المكالمة مؤقتا", "暂停通话"]],
   [{ kind: "activity", action: "resume" }, ["retome a chamada|retomar", "riprendi la chiamata|riprendi", "reprends l'appel|reprends", "setze den anruf fort", "通話を再開して", "استأنف المكالمة", "继续通话|恢复通话"]],
@@ -270,6 +275,14 @@ export function readLocalizedVoiceCommand(transcript, supportLang) {
     return /\p{Script=Devanagari}/u.test(text) || mightBeHindiAppRequest(text) ? readHindiVoiceCommand(text) : null;
   }
   const locale = base(supportLang);
+  if (locale === "en" || locale === "es") {
+    if (/^(?:please )?pause (?:the |my )?(?:(?:focus|session) )?timer(?: please)?$|^(?:por favor )?pausa(?:r)? (?:el |mi )?temporizador(?: por favor)?$/.test(text)) {
+      return { kind: "timer", action: "pause" };
+    }
+    if (/^(?:please )?resume (?:the |my )?(?:(?:focus|session) )?timer(?: please)?$|^(?:por favor )?reanuda(?:r)? (?:el |mi )?temporizador(?: por favor)?$/.test(text)) {
+      return { kind: "timer", action: "resume" };
+    }
+  }
   const profile = profiles[locale];
   if (!profile || !text) return null;
   const body = commandBody(text, locale);
@@ -308,9 +321,24 @@ export function localizedPanelReference(text, supportLang) {
 }
 
 export function localizedVoiceReply(text, supportLang) {
-  if (isHindiSupportLanguage(supportLang)) return hindiVoiceReply(text);
-  const profile = profiles[base(supportLang)];
-  return profile ? ["yes", "no", "ready"].find((reply) => splitPhrases(profile[reply]).includes(commandBody(text, base(supportLang)))) || "" : "";
+  if (isHindiSupportLanguage(supportLang)) {
+    return hindiVoiceReply(text) || (hindiVoiceReply(withoutAffirmation(text, "hi")) === "ready" ? "ready" : "");
+  }
+  const locale = base(supportLang);
+  const profile = profiles[locale];
+  if (!profile) return "";
+  const body = commandBody(text, locale);
+  const direct = ["yes", "no", "ready"].find((reply) => splitPhrases(profile[reply]).includes(body));
+  if (direct) return direct;
+  return splitPhrases(profile.ready).includes(withoutAffirmation(body, locale)) ? "ready" : "";
+}
+
+function withoutAffirmation(text, locale) {
+  if (locale === "hi") return text.replace(/^(?:हाँ|हां|haan|han)(?: जी| ji)? /, "");
+  const separateWords = locale !== "ja" && locale !== "zh";
+  const prefix = splitPhrases(profiles[locale].yes).sort((a, b) => b.length - a.length)
+    .find((phrase) => text.startsWith(separateWords ? `${phrase} ` : phrase));
+  return prefix ? text.slice(prefix.length).trim() : text;
 }
 
 export function localizedVoiceOrdinal(text, supportLang) {
@@ -365,10 +393,11 @@ export function localizedPickerIntent(text, supportLang) {
 export function localizedFlashcardRating(text, supportLang) {
   const norm = normalizeVoiceText(text);
   if (!norm) return "";
-  if (isHindiSupportLanguage(supportLang)) return hindiFlashcardRating(norm);
+  if (isHindiSupportLanguage(supportLang)) return hindiFlashcardRating(withoutAffirmation(norm, "hi"));
   const locale = base(supportLang);
   const index = codes.indexOf(locale);
   if (index < 0) return "";
   const body = commandBody(norm, locale);
-  return Object.keys(ratings).find((rating) => splitPhrases(ratings[rating][index]).includes(body)) || "";
+  const rated = withoutAffirmation(body, locale);
+  return Object.keys(ratings).find((rating) => splitPhrases(ratings[rating][index]).includes(rated)) || "";
 }

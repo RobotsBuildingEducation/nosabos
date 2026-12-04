@@ -2976,7 +2976,7 @@ export default function SkillTree({
   const voiceUnitRef = useRef("");
   useEffect(() => {
     voiceUnitRef.current = "";
-  }, [effectiveActiveLevel, pathMode]);
+  }, [effectiveActiveLevel, pathMode, targetLang]);
   const voiceUnits = useMemo(() => {
     const labels = (value) => [
       getUIDisplayText(value), getDisplayText(value, supportLang),

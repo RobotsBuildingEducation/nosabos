@@ -65,7 +65,7 @@ const numbers = [
 ];
 
 const exerciseTools = [
-  ["request_hint", /^(?:इशारा|संकेत|हिंट|hint)(?: (?:दो|दें|दीजिए|do|dijiye))?$/],
+  ["request_hint", /^(?:(?:एक|ek) )?(?:इशारा|संकेत|हिंट|hint)(?: (?:दो|दें|दीजिए|do|dijiye))?$/],
   ["request_explanation", /^(?:क्यों|क्यूँ|समझाओ|समझाइए|समझा दो|जवाब समझाओ|kyun|samjhao|samjha do)$/],
   ["play_reference_audio", /^(?:(?:ऑडियो|उच्चारण|कहानी|पाठ|संदर्भ|audio|uchcharan)(?: फिर से)? (?:सुनाओ|सुनाइए|चलाओ|चलाएँ|चलाएं|sunao|chalao)|फिर से सुनाओ|दोबारा सुनाओ|dobara sunao|phir se sunao)$/],
   ["reveal_answer", /^(?:अगला सुराग|अगला संकेत|(?:जवाब|उत्तर|अनुवाद|कार्ड|jawab|anuvad|card) (?:दिखाओ|दिखाइए|पलटो|dikhao|palto))$/],

@@ -95,3 +95,25 @@ test("English, Spanish, and localized lesson-map commands handle word ordinals, 
     action: "unit", unit: units[1],
   });
 });
+
+test("spoken titles containing mode labels and negatives target the displayed lesson", async () => {
+  for (const [level, titles] of [
+    ["Pre-A1", ["Yes and No", "Maybe and I Don't Know"]],
+    ["A1", ["Food Vocabulary", "At Home", "Expressing Preferences", "Game Review"]],
+    ["B1", ["Why Don't We?", "I'm Not Satisfied"]],
+  ]) {
+    const units = (await loadLearningPath("es", level)).map((unit) => ({
+      id: unit.id,
+      titles: Object.values(unit.title),
+      lessons: unit.lessons.map((lesson) => ({ id: lesson.id, titles: Object.values(lesson.title) })),
+    }));
+    for (const title of titles) {
+      const unit = units.find((entry) => entry.lessons.some((lesson) => lesson.titles.includes(title)));
+      assert.ok(unit, title);
+      const selected = resolveLessonMapVoiceSelection(`open ${title}`, {
+        units, supportLang: "en", selectedUnitId: unit.id,
+      });
+      assert.ok(selected?.lesson?.titles.includes(title), title);
+    }
+  }
+});

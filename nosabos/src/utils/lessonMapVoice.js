@@ -2,7 +2,7 @@ import { detectVoiceNavigationIntent, normalizeVoiceText, readLocalizedVoiceComm
 import { isLocalizedCommandNegated, localizedPickerIntent, localizedVoiceOrdinal } from "./voiceCommandLocales.js";
 
 const UNIT_WORD = "(?:unit|unidad|unidade|unita|unite|einheit|यूनिट|इकाई|الوحدة|وحدة)";
-const BASE_NEGATION = /\b(?:don t|dont|do not|not|never|no|ni|nunca)\b/;
+const BASE_NEGATION = /^(?:(?:please|por favor|i|we) )*(?:don t|dont|do not|not|never|no|ni|nunca)\b/;
 const unitPrefix = new RegExp(`^${UNIT_WORD} `);
 const unitSuffix = new RegExp(`^(.+?) ${UNIT_WORD}$`);
 const unitScope = new RegExp(`^(.+) (?:in|from|en|de|del|da|du|der|im|em|في) ${UNIT_WORD} (.+)$`);
@@ -18,7 +18,7 @@ function matchByTitle(items, target, allowPartial = false) {
   if (exact.length || !allowPartial || target.length < 3) return exact;
   return items.filter((item) => item.titles.some((title) => {
     const normTitle = normalizeVoiceText(title);
-    return normTitle && (normTitle.includes(target) || target.includes(normTitle));
+    return normTitle.includes(target);
   }));
 }
 
@@ -30,7 +30,7 @@ export function resolveLessonMapVoiceSelection(transcript = "", { units, selecte
   if (readLocalizedVoiceCommand(text, supportLang)?.kind === "navigate") return null;
 
   const navDest = detectVoiceNavigationIntent(text, { supportLang });
-  if (navDest && navDest !== "lessons") return null;
+  if (navDest === "next_lesson") return null;
 
   const localized = localizedPickerIntent(text, supportLang);
   const body = localized?.object ?? text;
@@ -91,13 +91,20 @@ export function resolveLessonMapVoiceSelection(transcript = "", { units, selecte
     const lesson = scopedLessons[ordinal - 1];
     return lesson ? { action, lesson } : { action: "clarify", reason: "unknown_lesson" };
   }
-  let matches = matchByTitle(scopedLessons, target, directed);
+  let matches = matchByTitle(scopedLessons, lessonReference);
+  if (!matches.length) matches = matchByTitle(scopedLessons, target);
   if (!matches.length && !unitReference && unit) {
-    matches = matchByTitle(allLessons, target, directed);
+    matches = matchByTitle(allLessons, lessonReference);
+    if (!matches.length) matches = matchByTitle(allLessons, target);
+  }
+  if (!matches.length && navDest && navDest !== "lessons") return null;
+  if (!matches.length && directed) {
+    matches = matchByTitle(scopedLessons, target, true);
+    if (!matches.length && !unitReference && unit) matches = matchByTitle(allLessons, target, true);
   }
   if (matches.length > 1) return { action: "clarify", reason: "duplicate_lesson" };
   if (matches.length === 1) return { action, lesson: matches[0] };
-  if (unitReference || (target && lessonReference !== target && /^\d+$/.test(target))) {
+  if (unitReference || (target && lessonReference !== target && !navDest)) {
     return { action: "clarify", reason: "unknown_lesson" };
   }
   return null;
