@@ -6872,7 +6872,7 @@ export default function Tutor({
     }
     return false;
   }
-  tutorLessonsVoiceRef.current = async (text) => {
+  tutorLessonsVoiceRef.current = async (text, claimTurn) => {
     if (!tutorLessonsPickerOpen) return null;
     const lessons = visibleTutorUnits.flatMap((unit, unitIndex) => {
       const progress = tutorUnitRenderProgress[unitIndex] || {};
@@ -6899,8 +6899,13 @@ export default function Tutor({
     const command = resolveTutorLessonsVoiceCommand(text, {
       lessons,
       previewOpen: Boolean(previewedTutorLesson),
+      supportLang: uiLang,
     });
     if (!command) return null;
+    claimTurn?.();
+    if (command.action === "ambiguous") {
+      return { ok: false, line: "More than one Tutor lesson matches. Ask for its lesson number or full name." };
+    }
     if (command.action === "already_open") {
       return {
         ok: true,
@@ -6962,7 +6967,7 @@ export default function Tutor({
   };
   useHandsFreeScreenCommand(
     handsFreeVoiceActive && tutorLessonsPickerOpen ? "tutor_lessons" : "",
-    (text) => tutorLessonsVoiceRef.current?.(text),
+    (...args) => tutorLessonsVoiceRef.current?.(...args),
     { fallbackLine: "You're in the Tutor lessons list. Say a lesson's number or name, start, or close." },
   );
   const handsFreeAutoStartedRef = useRef(false);

@@ -1456,6 +1456,7 @@ export async function createGeminiLiveRealtimeBridge({
   inputAudioEnabled = true,
   allowBargeIn = false,
   allowAutoTurns = false,
+  settleExerciseToolsWithTranscript = false,
   sessionResponseLimit = SESSION_RESPONSE_LIMIT,
   minimizeThinking = false,
   enableContextCompression = false,
@@ -1480,6 +1481,7 @@ export async function createGeminiLiveRealtimeBridge({
     inputAudioEnabled,
     allowBargeIn,
     allowAutoTurns,
+    settleExerciseToolsWithTranscript,
     sessionResponseLimit,
     minimizeThinking,
     enableContextCompression,
@@ -1519,6 +1521,7 @@ class GeminiLiveRealtimeBridge {
     inputAudioEnabled,
     allowBargeIn = false,
     allowAutoTurns = false,
+    settleExerciseToolsWithTranscript = false,
     sessionResponseLimit = SESSION_RESPONSE_LIMIT,
     minimizeThinking = false,
     enableContextCompression = false,
@@ -1546,6 +1549,7 @@ class GeminiLiveRealtimeBridge {
     this.realtimeInputConfig = realtimeInputConfig || null;
     this.allowBargeIn = Boolean(allowBargeIn);
     this.allowAutoTurns = Boolean(allowAutoTurns);
+    this.settleExerciseToolsWithTranscript = Boolean(settleExerciseToolsWithTranscript);
     this.sessionResponseLimit = Math.max(
       0,
       Number.isFinite(Number(sessionResponseLimit))
@@ -2230,7 +2234,12 @@ class GeminiLiveRealtimeBridge {
         })));
         return;
       }
-      if (message.functionCalls.some((call) => this.isIntentToolCall(call))) {
+      // In an automatic learner turn, the app may claim the transcript for
+      // an exercise command as well as a navigation or call-control command.
+      const autoLearnerTurn = this.allowAutoTurns && this.settleExerciseToolsWithTranscript &&
+        (!response || response.isAutoTurn || this.inputTranscript.trim()) &&
+        (this.localSpeechStartedAt || this.inputTranscript.trim() || this.learnerTurnClaimed);
+      if (autoLearnerTurn || message.functionCalls.some((call) => this.isIntentToolCall(call))) {
         this.receiveIntentToolCall(message.functionCalls);
         return;
       }

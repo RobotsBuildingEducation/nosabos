@@ -18,10 +18,12 @@ import {
   FaBullseye,
   FaVolumeUp,
   FaGamepad,
+  FaHeadphones,
   FaMicrophone,
   FaBookmark,
   FaCalendarCheck,
   FaPaw,
+  FaSeedling,
   FaRoute,
   FaGlobeAmericas,
   FaChartLine,
@@ -1122,6 +1124,11 @@ const LandingPage = ({ onAuthenticated }) => {
       desc: copy.feature_tutor_desc,
     },
     {
+      icon: <FaHeadphones />,
+      title: copy.feature_voice_orchestrator,
+      desc: copy.feature_voice_orchestrator_desc,
+    },
+    {
       icon: <FaBookmark />,
       title: copy.feature_memory,
       desc: copy.feature_memory_desc,
@@ -1230,6 +1237,11 @@ const LandingPage = ({ onAuthenticated }) => {
       icon: <FaGamepad />,
       title: copy.feature_game_review,
       desc: copy.feature_game_review_desc,
+    },
+    {
+      icon: <FaSeedling />,
+      title: copy.feature_nahuatl_story_game,
+      desc: copy.feature_nahuatl_story_game_desc,
     },
   ];
 

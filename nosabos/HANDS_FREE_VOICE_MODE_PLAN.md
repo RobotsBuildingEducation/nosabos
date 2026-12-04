@@ -237,3 +237,52 @@ Before expanding app-wide, test Phase 1 in real AFK conditions (walking with ear
 - [ ] **Non-Latin Script Handling:** Document learnings for Japanese, Chinese, Arabic, Russian, and Hindi (e.g., when to lean on phonics/spoken meaning vs. visual character drills).
 - [ ] **PWA / Mobile Background & Bluetooth UX:** Findings from iOS Safari, Android Chrome, AirPods/earbuds, and Screen Wake Lock behavior.
 - [ ] **Mode-Specific Polish:** Capture any question variants whose audio hosting prompts need tightening based on real transcripts.
+
+
+---
+
+# Phase 3: Voice Command Localization
+
+Roll out spoken app commands in Hindi and Hinglish first. Use English and Spanish as regression baselines, then fill out the remaining support languages in [the support-language registry](src/constants/supportLanguages.js). Coverage includes the main guide, live calls, lesson pickers, and exercise controls. The first release should let a learner complete the same hands-free flows in Hindi from the same entry points.
+
+## 3.1 Shared command rules
+
+- Pass the support language, target language, active screen, and current state into command routing. Match common commands and short follow-ups through shared locale rules. Use the intent model for natural paraphrases in the support language, including during active calls. Update the current live-call filter so Hindi speech can reach it.
+- Reuse the existing app actions and screen handlers. A phrase such as “next” can advance a question, story part, or Focus task depending on what is open. Distinguish “pause the call,” “pause voice mode,” and “pause the timer.” Ask a short question in the support language when more than one action fits and route the spoken reply.
+- Support the scripts and phrasing the microphone actually returns. For Hindi, cover Devanagari, Romanized Hindi, and mixed speech such as “Tutor खोलो.” Include polite phrasing, negation, numbers, and ordinals. Keep quoted commands and ordinary practice speech available to the lesson or call. Give an explicit app-directed phrase a route when the support and practice languages are the same.
+- Route each utterance once as control moves between the guide, a live call, and an overlay. Confirm an action aloud after the screen reports success. For actions that already require confirmation, accept clear yes/no replies in the support language using the existing confirmation flow.
+
+## 3.2 Top-level modes and related surfaces
+
+| Surface | Localize and verify |
+| --- | --- |
+| Today’s Focus | Open Focus, start or continue today’s tasks, announce what’s next, advance or skip a task where allowed, return to Focus. Verify course transitions and the repair and goal entry points. |
+| Lessons | Open the main Skill Tree, browse an unlocked CEFR level, find a unit or lesson by name or number, preview or start it where the screen offers that action, continue to the next unlocked lesson, switch modules, return to the map. |
+| Cards | Open Cards, select a deck or level, start review, reveal or repeat a card, record the intended rating and advance. Cover spoken ratings such as “again” and “that was hard.” |
+| Phonics | Open Phonics when available, select an available drill, play or replay the reference sound, retry pronunciation, advance or skip when allowed. |
+| Conversations | Open the mode, start or resume the current call, pause, mute, unmute, hang up, and switch modes. Cover the clarification between Conversation settings and app settings. |
+| Tutor | Open Tutor, control the live call, distinguish Tutor lessons from main Lessons, pick a level or lesson by name or number, preview, start, go back, and close the picker. |
+| Global controls and overlays | Open and close menus and supported destinations such as settings, help, notes and progress. Test voice-mode controls and the focus timer separately. Check localized confirmations for the account and learning actions that already use them. |
+| Proficiency and Citizenship | Cover placement entry and the test’s own pause or exit path. Cover Citizenship prompts, choices, and progression through the existing stages. Verify the rules for assessment actions at each stage. |
+
+## 3.3 Lesson modules across all units
+
+Use the loaded curriculum and the same displayed titles, stable IDs, ordering, and progress that the learner sees. Share the localized phrases for “unit,” “lesson,” “open,” and ordinal numbers across units. Resolve the name or number against the active level and unit, and verify the requested module is present in that lesson. For a duplicate title, ask which unit they mean. For a missing, locked, or unavailable selection, explain the state and offer a valid choice. The current fallback from a module request to a Today’s Focus lesson needs an explicit destination check.
+
+| Module | Localize and verify |
+| --- | --- |
+| Vocabulary | Choose a unit or lesson, start practice, select one or several choices by name or number, request a hint or explanation, repeat audio, retry, and advance. Cover fill, translation, matching, and speaking wherever those exercise formats are offered. |
+| Grammar | Choose a unit or lesson, ask for a hint or rule explanation, select or correct an answer, retry, and advance. Cover the shared exercise types and Grammar-specific formats where available. |
+| Reading | Open the lesson’s Reading module, play or repeat the passage, reveal a translation when offered, answer a comprehension question or complete a read-aloud, retry, and advance. Keep “read it again” distinct from “next question.” |
+| Stories | Open the story, play or replay a segment, take a speaking turn, select a checkpoint answer, retry, and advance to the next part. Keep story dialogue and answers in the activity’s expected language. |
+| Lesson Chat | Open the selected lesson’s Chat module, start or resume the exercise, pause or end the call, mute or unmute, and return to the lesson. Check the handoff back to the guide. |
+| Game and review activities | Open the lesson’s game, choose an available scenario or dialogue response, replay a line, and advance. Test shared review and Delight exercise controls where they appear. Apply each quiz or checkpoint’s existing rules for skipping, retries, and feedback. |
+
+## 3.4 Build order and acceptance
+
+1. **Global navigation and live calls.** Add Hindi and Hinglish to the common routing and prove Today’s Focus → Tutor → Conversations → main Lessons. Include bare “pause” on a live call and explicit pause requests for the guide and timer.
+2. **Lessons map and Tutor picker.** Resolve localized titles, unit numbers, ordinals, and level names against loaded data. Verify first, middle, and final positions, duplicate titles, locked lessons, and modules missing from the current lesson. Check all loaded units and authored module IDs with curriculum fixtures across the available levels.
+3. **Lesson activities.** Start with Vocabulary and Grammar through their shared lesson adapter, then cover Reading, Stories, Lesson Chat, and Game. For each module, verify the command before an answer, after feedback, and during a loading or retry state where applicable.
+4. **Remaining voice surfaces and locales.** Cover Cards, Phonics, repair and goal courses, global overlays, Proficiency, and Citizenship. Run the same coverage matrix for Portuguese, Italian, French, German, Japanese, Arabic, and Chinese. Run English and Spanish regression checks throughout.
+
+Track coverage per locale, surface, and action. Transcript tests should assert the actual destination, call state, selection, or exercise result and verify that the action happened once. Include natural paraphrases, negation, ambiguous requests, quoted commands, and practice answers that resemble commands. For each locale, run real microphone sessions through the main guide, an active call, a picker, and a lesson activity. Include a complete Focus-to-lesson session with a spoken follow-up after a handoff. Count an action as verified when the intended screen or control changes and the learner hears the correct feedback.

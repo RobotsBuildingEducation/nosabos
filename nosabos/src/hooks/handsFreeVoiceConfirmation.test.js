@@ -89,7 +89,7 @@ source = source.replace(/import\s+([\s\S]*?)\s+from\s+"([^"]+)";/g, (match, clau
 const storeModule = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 const useHandsFreeVoiceStore = storeModule.default;
 
-async function startSession(pathMode = "plate") {
+async function startSession(pathMode = "plate", supportLang = "en") {
   harness.bridges.length = 0;
   harness.controlCalls.length = 0;
   harness.navigationCalls.length = 0;
@@ -109,7 +109,7 @@ async function startSession(pathMode = "plate") {
       return { ok: true, action: args.action, message: `done: ${args.action}` };
     },
   });
-  const started = await store.startSession({ targetLang: "es", supportLang: "en" });
+  const started = await store.startSession({ targetLang: "es", supportLang });
   assert.equal(started, true);
   const bridge = harness.bridges.at(-1);
   assert.ok(bridge, "a fake Live bridge was opened");
@@ -602,4 +602,83 @@ test("'go to B2' (browse_level, or the old set_cefr_level) runs right away with 
   assert.equal(useHandsFreeVoiceStore.getState().pendingConfirmation, null);
   assert.deepEqual(harness.controlCalls.map((call) => call.action), ["browse_level", "browse_level"]);
   await useHandsFreeVoiceStore.getState().stopSession();
+});
+
+test("Hindi call routing distinguishes navigation, the timer, the call, and the voice guide", async (t) => {
+  await startSession("conversations", "hi");
+  const voice = useHandsFreeVoiceStore.getState();
+  harness.screen.voiceActivity = "conversations";
+  await voice.yieldToNativeVoiceSurface("conversations");
+  const actions = [];
+  const classified = [];
+  const timer = [];
+  const unregister = voice.registerVoiceActivity("conversations", (action) => {
+    actions.push(action);
+    return { ok: true, message: action };
+  });
+  voice.registerGlobalHandlers({
+    manageSessionTimer: (args) => {
+      timer.push(args.action);
+      return { ok: true, message: "timer paused" };
+    },
+    classifyLiveIntent: ({ transcript }) => {
+      classified.push(transcript);
+      return { intent: "pause" };
+    },
+  });
+  t.after(async () => {
+    unregister();
+    voice.registerGlobalHandlers({ manageSessionTimer: undefined, classifyLiveIntent: undefined });
+    await voice.stopSession();
+  });
+
+  assert.equal((await voice.decideLiveUtterance("conversations", "टाइमर रोक दो")).line, "timer paused");
+  assert.equal((await voice.decideLiveUtterance("conversations", "कॉल थोड़ी देर के लिए रोक दो")).line, "pause");
+  assert.deepEqual(await voice.decideLiveUtterance("conversations", "कॉल मत रोकना"), { practice: true });
+  assert.equal((await voice.decideLiveUtterance("conversations", "क्या थोड़ा ब्रेक मिल सकता है")).line, "pause");
+  assert.deepEqual(classified, ["क्या थोड़ा ब्रेक मिल सकता है"]);
+  assert.deepEqual(timer, ["pause"]);
+  assert.deepEqual(actions, ["pause", "pause"]);
+  assert.equal((await voice.decideLiveUtterance("conversations", "वॉइस मोड रोक दो")).leftSurface, true);
+  assert.equal(useHandsFreeVoiceStore.getState().status, "paused");
+  assert.deepEqual(actions, ["pause", "pause", "end"]);
+});
+
+test("Hindi Tutor clarification opens the named panel once and accepts a spoken refusal", async (t) => {
+  await startSession("tutor", "hi");
+  const voice = useHandsFreeVoiceStore.getState();
+  t.after(() => voice.stopSession());
+  harness.screen.voiceActivity = "tutor";
+  await voice.yieldToNativeVoiceSurface("tutor");
+  const clarification = await voice.decideLiveUtterance("tutor", "मुझे पाठ दिखाओ");
+  assert.match(clarification.question, /Tutor lessons/);
+  await voice.decideLiveUtterance("tutor", "पहला वाला");
+  assert.deepEqual(harness.navigationCalls, ["tutor_lessons"]);
+  await voice.decideLiveUtterance("tutor", "पाठ दिखाओ");
+  await voice.decideLiveUtterance("tutor", "नहीं");
+  assert.deepEqual(harness.navigationCalls, ["tutor_lessons"]);
+  assert.equal(useHandsFreeVoiceStore.getState().panelChoice, null);
+});
+
+test("Hindi exercise controls call the active adapter and respect its allowed actions", async (t) => {
+  const bridge = await startSession("path", "hi");
+  const voice = useHandsFreeVoiceStore.getState();
+  const actions = [];
+  voice.registerAdapter({
+    id: "lesson-vocabulary", courseKind: "learn", itemKey: "sample", priority: 90,
+    allowedTools: ["request_hint"],
+    handlers: {
+      requestHint: () => { actions.push("hint"); return { ok: true, hint: "Sample" }; },
+      skipItem: () => { actions.push("skip"); return { ok: true }; },
+    },
+  });
+  t.after(async () => {
+    voice.unregisterAdapter("lesson-vocabulary");
+    await voice.stopSession();
+  });
+  await say(bridge, "हिंट दो");
+  await say(bridge, "छोड़ दो");
+  assert.deepEqual(actions, ["hint"]);
+  assert.equal(bridge.claims, 2);
+  assert.ok(bridge.sent.some((message) => message.response?.instructions?.includes("unavailable at this step")));
 });

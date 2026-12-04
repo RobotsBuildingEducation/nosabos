@@ -5,7 +5,12 @@
 // a picker screen, so what the learner says there is about the list: open a
 // lesson's preview ("let me see the second lesson", "lesson three", "the
 // family one"), start it ("start it", "start the second lesson"), or go back.
-import { normalizeVoiceText } from "./handsFreeVoice.js";
+import { normalizeSpokenCefrLevel, normalizeVoiceText } from "./handsFreeVoice.js";
+import {
+  localizedPanelReference,
+  localizedPickerIntent,
+  localizedVoiceOrdinal,
+} from "./voiceCommandLocales.js";
 
 const ORDINALS = {
   first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8,
@@ -81,7 +86,7 @@ function titleScore(object, title) {
 }
 
 // Which lesson does the spoken object name? Returns a list index or -1.
-export function resolveTutorLessonReference(object = "", lessons = []) {
+function findTutorLessonReference(object = "", lessons = [], supportLang = "") {
   const text = normalizeVoiceText(object).replace(ARTICLE, "").trim();
   if (!text || !lessons.length) return -1;
   const bare = text.replace(LESSON_WORD, " ").replace(/\b(?:number|numero|no)\b/g, " ")
@@ -94,6 +99,8 @@ export function resolveTutorLessonReference(object = "", lessons = []) {
     const n = ORDINALS[bare];
     return n <= lessons.length ? n - 1 : -1;
   }
+  const localizedNumber = localizedVoiceOrdinal(text, supportLang);
+  if (localizedNumber > 0) return localizedNumber <= lessons.length ? localizedNumber - 1 : -1;
   if (LAST.test(bare)) return lessons.length - 1;
   if (NEXT.test(bare)) {
     return lessons.findIndex((lesson) => lesson.status === "available" || lesson.status === "in_progress");
@@ -101,16 +108,21 @@ export function resolveTutorLessonReference(object = "", lessons = []) {
   if (!bare) return -1;
   let best = -1;
   let bestScore = 0;
+  let tied = false;
   lessons.forEach((lesson, index) => {
     for (const title of lesson.titles || []) {
       const score = titleScore(bare, normalizeVoiceText(title));
       if (score > bestScore) {
         bestScore = score;
         best = index;
+        tied = false;
+      } else if (score > 0 && score === bestScore && best !== index) {
+        tied = true;
       }
     }
   });
-  return bestScore >= 0.5 ? best : -1;
+  if (bestScore < 0.5) return -1;
+  return tied ? -2 : best;
 }
 
 /**
@@ -126,7 +138,7 @@ export function resolveTutorLessonsVoiceCommand(
   if (whole) return whole;
   // Several sentences or clauses in one transcript ("Let's start that lesson.
   // Tutor lessons, let's start it."): the latest one that is a command wins.
-  const parts = String(transcript || "").split(/[.?!;,]+/).map((part) => part.trim()).filter(Boolean);
+  const parts = String(transcript || "").split(/[.?!;,।॥]+/).map((part) => part.trim()).filter(Boolean);
   if (parts.length < 2) return null;
   for (let index = parts.length - 1; index >= 0; index -= 1) {
     const command = readTutorLessonsCommand(parts[index], options);
@@ -135,11 +147,14 @@ export function resolveTutorLessonsVoiceCommand(
   return null;
 }
 
-function readTutorLessonsCommand(transcript = "", { lessons = [], previewOpen = false } = {}) {
+function readTutorLessonsCommand(transcript = "", { lessons = [], previewOpen = false, supportLang = "" } = {}) {
   const norm = normalizeVoiceText(transcript);
   if (!norm) return null;
   const body = norm.replace(LEAD, "").replace(POLITE_END, "").trim();
   if (!body) return null;
+
+  const localized = readLocalizedTutorLesson(body, lessons, previewOpen, supportLang);
+  if (localized) return localized;
 
   if (previewOpen && CLOSE_PREVIEW.test(body)) return { action: "close_preview" };
   if (!previewOpen && CLOSE_LIST.test(body)) return { action: "close_list" };
@@ -167,15 +182,42 @@ function readTutorLessonsCommand(transcript = "", { lessons = [], previewOpen = 
     if (action === "start" && previewOpen && (!object || PREVIEW_ITSELF.test(object))) {
       return { action: "start", index: -1 };
     }
-    const index = resolveTutorLessonReference(object, lessons);
+    const index = findTutorLessonReference(object, lessons, supportLang);
+    if (index === -2) return { action: "ambiguous" };
     if (index !== -1) return { action, index };
   }
 
   // The list is waiting for a pick: "lesson three", "the second one", or a
   // lesson's own title said on its own.
-  const index = resolveTutorLessonReference(body, lessons);
+  const index = findTutorLessonReference(body, lessons, supportLang);
+  if (index === -2) return { action: "ambiguous" };
   if (index === -1) return null;
   const named = /^(?:(?:the|la|el) )?(?:(?:lesson|leccion|number|numero) )?\S+(?: (?:lesson|leccion|one))?$/.test(body);
   const titled = (lessons[index].titles || []).some((title) => titleScore(body.replace(ARTICLE, ""), normalizeVoiceText(title)) >= 0.8);
   return named || titled ? { action: "preview", index } : null;
+}
+
+function readLocalizedTutorLesson(body, lessons, previewOpen, supportLang) {
+  const intent = localizedPickerIntent(body, supportLang);
+  if (!intent) return null;
+  if (intent.action === "close") return { action: previewOpen ? "close_preview" : "close_list" };
+  if (localizedPanelReference(body, supportLang) === "tutor_lessons") return { action: "already_open" };
+  const { action, object } = intent;
+  if (action === "preview") {
+    if (/^(?:अगला (?:लेवल|स्तर)|agla level)$/.test(object)) return { action: "level", level: "+1", then: "" };
+    if (/^(?:पिछला (?:लेवल|स्तर)|pichla level)$/.test(object)) return { action: "level", level: "-1", then: "" };
+    const level = normalizeSpokenCefrLevel(object.replace(/^(?:स्तर|लेवल|niveau|livello|nivel|stufe|المستوى) | (?:स्तर|लेवल|niveau|livello|nivel|stufe|المستوى)$|レベル|级/g, "").trim());
+    if (level && (intent.directed || object !== body || /(?:स्तर|लेवल)/.test(body))) {
+      return { action: "level", level, then: "" };
+    }
+  }
+  if (action === "start" && previewOpen && !object) return { action, index: -1 };
+  const ordinal = localizedVoiceOrdinal(object, supportLang);
+  const index = ordinal ? ordinal - 1 : findTutorLessonReference(object, lessons, supportLang);
+  if (index === -2) return { action: "ambiguous" };
+  const entry = lessons[index];
+  if (!entry) return null;
+  const namesLesson = entry.titles?.some((title) => normalizeVoiceText(title) === object);
+  if (ordinal || namesLesson || intent.directed || action === "start") return { action, index };
+  return null;
 }

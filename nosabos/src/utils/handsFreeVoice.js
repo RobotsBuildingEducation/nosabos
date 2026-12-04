@@ -5,6 +5,18 @@
 // Daily Focus mode.
 
 import { buildVoicePersonaPolicy } from "./voicePersonaPrompt.js";
+import {
+  isLocalizedCommandNegated,
+  localizedFlashcardRating,
+  localizedPanelReference,
+  localizedVoiceOrdinal,
+  localizedVoiceReply,
+  mightBeLocalizedAppRequest,
+  normalizeVoiceText,
+  readLocalizedVoiceCommand,
+} from "./voiceCommandLocales.js";
+
+export { hasLocalizedVoiceCommands, localizedFlashcardRating, normalizeVoiceText, readLocalizedVoiceCommand } from "./voiceCommandLocales.js";
 
 function pickCopy(lang, copy) {
   if (!copy || typeof copy !== "object") return "";
@@ -310,26 +322,16 @@ export function languageDisplayName(code = "en") {
   return LANGUAGE_LABELS[key] || code || "English";
 }
 
-export function normalizeVoiceText(value = "") {
-  return String(value || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .normalize("NFC")
-    .toLowerCase()
-    .replace(/[¿¡?!.,;:"'()[\]{}—–-]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 /**
  * Returns true when a learner utterance is a clear affirmative / "ready to go"
  * confirmation (used as a low-latency deterministic fast-path on transition
  * overlays and start screens). Rejects utterances containing explicit negation
  * or pause/stop intents.
  */
-export function isAffirmativeVoiceConfirmation(transcript = "") {
+export function isAffirmativeVoiceConfirmation(transcript = "", { supportLang = "" } = {}) {
   const norm = normalizeVoiceText(transcript);
   if (!norm) return false;
+  if (["yes", "ready"].includes(localizedVoiceReply(norm, supportLang))) return true;
   if (
     /\b(no|not|wait|hold on|stop|pause|cancel|dont|don t|espera|pausa|todavia no|aun no|nicht|non|nein)\b/.test(
       norm,
@@ -356,15 +358,15 @@ const FLASHCARD_FEELING_RE =
  */
 export function isPostAnswerAdvanceConfirmation(
   transcript = "",
-  { isFlashcard = false } = {},
+  { isFlashcard = false, supportLang = "" } = {},
 ) {
-  if (/[?？]/.test(String(transcript || ""))) return false;
+  if (/[?？؟]/.test(String(transcript || ""))) return false;
   const norm = normalizeVoiceText(transcript);
   if (!norm) return false;
   if (norm.split(" ").length > 8) return false;
   if (POST_ANSWER_FOLLOWUP_RE.test(norm)) return false;
   if (isFlashcard && FLASHCARD_FEELING_RE.test(norm)) return false;
-  return isAffirmativeVoiceConfirmation(norm);
+  return isAffirmativeVoiceConfirmation(norm, { supportLang });
 }
 
 /**
@@ -394,13 +396,18 @@ const TARGET_LANG_CONSENT_WORDS = {
 const CONSENT_HEDGE_RE =
   /\b(but|pero|mais|aber|mas|ma|which|what|cual|cuales|quale|welche|qual|lequel)\b/;
 
-export function isExplicitVoiceConsent(transcript = "", { targetLang = "" } = {}) {
+export function isExplicitVoiceConsent(transcript = "", { targetLang = "", supportLang = "" } = {}) {
   const norm = normalizeVoiceText(transcript);
   if (!norm) return false;
-  if (isExplicitVoiceRefusal(norm)) return false;
-  if (/[?？]/.test(String(transcript)) || CONSENT_HEDGE_RE.test(norm)) return false;
+  if (isExplicitVoiceRefusal(norm, { supportLang })) return false;
+  if (/[?？؟]/.test(String(transcript)) || CONSENT_HEDGE_RE.test(norm)) return false;
   const wordCount = norm.split(" ").length;
   if (wordCount > 4) return false;
+  if (localizedVoiceReply(norm, supportLang) === "yes") return true;
+  const support = baseLanguage(supportLang);
+  if ((support === "hi" && (/^haan\b/.test(norm) || /\p{Script=Devanagari}/u.test(norm))) ||
+      (support === "ja" && /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(norm)) ||
+      (support === "zh" && /\p{Script=Han}/u.test(norm))) return false;
   const target = baseLanguage(targetLang);
   // If the utterance opens with a word in the language being practiced,
   // only allow a 1-2 word reply ("sí", "sí, bórralo") so a practiced sentence
@@ -415,9 +422,10 @@ export function isExplicitVoiceConsent(transcript = "", { targetLang = "" } = {}
   );
 }
 
-export function isExplicitVoiceRefusal(transcript = "") {
+export function isExplicitVoiceRefusal(transcript = "", { supportLang = "" } = {}) {
   const norm = normalizeVoiceText(transcript);
   if (!norm) return false;
+  if (localizedVoiceReply(norm, supportLang) === "no") return true;
   return (
     /\b(no|nope|nah|not|don t|dont|do not|cancel|never mind|nevermind|wait|stop|keep it|leave it|no gracias|mejor no|cancela|cancelar|espera|non|annule|nao|nein|abbrechen|iie)\b/.test(
       norm,
@@ -800,7 +808,7 @@ const SKIP_COMMANDS = {
  * the language being practiced is an answer, not a command — "salta" is the
  * Spanish for "jump", and "skip"/"pass" are English vocabulary.
  */
-export function isSkipVoiceCommand(transcript = "", { targetLang = "" } = {}) {
+export function isSkipVoiceCommand(transcript = "", { targetLang = "", supportLang = "" } = {}) {
   const norm = normalizeVoiceText(transcript);
   if (!norm) return false;
   if (
@@ -810,6 +818,8 @@ export function isSkipVoiceCommand(transcript = "", { targetLang = "" } = {}) {
   ) {
     return false;
   }
+  const localized = readLocalizedVoiceCommand(transcript, supportLang);
+  if (baseLanguage(targetLang) !== baseLanguage(supportLang) && localized?.name === "skip_item") return true;
   return commandLanguagesFor(targetLang).some((lang) =>
     SKIP_COMMANDS[lang]?.test(norm),
   );
@@ -1023,6 +1033,8 @@ const EXPLICIT_NAV_DEST_PATTERNS = [
   ["notes", /\b(saved notes|my notes|notes(?: drawer| tab)?|notebook|notas|cuaderno)\b/],
   ["flashcards", /\b(flash\s*cards?|flashcards?|tarjetas|repaso)\b/],
   ["next_lesson", /\b(next lesson|siguiente leccion)\b/],
+  ["chat", /\b(lesson chat|chat exercise|chat de la leccion|ejercicio de chat)\b/],
+  ["game", /\b((?:lesson |rpg )?game|juego)\b/],
   ["lessons", /\b(lessons?|skill tree|lecciones?)\b/],
   ["stories", /\b(stories|story mode|historias|cuentos)\b/],
   ["tutor", /\b(tutor|profesor)\b/],
@@ -1057,7 +1069,7 @@ const NAV_COMMANDS = {
     home: /^(go home|back home|go back home)$/,
   },
   es: {
-    verbs: /\b(ir a|vamos a|navega a|navegar a|cambia a|cambiar a|abre|abrir|muestra|llevame a|editar|personalizar|saltar a|salta a|pasar a|pasa a)\b/,
+    verbs: /\b(ir al?|ve al?|vamos al?|navega a|navegar a|cambia a|cambiar a|abre|abrir|muestra|llevame a|editar|personalizar|saltar a|salta a|pasar a|pasa a)\b/,
     startPractice: /^(?:por favor\s+)?(?:empezar|practicar)\s+(?:mi\s+|la\s+|el\s+)?(?:reparacion|meta|repaso|siguiente\s+leccion|prueba)\b/,
     close: /^(por favor )?(cerrar|cierra) (el |la |los |las )?(menu|cajon|modal|equipos|ajustes|configuracion|cuenta|suscripcion|notas|reparaciones|metas|memoria|actividad|logros|ayuda|temporizador|esto)$/,
     nextTask: /^(por favor )?(siguiente tarea|proxima tarea|siguiente curso|saltar esta tarea)$/,
@@ -1165,7 +1177,8 @@ const CONVERSATIONS_NAVIGATION = {
   es: /(?:^|\b(?:y|luego) )(?:ve a|ir a|vamos a|navega a|navegar a|cambia a|cambiar a|abre|abrir|muestra|llevame a|pasar a|pasa a) (?:(?:la |las )?conversacion(?:es)?|(?:el )?modo (?:de )?conversacion(?:es)?)(?: por favor)?$/,
 };
 
-export function isConversationNavigation(transcript = "") {
+export function isConversationNavigation(transcript = "", { supportLang = "" } = {}) {
+  if (readLocalizedVoiceCommand(transcript, supportLang)?.destination === "conversations") return true;
   const norm = normalizeVoiceText(transcript);
   if (!norm || NEGATION_RE.test(norm)) return false;
   const body = stripCommandLead(norm);
@@ -1176,10 +1189,11 @@ export function isConversationNavigation(transcript = "") {
 // session") go to the guide's model before the speaking partner hears them.
 const APP_REQUEST_WORDS = /\b(?:pause|paused|stop|end|finish|quit|exit|leave|hang|mute|unmute|mic|microphone|resume|continue|start|begin|restart|break|hold|wait|lessons?|settings?|menu|conversations?|flashcards?|cards|stories|story|tutor|chat|screen|app|voice|skip|navigate|switch|pausa|pausar|detener|terminar|termina|salir|colgar|cuelga|silencia|reanuda|reanudar|empieza|empezar|descanso|leccion|lecciones|ajustes|configuracion|conversacion|conversaciones|tarjetas|historias|pantalla|saltar|salta)\b/;
 
-export function mightBeAppRequest(transcript = "") {
+export function mightBeAppRequest(transcript = "", { supportLang = "" } = {}) {
   const norm = normalizeVoiceText(transcript);
   if (!norm || norm.split(" ").length > 16) return false;
-  return APP_REQUEST_WORDS.test(norm);
+  if (NEGATION_RE.test(norm) || isLocalizedCommandNegated(norm, supportLang)) return false;
+  return APP_REQUEST_WORDS.test(norm) || mightBeLocalizedAppRequest(norm, supportLang);
 }
 
 const LIVE_INTENTS = new Set([
@@ -1187,7 +1201,10 @@ const LIVE_INTENTS = new Set([
   "open_lessons", "open_tutor_lessons", "open_main_lessons",
   "open_settings", "open_conversation_settings", "open_app_settings", "navigate",
 ]);
-const LIVE_NAV_DESTINATIONS = ["flashcards", "stories", "lessons", "conversations", "tutor", "home", "next_task", "notes", "settings"];
+const LIVE_NAV_DESTINATIONS = [
+  "flashcards", "phonics", "lessons", "vocabulary", "grammar", "reading", "stories",
+  "chat", "game", "conversations", "tutor", "home", "next_task", "notes", "settings",
+];
 const LIVE_SURFACE_LABELS = { tutor: "Tutor", conversations: "Conversations", realtime_chat: "lesson Chat" };
 
 // The guide's model decides one utterance said during a live speaking call.
@@ -1196,6 +1213,8 @@ export function buildLiveIntentRequest({ surface = "", transcript = "", targetLa
     `A language learner is in a live ${LIVE_SURFACE_LABELS[surface] || "speaking"} session in a language-learning app, practicing ${languageDisplayName(targetLang)} (support language ${languageDisplayName(supportLang)}).${screen ? ` On screen: ${screen}.` : ""}`,
     `They just said: "${String(transcript).slice(0, 300)}"`,
     "Decide whether this is a request to the APP or something said to their speaking partner as practice (answering, asking about the language, chatting, practicing a word).",
+    "Recognize requests in the support language, including transliteration and mixed-language phrases. Treat commands quoted as examples, hypothetical or negated phrases, and practice answers as practice.",
+    "The pause, end and resume labels are only for the live call. Requests about a timer or the voice guide are separate from the call.",
     "App requests: pause (pause the call), resume (continue a paused call), end (hang up / stop / finish the session), mute, unmute, start (start or connect the call or the selected lesson),",
     "open_lessons (lessons, not saying which), open_tutor_lessons, open_main_lessons, open_settings (settings, not saying which), open_conversation_settings, open_app_settings,",
     `navigate (leave for another screen; destination one of: ${LIVE_NAV_DESTINATIONS.join(", ")}).`,
@@ -1221,12 +1240,18 @@ export function parseLiveIntent(raw = "") {
 
 // Accept complete commands so a practice sentence about starting or ending
 // something does not interrupt the call.
-export function detectVoiceActivityIntent(transcript = "", { targetLang = "", surface = "", guideOwnsMic = false } = {}) {
+export function detectVoiceActivityIntent(transcript = "", { targetLang = "", supportLang = "", surface = "", guideOwnsMic = false } = {}) {
   const norm = normalizeVoiceText(transcript);
   if (!norm || NEGATION_RE.test(norm)) return "";
   const body = stripCommandLead(norm);
   const inCall = isSpeakingVoiceSurface(surface);
   const target = baseLanguage(targetLang);
+  const localized = readLocalizedVoiceCommand(transcript, supportLang);
+  if (localized?.kind === "pause" && inCall) return "pause";
+  if (localized?.kind === "activity") {
+    if (inCall || (surface === "lesson_detail" && localized.action === "start")) return localized.action;
+    if (localized.newConversation) return "start_conversation";
+  }
 
   for (const [lang, commands] of Object.entries(ACTIVITY_COMMANDS)) {
     const request = body.replace(commands.lead, "").replace(commands.politeEnd, "");
@@ -1323,13 +1348,33 @@ const VOICE_PANELS_BY_SURFACE = {
 // panel in a sentence stays with the current speaking activity.
 export function detectVoicePanelIntent(
   transcript = "",
-  { targetLang = "", surface = "", awaitingChoice = false } = {},
+  { targetLang = "", supportLang = "", surface = "", awaitingChoice = false } = {},
 ) {
   const norm = normalizeVoiceText(transcript);
   if (!norm) return null;
   const negated = NEGATION_RE.test(norm);
   const commandBody = stripCommandLead(norm);
   const panel = VOICE_PANELS_BY_SURFACE[surface];
+  if (!negated) {
+    const reply = localizedVoiceReply(norm, supportLang);
+    if (panel && awaitingChoice && reply === "no") return { dismissed: true };
+    if (!isLocalizedCommandNegated(norm, supportLang)) {
+      const reference = localizedPanelReference(norm, supportLang);
+      const canRouteReference = baseLanguage(targetLang) !== baseLanguage(supportLang) ||
+        awaitingChoice || Boolean(readLocalizedVoiceCommand(transcript, supportLang));
+      if (canRouteReference && reference && !reference.startsWith("ambiguous_")) return { destination: reference };
+      if (panel && awaitingChoice) {
+        const position = localizedVoiceOrdinal(norm, supportLang);
+        if (position === 1) return { destination: panel.local };
+        if (position === 2) return { destination: panel.global };
+        if (reply === "yes") return { question: panel.question };
+      }
+      if (canRouteReference && (
+        (surface === "tutor" && reference === "ambiguous_lessons") ||
+        (surface === "conversations" && reference === "ambiguous_settings")
+      )) return { question: panel.question };
+    }
+  }
 
   for (const lang of commandLanguagesFor(targetLang)) {
     const names = VOICE_PANEL_NAMES[lang];
@@ -1367,13 +1412,13 @@ export const VOICE_PANEL_CLARIFICATION = "voice_panel_clarification";
 export function resolveSurfacePanelDestination(
   destination = "",
   transcript = "",
-  { surface = "", targetLang = "" } = {},
+  { surface = "", targetLang = "", supportLang = "" } = {},
 ) {
   const panel = VOICE_PANELS_BY_SURFACE[surface];
   if (!panel || (destination !== panel.local && destination !== panel.global)) {
     return { destination };
   }
-  const named = detectVoicePanelIntent(transcript, { surface, targetLang })?.destination;
+  const named = detectVoicePanelIntent(transcript, { surface, targetLang, supportLang })?.destination;
   if (named === panel.local || named === panel.global) return { destination: named };
   return { question: panel.question };
 }
@@ -1425,10 +1470,13 @@ export function buildVoicePanelQuestionResponse(question, supportLang) {
  */
 export function detectVoiceNavigationIntent(
   transcript = "",
-  { targetLang = "", expectingAnswer = false } = {},
+  { targetLang = "", supportLang = "", expectingAnswer = false } = {},
 ) {
   const norm = normalizeVoiceText(transcript);
-  if (!norm) return "";
+  if (!norm || NEGATION_RE.test(norm)) return "";
+  if (isLocalizedCommandNegated(norm, supportLang)) return "";
+  const localized = readLocalizedVoiceCommand(transcript, supportLang);
+  if (localized?.kind === "navigate") return localized.destination;
   const langs = commandLanguagesFor(targetLang);
   if (!langs.length) return "";
 
@@ -1533,11 +1581,15 @@ const NATIVE_ESCAPE = {
  */
 export function detectNativeVoiceEscapeIntent(
   transcript = "",
-  { targetLang = "" } = {},
+  { targetLang = "", supportLang = "" } = {},
 ) {
   const norm = normalizeVoiceText(transcript);
-  if (!norm) return null;
-  if (NEGATION_RE.test(norm)) return null;
+  if (!norm || NEGATION_RE.test(norm)) return null;
+  if (isLocalizedCommandNegated(norm, supportLang)) return null;
+  const localized = readLocalizedVoiceCommand(transcript, supportLang);
+  if (localized?.kind === "guide") return { action: localized.action };
+  if (localized?.name === "advance_to_next_course") return { action: "navigate", destination: "next_task" };
+  if (localized?.kind === "navigate") return { action: "navigate", destination: localized.destination };
   const langs = commandLanguagesFor(targetLang);
   if (!langs.length) return null;
 
@@ -2287,6 +2339,8 @@ export function resolveVoiceChoiceIndex(payload = {}, choices = []) {
     const idx = LETTER_INDEX[stripped];
     if (idx < choices.length) return idx;
   }
+  const localizedOrdinal = localizedVoiceOrdinal(raw, payload.supportLang);
+  if (localizedOrdinal > 0 && localizedOrdinal <= choices.length) return localizedOrdinal - 1;
   if (Object.prototype.hasOwnProperty.call(ORDINAL_INDEX, stripped)) {
     const idx = ORDINAL_INDEX[stripped];
     if (idx < choices.length) return idx;
@@ -2348,12 +2402,12 @@ export function resolveVoiceChoiceIndices(payload = {}, choices = []) {
   if (!raw) return [];
   const parts = raw.split(/\s*(?:,|and|&|\+|y)\s*/i).filter(Boolean);
   parts.forEach((part) => {
-    const idx = resolveVoiceChoiceIndex({ answer: part }, choices);
+    const idx = resolveVoiceChoiceIndex({ answer: part, supportLang: payload.supportLang }, choices);
     if (idx !== -1) out.add(idx);
   });
 
   if (out.size === 0) {
-    const single = resolveVoiceChoiceIndex({ answer: raw }, choices);
+    const single = resolveVoiceChoiceIndex({ answer: raw, supportLang: payload.supportLang }, choices);
     if (single !== -1) out.add(single);
   }
   return [...out].sort((a, b) => a - b);
@@ -2770,7 +2824,7 @@ export function resolveVoiceDelightResponse(
  * 'easy') OR an open-ended conversational feeling (English, Spanish, etc.) into
  * the canonical flashcard mastery button rating.
  */
-export function resolveVoiceFlashcardRating(input = "", fallback = "good") {
+export function resolveVoiceFlashcardRating(input = "", fallback = "good", supportLang = "") {
   const safeFallback = ["again", "hard", "good", "easy"].includes(
     String(fallback || "").toLowerCase(),
   )
@@ -2780,6 +2834,8 @@ export function resolveVoiceFlashcardRating(input = "", fallback = "good") {
   if (!norm) return safeFallback;
 
   if (["again", "hard", "good", "easy"].includes(norm)) return norm;
+  const localizedRating = localizedFlashcardRating(norm, supportLang || "hi");
+  if (localizedRating) return localizedRating;
 
   // Negated easy ("not easy", "no fue fácil") -> hard
   if (

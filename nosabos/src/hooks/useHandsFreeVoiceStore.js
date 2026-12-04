@@ -44,6 +44,10 @@ import {
   isPostAnswerAdvanceConfirmation,
   isSkipVoiceCommand,
   resolveSurfacePanelDestination,
+  readLocalizedVoiceCommand,
+  hasLocalizedVoiceCommands,
+  localizedFlashcardRating,
+  normalizeVoiceText,
   resolveVoiceDestination,
   resolveVoiceFlashcardRating,
   VOICE_PANEL_CLARIFICATION,
@@ -635,10 +639,17 @@ function getVoicePanelSurface() {
   return context.viewMode === "skillTree" ? context.pathMode : "";
 }
 
+function voiceCommandLanguages() {
+  return {
+    targetLang: runtime.sessionConfig?.targetLang,
+    supportLang: runtime.sessionConfig?.supportLang,
+  };
+}
+
 function getVoiceActivityIntent(transcript) {
   const { voiceActivity } = describeCurrentAppContext();
   return detectVoiceActivityIntent(transcript, {
-    targetLang: runtime.sessionConfig?.targetLang,
+    ...voiceCommandLanguages(),
     surface: voiceActivity,
     guideOwnsMic: true,
   });
@@ -692,6 +703,7 @@ function isAwaitingVoicePanelChoice(surface) {
 
 function routeVoicePanelTurn(transcript, surface, targetLang = runtime.sessionConfig?.targetLang) {
   const intent = detectVoicePanelIntent(transcript, {
+    ...voiceCommandLanguages(),
     surface,
     targetLang,
     awaitingChoice: isAwaitingVoicePanelChoice(surface),
@@ -729,14 +741,14 @@ function setVoicePanelChoice(surface) {
 async function decideLiveUtterance(surface, transcript) {
   const text = String(transcript || "").trim();
   if (!text || !useHandsFreeVoiceStore.getState().active) return { practice: true };
-  const targetLang = runtime.sessionConfig?.targetLang;
+  const languages = voiceCommandLanguages();
   const decided = (decision, why) => {
     traceVoiceRoute(`${surface} heard "${text}" -> guide: ${why}`);
     return decision;
   };
 
   // Voice mode itself ("stop voice mode", "pause voice mode").
-  const guideAction = detectNativeVoiceEscapeIntent(text, { targetLang })?.action;
+  const guideAction = detectNativeVoiceEscapeIntent(text, languages)?.action;
   if (guideAction === "stop_voice" || guideAction === "pause_voice") {
     await controlVoiceActivity("end", surface);
     const voice = useHandsFreeVoiceStore.getState();
@@ -745,12 +757,26 @@ async function decideLiveUtterance(surface, transcript) {
     return decided({ leftSurface: true }, guideAction);
   }
 
+  const localized = readLocalizedVoiceCommand(text, languages.supportLang);
+  if (localized?.kind === "timer") {
+    const result = await executeToolCall({
+      name: "manage_session_timer",
+      args: { action: localized.action },
+    });
+    return decided({ line: result.message || result.error || "The session timer was updated." }, "session timer");
+  }
+
   // A picker open over the call (the Tutor lessons list).
   const screen = await runVoiceScreenCommands(text);
   if (screen) return decided(screen, `screen: ${screen.line || "handled"}`);
 
+  if (localized?.kind === "browse_level") {
+    const result = await executeToolCall({ name: "control_app", args: { action: "browse_level", level: localized.level } });
+    return decided({ line: result.message || result.error || "The level view changed." }, "browse level");
+  }
+
   // Call controls: start, pause, resume, end, mute, unmute.
-  const action = detectVoiceActivityIntent(text, { targetLang, surface });
+  const action = detectVoiceActivityIntent(text, { ...languages, surface });
   if (action) {
     const result = await controlVoiceActivity(action, surface);
     if (result.unhandled) return decided({ practice: true }, `practice (${action} while connected)`);
@@ -758,11 +784,11 @@ async function decideLiveUtterance(surface, transcript) {
   }
 
   // Panels and screen changes.
-  const route = await routeLiveNavigation(surface, text, targetLang);
+  const route = await routeLiveNavigation(surface, text, languages);
   if (route) return decided(route, route.why);
 
   // Phrasing the patterns don't cover: the guide's model decides.
-  if (mightBeAppRequest(text)) {
+  if (mightBeAppRequest(text, languages)) {
     const intent = await classifyLiveIntent(surface, text);
     if (intent && intent.intent !== "practice") {
       const result = await applyLiveIntent(surface, intent, text);
@@ -778,15 +804,15 @@ async function decideLiveUtterance(surface, transcript) {
   return decided({ practice: true }, "practice");
 }
 
-async function routeLiveNavigation(surface, text, targetLang) {
-  const panel = routeVoicePanelTurn(text, surface, targetLang);
+async function routeLiveNavigation(surface, text, languages) {
+  const panel = routeVoicePanelTurn(text, surface, languages.targetLang);
   if (panel?.question) return { question: panel.question, why: "ask which panel" };
   if (panel?.dismissed) return { why: "panel choice cancelled" };
   let destination = panel?.destination || "";
   if (!destination) {
-    const escape = detectNativeVoiceEscapeIntent(text, { targetLang });
+    const escape = detectNativeVoiceEscapeIntent(text, languages);
     if (!escape?.destination) return null;
-    const resolved = resolveSurfacePanelDestination(escape.destination, text, { surface, targetLang });
+    const resolved = resolveSurfacePanelDestination(escape.destination, text, { ...languages, surface });
     if (resolved.question) {
       setVoicePanelChoice(surface);
       return { question: resolved.question, why: "ask which panel" };
@@ -858,8 +884,8 @@ async function applyLiveIntent(surface, intent, text) {
   // learner's pick unless the model heard which one.
   if (intent.intent === "open_lessons" || intent.intent === "open_settings" || intent.intent === "navigate") {
     const resolved = resolveSurfacePanelDestination(destination, text, {
+      ...voiceCommandLanguages(),
       surface,
-      targetLang: runtime.sessionConfig?.targetLang,
     });
     if (resolved.question) {
       setVoicePanelChoice(surface);
@@ -870,9 +896,12 @@ async function applyLiveIntent(surface, intent, text) {
 }
 
 async function runVoiceScreenCommands(transcript) {
-  for (const handler of runtime.screenCommands.values()) {
+  const adapter = getTopAdapter();
+  const handlers = [...runtime.screenCommands.values()];
+  if (adapter?.handlers?.voiceCommand && !isUnsettledAdapter(adapter)) handlers.push(adapter.handlers.voiceCommand);
+  for (const handler of handlers) {
     try {
-      const result = await handler(transcript);
+      const result = await handler(transcript, claimLearnerTurn);
       if (result) return result;
     } catch (error) {
       console.warn("[hands-free-voice] screen command failed:", error);
@@ -896,20 +925,18 @@ function claimLearnerTurn() {
 // without running it, or { call } (possibly with a corrected destination).
 function screenModelIntentCall(call, transcript, { surface, inCall }) {
   const wait = (instruction) => ({ response: { ok: false, instruction } });
+  const languages = voiceCommandLanguages();
   if (call.name === "navigate_app") {
     const dest = resolveVoiceDestination(call.args?.destination);
     // The Tutor lessons list is already up: "lessons" means this list.
     if (surface === "tutor" && runtime.screenCommands.has("tutor_lessons") && (dest === "tutor_lessons" || dest === "lessons")
-      && resolveSurfacePanelDestination(dest, transcript, { surface, targetLang: runtime.sessionConfig?.targetLang }).destination !== "lessons") {
+      && resolveSurfacePanelDestination(dest, transcript, { ...languages, surface }).destination !== "lessons") {
       return wait("The Tutor lessons list is already open on screen. Do not open anything; ask which lesson they want, or tell them to say start if a lesson preview is open.");
     }
-    if (dest === "conversations" && !isConversationNavigation(transcript)) {
+    if (dest === "conversations" && !isConversationNavigation(transcript, languages)) {
       return wait("Wait for the learner's request. 'This conversation' means the current activity; open Conversations only when the learner asks to go there.");
     }
-    const panel = resolveSurfacePanelDestination(dest, transcript, {
-      surface,
-      targetLang: runtime.sessionConfig?.targetLang,
-    });
+    const panel = resolveSurfacePanelDestination(dest, transcript, { ...languages, surface });
     if (panel.question) {
       setVoicePanelChoice(surface);
       return {
@@ -931,7 +958,7 @@ function screenModelIntentCall(call, transcript, { surface, inCall }) {
   if (call.name === "pause_or_end_voice_mode" && inCall) {
     // On Tutor, Conversations and Chat, "pause"/"stop" mean the call. Only
     // "pause/stop voice mode" changes the guide itself.
-    const guideAction = detectNativeVoiceEscapeIntent(transcript)?.action;
+    const guideAction = detectNativeVoiceEscapeIntent(transcript, { supportLang: languages.supportLang })?.action;
     if (guideAction === "stop_voice") return { call: { ...call, args: { action: "end" } } };
     if (guideAction === "pause_voice") return { call: { ...call, args: { action: "pause" } } };
     return wait("On this screen, pause, play, stop and mute control the call: use control_activity. Only 'pause voice mode' or 'stop voice mode' changes the voice guide.");
@@ -1616,6 +1643,36 @@ async function resumeReclaimedNativeSurface() {
   };
 }
 
+function reportLocalizedVoiceResult(result) {
+  if (runtime.yieldingSurface || result.yieldedToNativeVoice || result.loadingNext) return;
+  if (result.destinationReady && result.nextScreenPrompt) {
+    const prompted = sendPromptToBridge(result.nextScreenPrompt, { kind: "localized_tool_handoff" });
+    if (!prompted) settleAfterSilentVoiceCommand();
+    return;
+  }
+  const prompted = sendPromptToBridge(
+    `The app has processed the request. Briefly tell the learner the result in their support language. Read any hint or explanation in the result. Do not call tools. Result: ${JSON.stringify(result)}`,
+    { kind: "localized_tool_result" },
+  );
+  if (!prompted) settleAfterSilentVoiceCommand();
+}
+
+async function runLocalizedGuideTool(call) {
+  claimLearnerTurn();
+  cancelActiveSpeech();
+  runtime.toolCallInFlight = true;
+  applyMicGate();
+  try {
+    reportLocalizedVoiceResult(await executeToolCall(call));
+  } catch (error) {
+    console.warn("[hands-free-voice] localized command failed:", error);
+    reportLocalizedVoiceResult({ ok: false, message: "The app couldn't complete that request." });
+  } finally {
+    runtime.toolCallInFlight = false;
+    applyMicGate();
+  }
+}
+
 async function executeToolCall(call) {
   const name = call?.name || "";
   const args = call?.args || {};
@@ -1931,7 +1988,7 @@ async function executeToolCall(call) {
 
       case "submit_answer":
         if (handlers.submitAnswer) {
-          result = (await handlers.submitAnswer(args)) || { ok: true };
+          result = (await handlers.submitAnswer({ ...args, supportLang: runtime.sessionConfig?.supportLang })) || { ok: true };
           if (result.correct === true || result.correct === false) {
             runtime.voiceResultSig = `${adapterKey(adapter)}|${
               result.correct ? "correct" : "incorrect"
@@ -2017,6 +2074,7 @@ async function executeToolCall(call) {
           const rating = resolveVoiceFlashcardRating(
             args.rating || "",
             fallbackRating,
+            runtime.sessionConfig?.supportLang,
           );
           const fromKey = adapterKey(adapter);
           const gradeRes = (await handlers.gradeCard(rating)) || {
@@ -2362,13 +2420,21 @@ async function handleBridgeEvent(epoch, rawEvent) {
       runtime.awaitingPostSubmitConfirmationKey = "";
       useHandsFreeVoiceStore.setState({ status: "thinking" });
 
-      const guideAction = detectNativeVoiceEscapeIntent(transcript)?.action;
-      if (guideAction === "stop_voice" || guideAction === "pause_voice") {
+      const languages = voiceCommandLanguages();
+      const localized = readLocalizedVoiceCommand(transcript, languages.supportLang);
+      const guideAction = detectNativeVoiceEscapeIntent(transcript, { supportLang: languages.supportLang })?.action;
+      if (guideAction === "stop_voice" || guideAction === "pause_voice" ||
+          (localized?.kind === "pause" && !getVoiceActivityIntent(transcript) && languages.targetLang !== languages.supportLang)) {
         claimLearnerTurn();
         cancelActiveSpeech();
         const voice = useHandsFreeVoiceStore.getState();
         if (guideAction === "stop_voice") await voice.stopSession();
         else voice.setPaused(true);
+        return;
+      }
+
+      if (localized?.kind === "timer") {
+        await runLocalizedGuideTool({ name: "manage_session_timer", args: { action: localized.action } });
         return;
       }
 
@@ -2386,6 +2452,11 @@ async function handleBridgeEvent(epoch, rawEvent) {
           { kind: "screen_command" },
         );
         if (!prompted) settleAfterSilentVoiceCommand();
+        return;
+      }
+
+      if (localized?.kind === "browse_level") {
+        await runLocalizedGuideTool({ name: "control_app", args: { action: "browse_level", level: localized.level } });
         return;
       }
 
@@ -2413,15 +2484,14 @@ async function handleBridgeEvent(epoch, rawEvent) {
       // keep the confirmation armed until TTL expires or they answer/navigate.
       const pendingConfirm = getFreshPendingConfirmation();
       if (pendingConfirm) {
-        const targetLang = runtime.sessionConfig?.targetLang;
-        if (isExplicitVoiceConsent(transcript, { targetLang })) {
+        if (isExplicitVoiceConsent(transcript, languages)) {
           await resolvePendingConfirmation("confirm", { source: "voice" });
           return;
         }
         // Check clarifying questions BEFORE refusal so "wait, which note?"
         // clarifies instead of canceling via the "wait" refusal token.
-        if (!isClarifyingVoiceQuestion(transcript, { targetLang })) {
-          if (isExplicitVoiceRefusal(transcript)) {
+        if (!isClarifyingVoiceQuestion(transcript, languages)) {
+          if (isExplicitVoiceRefusal(transcript, languages)) {
             await resolvePendingConfirmation("cancel", { source: "voice" });
             return;
           }
@@ -2441,15 +2511,16 @@ async function handleBridgeEvent(epoch, rawEvent) {
       // On Tutor/Conversations a loose phrase for the screen's own panel pair
       // ("show me my lessons", "take me to settings") asks which one.
       let navDest = panel?.destination || "";
+      const advanceTask = localized?.name === "advance_to_next_course" && adapter?.id !== "focus-transition-overlay";
       if (!panel) {
-        const detected = detectVoiceNavigationIntent(transcript, {
-          targetLang: runtime.sessionConfig?.targetLang,
+        const detected = advanceTask ? "next_task" : detectVoiceNavigationIntent(transcript, {
+          ...languages,
           expectingAnswer: adapterExpectsSpokenAnswer(adapter),
         });
         const resolved = detected
           ? resolveSurfacePanelDestination(detected, transcript, {
+              ...languages,
               surface: panelSurface,
-              targetLang: runtime.sessionConfig?.targetLang,
             })
           : null;
         if (resolved?.question) {
@@ -2497,6 +2568,10 @@ async function handleBridgeEvent(epoch, rawEvent) {
           const navRes = await Promise.resolve(
             runtime.globalHandlers.navigateApp(navDest),
           );
+          if (navRes?.ok === false) {
+            reportLocalizedVoiceResult(navRes);
+            return;
+          }
           const summary =
             navRes?.message ||
             (navDest === "close_overlays"
@@ -2566,10 +2641,9 @@ async function handleBridgeEvent(epoch, rawEvent) {
         Array.isArray(adapter.allowedTools) &&
         adapter.allowedTools.includes("skip_item") &&
         typeof adapter.handlers?.skipItem === "function" &&
-        isSkipVoiceCommand(transcript, {
-          targetLang: runtime.sessionConfig?.targetLang,
-        })
+        isSkipVoiceCommand(transcript, languages)
       ) {
+        claimLearnerTurn();
         setPendingConfirmation(null);
         pushRecentEvent(`Skipped (${adapter.id}): "${transcript}"`);
         if (runtime.bridge && !runtime.bridge.closed && runtime.bridge.readyState === "open") {
@@ -2606,9 +2680,10 @@ async function handleBridgeEvent(epoch, rawEvent) {
 
       const matchesFastConfirm = isAdvanceablePostCorrect
         ? isPostAnswerAdvanceConfirmation(transcript, {
+            ...languages,
             isFlashcard: adapter?.id === "flashcard-practice",
           })
-        : isAffirmativeVoiceConfirmation(transcript);
+        : isAffirmativeVoiceConfirmation(transcript, languages);
 
       if (
         adapter &&
@@ -2628,6 +2703,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
                 : adapter.handlers?.startFlow
               : adapter.handlers?.nextItem;
         if (fastAction) {
+          claimLearnerTurn();
           pushRecentEvent(`Confirmed (${adapter.id}): "${transcript}"`);
           const isModeTransition =
             adapter.id === "focus-transition-overlay" ||
@@ -2709,6 +2785,41 @@ async function handleBridgeEvent(epoch, rawEvent) {
             : `Learner said: "${transcript}"\n[APP CONTEXT]: ${JSON.stringify(ctx)}\nThe screen is currently blank or failed to load a question. Do NOT say "just a moment" — be honest in 1 short sentence that the question failed to load, and offer to try again (next_item) or jump to another mode (navigate_app).`,
           { kind: "screen_health_learner_turn", transcript },
         );
+        return;
+      }
+
+      if (adapter?.id === "flashcard-practice" && adapter.allowedTools?.includes("grade_flashcard")) {
+        const rating = localizedFlashcardRating(normalizeVoiceText(transcript), languages.supportLang);
+        if (rating) {
+          await runLocalizedGuideTool({ name: "grade_flashcard", args: { rating } });
+          return;
+        }
+      }
+
+      if (localized?.kind === "tool" && adapter && !isUnsettledAdapter(adapter) &&
+          !(languages.targetLang === languages.supportLang && adapterExpectsSpokenAnswer(adapter))) {
+        const name = localized.name === "retry_item" && adapter.snapshot?.screenStatus === "generation_failed"
+          ? "next_item"
+          : localized.name;
+        if (name !== "retry_item") {
+          if (adapter.allowedTools?.includes(name)) await runLocalizedGuideTool({ name });
+          else {
+            claimLearnerTurn();
+            cancelActiveSpeech();
+            reportLocalizedVoiceResult({ ok: false, message: "That action is unavailable at this step." });
+          }
+          return;
+        }
+      }
+
+      if (localized?.kind === "repeat" && !(languages.targetLang === languages.supportLang && adapterExpectsSpokenAnswer(adapter))) {
+        claimLearnerTurn();
+        cancelActiveSpeech();
+        const prompted = sendPromptToBridge(
+          `Repeat the most recent spoken prompt or explanation in the same language${localized.slower ? " at a slower pace" : ""}. Do not change the screen or call a tool.`,
+          { kind: "repeat_learner_turn" },
+        );
+        if (!prompted) settleAfterSilentVoiceCommand();
         return;
       }
 
@@ -2998,6 +3109,7 @@ async function openLiveBridge(epoch) {
     inputAudioEnabled: true,
     allowBargeIn: true,
     allowAutoTurns: true,
+    settleExerciseToolsWithTranscript: hasLocalizedVoiceCommands(cfg.supportLang),
     sessionResponseLimit: 0,
     minimizeThinking: true,
     enableContextCompression: HANDS_FREE_MEMORY_WINDOW,
@@ -3151,7 +3263,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
   cancelPendingAction: () => resolvePendingConfirmation("cancel", { source: "tap" }),
   controlVoiceActivity,
   registerVoiceScreenCommand: (name, handler, { fallbackLine = "" } = {}) => {
-    const entry = Object.assign((text) => handler(text), { fallbackLine });
+    const entry = Object.assign((...args) => handler(...args), { fallbackLine });
     runtime.screenCommands.set(name, entry);
     return () => {
       if (runtime.screenCommands.get(name) === entry) runtime.screenCommands.delete(name);
@@ -3634,7 +3746,7 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     get().resumeFromNativeVoiceSurface(surfaceName);
   },
 
-  resumeFromNativeVoiceSurface: (surfaceName, { immediate = false } = {}) => {
+  resumeFromNativeVoiceSurface: (surfaceName, { immediate = false, notice = "" } = {}) => {
     if (!get().active) return;
     if (
       !surfaceName ||
@@ -3678,7 +3790,8 @@ const useHandsFreeVoiceStore = create((set, get) => ({
       try {
         const bridge = await openLiveBridge(epoch);
         if (bridge) {
-          scheduleAdapterPrompt("resumed_after_course", 20);
+          if (notice) reportLocalizedVoiceResult({ ok: false, message: notice });
+          else scheduleAdapterPrompt("resumed_after_course", 20);
         }
       } catch (error) {
         // Superseded mid-connect (another surface took the mic, or voice mode
@@ -3745,6 +3858,12 @@ const useHandsFreeVoiceStore = create((set, get) => ({
     const navRes = (await nav(dest)) || { ok: true, destination: dest };
     if (navRes?.ok === false) {
       clearModeTransition();
+      if (active && !runtime.yieldingSurface) {
+        get().resumeFromNativeVoiceSurface(null, {
+          immediate: true,
+          notice: navRes.message || navRes.error || "That destination is unavailable right now.",
+        });
+      }
       return navRes;
     }
     if (active && !runtime.yieldingSurface) {
@@ -3925,7 +4044,7 @@ export function useHandsFreeScreenCommand(name, handler, { fallbackLine = "" } =
     if (!name) return undefined;
     return useHandsFreeVoiceStore
       .getState()
-      .registerVoiceScreenCommand(name, (text) => handlerRef.current(text), { fallbackLine });
+      .registerVoiceScreenCommand(name, (...args) => handlerRef.current(...args), { fallbackLine });
   }, [name, fallbackLine]);
 }
 
@@ -4052,6 +4171,7 @@ export function useHandsFreeVoiceAdapter(adapterConfig) {
   useEffect(() => {
     if (!active || !id) return undefined;
     const stableHandlers = {
+      voiceCommand: (...a) => handlersRef.current?.voiceCommand?.(...a),
       startFlow: (...a) => handlersRef.current?.startFlow?.(...a),
       submitAnswer: (...a) => handlersRef.current?.submitAnswer?.(...a),
       reveal: (...a) => handlersRef.current?.reveal?.(...a),

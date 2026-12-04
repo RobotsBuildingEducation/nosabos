@@ -1,6 +1,7 @@
 import useUserStore from "../hooks/useUserStore";
 import { useHandsFreeActivityControl, useHandsFreeVoiceAdapter } from "../hooks/useHandsFreeVoiceStore";
 import { resolveVoiceChoiceIndex } from "../utils/handsFreeVoice";
+import { resolveLessonMapVoiceSelection } from "../utils/lessonMapVoice.js";
 import { prepareSkillTreeLesson, preparationContext } from "../features/lessonPreparation/runtime";
 import { lessonPreparationScope } from "../features/lessonPreparation/session";
 import useGoalFocusStore from "../hooks/useGoalFocusStore";
@@ -252,7 +253,7 @@ import {
   getAllFlashcardProgress,
 } from "../utils/cefrProgress";
 import { getLessonProgressPercent } from "../utils/lessonProgress";
-import { createUnitRenderProgressSelector } from "../utils/skillTreeRenderProgress";
+import { getSkillTreeLessonStatus, createUnitRenderProgressSelector } from "../utils/skillTreeRenderProgress";
 import { CEFR_LEVELS } from "../data/flashcards/constants";
 import { isContentUnlockedByPlacement } from "../utils/proficiencyPlacement.js";
 import { MdOutlineDescription } from "react-icons/md";
@@ -1397,6 +1398,7 @@ const UnitSection = React.memo(function UnitSection({
 
   return (
     <Box
+      id={`skill-tree-unit-${unit.id}`}
       ref={unitRootRef}
       mb={-8}
       position="relative"
@@ -1550,41 +1552,11 @@ const UnitSection = React.memo(function UnitSection({
         <Box position="relative" py={4} minH="200px">
           {unit.lessons.map((lesson, lessonIndex) => {
             const lessonProgress = lessonProgressById[lesson.id];
-            let status = SKILL_STATUS.LOCKED;
-
-            const isTestUnlocked = isMasterUnlockActive();
-
-            // Determine lesson status
-            if (lessonProgress?.status === SKILL_STATUS.COMPLETED) {
-              status = SKILL_STATUS.COMPLETED;
-            } else if (lessonProgress?.status === SKILL_STATUS.IN_PROGRESS) {
-              status = SKILL_STATUS.IN_PROGRESS;
-            } else {
-              // Sequential unlock logic: check if previous lesson is completed
-              let isPreviousLessonCompleted = false;
-
-              if (lessonIndex === 0) {
-                // First lesson of the unit
-                if (index === 0) {
-                  // First lesson of first unit - only available if tutorial is complete
-                  isPreviousLessonCompleted = isTutorialComplete;
-                } else {
-                  // First lesson of subsequent units follows the previous
-                  // unit's final completion without receiving its full map.
-                  isPreviousLessonCompleted =
-                    previousUnitLastLessonStatus === SKILL_STATUS.COMPLETED;
-                }
-              } else {
-                // Not the first lesson - check if previous lesson in same unit is completed
-                isPreviousLessonCompleted =
-                  lessonProgressById[unit.lessons[lessonIndex - 1].id]
-                    ?.status === SKILL_STATUS.COMPLETED;
-              }
-
-              if (isTestUnlocked || isPlacementUnlocked || isPreviousLessonCompleted) {
-                status = SKILL_STATUS.AVAILABLE;
-              }
-            }
+            const status = getSkillTreeLessonStatus({
+              unit, unitIndex: index, lessonIndex, lessonProgressById,
+              previousUnitLastLessonStatus, isTutorialComplete, isPlacementUnlocked,
+              isTestUnlocked: isMasterUnlockActive(),
+            });
 
             // Create zigzag pattern - alternating positions
             const isEven = lessonIndex % 2 === 0;
@@ -3001,27 +2973,38 @@ export default function SkillTree({
     scrollToLatestUnlocked,
   ]);
 
-  const voiceVisibleLessons = useMemo(() => {
-    const out = [];
-    for (const unit of visibleUnits || []) {
-      for (const lesson of unit.lessons || []) {
-        const title =
-          typeof lesson.title === "string"
-            ? lesson.title
-            : lesson.title?.[supportLang] || lesson.title?.en || lesson.id;
-        out.push({ lesson, title });
-      }
-    }
-    return out;
-  }, [visibleUnits, supportLang]);
-
-  const latestUnlockedEntry = useMemo(
-    () =>
-      voiceVisibleLessons.find((e) => e.lesson.id === latestUnlockedLessonId) ||
-      voiceVisibleLessons[0] ||
-      null,
-    [voiceVisibleLessons, latestUnlockedLessonId],
+  const voiceUnitRef = useRef("");
+  const voiceUnits = useMemo(() => {
+    const labels = (value) => [
+      getUIDisplayText(value), getDisplayText(value, supportLang),
+      ...(typeof value === "object" && value ? Object.values(value) : []),
+    ].filter((text) => typeof text === "string" && text);
+    const isTestUnlocked = isMasterUnlockActive();
+    return visibleUnits.map((unit, unitIndex) => ({
+      id: unit.id,
+      title: getUIDisplayText(unit.title),
+      titles: labels(unit.title),
+      lessons: unit.lessons.map((lesson, lessonIndex) => ({
+        lesson,
+        unit,
+        title: getUIDisplayText(lesson.title),
+        titles: labels(lesson.title),
+        status: getSkillTreeLessonStatus({
+          unit, unitIndex, lessonIndex, ...unitRenderProgress[unitIndex], isTutorialComplete,
+          isPlacementUnlocked: isContentUnlockedByPlacement(placementLevel, unit.cefrLevel || effectiveActiveLevel),
+          isTestUnlocked,
+        }),
+      })),
+    }));
+  }, [effectiveActiveLevel, isTutorialComplete, placementLevel, supportLang, unitRenderProgress, visibleUnits]);
+  const voiceVisibleLessons = useMemo(
+    () => voiceUnits.flatMap((unit) => unit.lessons),
+    [voiceUnits],
   );
+  const latestUnlockedEntry =
+    voiceVisibleLessons.find((entry) => entry.lesson.id === latestUnlockedLessonId) ||
+    voiceVisibleLessons.find((entry) => entry.status === SKILL_STATUS.AVAILABLE || entry.status === SKILL_STATUS.IN_PROGRESS) ||
+    voiceVisibleLessons.find((entry) => entry.status === SKILL_STATUS.COMPLETED);
 
   // Same gate as the map's own spinner: the voice describes the lesson map
   // only once the learner could see it (level units + progress loaded), so
@@ -3056,6 +3039,39 @@ export default function SkillTree({
             "pause_or_end_voice_mode",
           ],
           handlers: {
+            voiceCommand: async (transcript, claimTurn) => {
+              const selection = resolveLessonMapVoiceSelection(transcript, {
+                units: voiceUnits, selectedUnitId: voiceUnitRef.current, supportLang: getAppLanguage(),
+              });
+              if (!selection) return null;
+              claimTurn?.();
+              if (selection.action === "clarify") {
+                const line = {
+                  duplicate_unit: "More than one unit matches. Ask for the unit number.",
+                  duplicate_lesson: "More than one lesson matches. Ask for the unit name or number.",
+                  unknown_unit: "That unit was not found at the current level. Ask which unit they mean.",
+                  unknown_lesson: "That lesson was not found. Ask for the lesson name or number.",
+                }[selection.reason];
+                return { ok: false, line };
+              }
+              if (selection.action === "unit") {
+                voiceUnitRef.current = selection.unit.id;
+                document.getElementById(`skill-tree-unit-${selection.unit.id}`)?.scrollIntoView({ block: "start" });
+                return { ok: true, line: `Showing ${selection.unit.title}. Ask which lesson they want.` };
+              }
+              const { lesson, unit, title, status } = selection.lesson;
+              if (status === SKILL_STATUS.LOCKED) {
+                return { ok: false, line: `"${title}" is locked. Ask which available lesson they want.` };
+              }
+              if (selection.action === "start") {
+                const started = await handleStartLesson(lesson);
+                return started
+                  ? { ok: true, handingOff: true, line: `Starting "${title}".` }
+                  : { ok: false, line: `"${title}" couldn't start.` };
+              }
+              handleLessonClick(lesson, unit, status);
+              return { ok: true, line: `Previewing "${title}". Say start to begin.` };
+            },
             startFlow: async () => {
               if (latestUnlockedEntry?.lesson) {
                 await handleStartLesson(latestUnlockedEntry.lesson);
@@ -3073,13 +3089,13 @@ export default function SkillTree({
             submitAnswer: async (payload = {}) => {
               const titles = voiceVisibleLessons.map((e) => e.title);
               const idx = resolveVoiceChoiceIndex(payload, titles);
-              const chosen =
-                idx !== -1 ? voiceVisibleLessons[idx] : latestUnlockedEntry;
-              if (chosen?.lesson) {
-                await handleStartLesson(chosen.lesson);
-                return { ok: true, started: chosen.title };
-              }
-              return { ok: false, error: "Could not find that lesson." };
+              const chosen = idx !== -1 ? voiceVisibleLessons[idx] : null;
+              if (!chosen) return { ok: false, error: "Could not find that lesson. Ask for its name or number." };
+              if (chosen.status === SKILL_STATUS.LOCKED) return { ok: false, error: `"${chosen.title}" is locked.` };
+              const started = await handleStartLesson(chosen.lesson);
+              return started
+                ? { ok: true, started: chosen.title }
+                : { ok: false, error: `"${chosen.title}" couldn't start.` };
             },
           },
         }

@@ -16,7 +16,7 @@ function extractClass(name, dependencies) {
   )(...Object.values(dependencies));
 }
 
-function createTestBridge(onEvent, { allowAutoTurns = true } = {}) {
+function createTestBridge(onEvent, { allowAutoTurns = true, settleExerciseToolsWithTranscript = false } = {}) {
   const playedAudio = [];
   const Bridge = extractClass("GeminiLiveRealtimeBridge", {
     VOICE_ROUTE_TRACING_ENABLED: false,
@@ -39,6 +39,7 @@ function createTestBridge(onEvent, { allowAutoTurns = true } = {}) {
   const bridge = new Bridge({
     voice: "test",
     allowAutoTurns,
+    settleExerciseToolsWithTranscript,
     onEvent,
   });
   bridge.readyState = "open";
@@ -262,4 +263,22 @@ test("a model guess held before the app handled the words stays dropped when the
   assert.equal(bridge.toolResponses.at(-1).response.handledByApp, true);
   assert.equal(bridge.learnerTurnClaimed, false, "the app's own reply may use tools again");
   bridge.clearManualResponseStartTimeout(bridge.pendingResponses[0]);
+});
+
+test("localized exercise tools wait for the transcript and a claimed turn declines the duplicate", async () => {
+  const events = [];
+  const { bridge } = createTestBridge((raw) => {
+    const event = JSON.parse(raw.data);
+    events.push(event);
+    if (event.type === "conversation.item.input_audio_transcription.completed") bridge.claimLearnerTurn();
+  }, { settleExerciseToolsWithTranscript: true });
+  fastIntentHold(bridge);
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: "हिंट" } });
+  await bridge.handleServerMessage({ type: "toolCall", functionCalls: [{ id: "hint", name: "request_hint", args: {} }] });
+  assert.equal(events.some((event) => event.type === "tool.call"), false);
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: " दो", finished: true } });
+  await settle();
+  assert.equal(events.find((event) => event.type === "conversation.item.input_audio_transcription.completed")?.transcript, "हिंट दो");
+  assert.equal(events.some((event) => event.type === "tool.call"), false);
+  assert.equal(bridge.toolResponses.find((response) => response.id === "hint")?.response.handledByApp, true);
 });

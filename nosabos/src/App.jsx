@@ -6683,7 +6683,9 @@ export default function App() {
   );
 
   // Handle starting a lesson from the skill tree
-  const handleStartLesson = async (lesson, preGeneratedScenario = null, preparationSession = null) => {
+  const handleStartLesson = async (
+    lesson, preGeneratedScenario = null, preparationSession = null, requestedMode = "",
+  ) => {
     if (!lesson) return false;
     // Ephemeral repair lessons aren't part of the learning path: no game-review
     // enrichment (their id isn't in any unit) and no lesson-progress writes.
@@ -6691,6 +6693,7 @@ export default function App() {
       lesson.isRepair || lesson.isGoal
         ? lesson
         : await enrichLessonForGameReview(lesson);
+    if (requestedMode && !enrichedLesson.modes?.includes(requestedMode)) return false;
 
     // Store pre-generated scenario for game lessons. Start the multi-module
     // tutorial's game preparation before awaiting the client chunk,
@@ -6840,8 +6843,8 @@ export default function App() {
         xpRequired: enrichedLesson.xpReward,
       });
 
-      // Switch to the first mode in the lesson BEFORE switching view mode
-      const firstMode = enrichedLesson.modes?.[0];
+      // Select the module before opening the lesson view.
+      const firstMode = requestedMode || enrichedLesson.modes?.[0];
       console.log(
         "[Lesson Start] Lesson modes:",
         enrichedLesson.modes,
@@ -10563,7 +10566,7 @@ export default function App() {
   // themselves (press connect in the Tutor, tap a lesson, start a card), so
   // the quest never auto-starts a session or picks the activity for them.
   const navigateToPlateCourse = useCallback(
-    async (kind) => {
+    async (kind, { requestedMode = "" } = {}) => {
       useGoalFocusStore.getState().clearFocus();
       useRepairFocusStore.getState().clearFocus();
       if (kind === "goal") {
@@ -10722,6 +10725,12 @@ export default function App() {
           user?.proficiencyPlacements?.[resolvedTargetLang],
         );
         if (latestUnlocked?.lesson) {
+          if (requestedMode && !latestUnlocked.lesson.modes?.includes(requestedMode)) {
+            return {
+              ok: false,
+              error: "The next unlocked lesson doesn't offer that module. Ask the learner to open a lesson that offers it.",
+            };
+          }
           const preloaded = platePreloadedLessonRef.current;
           const matchingSession =
             preloaded?.session &&
@@ -10736,6 +10745,7 @@ export default function App() {
             lessonToLaunch,
             null,
             matchingSession,
+            requestedMode,
           );
           if (started !== false) {
             if (
@@ -10744,11 +10754,14 @@ export default function App() {
             ) {
               platePreloadedLessonRef.current = null;
             }
-            return;
+            return requestedMode ? { ok: true, destination: requestedMode } : undefined;
           }
         }
       } catch (error) {
         console.warn("Direct focus lesson launch fallback:", error);
+      }
+      if (requestedMode) {
+        return { ok: false, error: "No unlocked lesson offering that module could open." };
       }
       goToSkillTreeMode("path");
       setScrollToLatestTrigger((prev) => prev + 1);
@@ -11081,6 +11094,9 @@ export default function App() {
           }
           return { ok: true, destination: "conversations", message: "Opened Conversations." };
         case "phonics":
+          if (!ALPHABET_LANGS.includes(resolvedTargetLang)) {
+            return { ok: false, error: "Phonics is unavailable for this learning language." };
+          }
           goToSkillTreeMode("alphabet");
           return { ok: true, destination: "phonics" };
         case "vocabulary":
@@ -11090,13 +11106,14 @@ export default function App() {
         case "chat":
         case "game": {
           const targetTab = destination === "chat" ? "realtime" : destination;
-          if (viewMode === "lesson" && activeTabs.includes(targetTab)) {
+          if (viewMode === "lesson") {
+            if (!activeTabs.includes(targetTab)) {
+              return { ok: false, error: "This lesson doesn't offer that module." };
+            }
             setCurrentTab(targetTab);
             return { ok: true, destination: targetTab };
           }
-          await navigateToPlateCourse("learn");
-          setTimeout(() => setCurrentTab(targetTab), 250);
-          return { ok: true, destination: targetTab };
+          return navigateToPlateCourse("learn", { requestedMode: targetTab });
         }
         case "notes":
           setMemoryInitialTab("notes");

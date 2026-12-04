@@ -1720,6 +1720,7 @@ export default function ProficiencyTest() {
       if (text && useHandsFreeVoiceStore.getState().active) {
         const escapeIntent = detectNativeVoiceEscapeIntent(text, {
           targetLang,
+          supportLang,
         });
         if (escapeIntent) {
           if (escapeIntent.action === "stop_voice") {

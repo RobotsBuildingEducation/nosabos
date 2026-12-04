@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { loadLearningPath } from "../data/skillTree/index.js";
+import { resolveLessonMapVoiceSelection } from "./lessonMapVoice.js";
+
+const first = { titles: ["Greetings", "अभिवादन"] };
+const second = { titles: ["Meals", "खाना"] };
+const units = [
+  { id: "one", titles: ["People", "लोग"], lessons: [first] },
+  { id: "two", titles: ["Food", "भोजन"], lessons: [first, second] },
+];
+
+test("lesson map resolves a Hindi unit and selection against its visible order", () => {
+  const options = { units, supportLang: "hi" };
+  assert.deepEqual(resolveLessonMapVoiceSelection("यूनिट २ खोलो", options), { action: "unit", unit: units[1] });
+  assert.deepEqual(resolveLessonMapVoiceSelection("यूनिट २ का दूसरा पाठ खोलो", options), { action: "preview", lesson: second });
+  assert.deepEqual(resolveLessonMapVoiceSelection("दूसरा पाठ शुरू करो", {
+    ...options, selectedUnitId: "two",
+  }), { action: "start", lesson: second });
+  assert.deepEqual(resolveLessonMapVoiceSelection("अभिवादन खोलो", options), { action: "clarify", reason: "duplicate_lesson" });
+  assert.deepEqual(resolveLessonMapVoiceSelection("यूनिट ९", options), { action: "clarify", reason: "unknown_unit" });
+  assert.equal(resolveLessonMapVoiceSelection("ट्यूटर खोलो", options), null);
+  assert.equal(resolveLessonMapVoiceSelection("मुझे पाठ दिखाओ", options), null);
+  assert.equal(resolveLessonMapVoiceSelection("पाठ की बातचीत खोलो", options), null);
+  assert.equal(resolveLessonMapVoiceSelection("open lesson chat", { units, supportLang: "en" }), null);
+});
+
+test("other locale unit references use the same visible unit and lesson order", () => {
+  for (const [supportLang, phrase] of [
+    ["en", "open lesson 2 in unit 2"],
+    ["pt", "abra lição 2 da unidade 2"],
+    ["fr", "ouvre leçon 2 de unité 2"],
+    ["ja", "ユニット2の二番目のレッスンを開いて"],
+    ["zh", "打开第2单元的第2课"],
+  ]) {
+    assert.deepEqual(resolveLessonMapVoiceSelection(phrase, { units, supportLang }), {
+      action: "preview", lesson: second,
+    }, phrase);
+  }
+});
+
+test("numbered Hindi selection can address every unit and lesson in the loaded Spanish path", async () => {
+  const levels = ["Pre-A1", "A1", "A2", "B1", "B2", "C1", "C2"];
+  const modules = new Set();
+  for (const level of levels) {
+    const units = (await loadLearningPath("es", level)).map((unit) => ({
+      id: unit.id,
+      titles: Object.values(unit.title),
+      lessons: unit.lessons.map((lesson) => {
+        lesson.modes.forEach((mode) => modules.add(mode));
+        return { id: lesson.id, titles: Object.values(lesson.title) };
+      }),
+    }));
+    for (const [unitIndex, unit] of units.entries()) {
+      for (const [lessonIndex, lesson] of unit.lessons.entries()) {
+        const request = `यूनिट ${unitIndex + 1} का पाठ ${lessonIndex + 1} खोलो`;
+        assert.equal(resolveLessonMapVoiceSelection(request, { units, supportLang: "hi" })?.lesson?.id, lesson.id, request);
+      }
+    }
+  }
+  for (const mode of ["vocabulary", "grammar", "reading", "stories", "realtime", "game"]) assert.ok(modules.has(mode), mode);
+});
