@@ -345,10 +345,10 @@ export function isAffirmativeVoiceConfirmation(transcript = "", { supportLang = 
 }
 
 const POST_ANSWER_FOLLOWUP_RE =
-  /\b(why|explain|explanation|save|bookmark|note|notes|repeat|again|slower|hint|help|clue|what|how|which|where|mean|meaning|means|but|actually|instead|por que|explica|explicacion|guardar|nota|notas|repite|otra vez|mas lento|ayuda|pista|que significa|pero|en vez)\b/;
+  /\b(why|explain|explanation|save|bookmark|note|notes|repeat|again|slower|hint|help|clue|what|how|which|where|mean|meaning|means|but|actually|instead|por que|explica|explicacion|guardar|nota|notas|repite|otra vez|mas lento|ayuda|pista|que significa|pero|en vez|pourquoi|explique|explication|enregistre|repete|indice|mais|warum|erklare|erklaren|speichere|wiederhole|hinweis|aber|perche|spiega|salva|ripeti|suggerimento|salve|repita|dica|kyun|samjhao|dobara)\b|(?:क्यों|क्यूँ|समझाओ|समझाइए|सेव|बुकमार्क|दोहराओ|हिंट|संकेत|लेकिन|لماذا|اشرح|احفظ|تلميح|لكن|どうして|説明|保存|ヒント|为什么|解释|提示|但是)/;
 
 const FLASHCARD_FEELING_RE =
-  /\b(hard|tricky|difficult|tough|challenging|struggled|hesitated|barely|shaky|unsure|rough|easy|effortless|breeze|instant|forgot|missed|blanked|again|dificil|complicado|duro|me costo|facil|facilisimo|otra vez|olvide)\b/;
+  /\b(hard|tricky|difficult|tough|challenging|struggled|hesitated|barely|shaky|unsure|rough|easy|effortless|breeze|instant|forgot|missed|blanked|again|dificil|complicado|duro|me costo|facil|facilisimo|otra vez|olvide|difficile|facile|encore|oublie|schwer|schwierig|leicht|einfach|nochmal|vergessen|di nuovo|de novo|mushkil|kathin|aasaan|asan|dobara)\b|(?:मुश्किल|कठिन|आसान|फिर से|दोबारा|भूल|صعب|سهل|難しい|簡単|もう一度|困难|很难|简单|再来一次)/;
 
 /**
  * Returns true when the learner gives a concise, unambiguous confirmation to
@@ -365,7 +365,7 @@ export function isPostAnswerAdvanceConfirmation(
   if (!norm) return false;
   if (norm.split(" ").length > 8) return false;
   if (POST_ANSWER_FOLLOWUP_RE.test(norm)) return false;
-  if (isFlashcard && FLASHCARD_FEELING_RE.test(norm)) return false;
+  if (isFlashcard && (FLASHCARD_FEELING_RE.test(norm) || localizedFlashcardRating(norm, supportLang))) return false;
   return isAffirmativeVoiceConfirmation(norm, { supportLang });
 }
 
@@ -394,7 +394,7 @@ const TARGET_LANG_CONSENT_WORDS = {
 // A hedged or questioning "yes" ("yes, but which note?", "sí?") is not
 // consent: drop the confirmation rather than delete the wrong thing.
 const CONSENT_HEDGE_RE =
-  /\b(but|pero|mais|aber|mas|ma|which|what|cual|cuales|quale|welche|qual|lequel)\b/;
+  /\b(but|pero|mais|aber|mas|ma|which|what|cual|cuales|quale|welche|qual|lequel|lekin|kaun|kaunsa)\b|(?:लेकिन|कौन|क्या|لكن|ولكن|أي|でも|どれ|但是|哪个)/;
 
 export function isExplicitVoiceConsent(transcript = "", { targetLang = "", supportLang = "" } = {}) {
   const norm = normalizeVoiceText(transcript);
@@ -406,6 +406,7 @@ export function isExplicitVoiceConsent(transcript = "", { targetLang = "", suppo
   if (localizedVoiceReply(norm, supportLang) === "yes") return true;
   const support = baseLanguage(supportLang);
   if ((support === "hi" && (/^haan\b/.test(norm) || /\p{Script=Devanagari}/u.test(norm))) ||
+      (support === "ar" && /\p{Script=Arabic}/u.test(norm)) ||
       (support === "ja" && /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(norm)) ||
       (support === "zh" && /\p{Script=Han}/u.test(norm))) return false;
   const target = baseLanguage(targetLang);
@@ -427,9 +428,10 @@ export function isExplicitVoiceRefusal(transcript = "", { supportLang = "" } = {
   if (!norm) return false;
   if (localizedVoiceReply(norm, supportLang) === "no") return true;
   return (
-    /\b(no|nope|nah|not|don t|dont|do not|cancel|never mind|nevermind|wait|stop|keep it|leave it|no gracias|mejor no|cancela|cancelar|espera|non|annule|nao|nein|abbrechen|iie)\b/.test(
+    /\b(no|nope|nah|not|don t|dont|do not|cancel|never mind|nevermind|wait|stop|keep it|leave it|no gracias|mejor no|cancela|cancelar|espera|non|annule|nao|nein|abbrechen|iie|nahi|nahin|mat)\b/.test(
       norm,
-    ) || /(いいえ|不要|不是|算了|不好|やめて|キャンセル)/.test(norm)
+    ) || /(いいえ|不要|不是|算了|不好|やめて|キャンセル|नहीं|नही|मत|रद्द|إلغاء|الغاء)/.test(norm)
+      || /(?:^| )لا(?= |$)/.test(norm)
   );
 }
 
@@ -440,6 +442,8 @@ const CLARIFYING_LEADS = {
   it: /^(?:(?:scusa)\s+)?(quale|cosa|come|scusa|ripeti)\b/,
   de: /^(?:(?:entschuldigung)\s+)?(welche|welcher|welches|was|wie bitte|nochmal)\b/,
   pt: /^(?:(?:desculpa)\s+)?(qual|o que|como|repete|desculpa)\b/,
+  hi: /^(?:(?:माफ़ कीजिए|माफ कीजिए|रुको|एक मिनट)\s+)?(?:कौन|क्या|दोबारा|फिर से|kaun|kya|dobara)(?= |$)/,
+  ar: /^(?:(?:عفوا|لحظة|انتظر)\s+)?(?:أي|اي|ما|ماذا|أعد|اعد|كرر|مرة أخرى)(?= |$)/,
   ja: /^(どれ|何|なに|もう一度)/,
   zh: /^(哪个|什么|什麼|再说一遍)/,
 };
@@ -456,7 +460,7 @@ const CLARIFYING_LEADS = {
  */
 export function isClarifyingVoiceQuestion(transcript = "", { targetLang = "" } = {}) {
   const norm = normalizeVoiceText(transcript)
-    .replace(/[？。、！]/g, "")
+    .replace(/[？。、！؟،؛]/g, "")
     .trim();
   if (!norm || norm.split(" ").length > 8) return false;
   const target = baseLanguage(targetLang);
@@ -492,7 +496,10 @@ const SPOKEN_CEFR_LEVELS = Object.freeze({
 
 /** "b2", "B 2", "pre a1", "advanced" → "B2" / "Pre-A1" / "C1"; "" if unknown. */
 export function normalizeSpokenCefrLevel(value = "") {
-  const lower = String(value || "").trim().toLowerCase()
+  const lower = normalizeVoiceText(value)
+    .replace(/^(?:प्री|pre)\s*(?:ए|a)\s*(1|एक)$/, "pre-a1")
+    .replace(/^(ए|बी|सी)\s*(1|2|एक|दो)$/, (_, letter, number) =>
+      `${{ ए: "a", बी: "b", सी: "c" }[letter]}${number === "1" || number === "एक" ? "1" : "2"}`)
     .replace(/\b([abc])\s+([12])\b/g, "$1$2")
     .replace(/[\s_]+/g, "-");
   return SPOKEN_CEFR_LEVELS[lower] || "";
@@ -2400,7 +2407,9 @@ export function resolveVoiceChoiceIndices(payload = {}, choices = []) {
 
   const raw = String(payload.answer || "").trim();
   if (!raw) return [];
-  const parts = raw.split(/\s*(?:,|and|&|\+|y)\s*/i).filter(Boolean);
+  const parts = raw
+    .split(/(?:\s*(?:,|،|、|&|\+)\s*|\s+(?:and|y|et|und|e|aur|और|و)\s+|(?<=[^\s])(?:と|和)(?=[^\s]))/i)
+    .filter(Boolean);
   parts.forEach((part) => {
     const idx = resolveVoiceChoiceIndex({ answer: part, supportLang: payload.supportLang }, choices);
     if (idx !== -1) out.add(idx);
@@ -2728,7 +2737,10 @@ export function resolveVoiceDelightResponse(
 
         let targetWord = "";
         if (entry.itemWord) {
-          const wIdx = resolveVoiceChoiceIndex({ answer: entry.itemWord }, allItems);
+          const wIdx = resolveVoiceChoiceIndex(
+            { answer: entry.itemWord, supportLang: payload.supportLang },
+            allItems,
+          );
           if (wIdx !== -1) targetWord = allItems[wIdx];
         }
         if (!targetWord) {
@@ -2788,11 +2800,13 @@ export function resolveVoiceDelightResponse(
       const raw = normalizeVoiceText(payload.verdict || payload.answer || "");
       let choice = null;
       if (
-        /\b(natural|normal|good|correct|right|fine|sounds right|sounds good|suena bien|suena natural|correcto|bien|si|yes|naturel|naturlich)\b/.test(raw)
+        /\b(natural|naturale|normal|good|correct|corretto|giusto|right|fine|sounds right|sounds good|suena bien|suena natural|correcto|bien|si|yes|oui|sim|ja|naturel|naturlich|sahi)\b/.test(raw) ||
+        /(?:स्वाभाविक|सामान्य|सही|ठीक|طبيعي|صحيح|自然|正常)/.test(raw)
       ) {
         choice = true;
       } else if (
-        /\b(weird|strange|odd|off|wrong|unnatural|awkward|raro|rara|extrano|suena raro|suena mal|bizarre|seltsam|no)\b/.test(raw)
+        /\b(weird|strange|odd|off|wrong|unnatural|awkward|raro|rara|extrano|suena raro|suena mal|bizarre|seltsam|strano|innaturale|sbagliato|estranho|esquisito|ajeeb|galat|no|non|nao|nein)\b/.test(raw) ||
+        /(?:अजीब|अस्वाभाविक|गलत|غريب|غير طبيعي|不自然|変|奇怪|不对)/.test(raw)
       ) {
         choice = false;
       }
@@ -2834,7 +2848,10 @@ export function resolveVoiceFlashcardRating(input = "", fallback = "good", suppo
   if (!norm) return safeFallback;
 
   if (["again", "hard", "good", "easy"].includes(norm)) return norm;
-  const localizedRating = localizedFlashcardRating(norm, supportLang || "hi");
+  const localizedRating = localizedFlashcardRating(
+    norm,
+    supportLang || (/\p{Script=Devanagari}/u.test(norm) ? "hi" : ""),
+  );
   if (localizedRating) return localizedRating;
 
   // Negated easy ("not easy", "no fue fácil") -> hard

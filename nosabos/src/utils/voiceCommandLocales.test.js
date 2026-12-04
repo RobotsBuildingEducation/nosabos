@@ -6,10 +6,17 @@ import {
   detectVoiceActivityIntent,
   detectVoiceNavigationIntent,
   detectVoicePanelIntent,
+  isClarifyingVoiceQuestion,
   isExplicitVoiceConsent,
+  isExplicitVoiceRefusal,
+  isPostAnswerAdvanceConfirmation,
+  localizedFlashcardRating,
   mightBeAppRequest,
+  normalizeSpokenCefrLevel,
   readLocalizedVoiceCommand,
   resolveVoiceChoiceIndex,
+  resolveVoiceChoiceIndices,
+  resolveVoiceDelightResponse,
 } from "./handsFreeVoice.js";
 import { resolveTutorLessonsVoiceCommand } from "./tutorLessonsVoice.js";
 
@@ -93,4 +100,54 @@ test("Hindi routes each lesson module to its own destination", () => {
     assert.equal(detectVoiceNavigationIntent(phrase, context), destination, phrase);
   }
   assert.deepEqual(readLocalizedVoiceCommand("स्तर बी २ खोलो", "hi"), { kind: "browse_level", level: "b2" });
+  assert.deepEqual(readLocalizedVoiceCommand("प्री ए १ खोलो", "hi"), { kind: "browse_level", level: "pre a1" });
+  assert.equal(normalizeSpokenCefrLevel("बी २"), "B2");
+});
+
+test("non-English support languages handle ratings, follow-ups, bare mute, multi-select, clarifications, and Delight consistently", () => {
+  // Post-answer follow-ups and flashcard feelings must not falsely advance.
+  assert.equal(isPostAnswerAdvanceConfirmation("oui explique", { supportLang: "fr" }), false);
+  assert.equal(isPostAnswerAdvanceConfirmation("ja warum", { supportLang: "de" }), false);
+  assert.equal(isPostAnswerAdvanceConfirmation("sì spiega", { supportLang: "it" }), false);
+  assert.equal(isPostAnswerAdvanceConfirmation("oui difficile", { isFlashcard: true, supportLang: "fr" }), false);
+  assert.equal(isPostAnswerAdvanceConfirmation("sì", { supportLang: "it" }), true);
+
+  // Flashcard ratings handle natural phrases and trailing CJK/Arabic punctuation.
+  assert.equal(localizedFlashcardRating("era difficile", "it"), "hard");
+  assert.equal(localizedFlashcardRating("c'était difficile", "fr"), "hard");
+  assert.equal(localizedFlashcardRating("das war schwer", "de"), "hard");
+  assert.equal(localizedFlashcardRating("難しい。", "ja"), "hard");
+  assert.equal(localizedFlashcardRating("简单。", "zh"), "easy");
+  assert.equal(localizedFlashcardRating("वह कठिन था", "hi"), "hard");
+
+  // Bare mute/unmute, Japanese open prefix, and Hindi pause/repeat edge cases.
+  assert.equal(detectVoiceActivityIntent("muta", { supportLang: "it", targetLang: "es", surface: "tutor" }), "mute");
+  assert.equal(detectVoiceActivityIntent("stumm", { supportLang: "de", targetLang: "es", surface: "tutor" }), "mute");
+  assert.equal(detectVoiceActivityIntent("ミュート", { supportLang: "ja", targetLang: "es", surface: "tutor" }), "mute");
+  assert.equal(detectVoiceActivityIntent("म्यूट करो", { supportLang: "hi", targetLang: "es", surface: "tutor" }), "mute");
+  assert.equal(detectVoiceActivityIntent("रुको", { supportLang: "hi", targetLang: "es", surface: "tutor" }), "pause");
+  assert.equal(readLocalizedVoiceCommand("सुनो", "hi"), null);
+  assert.equal(detectVoiceNavigationIntent("開く チューター", { supportLang: "ja", targetLang: "es" }), "tutor");
+
+  // Confirmations: clarifying questions and multi-word refusals in Hindi and Arabic.
+  assert.equal(isClarifyingVoiceQuestion("कौन सा नोट?", { targetLang: "es", supportLang: "hi" }), true);
+  assert.equal(isClarifyingVoiceQuestion("أي ملاحظة؟", { targetLang: "es", supportLang: "ar" }), true);
+  assert.equal(isExplicitVoiceRefusal("नहीं इसे मत मिटाओ", { supportLang: "hi" }), true);
+  assert.equal(isExplicitVoiceRefusal("لا لا تحذفه", { supportLang: "ar" }), true);
+
+  // Multi-select choices and ordinals 6-10 across locales.
+  const opts = ["A", "B", "C", "D", "E", "F"];
+  assert.deepEqual(resolveVoiceChoiceIndices({ answer: "primo e secondo", supportLang: "it" }, opts), [0, 1]);
+  assert.deepEqual(resolveVoiceChoiceIndices({ answer: "un et deux", supportLang: "fr" }, opts), [0, 1]);
+  assert.deepEqual(resolveVoiceChoiceIndices({ answer: "पहला और दूसरा", supportLang: "hi" }, opts), [0, 1]);
+  assert.deepEqual(resolveVoiceChoiceIndices({ answer: "一番と二番", supportLang: "ja" }, opts), [0, 1]);
+  assert.deepEqual(resolveVoiceChoiceIndices({ answer: "第一和第二个", supportLang: "zh" }, opts), [0, 1]);
+  assert.equal(resolveVoiceChoiceIndex({ answer: "sesta", supportLang: "it" }, opts), 5);
+  assert.equal(resolveVoiceChoiceIndex({ answer: "sixième", supportLang: "fr" }, opts), 5);
+
+  // Delight natural_or_weird across locales.
+  assert.equal(resolveVoiceDelightResponse({ variant: "natural_or_weird" }, { answer: "strano" }).nextResponse.choice, false);
+  assert.equal(resolveVoiceDelightResponse({ variant: "natural_or_weird" }, { answer: "naturale" }).nextResponse.choice, true);
+  assert.equal(resolveVoiceDelightResponse({ variant: "natural_or_weird" }, { answer: "अजीब" }).nextResponse.choice, false);
+  assert.equal(resolveVoiceDelightResponse({ variant: "natural_or_weird" }, { answer: "स्वाभाविक" }).nextResponse.choice, true);
 });

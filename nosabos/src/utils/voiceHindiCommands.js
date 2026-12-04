@@ -1,8 +1,8 @@
 // Hindi support-language commands. Match complete requests so words like
 // "पाठ" and "कॉल" inside a practice answer do not take over the app.
 const destinations = {
-  home: /^(?:आज का (?:फ़ोकस|फोकस|अभ्यास)|होम(?: स्क्रीन)?|घर|aaj ka focus|home)$/,
-  start_daily_focus: /^(?:आज का (?:फ़ोकस|फोकस|अभ्यास)|aaj ka focus)$/,
+  home: /^(?:आज का (?:फ़ोकस|फोकस|अभ्यास)|आज के (?:काम|टास्क)|होम(?: स्क्रीन)?|घर|aaj ka focus|aaj ke kaam|home)$/,
+  start_daily_focus: /^(?:आज का (?:फ़ोकस|फोकस|अभ्यास)|आज के (?:काम|टास्क)|aaj ka focus|aaj ke kaam)$/,
   next_task: /^(?:अगला (?:काम|टास्क|अभ्यास)|next task|agla task)$/,
   next_lesson: /^(?:अगला (?:पाठ|लेसन|सबक)|next lesson|agla lesson)$/,
   tutor: /^(?:ट्यूटर|टूटर|tutor)(?: (?:मोड|mode))?$/,
@@ -37,9 +37,9 @@ const destinations = {
 
 const navPrefix = /^(?:open|show(?: me)?|view|go to|take me to) /;
 const navSuffix = /(?: (?:में|पर|पे|को|तक|की तरफ|me|mein|par|pe|ko))? (?:खोलो|खोलें|खोल दो|खोल दीजिए|दिखाओ|देखो|दिखाएँ|दिखाएं|दिखा दो|दिखाइए|जाओ|जाएँ|जाएं|चलो|ले चलो|ले जाओ|ले जाइए|kholo|khol do|kholiye|dikhao|dikha do|dikhaiye|jao|chalo|le chalo|le jao)$/;
-const pause = /^(?:(?:(?:थोड़ी|थोडी) देर(?: के लिए)?|कुछ देर|ज़रा|जरा|अभी|thodi der(?: ke liye)?|abhi) )*(?:रोक(?: दो| दें| दीजिए|ो|ें)?|पॉ[ज़ज](?: करो| कर दो| करें)?|pause(?: karo| kar do| karein)?|rok(?: do|o|iye)?|ruk(?: jao|o)?)$/;
+const pause = /^(?:(?:(?:थोड़ी|थोडी) देर(?: के लिए)?|कुछ देर|ज़रा|जरा|अभी|thodi der(?: ke liye)?|abhi) )*(?:रोक(?: दो| दें| दीजिए|ो|ें)?|रुक(?: जाओ| जाएं| जाएँ|ो|ें)?|पॉ(?:ज़|ज)(?: करो| कर दो| करें)?|pause(?: karo| kar do| karein)?|rok(?: do|o|iye)?|ruk(?: jao|o)?)$/;
 const start = /^(?:शुरू|स्टार्ट|start|shuru)(?: करो| कर दो| करें| कीजिए| करिए| karo| kar do| karein)?$/;
-const end = /^(?:बंद|समाप्त|खत्म|ख़त्म|एंड|end|band|khatam)(?: करो| कर दो| करें| कीजिए| करिए| karo| kar do| karein)?$/;
+const end = /^(?:बंद|समाप्त|खत्म|ख़त्म|काट|एंड|end|band|khatam)(?: करो| कर दो| दो| करें| कीजिए| करिए| karo| kar do| karein)?$/;
 const resume = /^(?:फिर से शुरू|दोबारा शुरू|जारी रखो|जारी रखें|रिज़्यूम|रिज्यूम|resume|phir se shuru|dobara shuru|jaari rakho)(?: करो| करें| karo)?$/;
 const call = /^(?:(?:इस|ये|यह|हमारी|मेरी|is|ye|meri) )?(?:कॉल|बातचीत|सेशन|सत्र|call|conversation|session)(?: को| ko)? /;
 const voiceMode = /^(?:वॉइस|वॉयस|वॉइस ओनली|आवाज़|आवाज|voice(?: only)?) (?:मोड|mode)(?: को| ko)? /;
@@ -104,10 +104,11 @@ export function hindiVoiceReply(text = "") {
 }
 
 export function hindiFlashcardRating(text = "") {
-  if (/^(?:फिर से|दोबारा|याद नहीं आया|भूल गया|phir se|dobara)$/.test(text)) return "again";
-  if (/^(?:मुश्किल(?: था)?|कठिन(?: था)?|आसान नहीं था|mushkil(?: tha)?)$/.test(text)) return "hard";
-  if (/^(?:अच्छा(?: था)?|ठीक था|achha(?: tha)?|accha(?: tha)?)$/.test(text)) return "good";
-  if (/^(?:आसान(?: था)?|बहुत आसान(?: था)?|aasaan(?: tha)?|asan(?: tha)?)$/.test(text)) return "easy";
+  const bare = text.replace(/^(?:यह|ये|वह|वो|ye|yeh|woh|vo) /, "").replace(/^(?:बहुत|थोड़ा|थोडा|bahut|thoda) /, "").trim();
+  if (/^(?:फिर से|दोबारा|फिर से करो|दोबारा करो|याद नहीं आया|भूल गया|भूल गई|phir se|dobara)$/.test(bare)) return "again";
+  if (/^(?:मुश्किल(?: था| थी)?|कठिन(?: था| थी)?|आसान नहीं था|mushkil(?: tha)?|kathin(?: tha)?)$/.test(bare)) return "hard";
+  if (/^(?:अच्छा(?: था| थी)?|ठीक(?: था| थी)?|achha(?: tha)?|accha(?: tha)?|theek(?: tha)?)$/.test(bare)) return "good";
+  if (/^(?:आसान(?: था| थी)?|बहुत आसान(?: था| थी)?|aasaan(?: tha)?|asan(?: tha)?)$/.test(bare)) return "easy";
   return "";
 }
 
@@ -136,7 +137,7 @@ export function readHindiVoiceCommand(text = "") {
   }
   if (back.test(body)) return { kind: "navigate", destination: "back" };
   if (close.test(body)) return { kind: "navigate", destination: "close_overlays" };
-  if (/^(?:सुनो|दोहराओ|फिर से बोलो|दोबारा बोलो|repeat karo|phir se bolo)$/.test(body)) return { kind: "repeat" };
+  if (/^(?:दोहराओ|फिर से बोलो|दोबारा बोलो|फिर से कहो|repeat karo|phir se bolo)$/.test(body)) return { kind: "repeat" };
   if (/^(?:धीरे बोलो|धीरे बोलिए|थोड़ा धीरे बोलो|dheere bolo|dhire bolo)$/.test(body)) return { kind: "repeat", slower: true };
 
   if (voiceMode.test(body)) {
@@ -158,6 +159,8 @@ export function readHindiVoiceCommand(text = "") {
     if (/^(?:चालू|अनम्यूट|unmute)(?: करो| कर दो| करें| karo| kar do)?$/.test(request)) return { kind: "activity", action: "unmute" };
     return null;
   }
+  if (/^(?:म्यूट|mute)(?: करो| कर दो| करें| कीजिए| karo| kar do| karein)?$/.test(body)) return { kind: "activity", action: "mute" };
+  if (/^(?:अनम्यूट|unmute)(?: करो| कर दो| करें| कीजिए| karo| kar do| karein)?$/.test(body)) return { kind: "activity", action: "unmute" };
   if (call.test(body)) {
     const request = body.replace(call, "");
     if (start.test(request)) return { kind: "activity", action: "start", newConversation: /^(?:बातचीत|conversation) /.test(body) };
@@ -177,6 +180,7 @@ export function readHindiVoiceCommand(text = "") {
   if (startRequest) {
     const object = startRequest[1];
     if (destinations.start_daily_focus.test(object)) return { kind: "navigate", destination: "start_daily_focus" };
+    if (destinations.next_lesson.test(object)) return { kind: "navigate", destination: "next_lesson" };
     if (destinations.repairs.test(object)) return { kind: "navigate", destination: "start_repair" };
     if (destinations.goals.test(object)) return { kind: "navigate", destination: "start_goal" };
   }
@@ -186,6 +190,7 @@ export function readHindiVoiceCommand(text = "") {
   const level = object
     .replace(/(?:^| )(?:स्तर|लेवल|level)(?= |$)/g, " ")
     .trim()
+    .replace(/^(?:प्री|pre) ?(?:ए|a) ?(1|एक)$/, "pre a1")
     .replace(/^(ए|बी|सी) ?(1|2|एक|दो)$/, (_, letter, number) =>
       `${{ ए: "a", बी: "b", सी: "c" }[letter]}${number === "1" || number === "एक" ? "1" : "2"}`);
   if (/^(?:pre\s*a\s*1|[abc]\s*[12])$/.test(level)) return { kind: "browse_level", level };
@@ -208,5 +213,5 @@ export function hindiPanelReference(text = "") {
 }
 
 export function mightBeHindiAppRequest(text = "") {
-  return /(?:^| )(?:रोक\S*|रुक\S*|पॉ[ज़ज]\S*|कॉल|ट्यूटर|यूनिट|इकाई|पाठ|लेसन|सबक|सेशन|सत्र|ब्रेक|वॉइस|वॉयस|माइक|बातचीत|कार्ड\S*|कहानी|कहानियाँ|फ़ोनिक्स|फोनिक्स|ध्वनिकी|शब्दावली|व्याकरण|रीडिंग|खोल\S*|दिखा\S*|बंद|दोबारा|शुरू|सेटिंग\S*|टाइमर|मेनू|चैट|वापस|खत्म|समाप्त|बदल\S*|छोड़\S*|rok\S*|ruk\S*|shuru|band|dikh\S*|khol\S*|wapas|aaj|agla|dikhao|dheere|dobara|chhodo|chhod|sunao|samjhao|khatam|karo|karein|kholo|dikhaiye|jao|chalo)(?= |$)/.test(text);
+  return /(?:^| )(?:रोक\S*|रुक\S*|पॉ(?:ज़|ज)\S*|कॉल|ट्यूटर|यूनिट|इकाई|पाठ|लेसन|सबक|सेशन|सत्र|ब्रेक|वॉइस|वॉयस|माइक|बातचीत|कार्ड\S*|कहानी|कहानियाँ|फ़ोनिक्स|फोनिक्स|ध्वनिकी|शब्दावली|व्याकरण|रीडिंग|खोल\S*|दिखा\S*|बंद|दोबारा|शुरू|सेटिंग\S*|टाइमर|मेनू|चैट|वापस|खत्म|समाप्त|बदल\S*|छोड़\S*|rok\S*|ruk\S*|shuru|band|dikh\S*|khol\S*|wapas|aaj|agla|dikhao|dheere|dobara|chhodo|chhod|sunao|samjhao|khatam|karo|karein|kholo|dikhaiye|jao|chalo)(?= |$)/.test(text);
 }

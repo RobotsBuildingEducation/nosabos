@@ -2,34 +2,55 @@ import { detectVoiceNavigationIntent, normalizeVoiceText, readLocalizedVoiceComm
 import { isLocalizedCommandNegated, localizedPickerIntent, localizedVoiceOrdinal } from "./voiceCommandLocales.js";
 
 const UNIT_WORD = "(?:unit|unidad|unidade|unita|unite|einheit|यूनिट|इकाई|الوحدة|وحدة)";
+const BASE_NEGATION = /\b(?:don t|dont|do not|not|never|no|ni|nunca)\b/;
 const unitPrefix = new RegExp(`^${UNIT_WORD} `);
+const unitSuffix = new RegExp(`^(.+?) ${UNIT_WORD}$`);
 const unitScope = new RegExp(`^(.+) (?:in|from|en|de|del|da|du|der|im|em|في) ${UNIT_WORD} (.+)$`);
 const hindiUnitScope = /^(?:यूनिट|इकाई) (.+?) (?:में|का|की|के) (.+)$/;
-const asianUnitScope = /^(?:(.+?)单元(?:的|里)|(?:ユニット|単元)(.+?)の)(.+)$/;
+const hindiOrdinalUnitScope = /^(.+?) (?:यूनिट|इकाई) (?:में|का|की|के) (.+)$/;
+const asianUnitScope = /^(?:(.+?)单元(?:的|里)?|(?:ユニット|単元)(.+?)の)(.+)$/;
 const numberedUnit = /^(?:(.+?)(?:单元)|(?:ユニット|単元)(.+))$/;
-const lessonNoun = /^(?:lesson|leccion|licao|lezione|lecon|lektion|पाठ|लेसन|सबक|الدرس|درس) | (?:lesson|leccion|licao|lezione|lecon|lektion|पाठ|लेसन|सबक)$|(?:の)?レッスン$|(?:课程|课)$/g;
+const lessonNoun = /^(?:lesson|leccion|licao|lezione|lecon|lektion|पाठ|लेसन|सबक|الدرس|درس|レッスン) | (?:lesson|leccion|licao|lezione|lecon|lektion|पाठ|लेसन|सबक)$|^レッスン|(?:の)?レッスン$|(?:课程|课)$/g;
+
+function matchByTitle(items, target, allowPartial = false) {
+  if (!target) return [];
+  const exact = items.filter((item) => item.titles.some((title) => normalizeVoiceText(title) === target));
+  if (exact.length || !allowPartial || target.length < 3) return exact;
+  return items.filter((item) => item.titles.some((title) => {
+    const normTitle = normalizeVoiceText(title);
+    return normTitle && (normTitle.includes(target) || target.includes(normTitle));
+  }));
+}
 
 // Resolve against the map the learner is using. Its labels may repeat across units.
 export function resolveLessonMapVoiceSelection(transcript = "", { units, selectedUnitId, supportLang } = {}) {
   const text = normalizeVoiceText(transcript);
   if (!text || !units?.length) return null;
-  if (isLocalizedCommandNegated(text, supportLang) || readLocalizedVoiceCommand(text, supportLang)?.kind === "navigate") return null;
+  if (BASE_NEGATION.test(text) || isLocalizedCommandNegated(text, supportLang)) return null;
+  if (readLocalizedVoiceCommand(text, supportLang)?.kind === "navigate") return null;
+
+  const navDest = detectVoiceNavigationIntent(text, { supportLang });
+  if (navDest && navDest !== "lessons") return null;
 
   const localized = localizedPickerIntent(text, supportLang);
   const body = localized?.object ?? text;
   const command = body.match(/^(open|show(?: me)?|view|preview|start|choose|abre|muestra|inicia|empieza) (.+)$/);
+  const directed = Boolean(localized?.directed || localized?.action === "start" || command);
   const action = localized?.action === "start" || /^(start|inicia|empieza)$/.test(command?.[1])
     ? "start"
     : "preview";
-  const reference = (command?.[2] || body).replace(/^(?:the|la|el) /, "");
+  const reference = (command?.[2] || body).replace(/^(?:the|la|el|los|las|le|les|il|lo|der|die|das|o|a) /, "");
 
   const scoped = reference.match(unitScope);
   const hindiScoped = reference.match(hindiUnitScope);
+  const hindiOrdinalScoped = reference.match(hindiOrdinalUnitScope);
   const asianScoped = reference.match(asianUnitScope);
   let lessonReference = reference;
   let unitReference = "";
   if (hindiScoped) {
     [, unitReference, lessonReference] = hindiScoped;
+  } else if (hindiOrdinalScoped) {
+    [, unitReference, lessonReference] = hindiOrdinalScoped;
   } else if (scoped) {
     [, lessonReference, unitReference] = scoped;
   } else if (asianScoped) {
@@ -37,6 +58,9 @@ export function resolveLessonMapVoiceSelection(transcript = "", { units, selecte
     lessonReference = asianScoped[3];
   } else if (unitPrefix.test(reference)) {
     unitReference = reference.replace(unitPrefix, "");
+    lessonReference = "";
+  } else if (unitSuffix.test(reference)) {
+    unitReference = reference.match(unitSuffix)[1];
     lessonReference = "";
   } else {
     const unitMatch = reference.match(numberedUnit);
@@ -51,7 +75,7 @@ export function resolveLessonMapVoiceSelection(transcript = "", { units, selecte
     const number = localizedVoiceOrdinal(unitReference, supportLang);
     if (number) unit = units[number - 1];
     else {
-      const matches = units.filter((entry) => entry.titles.some((title) => normalizeVoiceText(title) === unitReference));
+      const matches = matchByTitle(units, unitReference, directed);
       if (matches.length > 1) return { action: "clarify", reason: "duplicate_unit" };
       [unit] = matches;
     }
@@ -60,17 +84,20 @@ export function resolveLessonMapVoiceSelection(transcript = "", { units, selecte
   }
 
   const target = lessonReference.replace(lessonNoun, "").trim();
-  const lessons = unit ? unit.lessons : units.flatMap((entry) => entry.lessons);
+  const scopedLessons = unit ? unit.lessons : units.flatMap((entry) => entry.lessons);
+  const allLessons = units.flatMap((entry) => entry.lessons);
   const ordinal = localizedVoiceOrdinal(target, supportLang);
   if (ordinal) {
-    const lesson = lessons[ordinal - 1];
+    const lesson = scopedLessons[ordinal - 1];
     return lesson ? { action, lesson } : { action: "clarify", reason: "unknown_lesson" };
   }
-  const matches = lessons.filter((lesson) => lesson.titles.some((title) => normalizeVoiceText(title) === target));
+  let matches = matchByTitle(scopedLessons, target, directed);
+  if (!matches.length && !unitReference && unit) {
+    matches = matchByTitle(allLessons, target, directed);
+  }
   if (matches.length > 1) return { action: "clarify", reason: "duplicate_lesson" };
   if (matches.length === 1) return { action, lesson: matches[0] };
-  if (unitReference || (target && lessonReference !== target)) {
-    if (!unitReference && detectVoiceNavigationIntent(text, { supportLang }) === "chat") return null;
+  if (unitReference || (target && lessonReference !== target && /^\d+$/.test(target))) {
     return { action: "clarify", reason: "unknown_lesson" };
   }
   return null;

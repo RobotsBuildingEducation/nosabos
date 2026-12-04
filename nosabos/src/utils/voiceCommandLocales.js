@@ -16,6 +16,19 @@ export function normalizeVoiceText(value = "") {
     .trim();
 }
 
+const BASE_ORDINALS = [
+  "first|one|1st|primero|primera|uno|una",
+  "second|two|2nd|segundo|segunda|dos",
+  "third|three|3rd|tercero|tercera|tres",
+  "fourth|four|4th|cuarto|cuarta|cuatro",
+  "fifth|five|5th|quinto|quinta|cinco",
+  "sixth|six|6th|sexto|sexta|seis",
+  "seventh|seven|7th|septimo|septima|siete",
+  "eighth|eight|8th|octavo|octava|ocho",
+  "ninth|nine|9th|noveno|novena|nueve",
+  "tenth|ten|10th|decimo|decima|diez",
+];
+
 const profiles = {
   pt: {
     open: /^(?:abra|abre|abrir|mostre me|mostre|ver|va para|ir para|leve me para) /,
@@ -33,13 +46,17 @@ const profiles = {
       goals: "metas|metas de aprendizagem", repairs: "revisão de erros|reparações",
     },
     yes: "sim|sim por favor", no: "não|cancelar", ready: "pronto|pronta|vamos|próximo|continuar",
-    ordinal: ["primeiro|primeira|um|uma", "segundo|segunda|dois|duas", "terceiro|terceira|três", "quarto|quarta|quatro", "quinto|quinta|cinco"],
+    ordinal: [
+      "primeiro|primeira|um|uma", "segundo|segunda|dois|duas", "terceiro|terceira|três",
+      "quarto|quarta|quatro", "quinto|quinta|cinco", "sexto|sexta|seis",
+      "sétimo|sétima|sete", "oitavo|oitava|oito", "nono|nona|nove", "décimo|décima|dez",
+    ],
   },
   it: {
     open: /^(?:apri|aprire|mostrami|fammi vedere|vedi|vai a|vai al|vai alla|portami a|portami al) /,
     start: /^(?:avvia|inizia|comincia) /,
     negation: /\b(?:non|mai)\b/,
-    clue: /\b(?:pausa|ferma|chiudi|lezioni|lezione|chiamata|tutor|conversazioni|voce|impostazioni|timer|apri|mostrami|riprendi|microfono)\b/,
+    clue: /\b(?:pausa|ferma|chiudi|lezioni|lezione|chiamata|tutor|conversazioni|voce|impostazioni|timer|apri|mostrami|riprendi|microfono|muta)\b/,
     targets: {
       home: "home|schermata iniziale|obiettivo di oggi", lessons: "lezioni|le lezioni", tutor_lessons: "lezioni del tutor|le lezioni del tutor",
       mainLessons: "lezioni principali|le lezioni principali", tutor: "tutor|il tutor", conversations: "conversazioni|le conversazioni",
@@ -51,13 +68,17 @@ const profiles = {
       goals: "obiettivi|gli obiettivi", repairs: "ripasso degli errori|correzioni",
     },
     yes: "sì|certo", no: "no|annulla", ready: "pronto|pronta|andiamo|avanti",
-    ordinal: ["primo|prima|uno", "secondo|seconda|due", "terzo|terza|tre", "quarto|quarta|quattro", "quinto|quinta|cinque"],
+    ordinal: [
+      "primo|prima|uno", "secondo|seconda|due", "terzo|terza|tre",
+      "quarto|quarta|quattro", "quinto|quinta|cinque", "sesto|sesta|sei",
+      "settimo|settima|sette", "ottavo|ottava|otto", "nono|nona|nove", "decimo|decima|dieci",
+    ],
   },
   fr: {
     open: /^(?:ouvre|ouvrir|montre(?: moi)?|affiche|va (?:au|a|aux)|emmene moi (?:au|a|aux)) /,
     start: /^(?:commence|commencer|lance|lancer) /,
     negation: /\b(?:ne|jamais|n)\b.*\b(?:pas|jamais)\b/,
-    clue: /\b(?:pause|arrete|raccroche|lecons?|cours|appel|tuteur|conversation|vocale?|parametres|minuteur|ouvre|montre|reprends|micro)\b/,
+    clue: /\b(?:pause|arrete|raccroche|lecons?|cours|appel|tuteur|conversation|vocale?|parametres|minuteur|ouvre|montre|reprends|micro|muet)\b/,
     targets: {
       home: "accueil|l'accueil|objectif du jour", lessons: "leçons|les leçons|cours", tutor_lessons: "leçons du tuteur|les leçons du tuteur",
       mainLessons: "leçons principales|les leçons principales", tutor: "tuteur|le tuteur", conversations: "conversations|les conversations",
@@ -68,15 +89,19 @@ const profiles = {
       proficiency: "test de niveau|le test de niveau", citizenship: "guide de citoyenneté|citoyenneté",
       goals: "objectifs|les objectifs", repairs: "révision des erreurs|corrections",
     },
-    yes: "oui|oui s'il te plaît", no: "non|annule", ready: "prêt|prête|allons-y|suivant|on continue",
-    ordinal: ["premier|première|un|une", "deuxième|second|seconde|deux", "troisième|trois", "quatrième|quatre", "cinquième|cinq"],
+    yes: "oui|oui s'il te plaît|oui s'il vous plaît", no: "non|annule", ready: "prêt|prête|allons-y|suivant|on continue",
+    ordinal: [
+      "premier|première|un|une", "deuxième|second|seconde|deux", "troisième|trois",
+      "quatrième|quatre", "cinquième|cinq", "sixième|six",
+      "septième|sept", "huitième|huit", "neuvième|neuf", "dixième|dix",
+    ],
   },
   de: {
     open: /^(?:offne|zeige(?: mir)?|zeig(?: mir)?|geh (?:zu|zum|zur)|wechsle (?:zu|zum|zur)) /,
     openEnd: / (?:offnen|anzeigen|zeigen)$/,
     start: /^(?:starte|beginne) /,
     negation: /\b(?:nicht|niemals|kein(?:e|en)?)\b/,
-    clue: /\b(?:pause|pausiere|beende|anruf|gesprach|lektionen?|tutor|karten|einstellungen|stimme|timer|offne|zeige|fortsetzen|mikrofon)\b/,
+    clue: /\b(?:pause|pausiere|beende|anruf|gesprach|lektionen?|tutor|karten|einstellungen|stimme|timer|offne|zeige|fortsetzen|mikrofon|stumm)\b/,
     targets: {
       home: "startseite|die startseite|heutiger fokus", lessons: "lektionen|die lektionen", tutor_lessons: "tutor-lektionen|lektionen des tutors",
       mainLessons: "hauptlektionen|die hauptlektionen", tutor: "tutor|den tutor", conversations: "gespräche|die gespräche|konversation",
@@ -88,14 +113,19 @@ const profiles = {
       goals: "lernziele|die lernziele", repairs: "fehlertraining|das fehlertraining",
     },
     yes: "ja|ja bitte", no: "nein|abbrechen", ready: "bereit|weiter|los geht's|nächste",
-    ordinal: ["erste|erster|erstes|eins", "zweite|zweiter|zweites|zwei", "dritte|dritter|drittes|drei", "vierte|vier", "fünfte|fünf"],
+    ordinal: [
+      "erste|erster|erstes|eins", "zweite|zweiter|zweites|zwei", "dritte|dritter|drittes|drei",
+      "vierte|vierter|viertes|vier", "fünfte|fünfter|fünftes|fünf", "sechste|sechster|sechstes|sechs",
+      "siebte|siebter|siebtes|sieben", "achte|achter|achtes|acht", "neunte|neunter|neuntes|neun",
+      "zehnte|zehnter|zehntes|zehn",
+    ],
   },
   ja: {
-    open: /^(?:開く |表示する )/,
+    open: /^(?:開く|表示する)/,
     openEnd: /(?:を|に|へ)?(?:開いてください|開いて|開く|見せてください|見せて|表示して|移動して|切り替えて|行って)$/,
     startEnd: /(?:を)?(?:始めてください|始めて|開始して)$/,
     negation: /(?:ないで|やめておいて|しない|まだいい)/,
-    clue: /(?:一時停止|止め|通話|レッスン|チューター|会話|音声|カード|設定|タイマー|開いて|見せて|中断|再開|マイク)/,
+    clue: /(?:一時停止|止め|通話|レッスン|チューター|会話|音声|カード|設定|タイマー|開いて|見せて|中断|再開|マイク|ミュート)/,
     targets: {
       home: "ホーム|今日のフォーカス", lessons: "レッスン|レッスン一覧", tutor_lessons: "チューターのレッスン|チューターレッスン",
       mainLessons: "メインのレッスン|メインレッスン", tutor: "チューター|先生", conversations: "会話|会話モード",
@@ -106,13 +136,17 @@ const profiles = {
       goals: "学習目標", repairs: "間違いの復習",
     },
     yes: "はい|はいお願いします", no: "いいえ|キャンセル", ready: "準備できた|次へ|次|進めて",
-    ordinal: ["一番|一つ目|一番目|最初", "二番|二つ目|二番目", "三番|三つ目|三番目", "四番|四つ目|四番目", "五番|五つ目|五番目"],
+    ordinal: [
+      "一番|一つ目|一番目|最初", "二番|二つ目|二番目", "三番|三つ目|三番目",
+      "四番|四つ目|四番目", "五番|五つ目|五番目", "六番|六つ目|六番目",
+      "七番|七つ目|七番目", "八番|八つ目|八番目", "九番|九つ目|九番目", "十番|十個目|十番目",
+    ],
   },
   ar: {
     open: /^(?:افتح|أفتح|أرني|ارني|اعرض|اذهب (?:إلى|الى)|انتقل (?:إلى|الى)) /,
     start: /^(?:ابدأ|ابدا|شغل) /,
     negation: /(?:^| )(?:لا|لم|لن|ليس)(?= |$)/,
-    clue: /(?:أوقف|اوقف|توقف|مؤقت|درس|دروس|مكالمة|مدرس|محادثة|الصوت|الإعدادات|اعدادات|افتح|أرني|استأنف|ميكروفون)/,
+    clue: /(?:أوقف|اوقف|توقف|مؤقت|درس|دروس|مكالمة|مدرس|محادثة|الصوت|الإعدادات|اعدادات|افتح|أرني|استأنف|ميكروفون|اكتم)/,
     targets: {
       home: "الرئيسية|الصفحة الرئيسية|تركيز اليوم", lessons: "الدروس|قائمة الدروس", tutor_lessons: "دروس المدرس|دروس المعلم",
       mainLessons: "الدروس الرئيسية|شجرة الدروس", tutor: "المدرس|المعلم", conversations: "المحادثات|المحادثة|وضع المحادثة",
@@ -123,7 +157,11 @@ const profiles = {
       goals: "أهداف التعلم|الاهداف", repairs: "مراجعة الأخطاء|تصحيح الأخطاء",
     },
     yes: "نعم|أجل|اجل", no: "لا|إلغاء|الغاء", ready: "جاهز|جاهزة|التالي|هيا",
-    ordinal: ["الأول|الاول|الأولى|واحد", "الثاني|الثانية|اثنان", "الثالث|الثالثة|ثلاثة", "الرابع|الرابعة|أربعة", "الخامس|الخامسة|خمسة"],
+    ordinal: [
+      "الأول|الاول|الأولى|واحد", "الثاني|الثانية|اثنان", "الثالث|الثالثة|ثلاثة",
+      "الرابع|الرابعة|أربعة|اربعة", "الخامس|الخامسة|خمسة", "السادس|السادسة|ستة",
+      "السابع|السابعة|سبعة", "الثامن|الثامنة|ثمانية", "التاسع|التاسعة|تسعة", "العاشر|العاشرة|عشرة",
+    ],
   },
   zh: {
     open: /^(?:请)?(?:打开|显示|给我看|带我去|前往|进入|切换到|查看|去)/,
@@ -140,7 +178,10 @@ const profiles = {
       goals: "学习目标", repairs: "错题复习|纠错",
     },
     yes: "是|是的|好|好的", no: "不|不是|取消", ready: "准备好了|继续|下一步",
-    ordinal: ["第一|第一个|一", "第二|第二个|二|两", "第三|第三个|三", "第四|第四个|四", "第五|第五个|五"],
+    ordinal: [
+      "第一|第一个|一", "第二|第二个|二|两", "第三|第三个|三", "第四|第四个|四", "第五|第五个|五",
+      "第六|第六个|六", "第七|第七个|七", "第八|第八个|八", "第九|第九个|九", "第十|第十个|十",
+    ],
   },
 };
 
@@ -151,8 +192,8 @@ const actions = [
   [{ kind: "activity", action: "pause" }, ["pause a chamada", "metti in pausa la chiamata", "mets l'appel en pause", "pausiere den anruf", "通話を一時停止して", "أوقف المكالمة مؤقتا", "暂停通话"]],
   [{ kind: "activity", action: "resume" }, ["retome a chamada|retomar", "riprendi la chiamata|riprendi", "reprends l'appel|reprends", "setze den anruf fort", "通話を再開して", "استأنف المكالمة", "继续通话|恢复通话"]],
   [{ kind: "activity", action: "end" }, ["encerre a chamada|desligue", "termina la chiamata|riaggancia", "termine l'appel|raccroche", "beende den anruf|leg auf", "通話を終了して", "أنه المكالمة|أنهِ المكالمة", "结束通话|挂断"]],
-  [{ kind: "activity", action: "mute" }, ["silencie o microfone", "disattiva il microfono", "coupe le micro", "schalte das mikrofon stumm", "マイクをミュートして", "اكتم الميكروفون", "关闭麦克风|静音"]],
-  [{ kind: "activity", action: "unmute" }, ["ative o microfone", "riattiva il microfono", "réactive le micro", "aktiviere das mikrofon", "マイクのミュートを解除して", "شغل الميكروفون", "打开麦克风|取消静音"]],
+  [{ kind: "activity", action: "mute" }, ["silencie o microfone|silenciar|mutar", "disattiva il microfono|muta|metti muto", "coupe le micro|muet|coupe le son", "schalte das mikrofon stumm|stumm|stummschalten", "マイクをミュートして|ミュート|ミュートして", "اكتم الميكروفون|اكتم الصوت|كتم الصوت", "关闭麦克风|静音"]],
+  [{ kind: "activity", action: "unmute" }, ["ative o microfone|ativar microfone|dessilenciar", "riattiva il microfono|riattiva audio|togli muto", "réactive le micro|réactive le son", "aktiviere das mikrofon|ton an|stumm aus", "マイクのミュートを解除して|ミュート解除", "شغل الميكروفون|ألغ كتم الصوت", "打开麦克风|取消静音"]],
   [{ kind: "guide", action: "pause_voice" }, ["pause o modo de voz", "metti in pausa la modalità vocale", "mets le mode vocal en pause", "pausiere den sprachmodus", "音声モードを一時停止して", "أوقف الوضع الصوتي مؤقتا", "暂停语音模式"]],
   [{ kind: "guide", action: "stop_voice" }, ["encerre o modo de voz", "disattiva la modalità vocale", "arrête le mode vocal", "beende den sprachmodus", "音声モードを終了して", "أوقف الوضع الصوتي|أوقف وضع الصوت", "退出语音模式|关闭语音模式"]],
   [{ kind: "timer", action: "pause" }, ["pause o temporizador", "metti in pausa il timer", "mets le minuteur en pause", "pausiere den timer", "タイマーを一時停止して", "أوقف المؤقت مؤقتا", "暂停计时器"]],
@@ -174,10 +215,10 @@ const actions = [
 ];
 
 const ratings = {
-  again: ["de novo", "di nuovo", "encore", "nochmal", "もう一度", "مرة أخرى", "再来一次"],
-  hard: ["difícil", "difficile", "difficile", "schwer", "難しい", "صعب", "困难|很难"],
-  good: ["bom|boa", "bene", "bien", "gut", "普通", "جيد", "还可以|不错"],
-  easy: ["fácil", "facile", "facile", "leicht|einfach", "簡単", "سهل", "简单|很容易"],
+  again: ["de novo|outra vez|esqueci", "di nuovo|ancora|non ricordo", "encore|à nouveau|j'ai oublié", "nochmal|noch einmal|vergessen", "もう一度|もう一回|忘れた", "مرة أخرى|مجددا|نسيت", "再来一次|重来|忘了"],
+  hard: ["difícil|foi difícil|muito difícil", "difficile|era difficile|molto difficile", "difficile|c'était difficile|très difficile", "schwer|das war schwer|schwierig", "難しい|難しかった", "صعب|كان صعبا", "困难|很难|有点难|太难了"],
+  good: ["bom|boa|foi bom|tudo bem", "bene|buono|andava bene", "bien|c'était bien|bon", "gut|das war gut", "普通|よかった|大丈夫", "جيد|كان جيدا", "还可以|不错|挺好的"],
+  easy: ["fácil|foi fácil|muito fácil", "facile|era facile|molto facile", "facile|c'était facile|très facile", "leicht|einfach|das war leicht|das war einfach", "簡単|簡単だった", "سهل|كان سهلا", "简单|很容易|太简单了"],
 };
 
 const codes = Object.keys(profiles);
@@ -214,8 +255,13 @@ function levelReference(text) {
 }
 
 function commandBody(text, locale) {
-  if (locale === "zh" || locale === "ja") return text.replace(/[\s。！？、]+/g, "");
-  return text.replace(/[،؛؟]+$/g, "").replace(/^por favor |^bitte |^s il te plait |^من فضلك | por favor$| bitte$| s il te plait$| من فضلك$/g, "");
+  if (locale === "zh" || locale === "ja") return text.replace(/[\s。！？、，]+/g, "");
+  return text
+    .replace(/[،؛؟]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^(?:por favor|per favore|bitte|s il te plait|s il vous plait|من فضلك|لو سمحت) | (?:por favor|per favore|bitte|s il te plait|s il vous plait|من فضلك|لو سمحت)$/g, "")
+    .trim();
 }
 
 export function readLocalizedVoiceCommand(transcript, supportLang) {
@@ -268,13 +314,23 @@ export function localizedVoiceReply(text, supportLang) {
 }
 
 export function localizedVoiceOrdinal(text, supportLang) {
+  const norm = normalizeVoiceText(text);
+  if (!norm) return 0;
   const locale = base(supportLang);
-  if (locale === "hi" || /\p{Script=Devanagari}/u.test(text)) return hindiSpokenOrdinal(text);
+  if (locale === "hi" || /\p{Script=Devanagari}/u.test(norm)) return hindiSpokenOrdinal(norm);
+  if (/^\d+$/.test(norm)) return Number(norm);
   const profile = profiles[locale];
-  if (/^\d+$/.test(text)) return Number(text);
-  if (!profile) return 0;
-  const reference = commandBody(text, locale).replace(/^(?:le|la|el|il|der|die|das|o|a) /, "")
-    .replace(/^(?:option|opcao|opzione|opcion|choix|nummer|الخيار) | (?:option|opcao|opzione|opcion|choix|lektion)$/g, "");
+  if (!profile) {
+    const bare = norm
+      .replace(/^(?:the|a|la|el|los|las) /, "")
+      .replace(/^(?:option|opcion|choice|number|numero|lesson|leccion) | (?:option|opcion|choice|one|lesson|leccion)$/g, "")
+      .trim();
+    if (/^\d+$/.test(bare)) return Number(bare);
+    return BASE_ORDINALS.findIndex((entry) => splitPhrases(entry).includes(bare)) + 1;
+  }
+  const reference = commandBody(norm, locale).replace(/^(?:le|la|el|il|lo|der|die|das|o|a) /, "")
+    .replace(/^(?:option|opcao|opzione|opcion|choix|nummer|الخيار) | (?:option|opcao|opzione|opcion|choix|lektion)$/g, "")
+    .trim();
   const digit = reference.match(/^(?:第)?(\d+)(?:番(?:目)?|个|項)?$/);
   return digit ? Number(digit[1]) : profile.ordinal.findIndex((entry) => splitPhrases(entry).includes(reference)) + 1;
 }
@@ -307,8 +363,12 @@ export function localizedPickerIntent(text, supportLang) {
 }
 
 export function localizedFlashcardRating(text, supportLang) {
-  if (isHindiSupportLanguage(supportLang)) return hindiFlashcardRating(text);
-  const index = codes.indexOf(base(supportLang));
+  const norm = normalizeVoiceText(text);
+  if (!norm) return "";
+  if (isHindiSupportLanguage(supportLang)) return hindiFlashcardRating(norm);
+  const locale = base(supportLang);
+  const index = codes.indexOf(locale);
   if (index < 0) return "";
-  return Object.keys(ratings).find((rating) => splitPhrases(ratings[rating][index]).includes(text)) || "";
+  const body = commandBody(norm, locale);
+  return Object.keys(ratings).find((rating) => splitPhrases(ratings[rating][index]).includes(body)) || "";
 }

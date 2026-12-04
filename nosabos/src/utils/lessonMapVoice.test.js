@@ -60,3 +60,38 @@ test("numbered Hindi selection can address every unit and lesson in the loaded S
   }
   for (const mode of ["vocabulary", "grammar", "reading", "stories", "realtime", "game"]) assert.ok(modules.has(mode), mode);
 });
+
+test("English, Spanish, and localized lesson-map commands handle word ordinals, negation, next-lesson, and cross-unit fallback", () => {
+  const enUnits = [
+    { id: "u1", titles: ["Basics"], lessons: [
+      { id: "l1", titles: ["Greetings & Introductions"] },
+      { id: "l2", titles: ["Family"] },
+    ] },
+    { id: "u2", titles: ["Food"], lessons: [
+      { id: "l3", titles: ["Breakfast"] },
+    ] },
+  ];
+  assert.deepEqual(resolveLessonMapVoiceSelection("open lesson two", { units: enUnits, supportLang: "en" }), {
+    action: "preview", lesson: enUnits[0].lessons[1],
+  });
+  assert.deepEqual(resolveLessonMapVoiceSelection("start the first lesson", { units: enUnits, supportLang: "en" }), {
+    action: "start", lesson: enUnits[0].lessons[0],
+  });
+  assert.deepEqual(resolveLessonMapVoiceSelection("open unit one", { units: enUnits, supportLang: "en" }), {
+    action: "unit", unit: enUnits[0],
+  });
+  assert.deepEqual(resolveLessonMapVoiceSelection("open greetings", { units: enUnits, selectedUnitId: "u2", supportLang: "en" }), {
+    action: "preview", lesson: enUnits[0].lessons[0],
+  });
+  assert.deepEqual(resolveLessonMapVoiceSelection("abre la lección dos", { units: enUnits, supportLang: "es" }), {
+    action: "preview", lesson: enUnits[0].lessons[1],
+  });
+  assert.equal(resolveLessonMapVoiceSelection("open the next lesson", { units: enUnits, supportLang: "en" }), null);
+  assert.equal(resolveLessonMapVoiceSelection("abre la siguiente lección", { units: enUnits, supportLang: "es" }), null);
+  assert.equal(resolveLessonMapVoiceSelection("don't open lesson 2", { units: enUnits, supportLang: "en" }), null);
+  assert.equal(resolveLessonMapVoiceSelection("no abras la lección 2", { units: enUnits, supportLang: "es" }), null);
+  assert.equal(resolveLessonMapVoiceSelection("अगला पाठ शुरू करो", { units, supportLang: "hi" }), null);
+  assert.deepEqual(resolveLessonMapVoiceSelection("दूसरी यूनिट खोलो", { units, supportLang: "hi" }), {
+    action: "unit", unit: units[1],
+  });
+});

@@ -1608,6 +1608,7 @@ class GeminiLiveRealtimeBridge {
     this.intentToolSettleMs = 450;
     this.intentToolMaxWaitMs = 1600;
     this.parkedIntentToolCall = null;
+    this.holdingManualDispatch = false;
     this.lastLearnerTranscript = "";
     this.lastLearnerTranscriptAt = 0;
     this.learnerTurnClaimed = false;
@@ -1943,6 +1944,7 @@ class GeminiLiveRealtimeBridge {
       this.closed ||
       !this.session ||
       this.resettingSession ||
+      this.holdingManualDispatch ||
       this.activeResponse ||
       (this.suppressAutoTurn && !allowWhileSuppressingAutoTurn) ||
       this.pendingResponses.length ||
@@ -2097,23 +2099,37 @@ class GeminiLiveRealtimeBridge {
     clearTimeout(parked.settleTimer);
     clearTimeout(parked.maxTimer);
     if (this.closed) return;
-    if (this.inputTranscript.trim()) {
-      this.autoTurnCanceledByClient = false;
-      await this.finalizeInputTranscript({ hasModelOutput: this.allowAutoTurns });
-      if (this.allowAutoTurns && this.autoTurnCanceledByClient) {
-        // Same as a fast path during an auto turn: drop the rest of the
-        // model's reply to that utterance.
+    // Hold manual prompts queued while inspecting the transcript so any open
+    // toolCall is answered (sendFunctionResponses) BEFORE clientContent is sent,
+    // and canceling a parked tool turn does not swallow the app's own reply.
+    this.holdingManualDispatch = true;
+    try {
+      const hadActiveAutoTurn = Boolean(this.activeResponse?.isAutoTurn);
+      if (this.inputTranscript.trim()) {
         this.autoTurnCanceledByClient = false;
-        this.suppressAutoTurn = true;
+        await this.finalizeInputTranscript({ hasModelOutput: this.allowAutoTurns });
+        if (this.allowAutoTurns && this.autoTurnCanceledByClient && hadActiveAutoTurn) {
+          // Same as a fast path during an auto turn: drop the rest of the
+          // model's reply to that utterance.
+          this.autoTurnCanceledByClient = false;
+          this.suppressAutoTurn = true;
+        }
+      }
+      if (this.closed) return;
+      if (this.learnerTurnClaimed || parked.seq <= this.claimedThroughSeq) {
+        await this.declineClaimedToolCalls(parked.functionCalls);
+        return;
+      }
+      const recent = this.clockNow() - this.lastLearnerTranscriptAt < 8000;
+      this.emitToolCall(parked.functionCalls, recent ? this.lastLearnerTranscript : "");
+    } finally {
+      this.holdingManualDispatch = false;
+      if (!this.closed) {
+        this.dispatchNextManualResponse({
+          allowWhileSuppressingAutoTurn: Boolean(this.pendingManualResponses.length),
+        });
       }
     }
-    if (this.closed) return;
-    if (this.learnerTurnClaimed || parked.seq <= this.claimedThroughSeq) {
-      await this.declineClaimedToolCalls(parked.functionCalls);
-      return;
-    }
-    const recent = this.clockNow() - this.lastLearnerTranscriptAt < 8000;
-    this.emitToolCall(parked.functionCalls, recent ? this.lastLearnerTranscript : "");
   }
 
   // Answer a model tool call (e.g. markTurnSuccessful) so the live turn can
@@ -2236,9 +2252,12 @@ class GeminiLiveRealtimeBridge {
       }
       // In an automatic learner turn, the app may claim the transcript for
       // an exercise command as well as a navigation or call-control command.
+      const hasUnsettledSpeech =
+        Boolean(this.inputTranscript.trim()) ||
+        (this.localSpeechStartedAt > 0 && this.localSpeechStartedAt > this.lastLearnerTranscriptAt);
       const autoLearnerTurn = this.allowAutoTurns && this.settleExerciseToolsWithTranscript &&
-        (!response || response.isAutoTurn || this.inputTranscript.trim()) &&
-        (this.localSpeechStartedAt || this.inputTranscript.trim() || this.learnerTurnClaimed);
+        (!response || response.isAutoTurn || Boolean(this.inputTranscript.trim())) &&
+        (hasUnsettledSpeech || this.learnerTurnClaimed);
       if (autoLearnerTurn || message.functionCalls.some((call) => this.isIntentToolCall(call))) {
         this.receiveIntentToolCall(message.functionCalls);
         return;

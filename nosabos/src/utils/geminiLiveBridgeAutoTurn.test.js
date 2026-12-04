@@ -282,3 +282,43 @@ test("localized exercise tools wait for the transcript and a claimed turn declin
   assert.equal(events.some((event) => event.type === "tool.call"), false);
   assert.equal(bridge.toolResponses.find((response) => response.id === "hint")?.response.handledByApp, true);
 });
+
+test("claiming a parked localized exercise tool declines it before sending the app reply and plays the reply audio", async () => {
+  const wireOrder = [];
+  let bridgeRef;
+  const { bridge, playedAudio } = createTestBridge((raw) => {
+    const event = JSON.parse(raw.data);
+    if (event.type === "conversation.item.input_audio_transcription.completed") {
+      bridgeRef.claimLearnerTurn();
+      bridgeRef.send(JSON.stringify({ type: "response.cancel" }));
+      bridgeRef.send(JSON.stringify({
+        type: "response.create",
+        response: { instructions: "Read hint aloud.", metadata: { kind: "localized_tool_result" } },
+      }));
+    }
+  }, { settleExerciseToolsWithTranscript: true });
+  bridgeRef = bridge;
+  bridge.session = {
+    send: async (prompt) => { wireOrder.push({ op: "send", prompt }); },
+    sendFunctionResponses: async (responses) => { wireOrder.push({ op: "toolResponse", responses }); },
+  };
+  bridge.intentToolSettleMs = 15;
+  bridge.intentToolMaxWaitMs = 40;
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: "suggerimento" } });
+  await bridge.handleServerMessage({ type: "toolCall", functionCalls: [{ id: "h1", name: "request_hint", args: {} }] });
+  await bridge.handleServerMessage({ type: "serverContent", inputTranscription: { text: "", finished: true } });
+  await settle();
+
+  assert.deepEqual(wireOrder.map((entry) => entry.op), ["toolResponse", "send"]);
+  assert.equal(wireOrder[0].responses[0].response.handledByApp, true);
+  assert.equal(bridge.suppressAutoTurn, false);
+
+  await bridge.handleServerMessage({
+    type: "serverContent",
+    modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm", data: "HINT_AUDIO" } }] },
+    outputTranscription: { text: "Ecco un suggerimento." },
+    turnComplete: true,
+  });
+  assert.deepEqual(playedAudio, ["HINT_AUDIO"]);
+  assert.equal(bridge.pendingResponses.length, 0);
+});

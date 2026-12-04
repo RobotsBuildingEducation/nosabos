@@ -646,6 +646,12 @@ function voiceCommandLanguages() {
   };
 }
 
+function sameBaseLanguage(a = "", b = "") {
+  const baseA = String(a || "").trim().toLowerCase().split(/[-_]/)[0];
+  const baseB = String(b || "").trim().toLowerCase().split(/[-_]/)[0];
+  return Boolean(baseA && baseB && baseA === baseB);
+}
+
 function getVoiceActivityIntent(transcript) {
   const { voiceActivity } = describeCurrentAppContext();
   return detectVoiceActivityIntent(transcript, {
@@ -2423,8 +2429,9 @@ async function handleBridgeEvent(epoch, rawEvent) {
       const languages = voiceCommandLanguages();
       const localized = readLocalizedVoiceCommand(transcript, languages.supportLang);
       const guideAction = detectNativeVoiceEscapeIntent(transcript, { supportLang: languages.supportLang })?.action;
+      const sameLanguage = sameBaseLanguage(languages.targetLang, languages.supportLang);
       if (guideAction === "stop_voice" || guideAction === "pause_voice" ||
-          (localized?.kind === "pause" && !getVoiceActivityIntent(transcript) && languages.targetLang !== languages.supportLang)) {
+          (localized?.kind === "pause" && !getVoiceActivityIntent(transcript) && !sameLanguage)) {
         claimLearnerTurn();
         cancelActiveSpeech();
         const voice = useHandsFreeVoiceStore.getState();
@@ -2797,7 +2804,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
       }
 
       if (localized?.kind === "tool" && adapter && !isUnsettledAdapter(adapter) &&
-          !(languages.targetLang === languages.supportLang && adapterExpectsSpokenAnswer(adapter))) {
+          !(sameLanguage && adapterExpectsSpokenAnswer(adapter))) {
         const name = localized.name === "retry_item" && adapter.snapshot?.screenStatus === "generation_failed"
           ? "next_item"
           : localized.name;
@@ -2812,7 +2819,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
         }
       }
 
-      if (localized?.kind === "repeat" && !(languages.targetLang === languages.supportLang && adapterExpectsSpokenAnswer(adapter))) {
+      if (localized?.kind === "repeat" && !(sameLanguage && adapterExpectsSpokenAnswer(adapter))) {
         claimLearnerTurn();
         cancelActiveSpeech();
         const prompted = sendPromptToBridge(
