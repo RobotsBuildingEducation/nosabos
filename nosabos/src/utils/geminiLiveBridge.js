@@ -16,6 +16,7 @@ import {
   normalizeGeminiLiveVoice,
 } from "./geminiLiveVoices.js";
 import { getGeminiLiveTokenUrl } from "./proxyEndpoints.js";
+import { reportMicAccessFailure, requestMicrophone } from "./micAccess.js";
 import { encodeTTSWav, isAudibleSpeech } from "./ttsCacheAudio.js";
 
 // Must be the literal `import.meta.env`: Vite's dev server only injects .env
@@ -1645,7 +1646,10 @@ class GeminiLiveRealtimeBridge {
       typeof navigator === "undefined" ||
       !navigator.mediaDevices?.getUserMedia
     ) {
-      throw new Error("Microphone access is not supported in this browser.");
+      const error = new Error("Microphone access is not supported in this browser.");
+      error.name = "NotSupportedError";
+      reportMicAccessFailure(error);
+      throw error;
     }
 
     let session = null;
@@ -1745,7 +1749,7 @@ class GeminiLiveRealtimeBridge {
     } catch {
       // Best-effort; getUserMedia will surface real failures.
     }
-    const mediaStream = await navigator.mediaDevices.getUserMedia({
+    const mediaStream = await requestMicrophone({
       audio: {
         echoCancellation: INPUT_ECHO_CANCELLATION,
         noiseSuppression: INPUT_NOISE_SUPPRESSION,

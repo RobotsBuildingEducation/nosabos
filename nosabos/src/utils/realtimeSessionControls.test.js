@@ -287,6 +287,8 @@ function prepareStart(env, surface, { provider = 'gemini', fail = false } = {}) 
     setAssessmentSummary: noop, setAssessmentScores: value => resetCalls.push(['scores',value]),
     assessmentDoneRef: ref(false), speechTurnsRef: ref([{ text: 'Me llamo Ana', durationMs: 500 }]), streamFlushTimerRef: ref(null),
     navigator: { mediaDevices: { getUserMedia: async () => env.stream } }, RTCPeerConnection: PeerConnection,
+    requestMicrophone: async () => env.stream, getReportedMicIssue: () => null,
+    getMicAccessInlineText: () => null, uiLang: 'en',
     MediaStream: class { addTrack() {} },
     appCheckFetch: async () => ({ ok: true, text: async () => 'answer' }), REALTIME_URL: 'fake',
     buildLanguageInstructions: () => 'lesson instructions', buildProficiencyInstructions: () => 'assessment instructions',

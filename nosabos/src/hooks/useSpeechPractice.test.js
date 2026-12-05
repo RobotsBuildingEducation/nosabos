@@ -35,6 +35,7 @@ function recorder() {
     useEffect: () => {}, useMemo: (fn) => fn(),
     useState: (initial) => { const index = state.push(initial) - 1; return [initial, (value) => { state[index] = value; }]; },
     navigator: { mediaDevices: { getUserMedia: async () => stream } }, window: {},
+    requestMicrophone: async () => stream, reportMicAccessFailure: () => null,
     RTCPeerConnection: PeerConnection, REALTIME_URL: "fake", REALTIME_MODEL: "fake",
     BCP47_TO_WHISPER: { es: "es" }, MIN_SPEECH_TURN_MS: 500, TRANSCRIPT_GRACE_MS: 2500,
     SESSION_UPDATE_EVENT_ID: "speech-practice-session-update",

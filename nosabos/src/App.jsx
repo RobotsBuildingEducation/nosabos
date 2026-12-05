@@ -419,6 +419,7 @@ import {
 
 import { syncDocumentLanguage } from "./utils/documentLanguage";
 import { detectInitialLanguage } from "./utils/initialLanguage.js";
+import { setMicAccessLanguage } from "./utils/micAccess.js";
 import { getGermanCopy } from "./utils/germanCopy";
 import {
   clearAccountSwitch,
@@ -3797,6 +3798,10 @@ export default function App() {
   useEffect(() => {
     return subscribeTranslations((rev) => setTranslationRevision(rev));
   }, []);
+  useEffect(() => {
+    // The root-level mic-blocked help speaks the learner's UI language.
+    setMicAccessLanguage(appLanguage);
+  }, [appLanguage]);
   useEffect(() => {
     void ensureTranslationsLoaded(appLanguage);
   }, [appLanguage]);

@@ -149,6 +149,8 @@ import {
 
 import { getRealtimeUrl, getResponsesUrl } from "../utils/proxyEndpoints";
 import { generateStarterPhrase, isFoundationStarterLevel } from "../utils/starterPhrase";
+import { getReportedMicIssue, requestMicrophone } from "../utils/micAccess";
+import { getMicAccessInlineText } from "../utils/micAccessCopy";
 
 const REALTIME_MODEL =
   (import.meta.env.VITE_REALTIME_MODEL || "gpt-realtime-2.1-mini") + "";
@@ -2145,7 +2147,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       } catch {
         // Best-effort; getUserMedia will surface real failures.
       }
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await requestMicrophone({ audio: true });
       if (connectionEpoch !== connectionEpochRef.current) {
         stream.getTracks().forEach((track) => track.stop());
 
@@ -2233,7 +2235,11 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       clearAutoStopTimer();
       await stop({ preservePause: resume });
       setUiState("idle");
-      setErr(e?.message || String(e));
+      setErr(
+        getMicAccessInlineText(getReportedMicIssue(e), uiLang) ||
+          e?.message ||
+          String(e),
+      );
     } finally {
       connectionTransitionRef.current = false;
     }

@@ -112,6 +112,7 @@ import {
 } from "../utils/helpChatMorpheme";
 
 import { getRealtimeUrl } from "../utils/proxyEndpoints";
+import { getReportedMicIssue, requestMicrophone } from "../utils/micAccess";
 
 const REALTIME_MODEL =
   (import.meta.env.VITE_REALTIME_MODEL || "gpt-realtime-2.1-mini") + "";
@@ -1814,7 +1815,7 @@ const HelpChatFab = forwardRef(
         } catch {
           // Best-effort; getUserMedia will surface real failures.
         }
-        const local = await navigator.mediaDevices.getUserMedia({
+        const local = await requestMicrophone({
           audio: {
             echoCancellation: true,
             noiseSuppression: true,
@@ -1876,11 +1877,14 @@ const HelpChatFab = forwardRef(
         clearRealtimeAutoStopTimer();
         setRealtimeStatus("disconnected");
         setRealtimeStream(null);
-        toast({
-          status: "error",
-          title: helpUi.connectionErrorTitle,
-          description: e?.message || String(e),
-        });
+        // A blocked/missing mic already opened the mic-help modal.
+        if (!getReportedMicIssue(e)) {
+          toast({
+            status: "error",
+            title: helpUi.connectionErrorTitle,
+            description: e?.message || String(e),
+          });
+        }
       }
     }, [
       appLanguage,

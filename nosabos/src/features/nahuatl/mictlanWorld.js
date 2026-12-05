@@ -1,6 +1,7 @@
 import { brush, line, oval, polygon, randomSeed, rect, surface } from "./pixelArt.js";
 import { glowSprite } from "./villageMagic.js";
 import { drawRipplePortal, portals } from "./villageQuestProps.js";
+import { many } from "./villageDetail.js";
 
 // Mictlan, the place of the dead, under the village. It is night here, but a
 // black sun is up. The roots of the world tree hang down out of the sky, a
@@ -444,7 +445,7 @@ export function createMictlanWorld() {
     stamp(ctx, sunGlow, SUN.x + peakShift, SUN.y, 0.55 + Math.sin(t * 0.9) * 0.15);
     ctx.drawImage(sun, SUN.x - 85 + peakShift, SUN.y - 85);
     // Petals drift along the sky river.
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < many(40); i++) {
       const u = frac(t * 0.012 + i * 0.0251);
       const px = u * W + skyShift;
       const py = 176 - u * 150 + Math.sin(u * 6.2) * 18 + Math.sin(i * 7.1) * 8;
@@ -499,7 +500,7 @@ export function createMictlanWorld() {
       ctx.globalAlpha = 1;
     }
     // Here the marigold petals fall upward.
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < many(46); i++) {
       const p = frac(t * (0.03 + (i % 5) * 0.006) + i * 0.137);
       const x = frac(i * 0.618) * W + Math.sin(t * 1.1 + i * 2) * 5;
       const y = 300 - p * 330;
@@ -509,7 +510,7 @@ export function createMictlanWorld() {
     }
     ctx.globalAlpha = 1;
     // Souls drift through the meadow on their way somewhere.
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < many(26); i++) {
       const bx = 10 + frac(i * 0.7548) * (W - 20),
         by = 196 + frac(i * 0.5698) * 90;
       const x = bx + Math.sin(t * 0.27 + i) * 14;
@@ -558,7 +559,7 @@ export function createMictlanWorld() {
     ctx.globalAlpha = 1;
     // The black sun's light lies on the river as a broken gold road.
     const road = SUN.x - camera * PEAKS;
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < many(30); i++) {
       const age = (t * 0.14 + i * 0.173) % 1;
       const y = 308 + age * 52;
       const x = road + Math.sin(i * 27.2 + age * 2) * (6 + age * 34);

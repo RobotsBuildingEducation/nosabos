@@ -22,6 +22,7 @@ import { theme } from "./theme";
 import LoadingEllipsis from "./components/LoadingEllipsis.jsx";
 import RouteLoadingFallback from "./components/RouteLoadingFallback.jsx";
 import AppLoadBoundary from "./components/AppLoadBoundary.jsx";
+import MicAccessHelpHost from "./components/MicAccessHelpHost.jsx";
 import { initAppUpdateCoordinator } from "./pwa/appUpdateCoordinator";
 
 // Dev only: mirror the Voice-Only Mode route trace to voice-route.log.
@@ -189,6 +190,7 @@ createRoot(document.getElementById("root")).render(
           </Suspense>
         </AppLoadBoundary>
       </Router>
+      <MicAccessHelpHost />
     </div>
   </ChakraProvider>,
 );

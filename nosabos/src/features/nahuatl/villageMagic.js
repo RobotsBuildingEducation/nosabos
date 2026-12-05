@@ -1,4 +1,5 @@
 import { line, oval, polygon, randomSeed, rect, surface } from "./pixelArt.js";
+import { many } from "./villageDetail.js";
 
 // Ordinary marvels. Nothing here is announced: the river simply runs uphill,
 // the lanterns simply rise, and the axolotls come to see who is walking by.
@@ -554,7 +555,7 @@ export function createVillageMarvels() {
     }
 
     // Tiny yellow flowers falling over the kitchen.
-    for (let i = 0; i < 130; i++) {
+    for (let i = 0; i < many(130); i++) {
       const x0 = 14 + frac(i * 0.618034) * 330;
       const land = 252 + ((i * 37) % 44);
       const speed = 6 + (i % 5) * 1.5;
@@ -613,7 +614,7 @@ export function createVillageMarvels() {
     }
 
     // Will-o'-the-wisps keep to the gardens and the canal edge.
-    for (let i = 0; i < 34; i++) {
+    for (let i = 0; i < many(34); i++) {
       const bx = 12 + frac(i * 0.7548) * 1056,
         by = 214 + frac(i * 0.5698) * 82;
       const x = bx + Math.sin(t * 0.31 + i) * 12;

@@ -1,5 +1,6 @@
 import { usePreparedLessonQuestion } from "../features/lessonPreparation/PreparedLessonContext";
 import { getSpeechPracticeErrorFeedback } from "../utils/speechPracticeFeedback.js";
+import { getReportedMicIssue } from "../utils/micAccess";
 import { focusedLessonPrompt } from "../utils/learningIntelligenceModel";
 import ActivityActionRow from "./ActivityActionRow";
 import QuestionActionArea from "./QuestionActionArea";
@@ -1756,6 +1757,8 @@ function SpeakingStoryMode({
           status: "warning",
           duration: 3500,
         });
+      } else if (code === "mic-denied" && getReportedMicIssue(err)) {
+        // The mic-help modal is already showing how to turn it on.
       } else if (code === "mic-denied") {
         toast({
           title: t(uiLang, "flashcard_mic_denied_title"),

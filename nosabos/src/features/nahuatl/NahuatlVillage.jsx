@@ -26,6 +26,9 @@ import { createVillageScene } from "./villageScene.js";
 import "./NahuatlVillage.css";
 
 const STICK_RADIUS = 46;
+// Panels with a full backdrop hide the scene, so it stops drawing behind them.
+// Dialogue and quest notices sit under the HUD over a live scene.
+const COVERING_PANELS = new Set(["codex", "settings", "note", "welcome", "saveKey"]);
 const DEAD_ZONE = 0.14;
 
 // Touch steering stays anchored while a sideways drag on the right moves the dog.
@@ -221,6 +224,10 @@ export default function NahuatlVillage() {
   useEffect(() => {
     scene.current?.setBone({ onLane: boneQuest === "active", carried: boneQuest === "carrying" });
   }, [boneQuest]);
+
+  useEffect(() => {
+    scene.current?.setFrozen(COVERING_PANELS.has(panel));
+  }, [panel]);
 
   // Music is on by default. Browsers hold it until the first tap or key,
   // so every gesture also nudges it (and the sound effects) awake.

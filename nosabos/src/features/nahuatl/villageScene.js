@@ -5,6 +5,7 @@ import { drawHotspot } from "./villageMagic.js";
 import { createVillageWorld, village } from "./villageWorld.js";
 import { createMictlanWorld, mictlan } from "./mictlanWorld.js";
 import { drawCrossing, drawGroundBone, portals, villageBone } from "./villageQuestProps.js";
+import { sceneDetail, setSceneDetail } from "./villageDetail.js";
 
 // Both places share a frame height; each has its own width, people and portal.
 const PLACES = {
@@ -18,6 +19,15 @@ const EDGE = 29;
 const CLOSE_TIME = 0.75;
 const OPEN_TIME = 0.85;
 const SAVE_KEY = "nahuatl-village:v1";
+// Frame pacing: up to 60 a second while anything moves, 30 while the dog
+// rests (the ambient magic still reads fine), never faster on 120 Hz screens.
+// The slack lets a 60 Hz display keep every frame despite timer jitter.
+const MOVING_FRAME_MS = 1000 / 60 - 3;
+const RESTING_FRAME_MS = 1000 / 30 - 3;
+// When drawing a frame keeps costing more than this, the device is
+// struggling, and the scenes thin out their particles.
+const SLOW_PAINT_MS = 8;
+const WARMUP_FRAMES = 45;
 // Tap targets, in game pixels: width and height above their anchor.
 const PORTAL_TARGET = { w: 48, h: 32, below: 7 };
 const BONE_TARGET = { w: 28, h: 20, below: 4 };
@@ -86,6 +96,13 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
   let crossing = null;
   let boneOnLane = false;
   let carrying = false;
+  let frozen = false;
+  let moving = true;
+  let paintCost = 0;
+  let paintedFrames = 0;
+  // Very small devices start light; everything else earns it by measurement.
+  if ((navigator.deviceMemory && navigator.deviceMemory <= 2) ||
+    (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2)) setSceneDetail(0.5);
 
   const top = () => Math.round((HEIGHT - canvas.height) * 0.7);
   const lookAhead = () => facing * Math.min(64, canvas.width * 0.14) * (0.55 + 0.45 * Math.min(1, Math.abs(velocity) / RUN));
@@ -228,8 +245,27 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     }
   }
 
+  // A rolling average of the paint cost; past warmup, a slow device steps
+  // down to fewer particles (and once more if that still isn't enough).
+  function measuredPaint() {
+    const start = performance.now();
+    paint();
+    const cost = performance.now() - start;
+    paintedFrames++;
+    paintCost += (cost - paintCost) * 0.05;
+    if (paintedFrames > WARMUP_FRAMES && paintCost > SLOW_PAINT_MS && sceneDetail() > 0.3) {
+      setSceneDetail(sceneDetail() > 0.5 ? 0.5 : 0.3);
+      paintedFrames = 0;
+      paintCost = 0;
+    }
+  }
+
   function frame(time) {
     request = 0;
+    if (lastTime && time - lastTime < (moving ? MOVING_FRAME_MS : RESTING_FRAME_MS)) {
+      request = requestAnimationFrame(frame);
+      return;
+    }
     const dt = lastTime ? Math.min((time - lastTime) / 1000, 0.05) : 0;
     lastTime = time;
     elapsed += dt;
@@ -289,16 +325,17 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
 
     const goal = cameraTarget();
     camera += (goal - camera) * (1 - Math.exp(-4 * dt));
-    paint();
+    measuredPaint();
     if (elapsed - lastSave > 1) save();
     const settling = gait > 0 || velocity || Math.abs(goal - camera) > 0.5;
-    if (!request && (!reducedMotion.matches || held.size || stick || settling || autopilot || crossing)) {
+    moving = Boolean(held.size || stick || settling || autopilot || crossing);
+    if (!request && !frozen && (!reducedMotion.matches || moving)) {
       request = requestAnimationFrame(frame);
     }
   }
 
   function wake() {
-    if (!request && !document.hidden) {
+    if (!request && !document.hidden && !frozen) {
       lastTime = 0;
       request = requestAnimationFrame(frame);
     }
@@ -309,6 +346,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     event.preventDefault();
     if (!event.repeat) {
       held.set(event.code, keys.get(event.code));
+      moving = true;
       wake();
     }
   }
@@ -355,7 +393,20 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     // Analog walk from the touch stick: -1 (left) to 1 (right).
     steer(value) {
       stick = paused ? 0 : clamp(value, -1, 1);
+      if (stick) moving = true;
       wake();
+    },
+    // Behind a panel that covers the scene, stop drawing altogether: the
+    // last frame stays on screen and the blur over it is computed once.
+    setFrozen(value) {
+      frozen = Boolean(value);
+      if (frozen) {
+        cancelAnimationFrame(request);
+        request = 0;
+      } else {
+        moving = true;
+        wake();
+      }
     },
     // While a panel is open the dog stays put and keys belong to the panel.
     setPaused,
@@ -365,6 +416,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       const goal = name === "portal" ? portal.x : name === "bone" && boneVisible() ? villageBone.x : null;
       if (goal === null) return;
       autopilot = { x: clamp(goal, EDGE, layout.width - EDGE), done };
+      moving = true;
       wake();
     },
     // Go through the portal here to the place on its other side.
@@ -373,6 +425,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       autopilot = null;
       clearInput();
       crossing = { to: portal.to, closing: true, t: 0, cx: portal.x - camera, cy: portal.y - top() };
+      moving = true;
       wake();
     },
     setBone({ onLane, carried }) {

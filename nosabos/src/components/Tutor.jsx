@@ -270,6 +270,8 @@ import {
   TUTOR_LESSON_LAUNCH_MODE,
 } from "../utils/tutorLessonLaunch";
 import { getResponsesUrl } from "../utils/proxyEndpoints";
+import { getReportedMicIssue } from "../utils/micAccess";
+import { getMicAccessInlineText } from "../utils/micAccessCopy";
 
 const MotionBox = motion.create(Box);
 
@@ -6793,7 +6795,11 @@ export default function Tutor({
       setUiState("idle");
       micAnalyserRef.current = null;
       micFloatBufRef.current = null;
-      setErr(e?.message || String(e));
+      setErr(
+        getMicAccessInlineText(getReportedMicIssue(e), uiLang) ||
+          e?.message ||
+          String(e),
+      );
     } finally {
       connectionTransitionRef.current = false;
     }

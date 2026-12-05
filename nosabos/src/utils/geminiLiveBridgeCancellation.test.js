@@ -25,6 +25,7 @@ function environment(getUserMedia = async () => { throw new Error("Unexpected mi
     INPUT_ECHO_CANCELLATION: true, INPUT_NOISE_SUPPRESSION: true, INPUT_AUTO_GAIN_CONTROL: true,
     AudioContext, webkitAudioContext: undefined, window: { AudioContext },
     navigator: { mediaDevices: { getUserMedia } },
+    requestMicrophone: (constraints) => getUserMedia(constraints), reportMicAccessFailure: () => null,
   });
   return { Bridge, AudioContext, get contexts() { return contexts; }, get contextCloses() { return contextCloses; } };
 }

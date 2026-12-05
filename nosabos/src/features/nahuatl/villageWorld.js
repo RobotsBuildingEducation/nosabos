@@ -5,6 +5,7 @@ import { drawCornLights, drawHummingbird, drawShawl } from "./villageVisitors.js
 import { createSky } from "./villageSky.js";
 import { createCanalMarvels, createVillageMarvels, paintVillageMarvels } from "./villageMagic.js";
 import { drawRipplePortal, portals } from "./villageQuestProps.js";
+import { many } from "./villageDetail.js";
 
 export const village = {
   width: 1080,
@@ -362,7 +363,7 @@ export function createVillageWorld() {
     smoke(ctx, 140, 240, t);
     smoke(ctx, 211, 228, t + 2);
     // Everyday gravity is reversed only above the water jar.
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < many(16); i++) {
       const age = (i / 16 + t * 0.19) % 1;
       const px = 467 + Math.sin(age * 9 + i) * age * 10;
       const py = 236 - age * 46;
@@ -374,14 +375,14 @@ export function createVillageWorld() {
     for (const garden of village.gardens) {
       // The swarm lifts off the flowers when the xolo approaches.
       const lift = Math.max(0, 1 - Math.abs(playerX - garden) / 68);
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < many(6); i++) {
         const phase = t * 0.8 + i * 1.81 + garden;
         const px = garden + Math.sin(phase * 0.67) * 12 + i * 2;
         const py = 239 + Math.cos(phase) * 5 - lift * (10 + i * 4) - i * 1.3;
         butterfly(ctx, px, py, phase);
       }
     }
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < many(24); i++) {
       const a = (t * 0.08 + i * 0.371) % 1;
       const px = 292 + ((i * 29) % 129) + Math.sin(a * 9 + i) * 6 + a * 12;
       rect(ctx, "#eeb1bd", px, 117 + (i % 3) * 9 + a * 135, 2);
@@ -413,7 +414,7 @@ export function createVillageWorld() {
     ctx.globalAlpha = 1;
     // Moonlight on the canal follows the distant sky, passing behind near reeds.
     const reflection = 369 - camera * 0.16;
-    for (let i = 0; i < 37; i++) {
+    for (let i = 0; i < many(37); i++) {
       const age = (t * 0.16 + i * 0.173) % 1;
       const y = 308 + age * 52;
       const x = reflection + Math.sin(i * 27.2 + age * 2) * (7 + age * 38);

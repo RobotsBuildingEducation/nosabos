@@ -1,6 +1,7 @@
 import { usePreparedLessonQuestion } from "../features/lessonPreparation/PreparedLessonContext";
 import { prepareDelightQuestion } from "../utils/prepareDelightQuestion";
 import { getSpeechPracticeErrorFeedback } from "../utils/speechPracticeFeedback.js";
+import { getReportedMicIssue } from "../utils/micAccess";
 import ActivityActionRow from "./ActivityActionRow";
 import React, {
   useCallback,
@@ -4354,6 +4355,7 @@ export default function DelightQuestionLab({
     try {
       await startSpeechRecording();
     } catch (error) {
+      if (getReportedMicIssue(error)) return; // mic-help modal is showing
       const isMicDenied = error?.code === "mic-denied";
       toast({
         title: isMicDenied

@@ -106,6 +106,8 @@ import {
 import { scoreFromPlacementEvidence, seedPlacementElo } from "../utils/proficiencySelfAssessment";
 
 import { getRealtimeUrl } from "../utils/proxyEndpoints";
+import { getReportedMicIssue, requestMicrophone } from "../utils/micAccess";
+import { getMicAccessInlineText } from "../utils/micAccessCopy";
 
 const REALTIME_MODEL =
   (import.meta.env.VITE_REALTIME_MODEL || "gpt-realtime-2.1-mini") + "";
@@ -2478,7 +2480,7 @@ Return ONLY valid JSON:
       } catch {
         // Best-effort; getUserMedia will surface real failures.
       }
-      const local = await navigator.mediaDevices.getUserMedia({
+      const local = await requestMicrophone({
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
@@ -2579,7 +2581,11 @@ Return ONLY valid JSON:
       clearAutoStopTimer();
       await stop({ preservePause: resume });
       setUiState("idle");
-      setErr(e?.message || String(e));
+      setErr(
+        getMicAccessInlineText(getReportedMicIssue(e), supportLang) ||
+          e?.message ||
+          String(e),
+      );
     } finally {
       connectionTransitionRef.current = false;
     }

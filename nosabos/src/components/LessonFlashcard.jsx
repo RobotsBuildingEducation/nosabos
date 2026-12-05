@@ -1,4 +1,5 @@
 import { getSpeechPracticeErrorFeedback } from "../utils/speechPracticeFeedback.js";
+import { getReportedMicIssue } from "../utils/micAccess";
 import ActivityActionRow from "./ActivityActionRow";
 import { noteHandsFreeHandAction } from "../hooks/useHandsFreeVoiceStore";
 // components/LessonFlashcard.jsx
@@ -806,6 +807,7 @@ export default function LessonFlashcard({
       await startRecording();
     } catch (err) {
       const code = err?.code;
+      if (getReportedMicIssue(err)) return; // mic-help modal is showing
       if (code === "no-speech-recognition" || code === "mic-denied") {
         toast({
           title: t("microphone_unavailable"),

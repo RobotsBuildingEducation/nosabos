@@ -1,5 +1,6 @@
 import { t } from "../utils/translation";
 import { getSpeechPracticeErrorFeedback } from "../utils/speechPracticeFeedback.js";
+import { getReportedMicIssue } from "../utils/micAccess";
 import { createPhonicsCompletionObserver } from "../achievements/phonicsProgress.js";
 import { awardProgressionAchievements } from "../utils/achievements.js";
 import useGoalFocusStore from "../hooks/useGoalFocusStore";
@@ -1193,6 +1194,8 @@ function LetterCard({
           status: "warning",
           duration: 3200,
         });
+      } else if (code === "mic-denied" && getReportedMicIssue(err)) {
+        // The mic-help modal is already showing how to turn it on.
       } else if (code === "mic-denied") {
         toast({
           title: uiText(uiLang, "micDeniedTitle"),

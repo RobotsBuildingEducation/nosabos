@@ -1,4 +1,5 @@
 import { getSpeechPracticeErrorFeedback } from "../utils/speechPracticeFeedback.js";
+import { getReportedMicIssue } from "../utils/micAccess";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import {
@@ -907,6 +908,8 @@ export default function FlashcardPractice({
           status: "warning",
           duration: 3200,
         });
+      } else if (code === "mic-denied" && getReportedMicIssue(err)) {
+        // The mic-help modal is already showing how to turn it on.
       } else if (code === "mic-denied") {
         toast({
           title: getTranslation("flashcard_mic_denied_title"),
