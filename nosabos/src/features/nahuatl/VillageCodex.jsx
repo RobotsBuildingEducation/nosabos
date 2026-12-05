@@ -12,11 +12,13 @@ function Glyph({ kind, locked }) {
 }
 
 // An amate-paper scroll listing what the walk has taught so far.
-export default function VillageCodex({ onClose, onLearn, copy, locale, firstQuest, quest }) {
-  const entries = codexEntries.map((entry) => ({
-    ...entry,
-    status: entry.id === "introduction" ? firstQuest : "locked",
-  }));
+// `quests` maps an entry id to its status and title; carrying the bone counts
+// as in progress.
+export default function VillageCodex({ onClose, onLearn, copy, locale, quests, learnLabel }) {
+  const entries = codexEntries.map((entry) => {
+    const status = quests[entry.id]?.status || "locked";
+    return { ...entry, title: quests[entry.id]?.title, status: status === "carrying" ? "active" : status };
+  });
   const learned = entries.filter((entry) => entry.status === "learned").length;
 
   return (
@@ -43,8 +45,10 @@ export default function VillageCodex({ onClose, onLearn, copy, locale, firstQues
                   <strong className="codex-word" aria-label="…">· · ·</strong>
                 ) : (
                   <>
-                    <strong className="codex-word">{quest.quest}</strong>
-                    <button className="codex-text-action" type="button" onClick={onLearn}>{quest.learn}</button>
+                    <strong className="codex-word">{entry.title}</strong>
+                    <button className="codex-text-action" type="button" onClick={() => onLearn(entry.id)}>
+                      {learnLabel}
+                    </button>
                   </>
                 )}
               </div>

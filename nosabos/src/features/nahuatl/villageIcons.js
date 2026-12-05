@@ -5,6 +5,7 @@ import { corn, marigolds } from "./villagePlanting.js";
 import { fishSprite } from "./villageSky.js";
 import { drawHummingbird, moonHare } from "./villageVisitors.js";
 import { createXolo } from "./xolo.js";
+import { XOLOTL_LOOK } from "./xolotl.js";
 import { drawXochitl } from "./xochitl.js";
 
 /* ----------------------------------------------------------- HUD icons -- */
@@ -103,6 +104,27 @@ const art = {
     ctx.translate(16, 16);
     ctx.scale(1.5, 1.5);
     drawXochitl(ctx, 0, 44, -1, 0.4, false);
+  },
+  xolotl(ctx) {
+    ctx.translate(16, 16);
+    ctx.scale(1.12, 1.12);
+    createXolo(XOLOTL_LOOK)(ctx, -15, 28, 1, { time: 0.4 });
+  },
+  bone(ctx) {
+    // Drawn diagonally, the way a bone lies in the codex margins.
+    ctx.translate(16, 16);
+    ctx.rotate(-Math.PI / 4);
+    ctx.fillStyle = "#8f7d6a";
+    ctx.fillRect(-9, -1, 18, 4);
+    ctx.fillStyle = "#efe4cc";
+    ctx.fillRect(-9, -2, 18, 4);
+    for (const [x, y] of [[-10, -3], [-10, 2], [10, -3], [10, 2]]) {
+      ctx.beginPath();
+      ctx.arc(x, y, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#fffaf0";
+    ctx.fillRect(-7, -2, 13, 1);
   },
   flower(ctx) {
     marigolds(ctx, 7, 29, 18, 12, randomSeed(31));

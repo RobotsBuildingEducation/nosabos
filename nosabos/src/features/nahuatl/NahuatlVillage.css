@@ -544,16 +544,27 @@
   outline-offset: 2px;
 }
 
-/* Scene dialogue and quest notices sit just below the HUD. */
+/* Scene dialogue and quest notices sit toward the center of the scene,
+   anchored above the tallest character (Xochitl's head reaches 63% down
+   the frame, or 70dvh - 3.6vw on ultrawide viewports). */
 .village-scroll--under-hud {
   --scroll-top: calc(var(--village-hud-top) + var(--village-hud-size) + 9px);
-  inset: var(--scroll-top) 0 auto;
+  --scroll-bottom: calc(max(37dvh, 30dvh + 3.6vw) + clamp(16px, 6dvh, 64px));
+  inset: auto 0 var(--scroll-bottom);
   margin: 0 auto;
 }
 .village-scroll--under-hud::backdrop { background: transparent; backdrop-filter: none; }
 .village-scroll--under-hud .codex-paper {
-  max-height: calc(100dvh - var(--scroll-top) - env(safe-area-inset-bottom) - 36px);
+  max-height: calc(100dvh - var(--scroll-top) - var(--scroll-bottom) - 12px);
   overflow-y: auto;
+}
+@media (max-height: 520px) {
+  .village-scroll--under-hud {
+    inset: var(--scroll-top) 0 auto;
+  }
+  .village-scroll--under-hud .codex-paper {
+    max-height: calc(100dvh - var(--scroll-top) - env(safe-area-inset-bottom) - 36px);
+  }
 }
 .village-talk,
 .village-quest-footer {
@@ -613,6 +624,8 @@
   --note-stem: var(--codex-jade);
   --note-ending: var(--codex-purple);
   --note-greeting: var(--codex-blue);
+  --note-object: var(--codex-purple);
+  --note-noun: var(--codex-blue);
   width: min(640px, calc(100% - 48px));
 }
 .village-note-header h2 { margin-bottom: 0; }
@@ -659,6 +672,8 @@
   font: 700 clamp(17px, 3.7vw, 23px)/1.2 Georgia, serif;
 }
 .note-prefix { color: var(--note-prefix); }
+.note-object { color: var(--note-object); }
+.note-noun { color: var(--note-noun); }
 .note-stem { color: var(--note-stem); }
 .note-ending {
   color: var(--note-ending);
@@ -867,4 +882,35 @@
   justify-content: flex-end;
   padding-top: 12px;
   border-top: 2px solid var(--codex-red);
+}
+
+/* Quest two's note: the objective first, then the two constructions side by side. */
+.village-note-goal {
+  padding: 9px 12px;
+  border: 2px dashed var(--codex-red);
+  border-radius: 3px;
+  background: #e3b04b26;
+  font-weight: 700;
+}
+.village-note-contrast {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.village-note-contrast > div {
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--note-stem);
+}
+.village-note-contrast dt b { font: 700 19px/1.2 Georgia, serif; }
+.village-note-contrast dt span { color: var(--codex-ink-soft); font-weight: 700; }
+.village-note-contrast dd { margin: 2px 0 0; }
+
+/* Portal and bone targets are hit areas over the canvas, like the NPC's. */
+.nahuatl-portal { border-radius: 50%; corner-shape: round; }
+/* Whole sentences in the meaning column need a smaller hand than one word. */
+.village-word-breakdown--sentence .village-note-meaning {
+  font-size: clamp(15px, 3.2vw, 18px);
+  line-height: 1.25;
+  overflow-wrap: break-word;
+  hyphens: auto;
 }

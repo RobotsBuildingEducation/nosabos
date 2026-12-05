@@ -6,6 +6,11 @@ export const codexEntries = [
     icon: "dog",
   },
   {
+    id: "omitl",
+    word: "omitl",
+    icon: "bone",
+  },
+  {
     id: "xochitl",
     word: "xochitl",
     icon: "flower",

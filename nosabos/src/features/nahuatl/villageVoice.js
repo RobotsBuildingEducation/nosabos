@@ -57,6 +57,21 @@ export const repeatGreeting = [
   { ...xochitlLine, text: "Piyali, itskuintsin" },
 ];
 
+// Xolotl, the dog who keeps the river in Mictlan.
+const xolotlLine = {
+  speaker: "Xolotl",
+  portrait: "xolotl",
+  text: "Niomikwa",
+  voice: () => dogVoices.male,
+  style: "An ancient, gentle dog spirit who keeps the river of the dead, speaking slowly and warmly.",
+};
+
+export const xolotlGreeting = [xolotlLine];
+
+export const xolotlThanks = [
+  { ...xolotlLine, text: "Tlasokamati!", style: "An ancient dog spirit, delighted and grateful to be given a bone." },
+];
+
 export function createVillageVoice() {
   let context;
   const clips = new Map();

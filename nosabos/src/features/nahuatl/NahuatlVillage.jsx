@@ -4,6 +4,8 @@ import { usePublicIdentity } from "../publicStartup/usePublicIdentity.jsx";
 import { usePublicProfile } from "../publicStartup/usePublicProfile.js";
 import VillageGreeting from "./VillageGreeting.jsx";
 import { VillageIntroductionNote, VillageQuestNotice } from "./VillageIntroduction.jsx";
+import VillageBoneNote from "./VillageBoneNote.jsx";
+import { getVillageBoneCopy } from "./villageBoneCopy.js";
 import { getVillageIntroCopy } from "./villageIntroCopy.js";
 import VillageSettings from "./VillageSettings.jsx";
 import { VillageSaveKey, VillageWelcome } from "./VillageAccount.jsx";
@@ -11,9 +13,12 @@ import {
   furthestQuest, readStoryProgress, restoreVillageAccount, saveStoryProgress, saveVillageAccount,
 } from "./villageAccount.js";
 import { getVillageCopy } from "./villageCopy.js";
-import { restoreFirstQuest, saveFirstQuest } from "./villageQuest.js";
-import { createVillageVoice, greeting, repeatGreeting, saveVoicePreference, voicePreference } from "./villageVoice.js";
+import { BONE_STAGES, restoreBoneQuest, restoreFirstQuest, saveBoneQuest, saveFirstQuest } from "./villageQuest.js";
+import {
+  createVillageVoice, greeting, repeatGreeting, saveVoicePreference, voicePreference, xolotlGreeting, xolotlThanks,
+} from "./villageVoice.js";
 import { xochitl } from "./xochitl.js";
+import { xolotl } from "./xolotl.js";
 import VillageCodex from "./VillageCodex.jsx";
 import { createVillageMusic, cue, musicPreference, saveMusicPreference, unlockSound } from "./villageAudio.js";
 import { musicOffIcon, musicOnIcon, scrollIcon, settingsIcon } from "./villageIcons.js";
@@ -87,7 +92,10 @@ function PixelIcon({ paint }) {
 export default function NahuatlVillage() {
   const canvas = useRef(null);
   const scene = useRef(null);
-  const xochitlTarget = useRef(null);
+  const npcTarget = useRef(null);
+  const portalTarget = useRef(null);
+  const boneTarget = useRef(null);
+  const [place, setPlace] = useState("village");
   const [location, setLocation] = useState(1);
   const music = useRef(null);
   const speech = useRef(null);
@@ -101,9 +109,15 @@ export default function NahuatlVillage() {
   const [introduction, setIntroduction] = useState("");
   const [firstQuest, setFirstQuest] = useState(restoreFirstQuest);
   const firstQuestRef = useRef(firstQuest);
+  const [boneQuest, setBoneQuest] = useState(restoreBoneQuest);
+  const boneQuestRef = useRef(boneQuest);
+  // Which quest the open notice or note is about: "introduction" or "omitl".
+  const [questId, setQuestId] = useState("introduction");
+  const [dialogue, setDialogue] = useState(null);
   const locale = useLinksLanguage();
   const copy = getVillageCopy(locale.language);
   const quest = getVillageIntroCopy(locale.language);
+  const bone = getVillageBoneCopy(locale.language);
   const identity = usePublicIdentity();
 
   const closePanel = useCallback(() => {
@@ -130,6 +144,18 @@ export default function NahuatlVillage() {
     if (npub) saveStoryProgress(npub, { firstQuest: next });
   }, [restoreQuest]);
 
+  const restoreBone = useCallback((next) => {
+    boneQuestRef.current = next;
+    setBoneQuest(next);
+    saveBoneQuest(next);
+  }, []);
+
+  const updateBoneQuest = useCallback((next) => {
+    restoreBone(next);
+    const npub = accountRef.current?.npub;
+    if (npub) saveStoryProgress(npub, { boneQuest: next });
+  }, [restoreBone]);
+
   // Joining (or switching accounts) links this device to the account's user
   // document: the furthest quest progress on either side wins, and the
   // onboarding is recorded the first time the account joins NahuaStory.
@@ -145,16 +171,19 @@ export default function NahuatlVillage() {
     if (accountRef.current?.npub !== npub) return;
     const progress = furthestQuest(firstQuestRef.current, saved?.firstQuest);
     if (progress !== firstQuestRef.current) restoreQuest(progress);
+    const bones = furthestQuest(boneQuestRef.current, saved?.boneQuest, BONE_STAGES);
+    if (bones !== boneQuestRef.current) restoreBone(bones);
     if (saved?.keyPromptedAt && !accountRef.current.keyPrompted) {
       rememberAccount({ ...accountRef.current, keyPrompted: true });
     }
     saveStoryProgress(npub, {
       firstQuest: progress,
+      boneQuest: bones,
       ...(saved?.onboarding?.completed ? {} : {
         onboarding: { completed: true, method, completedAt: new Date().toISOString() },
       }),
     });
-  }, [rememberAccount, restoreQuest]);
+  }, [rememberAccount, restoreBone, restoreQuest]);
 
   const { generateNostrKeys } = identity;
   // One click: the keys this device holds (or makes now) are the account.
@@ -178,7 +207,8 @@ export default function NahuatlVillage() {
     scene.current = createVillageScene(canvas.current, {
       onLocation: setLocation,
       onInteract: (event) => cue(event.type),
-      xochitlTarget: xochitlTarget.current,
+      onPlace: setPlace,
+      targets: { npc: npcTarget.current, portal: portalTarget.current, bone: boneTarget.current },
     });
     if (startsOnWelcome.current) scene.current.setPaused(true);
     return () => {
@@ -186,6 +216,11 @@ export default function NahuatlVillage() {
       scene.current = null;
     };
   }, []);
+
+  // The bone lies by the kitchen while the quest is on, then rides in the dog's mouth.
+  useEffect(() => {
+    scene.current?.setBone({ onLane: boneQuest === "active", carried: boneQuest === "carrying" });
+  }, [boneQuest]);
 
   // Music is on by default. Browsers hold it until the first tap or key,
   // so every gesture also nudges it (and the sound effects) awake.
@@ -233,32 +268,89 @@ export default function NahuatlVillage() {
     cue("open");
   }
 
-  function talkToXochitl() {
-    if (panel) return;
-    if (firstQuest === "active") {
-      openPanel("quest");
-      return;
-    }
-
-    speech.current?.unlock();
-    scene.current?.beginGreeting();
-    setPanel(firstQuest === "learned" ? "repeatGreeting" : "greeting");
-    cue("open");
-  }
-
   const cancelGreeting = useCallback(() => {
     scene.current?.endGreeting();
     closePanel();
   }, [closePanel]);
 
-  const finishGreeting = useCallback(() => {
-    updateQuest("active");
-    scene.current?.endGreeting();
+  function openQuest(id) {
+    setQuestId(id);
     setPanel("quest");
     cue("open");
-  }, [updateQuest]);
+  }
 
-  function openNote() {
+  function startDialogue(lines, finish) {
+    speech.current?.unlock();
+    scene.current?.beginGreeting();
+    setDialogue({ lines, finish });
+    setPanel("dialogue");
+    cue("open");
+  }
+
+  function talkToXochitl() {
+    if (firstQuest === "active") {
+      setQuestId("introduction");
+      openPanel("quest");
+    } else if (firstQuest === "learned") {
+      startDialogue(repeatGreeting, cancelGreeting);
+    } else {
+      startDialogue(greeting, () => {
+        updateQuest("active");
+        scene.current?.endGreeting();
+        openQuest("introduction");
+      });
+    }
+  }
+
+  // Xolotl asks for a bone, thanks you when you bring one, and is glad to see you after.
+  function talkToXolotl() {
+    const stage = boneQuestRef.current;
+    if (stage === "active") {
+      setQuestId("omitl");
+      openPanel("quest");
+    } else if (stage === "carrying") {
+      startDialogue(xolotlThanks, () => {
+        updateBoneQuest("learned");
+        scene.current?.endGreeting();
+        setIntroduction(xolotlThanks[0].text);
+        openQuest("omitl");
+      });
+    } else if (stage === "learned") {
+      startDialogue(xolotlGreeting, cancelGreeting);
+    } else {
+      startDialogue(xolotlGreeting, () => {
+        updateBoneQuest("active");
+        scene.current?.endGreeting();
+        openQuest("omitl");
+      });
+    }
+  }
+
+  function talkToNpc() {
+    if (panel) return;
+    if (place === "mictlan") talkToXolotl();
+    else talkToXochitl();
+  }
+
+  // A tap sends the dog trotting over; he goes through, or picks the bone up.
+  function enterPortal() {
+    if (panel) return;
+    scene.current?.approach("portal", () => {
+      cue("open");
+      scene.current?.cross();
+    });
+  }
+
+  function fetchBone() {
+    if (panel) return;
+    scene.current?.approach("bone", () => {
+      updateBoneQuest("carrying");
+      cue("visit");
+    });
+  }
+
+  function openNote(id = questId) {
+    setQuestId(id);
     setPanel("note");
     cue("open");
   }
@@ -280,18 +372,25 @@ export default function NahuatlVillage() {
   function finishIntroduction(line) {
     updateQuest("learned");
     setIntroduction(line);
-    setPanel("quest");
-    cue("open");
+    openQuest("introduction");
   }
 
+  const inMictlan = place === "mictlan";
+  const placeName = inMictlan ? copy.underworld : copy.village;
+  const questCopy = questId === "omitl" ? bone : quest;
+
   return (
-    <main className="nahuatl-village" lang={locale.language} aria-label={copy.village}>
+    <main className="nahuatl-village" lang={locale.language} aria-label={placeName}>
       {identity.identityRuntime}
-      <canvas ref={canvas} role="img" aria-label={copy.village} />
-      <p className="nahuatl-sr" aria-live="polite">{copy.zones[location]}</p>
+      <canvas ref={canvas} role="img" aria-label={placeName} />
+      <p className="nahuatl-sr" aria-live="polite">{(inMictlan ? copy.mictlanZones : copy.zones)[location]}</p>
       <TouchStick onSteer={(value) => scene.current?.steer(value)} />
-      <button ref={xochitlTarget} hidden type="button" className="nahuatl-npc" aria-label={xochitl.name}
-        aria-haspopup="dialog" onClick={talkToXochitl} />
+      <button ref={npcTarget} hidden type="button" className="nahuatl-npc"
+        aria-label={inMictlan ? xolotl.name : xochitl.name} aria-haspopup="dialog" onClick={talkToNpc} />
+      <button ref={portalTarget} hidden type="button" className="nahuatl-npc nahuatl-portal" aria-label={copy.portal}
+        onClick={enterPortal} />
+      <button ref={boneTarget} hidden type="button" className="nahuatl-npc" aria-label={copy.bone}
+        onClick={fetchBone} />
       <nav className="nahuatl-hud">
         <button type="button" className="nahuatl-hud-button" aria-label={copy.log} title={copy.log}
           aria-haspopup="dialog" onClick={() => openPanel("codex")}>
@@ -307,8 +406,11 @@ export default function NahuatlVillage() {
         </button>
       </nav>
       {panel === "codex" && (
-        <VillageCodex onClose={closePanel} onLearn={openNote} copy={copy} locale={locale}
-          firstQuest={firstQuest} quest={quest} />
+        <VillageCodex onClose={closePanel} onLearn={openNote} copy={copy} locale={locale} learnLabel={quest.learn}
+          quests={{
+            introduction: { status: firstQuest, title: quest.quest },
+            omitl: { status: boneQuest, title: bone.quest },
+          }} />
       )}
       {panel === "settings" && (
         <VillageSettings onClose={closePanel} locale={locale} copy={copy} profile={profile} voice={voice}
@@ -318,16 +420,18 @@ export default function NahuatlVillage() {
             cue("select");
           }} />
       )}
-      {(panel === "greeting" || panel === "repeatGreeting") && (
-        <VillageGreeting lines={panel === "greeting" ? greeting : repeatGreeting} onClose={cancelGreeting}
-          onFinish={panel === "greeting" ? finishGreeting : cancelGreeting} locale={locale}
-          voice={voice} player={speech.current} />
+      {panel === "dialogue" && dialogue && (
+        <VillageGreeting key={dialogue.lines.map((line) => line.text).join("|")} lines={dialogue.lines}
+          onClose={cancelGreeting} onFinish={dialogue.finish} locale={locale} voice={voice} player={speech.current} />
       )}
       {panel === "quest" && (
-        <VillageQuestNotice quest={quest} next={copy.next} locale={locale} introduction={introduction}
-          onLearn={openNote} onClose={introduction ? finishQuestNotice : closePanel} />
+        <VillageQuestNotice quest={questCopy} next={copy.next} locale={locale} introduction={introduction}
+          onLearn={() => openNote(questId)} onClose={introduction ? finishQuestNotice : closePanel} />
       )}
-      {panel === "note" && (
+      {panel === "note" && questId === "omitl" && (
+        <VillageBoneNote quest={bone} locale={locale} onClose={closePanel} />
+      )}
+      {panel === "note" && questId !== "omitl" && (
         <VillageIntroductionNote quest={quest} locale={locale} completed={firstQuest === "learned"}
           onComplete={finishIntroduction} onClose={closePanel} />
       )}

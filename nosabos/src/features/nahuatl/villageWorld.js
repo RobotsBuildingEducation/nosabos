@@ -4,6 +4,7 @@ import { home, jar, kitchenOven } from "./villageHomes.js";
 import { drawCornLights, drawHummingbird, drawShawl } from "./villageVisitors.js";
 import { createSky } from "./villageSky.js";
 import { createCanalMarvels, createVillageMarvels, paintVillageMarvels } from "./villageMagic.js";
+import { drawRipplePortal, portals } from "./villageQuestProps.js";
 
 export const village = {
   width: 1080,
@@ -423,6 +424,9 @@ export function createVillageWorld() {
     ctx.save();
     ctx.translate(-camera, 0);
     canal(ctx, t, playerX, idle);
+    // At the east end of the canal the water has opened onto Mictlan.
+    const portal = portals.village;
+    drawRipplePortal(ctx, portal.x, portal.y, t, Math.max(0, 1 - Math.abs(playerX - portal.x) / 60));
     ctx.restore();
     ctx.drawImage(reeds, -Math.round(camera * 1.15), 0);
   };

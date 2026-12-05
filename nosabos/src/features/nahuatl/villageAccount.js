@@ -21,8 +21,8 @@ export function saveVillageAccount(account) {
 }
 
 // Progress never moves backwards when a device and an account meet.
-export function furthestQuest(a, b) {
-  return QUEST_ORDER[Math.max(QUEST_ORDER.indexOf(a), QUEST_ORDER.indexOf(b), 0)];
+export function furthestQuest(a, b, order = QUEST_ORDER) {
+  return order[Math.max(order.indexOf(a), order.indexOf(b), 0)];
 }
 
 let store;
