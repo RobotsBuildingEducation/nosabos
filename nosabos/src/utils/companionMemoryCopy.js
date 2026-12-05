@@ -146,17 +146,69 @@ export const MEMORY_DRAWER_COPY = {
     hi: "आज सहेजा",
   },
   yesterdayHeading: {
-    en: "From yesterday",
-    es: "De ayer",
-    pt: "De ontem",
-    fr: "D'hier",
-    it: "Da ieri",
-    de: "Von gestern",
-    ja: "昨日の分",
-    zh: "来自昨天",
-    ru: "Со вчера",
-    ar: "من إمبارح",
-    hi: "कल से",
+    en: "From earlier sessions",
+    es: "De sesiones anteriores",
+    pt: "De sessões anteriores",
+    fr: "Des séances précédentes",
+    it: "Dalle sessioni precedenti",
+    de: "Aus früheren Einheiten",
+    ja: "以前のセッションから",
+    zh: "来自之前的学习",
+    ru: "С прошлых занятий",
+    ar: "من جلسات قبل كده",
+    hi: "पिछले सत्रों से",
+  },
+  weekHeading: {
+    en: "This week",
+    es: "Esta semana",
+    pt: "Esta semana",
+    fr: "Cette semaine",
+    it: "Questa settimana",
+    de: "Diese Woche",
+    ja: "今週",
+    zh: "本周",
+    ru: "На этой неделе",
+    ar: "الأسبوع ده",
+    hi: "इस हफ़्ते",
+  },
+  statRepaired: {
+    en: "Repaired",
+    es: "Reparados",
+    pt: "Reparados",
+    fr: "Réparés",
+    it: "Ripassati",
+    de: "Aufgefrischt",
+    ja: "リペア",
+    zh: "已修复",
+    ru: "Повторено",
+    ar: "اتراجعت",
+    hi: "मरम्मत",
+  },
+  statLockedIn: {
+    en: "Locked in",
+    es: "Dominados",
+    pt: "Fixados",
+    fr: "Acquis",
+    it: "Fissati",
+    de: "Verankert",
+    ja: "定着",
+    zh: "已记牢",
+    ru: "Закреплено",
+    ar: "اتثبتت",
+    hi: "पक्के",
+  },
+  statReopened: {
+    en: "Back in practice",
+    es: "De vuelta a práctica",
+    pt: "De volta à prática",
+    fr: "Retour à l'entraînement",
+    it: "Di nuovo in pratica",
+    de: "Wieder im Training",
+    ja: "練習に戻った",
+    zh: "重新练习",
+    ru: "Снова в практике",
+    ar: "رجعت للتمرين",
+    hi: "फिर से अभ्यास में",
   },
   savedNotesHeading: {
     en: "Notes",
@@ -226,6 +278,45 @@ export const MEMORY_STATUS_COPY = {
     ar: "اتراجع",
     hi: "मरम्मत हो गई",
   },
+  locked_in: {
+    en: "Locked in for good",
+    es: "Ya lo dominas",
+    pt: "Fixado de vez",
+    fr: "Acquis pour de bon",
+    it: "Fissato per sempre",
+    de: "Sitzt jetzt fest",
+    ja: "しっかり定着",
+    zh: "已牢牢记住",
+    ru: "Закреплено навсегда",
+    ar: "اتثبتت خلاص",
+    hi: "पक्का हो गया",
+  },
+  check_due: {
+    en: "Follow-up check due",
+    es: "Toca control",
+    pt: "Checagem pendente",
+    fr: "Vérification à faire",
+    it: "Controllo da fare",
+    de: "Nachkontrolle fällig",
+    ja: "定着チェックの時間",
+    zh: "该做巩固检查了",
+    ru: "Пора проверить",
+    ar: "وقت المراجعة",
+    hi: "जाँच का समय",
+  },
+  reopened: {
+    en: "Slipped again — back in practice",
+    es: "Se escapó otra vez: de vuelta a práctica",
+    pt: "Escapou de novo — de volta à prática",
+    fr: "Encore raté — retour à l'entraînement",
+    it: "Sfuggito di nuovo — torna in pratica",
+    de: "Wieder gestolpert — zurück ins Üben",
+    ja: "もう一度練習へ",
+    zh: "又忘了——重新练习",
+    ru: "Снова ошибка — обратно в практику",
+    ar: "وقعت تاني — راجعة للتمرين",
+    hi: "फिर फिसला — वापस अभ्यास में",
+  },
   expiring: {
     en: "Expires after today",
     es: "Expira después de hoy",
@@ -245,6 +336,108 @@ export function memoryStatusLabel(lang, status) {
   return memoryCopy(lang, MEMORY_STATUS_COPY[status] || MEMORY_STATUS_COPY.captured);
 }
 
+const CHECK_IN_DAYS = {
+  en: "Follow-up check in {days} days",
+  es: "Control en {days} días",
+  pt: "Checagem em {days} dias",
+  fr: "Vérification dans {days} jours",
+  it: "Controllo tra {days} giorni",
+  de: "Nachkontrolle in {days} Tagen",
+  ja: "{days}日後に定着チェック",
+  zh: "{days}天后巩固检查",
+  ru: "Проверка через {days} дн.",
+  ar: "مراجعة بعد {days} أيام",
+  hi: "{days} दिन में दोबारा जाँच",
+};
+
+const CHECK_TOMORROW = {
+  en: "Follow-up check tomorrow",
+  es: "Control mañana",
+  pt: "Checagem amanhã",
+  fr: "Vérification demain",
+  it: "Controllo domani",
+  de: "Nachkontrolle morgen",
+  ja: "明日、定着チェック",
+  zh: "明天巩固检查",
+  ru: "Проверка завтра",
+  ar: "مراجعة بكرة",
+  hi: "कल दोबारा जाँच",
+};
+
+// "Repaired" now tells the learner when the follow-up check happens.
+export function memoryCheckLabel(lang, days) {
+  if (!Number.isFinite(days) || days <= 0) {
+    return memoryCopy(lang, MEMORY_STATUS_COPY.check_due);
+  }
+  if (days === 1) return memoryCopy(lang, CHECK_TOMORROW);
+  return fill(memoryCopy(lang, CHECK_IN_DAYS), { days });
+}
+
+const WEEKLY_RECAP = {
+  en: "This week you repaired {repaired} and locked in {lockedIn} for good.",
+  es: "Esta semana reparaste {repaired} y fijaste {lockedIn} para siempre.",
+  pt: "Esta semana você reparou {repaired} e fixou {lockedIn} de vez.",
+  fr: "Cette semaine, tu as réparé {repaired} points et en as ancré {lockedIn} pour de bon.",
+  it: "Questa settimana hai ripassato {repaired} punti e ne hai fissati {lockedIn} per sempre.",
+  de: "Diese Woche hast du {repaired} aufgefrischt und {lockedIn} dauerhaft verankert.",
+  ja: "今週は{repaired}個をリペアして、{lockedIn}個がしっかり定着したよ。",
+  zh: "本周你修复了{repaired}个，并牢牢记住了{lockedIn}个。",
+  ru: "На этой неделе ты повторил {repaired} и закрепил {lockedIn} навсегда.",
+  ar: "الأسبوع ده راجعت {repaired} وثبّت {lockedIn} خلاص.",
+  hi: "इस हफ़्ते आपने {repaired} की मरम्मत की और {lockedIn} को पक्का कर लिया।",
+};
+
+const WEEKLY_RECAP_REPAIRED_ONLY = {
+  en: "This week you repaired {repaired} — a few follow-up checks will lock them in.",
+  es: "Esta semana reparaste {repaired}; unos controles más y quedarán fijos.",
+  pt: "Esta semana você reparou {repaired} — algumas checagens vão fixá-los.",
+  fr: "Cette semaine, tu as réparé {repaired} points — quelques vérifications vont les ancrer.",
+  it: "Questa settimana hai ripassato {repaired} punti: qualche controllo li fisserà.",
+  de: "Diese Woche hast du {repaired} aufgefrischt — ein paar Nachkontrollen verankern sie.",
+  ja: "今週は{repaired}個をリペアしたよ。定着チェックでしっかり固めよう。",
+  zh: "本周你修复了{repaired}个——几次巩固检查就能记牢。",
+  ru: "На этой неделе ты повторил {repaired} — пара проверок закрепит их.",
+  ar: "الأسبوع ده راجعت {repaired} — كام مراجعة متابعة وهيثبتوا.",
+  hi: "इस हफ़्ते आपने {repaired} की मरम्मत की — कुछ जाँचें इन्हें पक्का कर देंगी।",
+};
+
+/**
+ * One companion sentence summarizing the week's memory work, or "" when there
+ * is nothing worth celebrating yet. `repaired` counts every slip the learner
+ * worked through (first repairs + passed checks).
+ */
+export function memoryWeeklyRecapSentence(lang, stats = {}) {
+  const lockedIn = Math.max(0, Number(stats.lockedIn) || 0);
+  const repaired = Math.max(0, Number(stats.repaired) || 0) + lockedIn;
+  if (lockedIn > 0) {
+    return fill(memoryCopy(lang, WEEKLY_RECAP), { repaired, lockedIn });
+  }
+  if (repaired >= 2) {
+    return fill(memoryCopy(lang, WEEKLY_RECAP_REPAIRED_ONLY), { repaired });
+  }
+  return "";
+}
+
+const LOCKED_IN_TOAST = {
+  en: "Locked in for good: {concept}",
+  es: "Ya lo dominas: {concept}",
+  pt: "Fixado de vez: {concept}",
+  fr: "Acquis pour de bon : {concept}",
+  it: "Fissato per sempre: {concept}",
+  de: "Sitzt jetzt fest: {concept}",
+  ja: "しっかり定着：{concept}",
+  zh: "已牢牢记住：{concept}",
+  ru: "Закреплено: {concept}",
+  ar: "اتثبتت خلاص: {concept}",
+  hi: "पक्का हो गया: {concept}",
+};
+
+export function lockedInToastText(lang, { concept = "", count = 1 } = {}) {
+  const label = concept || "";
+  const extra = count > 1 ? ` (+${count - 1})` : "";
+  return `${fill(memoryCopy(lang, LOCKED_IN_TOAST), { concept: label })}${extra}`;
+}
+
 /* -----------------------------------
    Manga-like Daily Quest bubble
 ----------------------------------- */
@@ -262,18 +455,46 @@ const BUBBLE_LEAD_REPAIR = {
   hi: "कल “{concept}” थोड़ा कच्चा लगा, इसलिए मैंने पहले एक त्वरित मरम्मत रखी है।",
 };
 
+const BUBBLE_LEAD_REPAIR_EARLIER = {
+  en: "A few days ago “{concept}” felt a little shaky, so I lined up a quick repair first.",
+  es: "Hace unos días “{concept}” se sintió un poco flojo, así que preparé una reparación rápida primero.",
+  pt: "Há alguns dias “{concept}” ficou meio inseguro, então preparei um reparo rápido primeiro.",
+  fr: "Il y a quelques jours, « {concept} » était un peu hésitant, alors j'ai prévu une petite réparation d'abord.",
+  it: "Qualche giorno fa “{concept}” era un po' incerto, così ho preparato prima un veloce ripasso.",
+  de: "Vor ein paar Tagen saß „{concept}“ noch nicht ganz, also habe ich zuerst eine kurze Auffrischung eingeplant.",
+  ja: "数日前「{concept}」が少しあやしかったので、まず軽くリペアを用意したよ。",
+  zh: "几天前“{concept}”有点不稳，所以我先安排了一个快速修复。",
+  ru: "Несколько дней назад «{concept}» давалось нелегко, поэтому я приготовил быстрый повтор.",
+  ar: "من كام يوم “{concept}” كانت مهزوزة شوية، فجهزت مراجعة سريعة الأول.",
+  hi: "कुछ दिन पहले “{concept}” थोड़ा कमज़ोर लगा, इसलिए मैंने पहले एक त्वरित मरम्मत रखी है।",
+};
+
+const BUBBLE_LEAD_VERIFY = {
+  en: "Remember “{concept}”? You repaired it a few days ago — let's do a quick check to see if it stuck.",
+  es: "¿Recuerdas “{concept}”? Lo reparaste hace unos días; hagamos un control rápido para ver si se quedó.",
+  pt: "Lembra de “{concept}”? Você reparou há alguns dias — vamos fazer uma checagem rápida para ver se ficou.",
+  fr: "Tu te souviens de « {concept} » ? Tu l'as réparé il y a quelques jours — petite vérification pour voir si c'est resté.",
+  it: "Ti ricordi “{concept}”? L'hai ripassato qualche giorno fa: facciamo un controllo veloce per vedere se è rimasto.",
+  de: "Weißt du noch, „{concept}“? Du hast es vor ein paar Tagen aufgefrischt — kurze Kontrolle, ob es sitzt.",
+  ja: "「{concept}」を覚えてる？数日前にリペアしたね。定着したか、さっとチェックしよう。",
+  zh: "还记得“{concept}”吗？你几天前修复过它——快速检查一下有没有记住。",
+  ru: "Помнишь «{concept}»? Ты повторял это несколько дней назад — быстро проверим, закрепилось ли.",
+  ar: "فاكر “{concept}”؟ راجعتها من كام يوم — يلا نعمل فحص سريع نشوف لو ثبتت.",
+  hi: "“{concept}” याद है? आपने कुछ दिन पहले इसकी मरम्मत की थी — चलो जल्दी से जाँचें कि यह पक्का हुआ या नहीं।",
+};
+
 const BUBBLE_LEAD_REPAIR_MULTI = {
-  en: "I saved a few tricky bits from yesterday — a quick repair warms up “{concept}” first, then the rest of today’s focus moves you forward.",
-  es: "Guardé varias cositas difíciles de ayer; una reparación rápida calienta primero con “{concept}” y el resto del enfoque de hoy te hace avanzar.",
-  pt: "Guardei algumas partes difíceis de ontem; um reparo rápido aquece primeiro com “{concept}” e o resto do foco de hoje te faz avançar.",
-  fr: "J'ai gardé quelques passages délicats d'hier — une réparation rapide échauffe « {concept} » d'abord, puis le reste du focus du jour te fait avancer.",
-  it: "Ho salvato un paio di punti ostici di ieri: un veloce ripasso scalda prima “{concept}”, poi il resto del focus di oggi ti porta avanti.",
-  de: "Ich habe ein paar knifflige Stellen von gestern gemerkt — eine kurze Auffrischung wärmt zuerst mit „{concept}“ auf, der Rest des heutigen Fokus bringt dich voran.",
-  ja: "昨日の難しかったところをいくつか保存したよ。まずはクイックリペアで「{concept}」を温めて、残りのフォーカスで先へ進もう。",
-  zh: "我存了昨天几个棘手的地方——先用一个快速修复热身“{concept}”，今日重点的其余部分继续带你前进。",
-  ru: "Я сохранил пару сложных моментов со вчера — быстрый повтор сначала разомнёт «{concept}», а остальной фокус дня поведёт тебя дальше.",
-  ar: "حفظت كذا حاجة صعبة من إمبارح؛ مراجعة سريعة تسخّن بـ “{concept}” الأول، وباقي تركيز اليوم يوديك لقدام.",
-  hi: "मैंने कल की कुछ मुश्किल चीज़ें सहेजीं — पहले एक त्वरित मरम्मत “{concept}” से वार्मअप कराएगी, फिर आज का बाकी फ़ोकस आपको आगे बढ़ाएगा।",
+  en: "I saved a few tricky bits for you — a quick repair warms up “{concept}” first, then the rest of today’s focus moves you forward.",
+  es: "Te guardé varias cositas difíciles; una reparación rápida calienta primero con “{concept}” y el resto del enfoque de hoy te hace avanzar.",
+  pt: "Guardei algumas partes difíceis para você; um reparo rápido aquece primeiro com “{concept}” e o resto do foco de hoje te faz avançar.",
+  fr: "J'ai gardé quelques passages délicats pour toi — une réparation rapide échauffe « {concept} » d'abord, puis le reste du focus du jour te fait avancer.",
+  it: "Ho salvato per te un paio di punti ostici: un veloce ripasso scalda prima “{concept}”, poi il resto del focus di oggi ti porta avanti.",
+  de: "Ich habe ein paar knifflige Stellen für dich gemerkt — eine kurze Auffrischung wärmt zuerst mit „{concept}“ auf, der Rest des heutigen Fokus bringt dich voran.",
+  ja: "難しかったところをいくつか保存しておいたよ。まずはクイックリペアで「{concept}」を温めて、残りのフォーカスで先へ進もう。",
+  zh: "我为你存了几个棘手的地方——先用一个快速修复热身“{concept}”，今日重点的其余部分继续带你前进。",
+  ru: "Я сохранил для тебя пару сложных моментов — быстрый повтор сначала разомнёт «{concept}», а остальной фокус дня поведёт тебя дальше.",
+  ar: "حفظتلك كذا حاجة صعبة؛ مراجعة سريعة تسخّن بـ “{concept}” الأول، وباقي تركيز اليوم يوديك لقدام.",
+  hi: "मैंने आपके लिए कुछ मुश्किल चीज़ें सहेजीं — पहले एक त्वरित मरम्मत “{concept}” से वार्मअप कराएगी, फिर आज का बाकी फ़ोकस आपको आगे बढ़ाएगा।",
 };
 
 const BUBBLE_WELCOME = {
@@ -383,6 +604,8 @@ export function buildQuestBubble({
   if (leadKind === "welcome") leadTpl = BUBBLE_WELCOME;
   else if (leadKind === "welcomeGoal") leadTpl = BUBBLE_WELCOME_GOAL;
   else if (leadKind === "repair") leadTpl = BUBBLE_LEAD_REPAIR;
+  else if (leadKind === "repairEarlier") leadTpl = BUBBLE_LEAD_REPAIR_EARLIER;
+  else if (leadKind === "verify") leadTpl = BUBBLE_LEAD_VERIFY;
   else if (leadKind === "repairMulti") leadTpl = BUBBLE_LEAD_REPAIR_MULTI;
   else leadTpl = BUBBLE_LEAD_FRESH;
 
@@ -428,17 +651,17 @@ export const REPAIR_COPY = {
     hi: "त्वरित मरम्मत",
   },
   intro: {
-    en: "Let's make yesterday's tricky bits automatic.",
-    es: "Hagamos automático lo difícil de ayer.",
-    pt: "Vamos tornar automático o difícil de ontem.",
-    fr: "Rendons automatiques les points délicats d'hier.",
-    it: "Rendiamo automatici i punti ostici di ieri.",
-    de: "Machen wir die kniffligen Stellen von gestern automatisch.",
-    ja: "昨日の難所を自然に出せるようにしよう。",
-    zh: "把昨天的难点变成自然反应。",
-    ru: "Сделаем вчерашние трудности автоматическими.",
-    ar: "خلّينا نخلي صعوبات إمبارح تطلع تلقائي.",
-    hi: "कल की मुश्किल चीज़ों को सहज बना देते हैं।",
+    en: "Let's make your recent tricky bits automatic.",
+    es: "Hagamos automático lo que te costó estos días.",
+    pt: "Vamos tornar automático o que foi difícil nos últimos dias.",
+    fr: "Rendons automatiques tes points délicats récents.",
+    it: "Rendiamo automatici i punti ostici di questi giorni.",
+    de: "Machen wir deine kniffligen Stellen der letzten Tage automatisch.",
+    ja: "最近の難所を自然に出せるようにしよう。",
+    zh: "把最近的难点变成自然反应。",
+    ru: "Сделаем недавние трудности автоматическими.",
+    ar: "خلّينا نخلي الصعوبات اللي فاتت تطلع تلقائي.",
+    hi: "चलो हाल की मुश्किल बातों को सहज बना दें।",
   },
   reveal: {
     en: "Show answer",
@@ -452,6 +675,32 @@ export const REPAIR_COPY = {
     ru: "Показать ответ",
     ar: "اظهر الإجابة",
     hi: "उत्तर दिखाएँ",
+  },
+  notYet: {
+    en: "Not yet",
+    es: "Todavía no",
+    pt: "Ainda não",
+    fr: "Pas encore",
+    it: "Non ancora",
+    de: "Noch nicht",
+    ja: "まだ",
+    zh: "还没有",
+    ru: "Пока нет",
+    ar: "لسه",
+    hi: "अभी नहीं",
+  },
+  checkBadge: {
+    en: "Follow-up check",
+    es: "Control de repaso",
+    pt: "Checagem de retorno",
+    fr: "Vérification de suivi",
+    it: "Controllo di richiamo",
+    de: "Nachkontrolle",
+    ja: "定着チェック",
+    zh: "巩固检查",
+    ru: "Контрольная проверка",
+    ar: "مراجعة متابعة",
+    hi: "दोबारा जाँच",
   },
   gotIt: {
     en: "I've got it",

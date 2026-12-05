@@ -12,6 +12,7 @@ import React, {
   useRef,
   useState,
   useCallback,
+  useSyncExternalStore,
 } from "react";
 import {
   Box,
@@ -69,7 +70,12 @@ import {
   getRealtimeOrbVisualState,
   useArchiveTextStream,
 } from "./realtimeArchiveStream";
-import { translations } from "../utils/translation";
+import {
+  ensureTranslationsLoaded,
+  getTranslationRevision,
+  subscribeTranslations,
+  translations,
+} from "../utils/translation";
 import { WaveBar } from "./WaveBar";
 import {
   SOFT_STOP_BUTTON_BG,
@@ -78,6 +84,8 @@ import {
 } from "../utils/softStopButton";
 import { getPreferredTTSVoice, TTS_LANG_TAG } from "../utils/tts";
 import useSoundSettings from "../hooks/useSoundSettings";
+import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
+import { detectNativeVoiceEscapeIntent } from "../utils/handsFreeVoice";
 import { submitActionSound, completeSound } from "../constants/sounds";
 import { useThemeStore } from "../useThemeStore";
 import {
@@ -1126,6 +1134,16 @@ export default function ProficiencyTest() {
   const selectedVoice = useMemo(() => getPreferredTTSVoice(), []);
   const pauseMs = user?.progress?.pauseMs || 800;
 
+  // The standalone /proficiency route only preloads the boot language; load
+  // the account's support language and re-render once it arrives.
+  useSyncExternalStore(
+    subscribeTranslations,
+    getTranslationRevision,
+    getTranslationRevision,
+  );
+  useEffect(() => {
+    void ensureTranslationsLoaded(supportLang);
+  }, [supportLang]);
   const ui = translations[supportLang] || translations.en;
 
   // Realtime refs
@@ -1699,6 +1717,34 @@ export default function ProficiencyTest() {
       (data?.transcript || data?.text)
     ) {
       const text = (data.transcript || data.text || "").trim();
+      if (text && useHandsFreeVoiceStore.getState().active) {
+        const escapeIntent = detectNativeVoiceEscapeIntent(text, {
+          targetLang,
+          supportLang,
+        });
+        if (escapeIntent) {
+          if (escapeIntent.action === "stop_voice") {
+            void stop().finally(() => {
+              void useHandsFreeVoiceStore.getState().stopSession();
+            });
+            return;
+          }
+          if (escapeIntent.action === "pause_voice") {
+            void stop({ preservePause: true }).finally(() => {
+              useHandsFreeVoiceStore.getState().setPaused(true);
+            });
+            return;
+          }
+          if (escapeIntent.action === "navigate" && escapeIntent.destination) {
+            void stop().finally(() => {
+              void useHandsFreeVoiceStore
+                .getState()
+                .resumeAndNavigate(escapeIntent.destination);
+            });
+            return;
+          }
+        }
+      }
       if (text) {
         const confidence = extractTranscriptConfidence(data);
         let turn = currentSpeechTurnRef.current;
@@ -2148,17 +2194,14 @@ Return ONLY valid JSON:
         );
 
         const now = new Date().toISOString();
+        // A finished placement test always restarts the Score at its result
+        // (same rule as picking a level). Course placement still only rises.
         const storedBucket = data.learningIntelligence?.[targetLang] || {};
-        const hasGradedHistory = Number(storedBucket.elo?.totalGraded) > 0;
-        seededEloBucket = null;
-        if (!hasGradedHistory) {
-          seededEloBucket = seedPlacementElo(storedBucket, {
-            level: assessedLevel, rating: assessedScore, source: "placement_test", now,
-          });
-        }
-        if (!placementRaised && hasGradedHistory) return;
+        seededEloBucket = seedPlacementElo(storedBucket, {
+          level: assessedLevel, rating: assessedScore, source: "placement_test", now,
+        });
         transaction.set(userRef, {
-          ...(!hasGradedHistory ? { learningIntelligence: { [targetLang]: seededEloBucket } } : {}),
+          learningIntelligence: { [targetLang]: seededEloBucket },
           ...(placementRaised ? {
             proficiencyPlacement: savedPlacement,
             proficiencyPlacements: { [targetLang]: savedPlacement },
@@ -2385,6 +2428,15 @@ Return ONLY valid JSON:
     setUiState("idle");
 
     try {
+      if (useHandsFreeVoiceStore.getState().active) {
+        await useHandsFreeVoiceStore
+          .getState()
+          .yieldToNativeVoiceSurface(
+            "proficiency_test",
+            getHandsFreeYieldHandlers(),
+          );
+        if (connectionEpoch !== connectionEpochRef.current) return;
+      }
       const pc = new RTCPeerConnection();
       pcRef.current = pc;
 
@@ -2532,6 +2584,55 @@ Return ONLY valid JSON:
       connectionTransitionRef.current = false;
     }
   }
+
+  const handsFreeVoiceActive = useHandsFreeVoiceStore((s) => s.active);
+  const handsFreeAutoStartedRef = useRef(false);
+  const handsFreeStopRef = useRef(null);
+  const handsFreeStartRef = useRef(null);
+  handsFreeStopRef.current = stop;
+  handsFreeStartRef.current = start;
+  function getHandsFreeYieldHandlers() {
+    return {
+      onReclaim: async () => {
+        if (aliveRef.current || connectionTransitionRef.current || dcRef.current) {
+          await handsFreeStopRef.current?.({ preservePause: true });
+        }
+      },
+      onResume: async () => {
+        if (!connectionTransitionRef.current && !aliveRef.current) {
+          await handsFreeStartRef.current?.({ resume: true });
+        }
+      },
+    };
+  }
+  useEffect(() => {
+    if (!handsFreeVoiceActive) {
+      handsFreeAutoStartedRef.current = false;
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      await useHandsFreeVoiceStore
+        .getState()
+        .yieldToNativeVoiceSurface(
+          "proficiency_test",
+          getHandsFreeYieldHandlers(),
+        );
+      if (cancelled || handsFreeAutoStartedRef.current) return;
+      handsFreeAutoStartedRef.current = true;
+      if (status === "disconnected" && !connectionTransitionRef.current) {
+        void start();
+      }
+    })();
+    return () => {
+      cancelled = true;
+      useHandsFreeVoiceStore
+        .getState()
+        .resumeFromNativeVoiceSurface("proficiency_test");
+    };
+    // Intentionally triggers once on mount when Voice-Only Mode enters Proficiency Test
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handsFreeVoiceActive]);
 
   async function stop({ preservePause = false } = {}) {
     const stopEpoch = ++connectionEpochRef.current;

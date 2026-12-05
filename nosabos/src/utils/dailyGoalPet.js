@@ -154,7 +154,7 @@ export function buildDailyGoalResetFields(
   return {
     dailyGoalPetTrackedDay: todayKey,
     dailyGoalPetStartedFull: sameDay ? data.dailyGoalPetStartedFull === true && currentHealth === 100 && nextHealth === 100 : nextHealth === 100,
-    dailyGoalPetHealthyDates: [...healthyDates].sort(),
+    dailyGoalPetHealthyDates: [...healthyDates].sort().slice(-MAX_CATCHUP_DAYS),
     ...(resetWindow
       ? {
           dailyXp: 0,

@@ -2,8 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   activeGoalFor,
+  applySummaryConsolidation,
   changeGoal,
   compactSummary,
+  getDueVerificationPatterns,
+  isGoalRefinement,
   mergeEvidence,
   composeQuestKinds,
   normalizeGoalBlueprint,
@@ -346,4 +349,166 @@ test("XP attribution protects ephemeral ids after focus loss and preserves in-fl
   assert.deepEqual(practiceXpAttribution({ skillTreeLessonId: "repair-es-day-s0" }, null, null), { source: "repairLesson", skillTreeLessonId: "" });
   assert.deepEqual(practiceXpAttribution({ skillTreeLessonId: "a1-unit1-lesson1", source: "lesson" }, focus, null), { source: "lesson", skillTreeLessonId: "a1-unit1-lesson1" });
   assert.deepEqual(practiceXpAttribution({}, { blueprint: { mode: "tutor" } }, null), { source: "goaltutor", skillTreeLessonId: "" });
+});
+
+test("compactSummary reserves guidance budget so verbose sections never starve next-step guidance", () => {
+  const verboseEntries = Array.from({ length: 4 }, (_, i) => ({
+    target: `verbose target number ${i} with many descriptive words explaining the whole context`,
+    example: `verbose example number ${i} with lots of extra detail about what the learner produced`,
+    domain: "production",
+    lastSeen: "2026-09-09",
+  }));
+  const summary = compactSummary(
+    {
+      demonstrated: verboseEntries,
+      openCapabilities: verboseEntries,
+      usefulLanguage: verboseEntries.map((e) => e.target),
+      modeEvidence: verboseEntries.map((e) => e.example),
+      nextGoalGuidance: {
+        target: "Ask follow-up questions in past tense",
+        support: "Minimal hint only",
+        avoid: "Repeating memorized greetings",
+      },
+    },
+    "goal",
+  );
+  assert.ok(summary.wordCount <= 200);
+  assert.match(summary.nextGoalGuidance.target, /follow-up questions/);
+  assert.match(summary.nextGoalGuidance.support, /Minimal hint/);
+  assert.match(summary.nextGoalGuidance.avoid, /Repeating memorized/);
+});
+
+test("repair merge clusters by canonical skillTag and runs 2-stage spaced verification", () => {
+  const day1 = "2026-09-01T12:00:00.000Z";
+  const day2 = "2026-09-02T12:00:00.000Z";
+  const day6 = "2026-09-06T12:00:00.000Z";
+  let summary = mergeEvidence(
+    {},
+    {
+      id: "m1",
+      target: "Translate: I went to the store",
+      skillTag: "grammar:preterite-ir",
+      expectedAnswer: "Fui a la tienda",
+      mode: "lesson",
+      domain: "grammar",
+      success: false,
+    },
+    "repair",
+    day1,
+  );
+  // First repair with different wording but same skillTag moves to pending_check
+  summary = mergeEvidence(
+    summary,
+    {
+      id: "r1",
+      target: "Say you went to the park yesterday",
+      skillTag: "grammar:preterite-ir",
+      observation: "Ayer fui al parque",
+      mode: "tutor",
+      domain: "grammar",
+      support: "prompted",
+      success: true,
+    },
+    "repair",
+    day2,
+  );
+  assert.equal(summary.openPatterns.length, 0);
+  assert.equal(summary.recentlyRepaired.length, 1);
+  assert.equal(summary.recentlyRepaired[0].verificationState, "pending_check");
+  assert.equal(getDueVerificationPatterns(summary, day2).length, 0);
+  assert.equal(getDueVerificationPatterns(summary, day6).length, 1);
+
+  // Second spaced check upgrades to verified
+  summary = mergeEvidence(
+    summary,
+    {
+      id: "r2",
+      target: "Cold check: preterite of ir",
+      skillTag: "grammar:preterite-ir",
+      observation: "Fuimos al cine",
+      mode: "tutor",
+      domain: "grammar",
+      support: "independent",
+      success: true,
+    },
+    "repair",
+    day6,
+  );
+  assert.equal(summary.recentlyRepaired[0].verificationState, "verified");
+  assert.equal(getDueVerificationPatterns(summary, day6).length, 0);
+});
+
+test("goal wording refinements preserve progress while replacements archive prior goals", () => {
+  assert.equal(
+    isGoalRefinement(
+      "Talk with my grandmother about her childhood",
+      "Talk with my grandmother about her childhood in Jalisco",
+    ),
+    true,
+  );
+  assert.equal(
+    isGoalRefinement(
+      "Talk with my grandmother about her childhood",
+      "Lead technical architecture meetings at work",
+    ),
+    false,
+  );
+
+  const initial = changeGoal({}, { text: goal.text, id: "g1" });
+  initial.goalProgress.demonstrated = ["asked where she grew up"];
+  initial.dailyGoal = { blueprint: { goalId: "g1", goalText: goal.text } };
+
+  // Refining wording keeps id, progress, and updates dailyGoal text
+  const refined = changeGoal(initial, {
+    text: "Talk with my grandmother about her childhood in Jalisco",
+    id: "g-unused",
+  });
+  assert.equal(refined.activeGoal.id, "g1");
+  assert.deepEqual(refined.goalProgress.demonstrated, ["asked where she grew up"]);
+  assert.equal(
+    refined.dailyGoal.blueprint.goalText,
+    "Talk with my grandmother about her childhood in Jalisco",
+  );
+
+  // Replacing with an unrelated goal resets progress and archives the old goal
+  const replaced = changeGoal(refined, {
+    text: "Lead technical architecture meetings at work",
+    id: "g2",
+  });
+  assert.equal(replaced.activeGoal.id, "g2");
+  assert.deepEqual(replaced.goalProgress.demonstrated, []);
+  assert.equal(replaced.archivedGoals.length, 1);
+  assert.equal(replaced.archivedGoals[0].id, "g1");
+  assert.equal(replaced.archivedGoals[0].demonstratedCount, 1);
+});
+
+test("selectGoalModes prioritizes weaker sub-skills and consolidation respects summary bounds", () => {
+  const modes = selectGoalModes({
+    goalId: "g1",
+    dayKey: "2026-09-09",
+    preferredMode: "tutor",
+    allowFocusedCards: true,
+    skillProfile: {
+      speaking: { level: "B2", offset: 120 },
+      grammar: { level: "A1", offset: -110 },
+      vocabulary: { level: "B1", offset: 40 },
+      pronunciation: { level: "B1", offset: 20 },
+    },
+  });
+  assert.equal(modes[0], "tutor");
+  assert.equal(modes[1], "lesson");
+
+  const consolidated = applySummaryConsolidation(
+    {},
+    {
+      nextGuidance: {
+        target: "Practice indirect object pronouns in conversation",
+        support: "Offer a one-word cue only if stalled",
+        avoid: "Over-explaining grammar terminology",
+      },
+    },
+    "goal",
+  );
+  assert.match(consolidated.nextGoalGuidance.target, /indirect object pronouns/);
+  assert.ok(consolidated.wordCount <= 200);
 });

@@ -1,4 +1,3 @@
-import { finalizeEvent, nip19 } from "nostr-tools";
 import { fetchWithTimeout } from "./fetchWithTimeout.js";
 
 const PATREON_CHALLENGE_ENDPOINT = "/api/patreon/link-challenge";
@@ -20,6 +19,7 @@ export function canSilentlySignPatreonProof() {
 async function signEventTemplate(eventTemplate, { allowExtension }) {
   const nsec = storedNsec();
   if (nsec.startsWith("nsec1")) {
+    const { finalizeEvent, nip19 } = await import("nostr-tools");
     const decoded = nip19.decode(nsec);
     if (decoded.type !== "nsec") throw new Error("Invalid Piyali private key");
     return finalizeEvent(eventTemplate, decoded.data);

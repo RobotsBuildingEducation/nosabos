@@ -2,6 +2,11 @@ import { awardXp } from "../utils/utils";
 import { isContentUnlockedByPlacement } from "../utils/proficiencyPlacement.js";
 import useGoalFocusStore from "../hooks/useGoalFocusStore";
 import {
+  noteHandsFreeHandAction,
+  useHandsFreeVoiceAdapter,
+} from "../hooks/useHandsFreeVoiceStore";
+import { buildFlashcardDeckVoiceState } from "../utils/flashcardVoice";
+import {
   currentGoalFocus,
   recordGoalAttempt,
   recordLearningEvidence,
@@ -38,6 +43,7 @@ import {
 import {
   loadAllFlashcards,
   loadFlashcardsForLevel,
+  loadFlashcardsForLevels,
   loadRelevantFlashcards,
 } from "../data/flashcards/index.js";
 import { CEFR_COLORS, getConceptText } from "../data/flashcards/common";
@@ -57,6 +63,10 @@ import useUserStore from "../hooks/useUserStore";
 import { selectSound } from "../constants/sounds";
 import { useThemeStore } from "../useThemeStore";
 import { getFlashcardDailyTarget } from "../utils/dailyQuestTargets";
+import {
+  extractProgressCefrLevels,
+  pickNextFlashcardForFocus,
+} from "../utils/focusFlow";
 import { mergeFlashcardActivityCounts } from "../utils/flashcardActivity.js";
 import {
   FLASHCARD_REVIEW_STATES,
@@ -637,6 +647,7 @@ export default function FlashcardSkillTree({
   isActive = true,
   isProgressReady = true,
   dailyPlateSnapshot = null,
+  plateSessionActive = false,
 }) {
   const toast = useToast();
   // Practice modal lives in useModalStore so tapping a card doesn't
@@ -1064,12 +1075,137 @@ export default function FlashcardSkillTree({
     [firstNewCard, firstNewCardIndex, deckData, reviewSnapshotMap, placementLevel, activeCEFRLevel],
   );
 
+  // Cross-level SRS pool for Today's Focus: load any other CEFR levels where
+  // the learner already has flashcard progress so due, learning/relearning,
+  // and weak SRS cards from earlier levels are never missed.
+  const crossLevelSrsLevels = useMemo(() => {
+    if (!plateSessionActive) return [];
+    return extractProgressCefrLevels(userProgress.flashcards).filter(
+      (lvl) => !activeCEFRLevel || lvl !== activeCEFRLevel,
+    );
+  }, [plateSessionActive, userProgress.flashcards, activeCEFRLevel]);
+  const crossLevelSrsLevelsKey = crossLevelSrsLevels.join(",");
+  const [crossLevelSrsCards, setCrossLevelSrsCards] = useState([]);
+  const [loadedCrossLevelSrsKey, setLoadedCrossLevelSrsKey] = useState("");
+
+  useEffect(() => {
+    if (!plateSessionActive || !isActive || !crossLevelSrsLevelsKey) {
+      setCrossLevelSrsCards([]);
+      setLoadedCrossLevelSrsKey(crossLevelSrsLevelsKey);
+      return undefined;
+    }
+    if (loadedCrossLevelSrsKey === crossLevelSrsLevelsKey) return undefined;
+    let alive = true;
+    loadFlashcardsForLevels(crossLevelSrsLevels)
+      .then((cards) => {
+        if (!alive) return;
+        setCrossLevelSrsCards(Array.isArray(cards) ? cards : []);
+        setLoadedCrossLevelSrsKey(crossLevelSrsLevelsKey);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setCrossLevelSrsCards([]);
+        setLoadedCrossLevelSrsKey(crossLevelSrsLevelsKey);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [
+    plateSessionActive,
+    isActive,
+    crossLevelSrsLevels,
+    crossLevelSrsLevelsKey,
+    loadedCrossLevelSrsKey,
+  ]);
+
+  const isCrossLevelSrsReady =
+    !plateSessionActive ||
+    !crossLevelSrsLevelsKey ||
+    loadedCrossLevelSrsKey === crossLevelSrsLevelsKey;
+
+  const focusSrsPools = useMemo(() => {
+    if (!crossLevelSrsCards.length) {
+      return {
+        progressMap: effectiveProgressMap,
+        snapshotMap: reviewSnapshotMap,
+        dueCards,
+        learningCards,
+        weakCards,
+        scheduledCards,
+      };
+    }
+
+    const mergedById = new Map();
+    deckData.forEach((card) => {
+      if (card?.id) mergedById.set(card.id, card);
+    });
+    crossLevelSrsCards.forEach((card) => {
+      if (card?.id && !mergedById.has(card.id)) mergedById.set(card.id, card);
+    });
+
+    const progressMap = { ...effectiveProgressMap };
+    const snapshotMap = new Map(reviewSnapshotMap);
+    const mergedDue = [];
+    const mergedLearning = [];
+    const mergedScheduled = [];
+
+    mergedById.forEach((card) => {
+      if (!progressMap[card.id]) {
+        progressMap[card.id] = {
+          ...(userProgress.flashcards?.[card.id] || EMPTY_PROGRESS),
+          ...(localProgressOverrides[card.id] || EMPTY_PROGRESS),
+        };
+      }
+      let snap = snapshotMap.get(card.id);
+      if (!snap) {
+        snap = getFlashcardReviewSnapshot(progressMap[card.id]);
+        snapshotMap.set(card.id, snap);
+      }
+      if (snap.reviewState === FLASHCARD_REVIEW_STATES.DUE) {
+        mergedDue.push(card);
+      } else if (snap.reviewState === FLASHCARD_REVIEW_STATES.LEARNING) {
+        mergedLearning.push(card);
+      } else if (snap.reviewState === FLASHCARD_REVIEW_STATES.SCHEDULED) {
+        mergedScheduled.push(card);
+      }
+    });
+
+    const mergedWeak = mergedScheduled.filter((card) =>
+      isWeakCardSnapshot(snapshotMap.get(card.id)),
+    );
+
+    return {
+      progressMap,
+      snapshotMap,
+      dueCards: mergedDue,
+      learningCards: mergedLearning,
+      weakCards: mergedWeak,
+      scheduledCards: mergedScheduled,
+    };
+  }, [
+    crossLevelSrsCards,
+    deckData,
+    dueCards,
+    effectiveProgressMap,
+    learningCards,
+    localProgressOverrides,
+    reviewSnapshotMap,
+    scheduledCards,
+    userProgress.flashcards,
+    weakCards,
+  ]);
+
   const openPracticeCard = useCallback(
     (card, practiceMode, practiceStatus = null) => {
       if (!card) return;
 
-      const reviewProgress = effectiveProgressMap[card.id] || EMPTY_PROGRESS;
-      const reviewSnapshot = reviewSnapshotMap.get(card.id);
+      const reviewProgress =
+        effectiveProgressMap[card.id] ||
+        focusSrsPools.progressMap[card.id] ||
+        EMPTY_PROGRESS;
+      const reviewSnapshot =
+        reviewSnapshotMap.get(card.id) ||
+        focusSrsPools.snapshotMap.get(card.id);
 
       // Flip the store first so the modal can start opening on the next
       // paint; fire the sound after (its sync portion still costs us a few ms).
@@ -1084,11 +1220,21 @@ export default function FlashcardSkillTree({
       );
       void playSound(selectSound);
     },
-    [effectiveProgressMap, openFlashcardPractice, playSound, reviewSnapshotMap],
+    [
+      effectiveProgressMap,
+      focusSrsPools.progressMap,
+      focusSrsPools.snapshotMap,
+      openFlashcardPractice,
+      playSound,
+      reviewSnapshotMap,
+    ],
   );
 
   const handleCardClick = useCallback(
     (card, status) => {
+      if (status === "active" || status === "due") {
+        noteHandsFreeHandAction("Opened a flashcard");
+      }
       if (status === "active") {
         openPracticeCard(card, "learn", "active");
       }
@@ -1100,9 +1246,40 @@ export default function FlashcardSkillTree({
     [openPracticeCard],
   );
 
+  const userDismissedFocusCardsRef = useRef(false);
+  const [focusCardsDismissed, setFocusCardsDismissed] = useState(false);
+  // Today's Focus has opened a card on this visit: from here on the deck is
+  // only the backdrop between cards (the next card, or the course hand-off).
+  const [focusCardsFlowed, setFocusCardsFlowed] = useState(false);
+  const lastCompletedCardIdRef = useRef(null);
+  const sessionReviewedIdsRef = useRef(new Set());
+  const sessionWeakReviewedCountRef = useRef(0);
+  const [focusAdvanceTick, setFocusAdvanceTick] = useState(0);
+
+  // Reset the manual-dismiss latch & session SRS memory whenever the learner
+  // freshly enters the flashcards surface during a Today's Focus session.
+  useEffect(() => {
+    if (isActive && plateSessionActive) {
+      userDismissedFocusCardsRef.current = false;
+      setFocusCardsDismissed(false);
+      setFocusCardsFlowed(false);
+      lastCompletedCardIdRef.current = null;
+      sessionReviewedIdsRef.current = new Set();
+      sessionWeakReviewedCountRef.current = 0;
+    }
+  }, [isActive, plateSessionActive, targetLang]);
+
   const handleComplete = useCallback(
     async (card) => {
       if (!card?.id) return;
+      lastCompletedCardIdRef.current = card.id;
+      sessionReviewedIdsRef.current.add(card.id);
+      if (card.practiceStatus === "weak") {
+        sessionWeakReviewedCountRef.current += 1;
+      } else if (card.practiceStatus === "active") {
+        // Interleaved a new card — reset weak streak so weak reinforcement resumes naturally.
+        sessionWeakReviewedCountRef.current = 0;
+      }
       if (card.isGoal || card.isRepair) {
         try {
         const focus = card.isGoal ? currentGoalFocus("flashcards") : currentRepairFocus();
@@ -1116,6 +1293,7 @@ export default function FlashcardSkillTree({
         if (success) await awardXp(focus.npub, 2, targetLang, card.isGoal ? "goalFlashcards" : "repairFlashcards");
         setLocalProgressOverrides(previous => ({ ...previous, [card.id]: { completed: success } }));
         closeFlashcardPractice();
+        if (plateSessionActive) setFocusAdvanceTick((n) => n + 1);
         } catch (error) { toast({ title: "Could not save practice. Please try again.", description: error.message, status: "error" }); }
         return;
       }
@@ -1144,13 +1322,216 @@ export default function FlashcardSkillTree({
       }
 
       closeFlashcardPractice();
+      if (plateSessionActive) setFocusAdvanceTick((n) => n + 1);
     },
-    [closeFlashcardPractice, onRandomPractice, onStartFlashcard, targetLang, toast, dailyActivityMap],
+    [closeFlashcardPractice, onRandomPractice, onStartFlashcard, plateSessionActive, targetLang, toast, dailyActivityMap],
   );
 
   const handleClosePractice = useCallback(() => {
+    if (plateSessionActive) {
+      userDismissedFocusCardsRef.current = true;
+      setFocusCardsDismissed(true);
+    }
     closeFlashcardPractice();
-  }, [closeFlashcardPractice]);
+  }, [closeFlashcardPractice, plateSessionActive]);
+
+  const openNextStandaloneFlashcard = useCallback(() => {
+    const pick = pickNextFlashcardForFocus({
+      activePracticeFocus: null,
+      repairDeck: [],
+      isRepairCardAnswered: () => false,
+      dueCards: dueCards || [],
+      learningCards: learningCards || [],
+      newCards: newCards || [],
+      weakCards: weakCards || [],
+      scheduledCards: scheduledCards || [],
+      deckData: deckData || [],
+      reviewSnapshotMap,
+      getCardStatus,
+      excludeCardId: lastCompletedCardIdRef.current,
+      sessionReviewedIds: sessionReviewedIdsRef.current,
+      sessionWeakReviewedCount: sessionWeakReviewedCountRef.current,
+    });
+    const fallbackCard = pick?.card || firstNewCard || dueCards?.[0] || deckData?.[0];
+    if (!fallbackCard) return false;
+    openPracticeCard(
+      fallbackCard,
+      pick?.practiceMode || (dueCards?.length ? "review" : "learn"),
+      pick?.practiceStatus || null,
+    );
+    return true;
+  }, [
+    deckData,
+    dueCards,
+    firstNewCard,
+    getCardStatus,
+    learningCards,
+    newCards,
+    openPracticeCard,
+    reviewSnapshotMap,
+    scheduledCards,
+    weakCards,
+  ]);
+
+  // Today's Focus still has cards for this screen to open by itself (same
+  // conditions as the auto-open effect below): the deck is only a backdrop.
+  const focusReviewCourse = dailyPlateSnapshot?.byKind?.review;
+  const focusFlowWantsCard =
+    plateSessionActive &&
+    (activePracticeFocus
+      ? isLoadingRepairDeck ||
+        (repairDeck.length > 0 &&
+          repairAnsweredCount <
+            (activePracticeFocus.blueprint
+              ? Math.min(3, repairDeck.length)
+              : repairDeck.length))
+      : Boolean(focusReviewCourse) &&
+        !focusReviewCourse.done &&
+        reviewedTodayCount < effectiveDailyTarget);
+
+  // Today's Focus card closed by hand: pick up the focus flow where it was.
+  const resumeFocusCards = useCallback(() => {
+    userDismissedFocusCardsRef.current = false;
+    setFocusCardsDismissed(false);
+    setFocusAdvanceTick((n) => n + 1);
+    return true;
+  }, []);
+
+  const deckVoice = buildFlashcardDeckVoiceState({
+    isViewReady: isFlashcardViewReady,
+    waitingForFocusCard:
+      plateSessionActive &&
+      !focusCardsDismissed &&
+      (focusFlowWantsCard || focusCardsFlowed),
+    focusPaused: focusFlowWantsCard && focusCardsDismissed,
+    level: activeCEFRLevel || "",
+    dueCount: dueCards?.length || 0,
+    newCount: newCards?.length || 0,
+    masteredCount: completedCards?.length || 0,
+    reviewedToday: reviewedTodayCount || 0,
+    dailyTarget: effectiveDailyTarget || 0,
+    dailyPercent: dailyProgressPct,
+    allDone:
+      !activePracticeFocus &&
+      !firstNewCard &&
+      completedCards.length === 0 &&
+      !isLoadingFlashcards,
+  });
+
+  // The deck registers while it loads (ready: false) instead of vanishing, so
+  // the voice waits for it rather than treating the screen as blank.
+  useHandsFreeVoiceAdapter(
+    isActive
+      ? {
+          id: "flashcard-browser",
+          courseKind: "review",
+          priority: 25,
+          ready: deckVoice.ready,
+          itemKey: deckVoice.itemKey,
+          hostingStyle: deckVoice.hostingStyle,
+          snapshot: deckVoice.snapshot,
+          allowedTools: deckVoice.ready
+            ? [
+                ...(deckVoice.snapshot.allDone ? [] : ["next_item"]),
+                ...(plateSessionActive ? [] : ["start_daily_focus"]),
+                "navigate_app",
+                "get_progress_summary",
+                "pause_or_end_voice_mode",
+              ]
+            : [],
+          handlers: {
+            startFlow: () => ({ ok: openNextStandaloneFlashcard() }),
+            nextItem: () => ({
+              ok:
+                focusFlowWantsCard && focusCardsDismissed
+                  ? resumeFocusCards()
+                  : openNextStandaloneFlashcard(),
+            }),
+          },
+        }
+      : null,
+  );
+
+  // Today's Focus direct-to-moment flow: pick the highest-leverage card from
+  // the cross-level SRS queue (due relearning/learning → most urgent due
+  // reviews → active learning steps → weak cards interleaved with new →
+  // soonest scheduled) and flow card-to-card until today's target completes.
+  useEffect(() => {
+    if (!plateSessionActive || !isActive || !isFlashcardViewReady) {
+      return undefined;
+    }
+    if (userDismissedFocusCardsRef.current) return undefined;
+    if (useModalStore.getState().flashcardPracticeOpen) return undefined;
+    if (activePracticeFocus && isLoadingRepairDeck) return undefined;
+    if (!activePracticeFocus && !isCrossLevelSrsReady) return undefined;
+
+    const reviewCourse = dailyPlateSnapshot?.byKind?.review;
+    const needsFocusedDeckCards =
+      Boolean(activePracticeFocus) &&
+      repairDeck.length > 0 &&
+      repairAnsweredCount <
+        (activePracticeFocus.blueprint
+          ? Math.min(3, repairDeck.length)
+          : repairDeck.length);
+    const needsReviewCards =
+      !activePracticeFocus &&
+      Boolean(reviewCourse) &&
+      !reviewCourse.done &&
+      reviewedTodayCount < effectiveDailyTarget;
+
+    if (!needsFocusedDeckCards && !needsReviewCards) return undefined;
+
+    const pick = pickNextFlashcardForFocus({
+      activePracticeFocus,
+      repairDeck,
+      isRepairCardAnswered,
+      dueCards: focusSrsPools.dueCards,
+      learningCards: focusSrsPools.learningCards,
+      newCards,
+      weakCards: focusSrsPools.weakCards,
+      scheduledCards: focusSrsPools.scheduledCards,
+      deckData,
+      reviewSnapshotMap: focusSrsPools.snapshotMap,
+      getCardStatus,
+      excludeCardId: lastCompletedCardIdRef.current,
+      sessionReviewedIds: sessionReviewedIdsRef.current,
+      sessionWeakReviewedCount: sessionWeakReviewedCountRef.current,
+    });
+    if (!pick) return undefined;
+
+    const delayMs = lastCompletedCardIdRef.current ? 140 : 40;
+    const timer = window.setTimeout(() => {
+      if (
+        userDismissedFocusCardsRef.current ||
+        useModalStore.getState().flashcardPracticeOpen
+      ) {
+        return;
+      }
+      openPracticeCard(pick.card, pick.practiceMode, pick.practiceStatus);
+      setFocusCardsFlowed(true);
+    }, delayMs);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    plateSessionActive,
+    isActive,
+    isFlashcardViewReady,
+    isCrossLevelSrsReady,
+    activePracticeFocus,
+    isLoadingRepairDeck,
+    repairDeck,
+    repairAnsweredCount,
+    isRepairCardAnswered,
+    dailyPlateSnapshot,
+    reviewedTodayCount,
+    effectiveDailyTarget,
+    focusSrsPools,
+    newCards,
+    deckData,
+    getCardStatus,
+    openPracticeCard,
+    focusAdvanceTick,
+  ]);
 
   const newCardsSection = (
     <DeckSection

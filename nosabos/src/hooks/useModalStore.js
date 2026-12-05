@@ -63,6 +63,10 @@ const useModalStore = create((set) => ({
       isReviewSession: false,
     }),
 
+  tutorLessonsOpen: false,
+  openTutorLessons: () => set({ tutorLessonsOpen: true }),
+  closeTutorLessons: () => set({ tutorLessonsOpen: false }),
+
   // ── Conversation settings drawer ──────────────────────────────────────────
   conversationSettingsOpen: false,
   openConversationSettings: () => set({ conversationSettingsOpen: true }),

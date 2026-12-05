@@ -282,6 +282,8 @@ function buildFetchBeat(ctx, spec, state) {
       ? frames(supportLang).request(supportName)
       : supportName,
     answerItemId: answerId,
+    // decoys share the map with the answer when the fetch is played on foot
+    decoyItemIds: [decoyA, decoyB].filter(Boolean),
     conceptLabel: itemName,
     expectedAnswer: itemName,
     sayAloudTarget: frames(targetLang).handOver(itemName),

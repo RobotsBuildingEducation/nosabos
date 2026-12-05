@@ -5,6 +5,7 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   Accordion,
@@ -56,7 +57,11 @@ import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound, submitActionSound } from "../constants/sounds";
 import { IdentityCard } from "./IdentityCard";
 import { BITCOIN_RECIPIENTS } from "../constants/bitcoinRecipients";
-import { translations } from "../utils/translation";
+import {
+  getTranslationRevision,
+  subscribeTranslations,
+  translations,
+} from "../utils/translation";
 import { getGermanCopy } from "../utils/germanCopy";
 import BottomDrawerDragHandle from "./BottomDrawerDragHandle";
 import useBottomDrawerSwipeDismiss from "../hooks/useBottomDrawerSwipeDismiss";
@@ -336,7 +341,16 @@ export function IdentityPanel({
   const [displayNameInput, setDisplayNameInput] = useState("");
   const [isSavingDisplayName, setIsSavingDisplayName] = useState(false);
   const lang = normalizeSupportLanguage(appLanguage, DEFAULT_SUPPORT_LANGUAGE);
-  const ui = useMemo(() => translations[lang] ?? translations.en, [lang]);
+  // Re-read after a lazily loaded locale arrives (language switch).
+  const translationRevision = useSyncExternalStore(
+    subscribeTranslations,
+    getTranslationRevision,
+  );
+  const ui = useMemo(
+    () => translations[lang] ?? translations.en,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lang, translationRevision],
+  );
 
   // Load displayName from localStorage on mount
   useEffect(() => {

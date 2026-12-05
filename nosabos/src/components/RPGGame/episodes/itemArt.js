@@ -379,3 +379,36 @@ export function createItemCanvas(itemId, size = 32) {
   drawEpisodeItem(ctx, itemId, size);
   return canvas;
 }
+
+/**
+ * World-grid version of an item for the RPG floor: 16×16 (one tile at 16
+ * texels per tile) with the same dark outline and drop shadow as the other
+ * world sprites, so pickups read on any ground.
+ */
+export function createWorldItemCanvas(itemId) {
+  const canvas = createItemCanvas(itemId, 16);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const img = ctx.getImageData(0, 0, 16, 16);
+  const d = img.data;
+  const solid = (x, y) => x >= 0 && y >= 0 && x < 16 && y < 16 && d[(y * 16 + x) * 4 + 3] > 100;
+  const marks = [];
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      if (d[(y * 16 + x) * 4 + 3] > 0) continue;
+      if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1)) marks.push((y * 16 + x) * 4);
+    }
+  }
+  marks.forEach((i) => {
+    d[i] = 0x24;
+    d[i + 1] = 0x1a;
+    d[i + 2] = 0x2a;
+    d[i + 3] = 255;
+  });
+  ctx.putImageData(img, 0, 0);
+  ctx.globalCompositeOperation = "destination-over";
+  ctx.fillStyle = "rgba(20, 12, 24, 0.25)";
+  ctx.fillRect(4, 14, 8, 1);
+  ctx.fillRect(5, 15, 6, 1);
+  ctx.globalCompositeOperation = "source-over";
+  return canvas;
+}

@@ -1290,14 +1290,15 @@ const HelpChatFab = forwardRef(
               if (fallbackText.trim()) breakdownText = fallbackText.trim();
             }
 
+            const finalMorphemeText = breakdownText
+              ? `${translationPrefix}\n\n${breakdownText}`
+              : translationPrefix;
             patchLastAssistant((m) => ({
               ...m,
-              text: breakdownText
-                ? `${translationPrefix}\n\n${breakdownText}`
-                : translationPrefix,
+              text: finalMorphemeText,
               done: true,
             }));
-            return;
+            return finalMorphemeText;
           }
 
           // 🔥 STREAMING – same pattern as your working component
@@ -1322,6 +1323,7 @@ const HelpChatFab = forwardRef(
 
           // Mark as done (don't overwrite text; we've already streamed it)
           patchLastAssistant((m) => ({ ...m, done: true }));
+          return fullText.trim();
         } catch (e) {
           console.error("HelpChat streaming error:", e);
           patchLastAssistant((m) => ({
@@ -2010,10 +2012,19 @@ const HelpChatFab = forwardRef(
     const openAndSend = useCallback(
       (text) => {
         const payload = normalizeQuestion(text);
-        if (!payload) return;
+        if (!payload) return Promise.resolve("");
         onOpen();
         setInput(payload);
-        setTimeout(() => handleSend(payload), 0);
+        return new Promise((resolve) => {
+          setTimeout(async () => {
+            try {
+              const reply = await handleSend(payload);
+              resolve(typeof reply === "string" ? reply : "");
+            } catch {
+              resolve("");
+            }
+          }, 0);
+        });
       },
       [handleSend, normalizeQuestion, onOpen],
     );

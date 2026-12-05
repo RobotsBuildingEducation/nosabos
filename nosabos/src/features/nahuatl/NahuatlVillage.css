@@ -1,0 +1,916 @@
+.nahuatl-village {
+  --village-hud-top: max(14px, env(safe-area-inset-top) + 8px);
+  --village-hud-size: 52px;
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  background: #28362f;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.nahuatl-village canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.nahuatl-village::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 120% 95% at 50% 46%, transparent 58%, #10182066 100%);
+}
+.nahuatl-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Touch walking: a fixed stick with a right-side gesture area. */
+.nahuatl-stick {
+  display: none;
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 46%;
+  touch-action: none;
+}
+@media (pointer: coarse) {
+  .nahuatl-stick { display: block; }
+}
+.nahuatl-stick-base {
+  position: absolute;
+  right: max(32px, env(safe-area-inset-right) + 24px);
+  bottom: max(46px, env(safe-area-inset-bottom) + 34px);
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  corner-shape: round;
+  border: 1.5px solid #fff0d473;
+  background: radial-gradient(circle, #14202426 0%, #1420240d 62%, transparent 70%);
+  opacity: .42;
+  transition: opacity .35s ease;
+}
+.nahuatl-stick-base::before,
+.nahuatl-stick-base::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border: solid #fff0d499;
+  border-width: 0 0 1.5px 1.5px;
+  transform: translateY(-50%) rotate(45deg);
+}
+.nahuatl-stick-base::before { left: 11px; }
+.nahuatl-stick-base::after { right: 11px; transform: translateY(-50%) rotate(-135deg); }
+.nahuatl-stick-base i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 38px;
+  height: 38px;
+  margin: -19px 0 0 -19px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: radial-gradient(circle at 38% 34%, #fff8e4, #ffdf9e 58%, #f3b765);
+  box-shadow: 0 0 18px #ffd08a8c, 0 0 2px #6b4a2a;
+  transition: transform .18s cubic-bezier(.3, 1.4, .5, 1);
+}
+.nahuatl-stick-base.is-held {
+  opacity: 1;
+  transition: none;
+}
+.nahuatl-stick-base.is-held i {
+  transition: none;
+}
+
+/* This target follows the NPC as the camera moves. */
+.nahuatl-npc {
+  position: absolute;
+  z-index: 2;
+  width: max(44px, var(--npc-width, 0px));
+  height: max(44px, var(--npc-height, 0px));
+  transform: translate(-50%, -100%);
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.nahuatl-npc:focus-visible {
+  outline: 2px solid #ffda86;
+  outline-offset: 2px;
+}
+
+/* HUD: pixel controls at the top-right of the scene. */
+.nahuatl-hud {
+  position: absolute;
+  z-index: 3;
+  top: var(--village-hud-top);
+  right: max(12px, env(safe-area-inset-right) + 8px);
+  display: flex;
+  gap: 16px;
+}
+.nahuatl-hud-button {
+  display: grid;
+  place-items: center;
+  width: var(--village-hud-size);
+  height: var(--village-hud-size);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  filter: drop-shadow(0 2px 0 #140e1a66) drop-shadow(0 0 10px #ffd9a02e);
+  transition: transform .12s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.nahuatl-hud-button canvas {
+  width: 48px;
+  height: 48px;
+  image-rendering: pixelated;
+}
+.nahuatl-hud-button:hover { transform: translateY(-1px); }
+.nahuatl-hud-button:active { transform: translateY(1px); }
+.nahuatl-hud-button:focus-visible {
+  outline: 2px solid #ffda86;
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+/* Panels are codex pages: deerskin/amate coated in white lime gesso, framed
+   in cochineal red with a carbon-black rule and a step-fret band, painted
+   in mineral and plant pigments. The leaves of the screenfold stack behind. */
+.village-scroll,
+.village-panel {
+  --codex-gesso: #efe1c2;
+  --codex-gesso-lit: #f8eedb;
+  --codex-hide: #b48d5c;
+  --codex-ink: #241b17;
+  --codex-ink-soft: #4a3a30;
+  --codex-red: #a8322a;
+  --codex-red-dark: #86251f;
+  --codex-blue: #2b7488;
+  --codex-blue-wash: #7fbcc84a;
+  --codex-ochre: #d9a23e;
+  --codex-jade: #2f6b4f;
+  --codex-purple: #6a3f78;
+  --codex-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .36 0 0 0 0 .2 .55 0 0 0 -.27'/%3E%3C/filter%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.018' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .6 0 0 0 0 .45 0 0 0 0 .26 .5 0 0 0 -.22'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23m)'/%3E%3Crect width='220' height='220' filter='url(%23g)'/%3E%3C/svg%3E");
+  --codex-cracks: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cg fill='none' stroke='%237a5a35' stroke-opacity='.3' stroke-width='.7' stroke-linejoin='bevel'%3E%3Cpath d='M8 40l22 6 9 14 18 3 6 9'/%3E%3Cpath d='M120 10l-6 20 10 16-4 22'/%3E%3Cpath d='M114 30l-12 6'/%3E%3Cpath d='M200 92l18 10 6 22 20 8'/%3E%3Cpath d='M58 152l-14 18 4 20-12 14'/%3E%3Cpath d='M48 170l12 4'/%3E%3Cpath d='M150 204l20-6 16 10 22-4'/%3E%3Cpath d='M232 176l-8 24 4 12'/%3E%3Cpath d='M88 92l10 4 6-8 10 2'/%3E%3C/g%3E%3C/svg%3E");
+  --codex-fret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='14'%3E%3Crect width='28' height='14' fill='%23e3b04b'/%3E%3Cg fill='%23a8322a' stroke='%23241b17' stroke-width='.8' stroke-linejoin='miter'%3E%3Cpath d='M0 13V10h3V7h3V4h3v9z'/%3E%3Cpath d='M9 13V2h13v9h-7V7h3V5h-6v8z'/%3E%3C/g%3E%3Crect x='24' y='6' width='2' height='2' fill='%23241b17'/%3E%3Crect width='28' height='1.2' fill='%23241b17'/%3E%3Crect y='12.8' width='28' height='1.2' fill='%23241b17'/%3E%3C/svg%3E");
+  --codex-surface:
+    var(--codex-cracks),
+    var(--codex-grain),
+    radial-gradient(ellipse at 30% 18%, #fffaf0a6, transparent 50%),
+    radial-gradient(ellipse at 50% 50%, transparent 62%, #b48d5c47 100%),
+    var(--codex-gesso);
+  /* Worn edges where the hide shows through, then the folded leaves behind. */
+  --codex-leaves:
+    inset 0 0 0 2px #d9c7a1,
+    inset 0 0 20px #8f6a3d33,
+    4px 4px 0 -1px #e2d6ba,
+    4px 4px 0 0 var(--codex-ink),
+    8px 8px 0 -1px #d6c7a6,
+    8px 8px 0 0 var(--codex-ink),
+    12px 12px 0 -1px #c9b791,
+    12px 12px 0 0 var(--codex-ink);
+}
+
+.village-scroll {
+  position: fixed;
+  inset: 0;
+  width: min(540px, calc(100% - 52px));
+  height: fit-content;
+  max-width: none;
+  margin: auto;
+  padding: 0 12px 12px 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: var(--codex-ink);
+  font-family: "DM Sans", sans-serif;
+  animation: codex-fade .2s ease both;
+}
+.village-scroll::backdrop {
+  background: radial-gradient(ellipse at center, #1b142a8c, #0d0a16d9);
+  backdrop-filter: blur(2px);
+}
+.codex {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  filter: drop-shadow(0 18px 26px #0000008c);
+  transform-origin: 0 50%;
+  animation: codex-unfold .42s cubic-bezier(.2, .8, .25, 1) both;
+}
+/* The painted frame: red band, black rule inside it, fret bands top and bottom. */
+.codex::before,
+.codex::after,
+.village-panel.chakra-modal__content::before,
+.village-panel.chakra-modal__content::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+.codex::before,
+.village-panel.chakra-modal__content::before {
+  inset: 6px;
+  border: 3px solid var(--codex-red);
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px var(--codex-ink);
+}
+.codex::after,
+.village-panel.chakra-modal__content::after {
+  inset: 10px;
+  background:
+    var(--codex-fret) repeat-x 0 0 / 28px 14px,
+    var(--codex-fret) repeat-x 14px 100% / 28px 14px;
+  -webkit-mask: linear-gradient(#000 0 14px, transparent 14px calc(100% - 14px), #000 calc(100% - 14px));
+  mask: linear-gradient(#000 0 14px, transparent 14px calc(100% - 14px), #000 calc(100% - 14px));
+}
+.codex-paper {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 58px);
+  overflow: hidden;
+  padding: 24px 12px;
+  border-radius: 3px;
+  color: var(--codex-ink);
+  background: var(--codex-surface);
+  box-shadow: var(--codex-leaves);
+}
+.codex-paper header {
+  position: relative;
+  flex: none;
+  padding-block: 12px 12px;
+  padding-inline: clamp(10px, 3vw, 20px) 54px;
+  border-bottom: 2px solid var(--codex-red);
+  /* A wash of ochre: the title register is painted, not just ruled. */
+  background: linear-gradient(170deg, #e3b04b52, #e3b04b26 60%, #e3b04b0d);
+  box-shadow: 0 1px 0 var(--codex-ink);
+}
+.codex-kicker {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .26em;
+  text-transform: uppercase;
+  color: var(--codex-blue);
+}
+.codex-paper h2 {
+  margin: 2px 0 6px;
+  font: 700 clamp(24px, 4.4vw, 30px)/1.1 Georgia, serif;
+  letter-spacing: -.01em;
+  color: var(--codex-ink);
+}
+.codex-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--codex-ink-soft);
+}
+/* Progress is counted the way the codices count: in dots. */
+.codex-pips {
+  display: inline-flex;
+  gap: 4px;
+}
+.codex-pips i {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--codex-ink);
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--codex-gesso-lit);
+}
+.codex-pips i.is-learned { background: var(--codex-red); }
+.codex-pips i.is-active { background: var(--codex-blue); }
+.codex-close {
+  position: absolute;
+  top: 8px;
+  inset-inline-end: 8px;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 6px;
+  color: var(--codex-ink);
+  background: var(--codex-gesso-lit);
+  box-shadow: 2px 2px 0 var(--codex-ink);
+  font: 700 26px/1 Georgia, serif;
+  cursor: pointer;
+}
+.codex-close:hover { color: var(--codex-gesso-lit); background: var(--codex-red); }
+.codex-close:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--codex-ink); }
+.village-scroll :focus-visible {
+  outline: 2px solid var(--codex-blue);
+  outline-offset: 2px;
+}
+.codex-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 6px clamp(6px, 2vw, 14px) 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--codex-red) transparent;
+}
+/* Each lesson is a register of the page, ruled off in red. */
+.codex-entry {
+  display: grid;
+  grid-template-columns: 64px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px;
+  border-bottom: 2px solid var(--codex-red);
+  background: transparent;
+}
+.codex-entry:last-child { border-bottom: 0; }
+.codex-entry.is-active {
+  background: var(--codex-blue-wash);
+  box-shadow: inset 3px 0 0 var(--codex-blue);
+}
+/* Glyphs sit in day-sign cartouches. */
+.codex-glyph {
+  width: 64px;
+  height: 64px;
+  padding: 2px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 9px;
+  background: #f3d99a;
+  box-shadow: inset 0 0 0 2px var(--codex-gesso-lit);
+  image-rendering: pixelated;
+}
+/* Cartouches cycle through the pigments, as day signs do. */
+.codex-entry:nth-child(4n + 2) .codex-glyph { background: #a9d0d4; }
+.codex-entry:nth-child(4n + 3) .codex-glyph { background: #eab39c; }
+.codex-entry:nth-child(4n + 4) .codex-glyph { background: #b9d3a8; }
+.codex-entry.is-locked .codex-glyph { opacity: .72; }
+.codex-word {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font: 700 20px/1.15 Georgia, serif;
+  color: var(--codex-ink);
+}
+.codex-entry.is-locked .codex-word {
+  color: #8c7a62;
+  letter-spacing: .12em;
+}
+.codex-tag {
+  padding: 4px 8px;
+  border: 1.5px solid var(--codex-ink);
+  border-radius: 3px;
+  background: var(--codex-blue);
+  color: var(--codex-gesso-lit);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.codex-seal {
+  padding: 3px 7px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 3px;
+  background: var(--codex-red);
+  color: var(--codex-gesso-lit);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: rotate(-6deg);
+}
+@media (max-width: 420px) {
+  .codex-entry { grid-template-columns: 52px 1fr; }
+  .codex-glyph { width: 52px; height: 52px; }
+  .codex-tag, .codex-seal { grid-column: 2; justify-self: start; }
+}
+@keyframes codex-fade {
+  from { opacity: 0; }
+}
+/* A screenfold opens out from its fold. */
+@keyframes codex-unfold {
+  from { transform: perspective(900px) rotateY(-24deg) scaleX(.9); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .village-scroll, .codex { animation: none; }
+}
+
+/* Settings: the same painted page. */
+.village-panel.chakra-modal__content {
+  width: min(450px, calc(100% - 44px));
+  border: 0;
+  border-radius: 3px;
+  color: var(--codex-ink);
+  background: var(--codex-surface);
+  box-shadow: var(--codex-leaves), 0 18px 40px #17101a99;
+  font-family: "DM Sans", sans-serif;
+}
+.village-panel .chakra-modal__header {
+  margin-inline: 14px;
+  padding: 30px 50px 12px 10px;
+  font: 700 26px/1.2 Georgia, serif;
+  border-bottom: 2px solid var(--codex-red);
+  background: linear-gradient(170deg, #e3b04b52, #e3b04b26 60%, #e3b04b0d);
+  box-shadow: 0 1px 0 var(--codex-ink);
+}
+.village-panel .chakra-modal__close-btn {
+  top: 30px;
+  inset-inline-end: 24px;
+  inset-inline-start: auto;
+  z-index: 3;
+  border: 2px solid var(--codex-ink);
+  border-radius: 6px;
+  color: var(--codex-ink);
+  background: var(--codex-gesso-lit);
+  box-shadow: 2px 2px 0 var(--codex-ink);
+}
+.village-panel .chakra-modal__close-btn:hover { color: var(--codex-gesso-lit); background: var(--codex-red); }
+.village-settings.village-panel.chakra-modal__content {
+  overflow: visible !important;
+}
+.village-settings-body.chakra-modal__body {
+  display: grid;
+  gap: 18px;
+  padding: 18px 24px 34px;
+}
+.village-field {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.village-field input,
+.village-intro-line input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: var(--codex-ink);
+  background: var(--codex-gesso-lit);
+  border: 2px solid var(--codex-ink);
+  border-radius: 3px;
+  font: 400 16px/1.3 "DM Sans", sans-serif;
+}
+/* The shared language picker, painted to match this page. */
+.village-field > .chakra-menu__menu-button {
+  min-height: 44px;
+  border: 2px solid var(--codex-ink) !important;
+  border-radius: 3px !important;
+  color: var(--codex-ink) !important;
+  background: var(--codex-gesso-lit) !important;
+  box-shadow: 2px 2px 0 var(--codex-ink) !important;
+}
+.village-field > .chakra-menu__menu-button:hover { background: #f3d99a !important; }
+.village-voices legend {
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.village-voices > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.village-voices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  min-height: 44px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 3px;
+  background: var(--codex-gesso-lit);
+  cursor: pointer;
+}
+.village-voices label:has(:checked) {
+  background: #f3d99a;
+  box-shadow: inset 0 0 0 2px var(--codex-ochre);
+}
+.village-voices input { accent-color: var(--codex-red); }
+.village-account { border-top: 2px solid var(--codex-red); }
+.village-account summary {
+  padding-block: 10px;
+  cursor: pointer;
+  font-weight: 700;
+}
+.village-account form, .village-secret {
+  display: grid;
+  gap: 10px;
+  margin-block: 6px 14px;
+}
+.village-account p { font-size: 13px; line-height: 1.4; }
+/* Buttons are blocks of pigment with a carbon outline. */
+.village-action,
+.codex-action {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 3px;
+  color: var(--codex-gesso-lit);
+  background: var(--codex-red);
+  box-shadow: 2px 2px 0 var(--codex-ink);
+  font: 700 14px/1.1 "DM Sans", sans-serif;
+  cursor: pointer;
+}
+.village-action { justify-self: start; }
+.village-action:hover:not(:disabled),
+.codex-action:hover:not(:disabled) { background: var(--codex-red-dark); }
+.village-action:active:not(:disabled),
+.codex-action:active:not(:disabled) { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--codex-ink); }
+.village-action:disabled { opacity: .6; cursor: wait; }
+.codex-action:disabled { opacity: .55; cursor: default; }
+.village-panel :focus-visible {
+  outline: 2px solid var(--codex-blue);
+  outline-offset: 2px;
+}
+
+/* Scene dialogue and quest notices sit toward the center of the scene,
+   anchored above the tallest character (Xochitl's head reaches 63% down
+   the frame, or 70dvh - 3.6vw on ultrawide viewports). */
+.village-scroll--under-hud {
+  --scroll-top: calc(var(--village-hud-top) + var(--village-hud-size) + 9px);
+  --scroll-bottom: calc(max(37dvh, 30dvh + 3.6vw) + clamp(16px, 6dvh, 64px));
+  inset: auto 0 var(--scroll-bottom);
+  margin: 0 auto;
+}
+.village-scroll--under-hud::backdrop { background: transparent; backdrop-filter: none; }
+.village-scroll--under-hud .codex-paper {
+  max-height: calc(100dvh - var(--scroll-top) - var(--scroll-bottom) - 12px);
+  overflow-y: auto;
+}
+@media (max-height: 520px) {
+  .village-scroll--under-hud {
+    inset: var(--scroll-top) 0 auto;
+  }
+  .village-scroll--under-hud .codex-paper {
+    max-height: calc(100dvh - var(--scroll-top) - env(safe-area-inset-bottom) - 36px);
+  }
+}
+.village-talk,
+.village-quest-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px 18px;
+  padding: 12px clamp(10px, 3vw, 20px);
+}
+.village-quest-footer { flex-wrap: wrap; }
+.village-quest-footer > p { flex: 1 1 14rem; min-width: 0; }
+.village-talk-copy { flex: 1; min-width: 0; }
+.village-talk canvas.village-speaker-portrait {
+  flex: none;
+  width: clamp(44px, 10vw, 58px);
+  height: auto;
+  aspect-ratio: 1;
+  padding: 2px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 9px;
+  background: #9fcbd2;
+  box-shadow: inset 0 0 0 2px var(--codex-gesso-lit), 2px 2px 0 var(--codex-ink);
+}
+.village-talk .loading-ellipsis {
+  justify-items: start;
+  color: var(--codex-red);
+}
+.village-talk .loading-ellipsis__dots { font-size: 26px; gap: 4px; }
+.village-spoken {
+  margin: 4px 0 0;
+  font: 700 clamp(19px, 4.4vw, 25px)/1.18 Georgia, serif;
+  color: var(--codex-ink);
+  overflow-wrap: anywhere;
+}
+.village-quest-header h2 { font-size: clamp(22px, 4.4vw, 28px); }
+.codex-action {
+  flex: none;
+  margin-inline-start: auto;
+  padding: 7px 17px;
+}
+.codex-text-action {
+  margin-top: 5px;
+  min-height: 32px;
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--codex-red);
+  cursor: pointer;
+}
+
+/* The lesson keeps its colors across the word, the pieces and each spelling
+   change: cochineal, malachite, snail purple and Maya blue. */
+.village-scroll--note {
+  --note-prefix: var(--codex-red);
+  --note-stem: var(--codex-jade);
+  --note-ending: var(--codex-purple);
+  --note-greeting: var(--codex-blue);
+  --note-object: var(--codex-purple);
+  --note-noun: var(--codex-blue);
+  width: min(640px, calc(100% - 48px));
+}
+.village-note-header h2 { margin-bottom: 0; }
+.village-note-header h2:focus { outline: none; }
+.village-note-body {
+  display: grid;
+  gap: 17px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--codex-red) transparent;
+  padding: 15px clamp(10px, 3vw, 22px) 12px;
+  font: 400 15px/1.55 "DM Sans", sans-serif;
+}
+.village-word-breakdown {
+  display: grid;
+  grid-template-columns: auto minmax(0, 2fr) minmax(0, 1.2fr);
+  margin: 0;
+  border: 2px solid var(--codex-ink);
+  border-radius: 3px;
+  background: var(--codex-gesso-lit);
+  box-shadow: 3px 3px 0 var(--codex-ink), inset 0 0 0 2px #f3d99a80;
+}
+.village-word-breakdown > div {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  padding: 10px clamp(8px, 2vw, 14px);
+  min-width: 0;
+}
+.village-word-breakdown > div + div { border-inline-start: 2px solid var(--codex-red); }
+.village-word-breakdown dt {
+  font-size: .8em;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--codex-blue);
+}
+.village-word-breakdown dd { margin: 0; }
+.village-note-word,
+.village-note-meaning {
+  align-self: center;
+  font: 700 clamp(17px, 3.7vw, 23px)/1.2 Georgia, serif;
+}
+.note-prefix { color: var(--note-prefix); }
+.note-object { color: var(--note-object); }
+.note-noun { color: var(--note-noun); }
+.note-stem { color: var(--note-stem); }
+.note-ending {
+  color: var(--note-ending);
+  text-decoration: underline dashed;
+  text-underline-offset: .14em;
+}
+.village-morphemes,
+.village-word-steps {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  color: var(--codex-ink-soft);
+}
+.note-chip {
+  display: inline-block;
+  min-width: 0;
+  padding: 3px 7px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 3px;
+  background: var(--codex-gesso-lit);
+  font: 700 clamp(16px, 3.8vw, 20px)/1.25 Georgia, serif;
+}
+.village-morphemes .note-chip {
+  display: grid;
+  gap: 1px;
+  text-align: center;
+}
+.village-morphemes .note-chip span { font: 600 12px/1.25 "DM Sans", sans-serif; }
+.village-note-section { display: grid; gap: 8px; }
+.village-note-section h3 {
+  font: 700 22px/1.15 Georgia, serif;
+  color: var(--codex-red);
+}
+.village-word-steps { padding: 2px 0; }
+.village-note-greeting {
+  padding: 9px 12px;
+  border-inline-start: 4px solid var(--note-greeting);
+  background: var(--codex-blue-wash);
+}
+.village-note-greeting > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  color: var(--note-greeting);
+}
+.village-note-greeting strong { font: 700 22px/1.2 Georgia, serif; }
+.village-note-greeting p { font-size: 14px; }
+.village-intro-form {
+  display: grid;
+  gap: 8px;
+  padding-block-start: 12px;
+  border-top: 2px solid var(--codex-red);
+}
+.village-intro-form label { font-size: .9em; font-weight: 700; }
+.village-intro-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.village-intro-line span { font: 700 20px/1.2 Georgia, serif; }
+.village-intro-line input {
+  flex: 1 1 110px;
+  width: auto;
+  min-width: 0;
+  padding: 6px 9px;
+}
+.village-note-spellings {
+  display: grid;
+  gap: 3px;
+  padding-block-start: 10px;
+  border-top: 1px solid var(--codex-red);
+  color: var(--codex-ink-soft);
+  font-size: 13px;
+}
+.village-note-spellings h3 { font-weight: 700; }
+@media (max-width: 370px) {
+  .village-word-breakdown { grid-template-columns: 1fr 1fr; }
+  .village-word-breakdown > div:last-child {
+    grid-column: 1 / -1;
+    border-inline-start: 0;
+    border-top: 2px solid var(--codex-red);
+  }
+}
+
+/* Onboarding: the first page of the codex. Joining needs no form. */
+.village-scroll--welcome { width: min(430px, calc(100% - 52px)); }
+.village-welcome {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: 22px clamp(14px, 4vw, 30px) 16px;
+  text-align: center;
+}
+.village-welcome h2 { margin: 0; }
+.village-welcome h2:focus { outline: none; }
+.village-welcome-portraits {
+  display: flex;
+  gap: 12px;
+}
+.village-welcome-portraits canvas {
+  width: 64px;
+  height: 64px;
+  padding: 2px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 9px;
+  background: #9fcbd2;
+  box-shadow: inset 0 0 0 2px var(--codex-gesso-lit), 2px 2px 0 var(--codex-ink);
+  image-rendering: pixelated;
+}
+.village-welcome-portraits canvas + canvas { background: #f3d99a; }
+.village-welcome-actions {
+  display: grid;
+  gap: 10px;
+  width: min(100%, 290px);
+}
+.village-welcome .codex-action,
+.village-key-body .codex-action { margin: 0; }
+.village-welcome-actions .codex-action { width: 100%; padding-block: 11px; font-size: 15px; }
+.codex-action--quiet {
+  color: var(--codex-ink);
+  background: var(--codex-gesso-lit);
+}
+.codex-action--quiet:hover:not(:disabled) { background: #f3d99a; }
+.village-welcome-error {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--codex-red);
+}
+.village-sign-in {
+  justify-items: stretch;
+  text-align: start;
+}
+.village-sign-in .codex-action { justify-self: end; }
+.village-back {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 13px 6px 9px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 3px;
+  color: var(--codex-ink);
+  background: var(--codex-gesso-lit);
+  box-shadow: 2px 2px 0 var(--codex-ink);
+  font: 700 14px/1.1 "DM Sans", sans-serif;
+  cursor: pointer;
+}
+.village-back:hover:not(:disabled) { background: #f3d99a; }
+.village-back:active:not(:disabled) { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--codex-ink); }
+.village-back:disabled { opacity: .6; cursor: default; }
+.village-back-arrow { font-size: 17px; line-height: 1; }
+[dir="rtl"] .village-back-arrow { transform: scaleX(-1); }
+
+/* The key is the account: shown once, when the first quest ends. */
+.village-scroll--key { width: min(480px, calc(100% - 52px)); }
+.village-scroll--key h2:focus { outline: none; }
+.village-key-body {
+  display: grid;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 15px clamp(10px, 3vw, 22px) 12px;
+  font: 400 15px/1.55 "DM Sans", sans-serif;
+}
+.village-key-body > .codex-action { justify-self: start; }
+.village-key-body h3 {
+  margin-bottom: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: var(--codex-blue);
+}
+.village-apps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.village-apps a {
+  display: grid;
+  gap: 2px;
+  padding: 10px 13px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 3px;
+  color: var(--codex-ink);
+  background: var(--codex-gesso-lit);
+  box-shadow: 2px 2px 0 var(--codex-ink);
+  text-decoration: none;
+}
+.village-apps a:hover { background: #f3d99a; }
+.village-apps strong { font: 700 17px/1.2 Georgia, serif; }
+.village-apps span {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--codex-red);
+}
+.village-key-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 12px;
+  border-top: 2px solid var(--codex-red);
+}
+
+/* Quest two's note: the objective first, then the two constructions side by side. */
+.village-note-goal {
+  padding: 9px 12px;
+  border: 2px dashed var(--codex-red);
+  border-radius: 3px;
+  background: #e3b04b26;
+  font-weight: 700;
+}
+.village-note-contrast {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.village-note-contrast > div {
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--note-stem);
+}
+.village-note-contrast dt b { font: 700 19px/1.2 Georgia, serif; }
+.village-note-contrast dt span { color: var(--codex-ink-soft); font-weight: 700; }
+.village-note-contrast dd { margin: 2px 0 0; }
+
+/* Portal and bone targets are hit areas over the canvas, like the NPC's. */
+.nahuatl-portal { border-radius: 50%; corner-shape: round; }
+/* Whole sentences in the meaning column need a smaller hand than one word. */
+.village-word-breakdown--sentence .village-note-meaning {
+  font-size: clamp(15px, 3.2vw, 18px);
+  line-height: 1.25;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}

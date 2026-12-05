@@ -4,6 +4,7 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { CloseIcon } from "@chakra-ui/icons";
 import {
@@ -29,7 +30,11 @@ import { BITCOIN_RECIPIENTS } from "../constants/bitcoinRecipients";
 import { useNostrWalletStore } from "../hooks/useNostrWalletStore";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound, submitActionSound } from "../constants/sounds";
-import { translations } from "../utils/translation";
+import {
+  getTranslationRevision,
+  subscribeTranslations,
+  translations,
+} from "../utils/translation";
 import { getGermanCopy } from "../utils/germanCopy";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
@@ -96,7 +101,16 @@ export default function BitcoinSupportModal({
 }) {
   const lang = normalizeSupportLanguage(userLanguage, DEFAULT_SUPPORT_LANGUAGE);
   const isRtl = getLanguageDirection(lang) === "rtl";
-  const ui = useMemo(() => translations[lang] ?? translations.en, [lang]);
+  // Re-read after a lazily loaded locale arrives (language switch).
+  const translationRevision = useSyncExternalStore(
+    subscribeTranslations,
+    getTranslationRevision,
+  );
+  const ui = useMemo(
+    () => translations[lang] ?? translations.en,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lang, translationRevision],
+  );
   const [selectedIdentity, setSelectedIdentity] = useState(identity || "");
   const shellRef = useRef(null);
   const cashuWallet = useNostrWalletStore((s) => s.cashuWallet);

@@ -34,6 +34,7 @@ function setTile(map, width, x, y, value) {
 }
 
 const cellKey = (x, y) => `${x},${y}`;
+const getCell = (map, width, x, y) => map[y * width + x];
 
 function fillRect(map, width, x, y, rectWidth, rectHeight, value) {
   for (let dy = 0; dy < rectHeight; dy++) {
@@ -69,30 +70,43 @@ function layoutRoom(width, height, rng) {
   borderTiles(map, width, height, TILE.WALL);
   const doorX = Math.floor(width / 2);
   setTile(map, width, doorX, height - 1, TILE.PATH);
-
-  // A broad inset rug anchors the room, while patterned side bays make the
-  // corners read as authored activity nooks instead of leftover empty tiles.
   const midY = Math.floor(height / 2);
-  const rugWidth = Math.min(11, width - 6);
-  const rugHeight = Math.min(5, height - 7);
-  const rugX = Math.floor((width - rugWidth) / 2);
-  const rugY = Math.max(3, midY - Math.floor(rugHeight / 2));
-  fillRect(map, width, rugX, rugY, rugWidth, rugHeight, TILE.PATH);
-  fillRect(map, width, rugX + 1, rugY + 1, rugWidth - 2, rugHeight - 2, TILE.PATH);
-
   // Built-in-looking floor insets behind the left and right furniture groups.
   fillRect(map, width, 2, 2, 4, 2, TILE.GROUND);
   fillRect(map, width, width - 6, 2, 4, 2, TILE.GROUND);
-  setTile(map, width, 3, 3, TILE.GROUND);
-  setTile(map, width, width - 4, 3, TILE.GROUND);
+  // Seeded furnishing plan so the same episode doesn't always share a floor:
+  // one big central rug, twin side rugs with a runner, or a runner leading
+  // up to a rug at the back of the room.
+  const variant = Math.floor(rng() * 3);
+  let laneTop;
+  if (variant === 0) {
+    const rugWidth = Math.min(11, width - 6);
+    const rugHeight = Math.min(5, height - 7);
+    const rugX = Math.floor((width - rugWidth) / 2);
+    const rugY = Math.max(3, midY - Math.floor(rugHeight / 2));
+    fillRect(map, width, rugX, rugY, rugWidth, rugHeight, TILE.PATH);
+    protectRect(protectedCells, rugX + 1, midY, rugWidth - 2, 1);
+    laneTop = rugY + rugHeight - 1;
+  } else if (variant === 1) {
+    const rugWidth = Math.max(4, Math.floor(width / 2) - 5);
+    const rugHeight = Math.min(4, height - 8);
+    const rugY = Math.max(3, midY - Math.floor(rugHeight / 2));
+    fillRect(map, width, 3, rugY, rugWidth, rugHeight, TILE.PATH);
+    fillRect(map, width, width - 3 - rugWidth, rugY, rugWidth, rugHeight, TILE.PATH);
+    laneTop = 3;
+  } else {
+    const rugWidth = Math.min(9, width - 8);
+    const rugX = Math.floor((width - rugWidth) / 2);
+    fillRect(map, width, rugX, 3, rugWidth, 3, TILE.PATH);
+    laneTop = 5;
+  }
 
   // Two-tile entrance lane remains open even with dense furniture placement.
-  for (let y = rugY + rugHeight - 1; y < height - 1; y++) {
+  for (let y = laneTop; y < height - 1; y++) {
     setTile(map, width, doorX, y, TILE.PATH);
     setTile(map, width, doorX - 1, y, TILE.PATH);
   }
-  protectRect(protectedCells, doorX - 1, rugY + 1, 2, height - rugY - 2);
-  protectRect(protectedCells, rugX + 1, midY, rugWidth - 2, 1);
+  protectRect(protectedCells, doorX - 1, laneTop, 2, height - laneTop - 1);
 
   // A few balanced floor marks break repetition without procedural noise.
   const detailY = 2 + Math.floor(rng() * 2);
@@ -112,24 +126,55 @@ function layoutPlaza(width, height, rng, blueprint) {
   const midX = Math.floor(width / 2);
   const midY = Math.floor(height / 2);
 
-  // A narrow promenade guides the eye without turning half of the map into a
-  // flat cross. Neutral floor around it is intentional breathing room for
+  // Seeded promenade shape: a cross, a T from the entrance, or a loop with a
+  // spoke to the entrance. Neutral ground around it is breathing room for
   // stalls, NPCs, and small prop stories.
-  for (let x = 1; x < width - 1; x++) {
-    setTile(map, width, x, midY, TILE.PATH);
+  const pathVariant = Math.floor(rng() * 3);
+  if (pathVariant === 2) {
+    const x0 = 3;
+    const x1 = width - 4;
+    const y0 = 3;
+    const y1 = height - 4;
+    for (let x = x0; x <= x1; x++) {
+      setTile(map, width, x, y0, TILE.PATH);
+      setTile(map, width, x, y1, TILE.PATH);
+    }
+    for (let y = y0; y <= y1; y++) {
+      setTile(map, width, x0, y, TILE.PATH);
+      setTile(map, width, x1, y, TILE.PATH);
+    }
+    for (let y = y1; y < height - 1; y++) setTile(map, width, midX, y, TILE.PATH);
+    protectRect(protectedCells, x0, y0, x1 - x0 + 1, 1);
+    protectRect(protectedCells, x0, y1, x1 - x0 + 1, 1);
+    protectRect(protectedCells, x0, y0, 1, y1 - y0 + 1);
+    protectRect(protectedCells, x1, y0, 1, y1 - y0 + 1);
+    protectRect(protectedCells, midX, y1, 1, height - y1 - 1);
+  } else {
+    for (let x = 1; x < width - 1; x++) {
+      setTile(map, width, x, midY, TILE.PATH);
+    }
+    const top = pathVariant === 1 ? midY : 1;
+    for (let y = top; y < height - 1; y++) {
+      setTile(map, width, midX, y, TILE.PATH);
+    }
+    fillRect(map, width, midX - 1, midY - 1, 3, 3, TILE.PATH);
+    setTile(map, width, midX - 1, midY - 1, TILE.DECOR);
+    setTile(map, width, midX + 1, midY + 1, TILE.DECOR);
+    protectRect(protectedCells, 1, midY, width - 2, 1);
+    protectRect(protectedCells, midX, top, 1, height - 1 - top);
   }
-  for (let y = 1; y < height - 1; y++) {
-    setTile(map, width, midX, y, TILE.PATH);
-  }
-  fillRect(map, width, midX - 1, midY - 1, 3, 3, TILE.PATH);
-  setTile(map, width, midX - 1, midY - 1, TILE.DECOR);
-  setTile(map, width, midX + 1, midY + 1, TILE.DECOR);
 
   // Two irregular, theme-sensitive pockets replace the repeated four-corner
   // stamp. Market produce, park flowers, and festival confetti become small
   // focal areas instead of a motif repeated under every prop.
-  const upperPocket = { x: 3, y: blueprint?.id === "nature" ? 3 : 4 };
-  const lowerPocket = { x: width - 5, y: height - 4 };
+  const upperPocket =
+    pathVariant === 2
+      ? { x: 6, y: 5 }
+      : { x: 3, y: blueprint?.id === "nature" ? 3 : 4 };
+  const lowerPocket =
+    pathVariant === 2
+      ? { x: width - 8, y: height - 6 }
+      : { x: width - 5, y: height - 4 };
   const pockets = [
     { origin: upperPocket, offsets: [[0, 0], [1, 0], [0, 1]] },
     { origin: lowerPocket, offsets: [[0, 0], [1, 0], [1, -1]] },
@@ -149,12 +194,11 @@ function layoutPlaza(width, height, rng, blueprint) {
     }
   });
 
-  protectRect(protectedCells, 1, midY, width - 2, 1);
-  protectRect(protectedCells, midX, 1, 1, height - 2);
-
   // One seeded accent keeps repeat visits from being perfectly mirrored.
   const accentX = rng() < 0.5 ? 6 : width - 7;
-  setTile(map, width, accentX, midY - 2, TILE.DECOR);
+  if (getCell(map, width, accentX, midY - 2) === TILE.GROUND) {
+    setTile(map, width, accentX, midY - 2, TILE.DECOR);
+  }
   return {
     map,
     playerStart: { x: midX, y: height - 2 },
@@ -194,6 +238,197 @@ function layoutHall(width, height, rng) {
 }
 
 const LAYOUTS = { room: layoutRoom, plaza: layoutPlaza, hall: layoutHall };
+
+// Curated per-blueprint alternatives (muted, classic-era tones) picked
+// independently per surface, so an episode's floor, rug/path and wall colors
+// change between plays instead of every visit looking identical.
+const THEME_VARIANTS = {
+  home: {
+    groundColors: [[[0xd69a58, 0xc2854a, 0xe2aa68]], [[0xb8875c, 0xa67850, 0xc8976a]], [[0xcfae84, 0xbf9e74, 0xdcbc92]]],
+    pathColors: [[[0xc75b45, 0xb04a3a]], [[0x4f8a82, 0x437a72]], [[0xc9973e, 0xb88634]], [[0x6a6aa0, 0x5a5a90]]],
+    wallColors: [[[0xe8d4b0, 0xd9bf94]], [[0xc8d4b4, 0xb8c4a2]], [[0xd6c6dc, 0xc6b4cc]], [[0xe2c4ac, 0xd4b298]]],
+  },
+  market: {
+    groundColors: [[[0xefdcb2, 0xe4cd9c]], [[0xdcdccb, 0xcfcfbe]], [[0xe6cbbb, 0xdbbcaa]]],
+    pathColors: [[[0xc98d4f, 0xb87e43]], [[0x8aa468, 0x7a945a]], [[0xb47a5e, 0xa36c52]]],
+    wallColors: [[[0xf6e6c8, 0xead5ae]], [[0xd4e2dc, 0xc4d4cc]], [[0xf0d6c6, 0xe4c4b0]]],
+  },
+  library: {
+    groundColors: [[[0xc78e52, 0xb37a42, 0xd49f63]], [[0xa8774e, 0x966a44, 0xb8865a]], [[0xc6a07a, 0xb6906c, 0xd4ae88]]],
+    pathColors: [[[0x9e4040, 0x832f39]], [[0x3f6e62, 0x355e54]], [[0x5a4a86, 0x4c3e74]]],
+    wallColors: [[[0xe4d5b8, 0xd4c29e]], [[0xc4cfb4, 0xb4c0a2]], [[0xd8c0a8, 0xc8ae94]]],
+  },
+  transit: {
+    groundColors: [[[0xe2e8ee, 0xd4dde6]], [[0xe6e2d6, 0xd8d4c8]], [[0xd8e2e0, 0xcad6d4]]],
+    pathColors: [[[0x50688e, 0x44597c]], [[0x6a5a8e, 0x5c4e7c]], [[0x4e7a72, 0x426a62]]],
+    wallColors: [[[0xb9c5d1, 0xa7b6c4]], [[0xc8c0b0, 0xb8b0a0]], [[0xb8ccc4, 0xa8bcb4]]],
+  },
+  civic: {
+    groundColors: [[[0xe3dac4, 0xd6cab0]], [[0xd8d8d0, 0xcacac2]], [[0xe0d0c0, 0xd2c2b2]]],
+    pathColors: [[[0xb3a68a, 0xa29477]], [[0x9aa0a6, 0x8a9096]], [[0xb8a090, 0xa89080]]],
+    wallColors: [[[0xc4bba8, 0xb1a691]], [[0xb4bcc4, 0xa4acb4]], [[0xc8b4a4, 0xb8a494]]],
+  },
+  lab: {
+    groundColors: [[[0xecf3f4, 0xdfe9ec]], [[0xeef0e6, 0xe0e2d8]], [[0xf0e8ee, 0xe2dae0]]],
+    pathColors: [[[0xaac6d8, 0x98b7cb]], [[0xa8d0c0, 0x98c0b0]], [[0xc4b8dc, 0xb4a8cc]]],
+    wallColors: [[[0xc6d5de, 0xb5c6d1]], [[0xc8d8c8, 0xb8c8b8]], [[0xd4cce0, 0xc4bcd0]]],
+  },
+  festival: {
+    groundColors: [[[0xe6cc8f, 0xdbbf7e]], [[0xd6c8a8, 0xc8ba9a]], [[0xe2c2a0, 0xd4b490]]],
+    pathColors: [[[0xda574a, 0xeb8f5e]], [[0xc0704a, 0xd0805a]], [[0x8a5aa8, 0x9a6ab8]]],
+    wallColors: [[[0xba97ae, 0xa7839b]], [[0x97aeba, 0x839ba7]], [[0xaeba97, 0x9ba783]]],
+  },
+};
+
+function variedTileTheme(blueprint, rng) {
+  const variants = THEME_VARIANTS[blueprint.id];
+  const theme = { ...blueprint.tileTheme };
+  if (!variants) return theme;
+  Object.entries(variants).forEach(([key, options]) => {
+    theme[key] = options[Math.floor(rng() * options.length)];
+  });
+  return theme;
+}
+
+// Plaza episodes play outdoors, like the loader's village: a lawn with a
+// cobbled promenade, a row of house façades along the top edge, tree lines
+// down the sides and low hedges along the bottom. Collision is unchanged —
+// every border cell stays solid.
+const OUTDOOR_PLAZA_PATHS = {
+  market: { colors: [[0xc4ad8a, 0xb5a07e]], detail: "stone_path" },
+  civic: { colors: [[0xa8a399, 0x969187]], detail: "stone_path" },
+  festival: { colors: [[0xd2bc8f, 0xc4ae82]], detail: "sunny_plaza" },
+};
+const OUTDOOR_PROP_SWAPS = {
+  fridge: "plant",
+  stove: "shelf",
+  freezer: "bench",
+  bookshelf: "shelf",
+  tv: "sign",
+  sofa: "bench",
+  desk: "table",
+};
+const LAWN_VARIANTS = [
+  [[0x5e8a42, 0x6b9849, 0x78a454]],
+  [[0x587f44, 0x64894b, 0x719656]],
+  [[0x6a8a40, 0x779748, 0x84a352]],
+];
+const PAVING_VARIANTS = [
+  [[0xd2bc8f, 0xc4ae82]],
+  [[0xc8bca6, 0xbaae98]],
+  [[0xd4b49a, 0xc6a68c]],
+];
+const FACADE = 8;
+const TREELINE = 9;
+const FACADE_GAP = 10;
+
+const POND = 11;
+const OUTDOOR_STYLE_WEIGHTS = {
+  market: { village: 2, square: 2, park: 1 },
+  festival: { park: 3, village: 2, square: 1 },
+  civic: { square: 3, village: 2, park: 1 },
+};
+
+function pickOutdoorStyle(blueprintId, rng) {
+  const weights = OUTDOOR_STYLE_WEIGHTS[blueprintId] || { village: 1, park: 1, square: 1 };
+  const total = Object.values(weights).reduce((sum, w) => sum + w, 0);
+  let roll = rng() * total;
+  for (const [style, weight] of Object.entries(weights)) {
+    roll -= weight;
+    if (roll < 0) return style;
+  }
+  return "village";
+}
+
+// Free lawn cells for features: plain ground, not protected, not by a path.
+function lawnCellFree(map, width, height, protectedCells, x, y) {
+  if (x < 2 || y < 2 || x > width - 3 || y > height - 3) return false;
+  if (protectedCells.has(cellKey(x, y))) return false;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (getCell(map, width, x + dx, y + dy) !== TILE.GROUND) return false;
+    }
+  }
+  return true;
+}
+
+function dressOutdoorPlaza(map, width, height, tileLibrary, blueprint, rng, protectedCells) {
+  const style = pickOutdoorStyle(blueprint.id, rng);
+  const lawn = LAWN_VARIANTS[Math.floor(rng() * LAWN_VARIANTS.length)];
+  const hedge = [[0x3b6531, 0x46733a]];
+  const path = OUTDOOR_PLAZA_PATHS[blueprint.id] || OUTDOOR_PLAZA_PATHS.civic;
+  if (style === "square") {
+    // Paved town square: warm pavers with cobbled lanes and flower planters.
+    const paving = PAVING_VARIANTS[Math.floor(rng() * PAVING_VARIANTS.length)];
+    tileLibrary[TILE.GROUND] = { name: "ground", solid: false, colors: paving, detail: "sunny_plaza" };
+    tileLibrary[TILE.PATH] = { name: "path", solid: false, colors: [[0xa8a399, 0x969187]], detail: "stone_path" };
+    tileLibrary[TILE.DECOR] = {
+      name: "decor",
+      solid: false,
+      colors: [[0xffd166, 0xff8fab, 0xf8fafc]],
+      detail: "flower",
+    };
+  } else {
+    tileLibrary[TILE.GROUND] = { name: "ground", solid: false, colors: lawn, detail: "grass" };
+    tileLibrary[TILE.PATH] =
+      style === "park"
+        ? { name: "path", solid: false, colors: [[0xc9a576, 0xbb986b]], detail: "dirt" }
+        : { name: "path", solid: false, ...path };
+    // Wildflowers growing in the lawn itself (same palette as the grass).
+    tileLibrary[TILE.DECOR] = { name: "decor", solid: false, colors: lawn, detail: "flower" };
+  }
+  tileLibrary[TILE.BARRIER] = { name: "hedge", solid: true, colors: hedge, detail: "grass" };
+  tileLibrary[TILE.FOOTPRINT] = { ...tileLibrary[TILE.GROUND], name: "prop footprint", solid: true };
+  tileLibrary[FACADE] = { name: "facade", solid: true, colors: lawn, detail: "grass", sprite: "house" };
+  tileLibrary[TREELINE] = { name: "treeline", solid: true, colors: lawn, detail: "grass", sprite: "tree" };
+  tileLibrary[FACADE_GAP] = { name: "facade gap", solid: true, colors: hedge, detail: "grass" };
+  tileLibrary[POND] = {
+    name: "pond",
+    solid: true,
+    liquid: true,
+    colors: [[0x4f8fb8, 0x5a9cc4, 0x4884ad]],
+    detail: "water",
+  };
+  // borders: houses along the top (village/square) or a full tree line (park)
+  for (let x = 0; x < width; x++) {
+    const edgeColumn = x === 0 || x === width - 1;
+    let top;
+    if (edgeColumn || style === "park") top = TREELINE;
+    else top = x % 3 === 1 && x <= width - 4 ? FACADE : FACADE_GAP;
+    setTile(map, width, x, 0, top);
+    if (!edgeColumn) setTile(map, width, x, height - 1, TILE.BARRIER);
+  }
+  const sideTile = style === "square" ? TILE.BARRIER : TREELINE;
+  for (let y = 1; y < height; y++) {
+    setTile(map, width, 0, y, sideTile);
+    setTile(map, width, width - 1, y, sideTile);
+  }
+  if (style !== "park") return style;
+  // Park extras: a small pond and a few shade trees on open lawn.
+  const pondSpots = [
+    [3, 2],
+    [width - 6, 2],
+    [3, height - 5],
+    [width - 6, height - 5],
+  ].sort(() => rng() - 0.5);
+  for (const [px, py] of pondSpots) {
+    const cells = [];
+    for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 3; dx++) cells.push([px + dx, py + dy]);
+    if (cells.every(([x, y]) => lawnCellFree(map, width, height, protectedCells, x, y))) {
+      cells.forEach(([x, y]) => setTile(map, width, x, y, POND));
+      break;
+    }
+  }
+  let trees = 2 + Math.floor(rng() * 3);
+  for (let attempt = 0; attempt < 60 && trees > 0; attempt++) {
+    const x = 2 + Math.floor(rng() * (width - 4));
+    const y = 2 + Math.floor(rng() * (height - 4));
+    if (!lawnCellFree(map, width, height, protectedCells, x, y)) continue;
+    setTile(map, width, x, y, TREELINE);
+    trees--;
+  }
+  return style;
+}
 
 // ─── Placement ───────────────────────────────────────────────────────────────
 function zoneCell(zone, width, height, slot, slotCount, rng) {
@@ -457,7 +692,11 @@ export function buildEpisodeWorld(manifest, seed = 1) {
   const width = manifest.map?.width || 20;
   const height = manifest.map?.height || 14;
   const blueprint = getBlueprint(manifest.map?.blueprint);
-  const tileLibrary = buildDynamicTileLibrary({ tileTheme: blueprint.tileTheme });
+  // A separate stream for looks so layout randomness stays independent.
+  const lookRng = mulberry32((seed ^ 0x5bd1e995) >>> 0);
+  const tileLibrary = buildDynamicTileLibrary({
+    tileTheme: variedTileTheme(blueprint, lookRng),
+  });
   // Solid prop footprint that visually reuses the room's ground material.
   // This prevents every object from sitting on the same loud furniture/accent
   // tile while retaining collision and pathfinding behavior.
@@ -466,6 +705,14 @@ export function buildEpisodeWorld(manifest, seed = 1) {
     name: "prop footprint",
     solid: true,
   };
+  // Built-in interior obstacles (hall alcove corners) render as stone
+  // columns rather than flat colored blocks; nature maps keep their bushes.
+  if (blueprint.id !== "nature") {
+    tileLibrary[TILE.OBSTACLE] = {
+      ...tileLibrary[TILE.OBSTACLE],
+      sprite: "column",
+    };
+  }
 
   const layoutFn = LAYOUTS[manifest.map?.layout] || layoutPlaza;
   const { map, playerStart, protectedCells = new Set() } = layoutFn(
@@ -474,6 +721,10 @@ export function buildEpisodeWorld(manifest, seed = 1) {
     rng,
     blueprint,
   );
+  const outdoorPlaza = layoutFn === layoutPlaza && blueprint.id !== "nature";
+  if (outdoorPlaza) {
+    dressOutdoorPlaza(map, width, height, tileLibrary, blueprint, lookRng, protectedCells);
+  }
 
   const occupied = new Set([`${playerStart.x},${playerStart.y}`]);
 
@@ -516,7 +767,7 @@ export function buildEpisodeWorld(manifest, seed = 1) {
     ty: station.ty,
     stationId: station.id,
   }));
-  const decorativeObjects = placeBlueprintObjects({
+  const placedDecor = placeBlueprintObjects({
     map,
     width,
     height,
@@ -526,6 +777,13 @@ export function buildEpisodeWorld(manifest, seed = 1) {
     protectedCells,
     rng,
   });
+  // Indoor appliances don't belong on an outdoor square.
+  const decorativeObjects = outdoorPlaza
+    ? placedDecor.map((object) => ({
+        ...object,
+        type: OUTDOOR_PROP_SWAPS[object.type] || object.type,
+      }))
+    : placedDecor;
 
   // Only use cells reachable from the entrance. Dense decoration can never
   // strand an NPC or quest item behind a furniture vignette.
@@ -579,7 +837,13 @@ export function buildEpisodeWorld(manifest, seed = 1) {
     npcSpots,
     itemSpawnCells,
     playerStart,
-    blueprint,
+    blueprint: outdoorPlaza
+      ? {
+          ...blueprint,
+          area: "outdoor",
+          decorKinds: ["grass_tuft", "flower_patch"],
+        }
+      : blueprint,
   };
 }
 

@@ -201,7 +201,7 @@ export const TRANSLATION_HI_STATIC = {
   ra_toast_delete_failed_title: "हटाना विफल हुआ",
   ra_toast_rt_failed_title: "रीयलटाइम कनेक्शन विफल हुआ",
   ra_toast_rt_error_title: "रीयलटाइम त्रुटि",
-  DEFAULT_PERSONA: "एक मित्रवत और सहायक सहायक",
+  DEFAULT_PERSONA: "एक मित्रवत, मददगार और पेशेवर सहायक",
   common_id_label: "ID:",
   common_saving: "सहेजा जा रहा है",
   common_cancel: "रद्द करें",
@@ -294,7 +294,7 @@ export const TRANSLATION_HI_STATIC = {
   onboarding_practice_yua: "युकातेक़ माया",
   onboarding_language_tag_alpha: "अल्फ़ा",
   onboarding_language_tag_beta: "बीटा",
-  onboarding_persona_default_example: "एक मित्रवत और सहायक सहायक",
+  onboarding_persona_default_example: "एक मित्रवत, मददगार और पेशेवर सहायक",
   onboarding_persona_input_placeholder: "जैसे, {example}",
   onboarding_persona_help_text:
     "यह आपके वॉइस सहायक के स्वर और शैली को दिशा देता है।",

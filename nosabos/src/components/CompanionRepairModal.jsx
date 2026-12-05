@@ -28,6 +28,7 @@ import { TbBookmarkPlus, TbBookmarkFilled } from "react-icons/tb";
 
 import { recordPlateActivity } from "../utils/dailyPlate";
 import { markMemoryReinforced } from "../utils/companionMemory";
+import { recordLearningEvidence } from "../utils/learningIntelligence";
 import { repairCopy } from "../utils/companionMemoryCopy";
 import { buildNoteObject } from "../utils/noteGeneration";
 import useNotesStore from "../hooks/useNotesStore";
@@ -73,23 +74,47 @@ export default function CompanionRepairModal({
 
   const handleReveal = () => setRevealed(true);
 
-  const handleGotIt = () => {
+  // Self-graded recall. "I've got it" reinforces (or locks in a follow-up
+  // check); "Not yet" reopens the note so it comes back tomorrow instead of
+  // being silently marked repaired. Either way the practice counts toward the
+  // repair course, so an honest miss never blocks the Daily Plate.
+  const handleOutcome = (success) => {
     const item = items[index];
     if (item) {
-      // One increment per repaired item; the conductor sees the repair course
-      // flip to done once the count reaches the plan's target.
       recordPlateActivity(npub, "repair", targetLang);
       if (item.memoryId) {
-        markMemoryReinforced({
+        void markMemoryReinforced({
           npub,
           targetLang,
           memoryIds: [item.memoryId],
+          success,
         });
       }
+      void recordLearningEvidence({
+        npub,
+        targetLang,
+        event: {
+          id: `repair-modal:${plan?.dayKey || ""}:${item.memoryId || item.concept}:${success ? "ok" : "miss"}`,
+          target: item.originalConcept || item.concept,
+          skillTag: item.skillTag || "",
+          expectedAnswer: item.expectedAnswer,
+          mode: "flashcards",
+          domain: item.errorType,
+          success,
+          support: "prompted",
+          observation: success
+            ? `Self-graded recall in Quick Repair: recalled "${item.expectedAnswer || item.concept}".`
+            : "",
+        },
+      })?.catch?.((error) =>
+        console.warn("Repair modal evidence save skipped:", error),
+      );
     }
     setRevealed(false);
     setIndex((i) => i + 1);
   };
+  const handleGotIt = () => handleOutcome(true);
+  const handleNotYet = () => handleOutcome(false);
 
   const handleFinish = () => {
     onComplete?.();
@@ -189,16 +214,30 @@ export default function CompanionRepairModal({
                 py={5}
                 minH="120px"
               >
-                <Text
-                  fontSize="2xs"
-                  fontWeight="bold"
-                  letterSpacing="0.08em"
-                  textTransform="uppercase"
-                  color="var(--app-text-muted)"
-                  mb={1.5}
-                >
-                  {repairCopy(appLanguage, "promptLabel")}
-                </Text>
+                <HStack justify="space-between" align="center" mb={1.5}>
+                  <Text
+                    fontSize="2xs"
+                    fontWeight="bold"
+                    letterSpacing="0.08em"
+                    textTransform="uppercase"
+                    color="var(--app-text-muted)"
+                  >
+                    {repairCopy(appLanguage, "promptLabel")}
+                  </Text>
+                  {current?.isVerificationCheck ? (
+                    <Text
+                      fontSize="2xs"
+                      fontWeight="bold"
+                      color="#0d9488"
+                      bg="rgba(13, 148, 136, 0.14)"
+                      px={2}
+                      py="1px"
+                      borderRadius="full"
+                    >
+                      {repairCopy(appLanguage, "checkBadge")}
+                    </Text>
+                  ) : null}
+                </HStack>
                 <Text fontSize="lg" fontWeight="semibold">
                   {current?.concept}
                 </Text>
@@ -269,9 +308,19 @@ export default function CompanionRepairModal({
               {repairCopy(appLanguage, "done")}
             </Button>
           ) : revealed ? (
-            <Button colorScheme="purple" w="100%" onClick={handleGotIt}>
-              {repairCopy(appLanguage, "gotIt")}
-            </Button>
+            <HStack w="100%" spacing={2}>
+              <Button
+                variant="outline"
+                flex={1}
+                onClick={handleNotYet}
+                borderColor="var(--app-border)"
+              >
+                {repairCopy(appLanguage, "notYet")}
+              </Button>
+              <Button colorScheme="purple" flex={1} onClick={handleGotIt}>
+                {repairCopy(appLanguage, "gotIt")}
+              </Button>
+            </HStack>
           ) : (
             <Button
               variant="outline"

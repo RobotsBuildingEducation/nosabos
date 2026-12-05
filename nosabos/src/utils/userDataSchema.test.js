@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildDailyXpRecent,
   computeGoalStreak,
+  hasLegacyRootData,
   monthKeyFromDayKey,
   pruneActivityProgress,
   pruneDayEntries,
@@ -77,4 +78,10 @@ test("goal streaks count consecutive goal days ending at the latest goal", () =>
     goalStreakCount: 0,
     lastGoalDayKey: "",
   });
+});
+
+test("hasLegacyRootData detects legacy unbounded maps and stray literal fields", () => {
+  assert.equal(hasLegacyRootData({ schemaVersion: 2 }), false);
+  assert.equal(hasLegacyRootData({ lessonGoalCounts: { "Say hello": 1 } }), true);
+  assert.equal(hasLegacyRootData({ "progress.lastActiveAt": "2026-07-01" }), true);
 });

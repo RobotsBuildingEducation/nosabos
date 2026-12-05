@@ -192,18 +192,19 @@ export default function useDailyImmersionTasks({
         source: "immersion",
         idempotencyKey: `daily-immersion:${targetLang}:${dayKey}`,
       });
+      if (!result) throw new Error("Immersion XP could not be confirmed.");
       const next = {
         ...completedBatch,
         rewarded: true,
         rewardedAt: completedBatch?.rewardedAt || new Date().toISOString(),
       };
       await persist(next, expectedScope);
-      if (scopeRef.current === expectedScope) {
+      if (scopeRef.current === expectedScope && result.amount > 0) {
         if (!options.alreadyCelebrated) {
           setRewardJustAwarded(true);
           void playSound(sparkleSound);
         }
-        onRewardClaimed?.(REAL_WORLD_TASKS_REWARD_XP);
+        onRewardClaimed?.(result.amount);
       }
       return result;
     } catch (cause) {
@@ -267,6 +268,83 @@ export default function useDailyImmersionTasks({
     }
   }, [batch, pending, claiming, state, patchUser, persist, awardCompletion, playSound]);
 
+  const setTasksCompleted = useCallback(async (targetIndices, done = true) => {
+    if (!batch || pending || claiming || state.status !== "ready" || !state.tasks.length) {
+      return {
+        ok: false,
+        error: awaitingPlacement
+          ? "Complete your placement check first to unlock Daily Immersion tasks."
+          : pending
+            ? "Today's immersion tasks are still generating."
+            : "No immersion tasks are available right now.",
+      };
+    }
+    const alreadyAllDoneAndRewarded =
+      Boolean(batch.rewarded) && state.completed.length === state.tasks.length && state.completed.every(Boolean);
+    if (alreadyAllDoneAndRewarded) {
+      return {
+        ok: true,
+        alreadyCompletedAll: true,
+        changedCount: 0,
+        completedCount: state.tasks.length,
+        totalCount: state.tasks.length,
+        allCompleted: true,
+        xpAwarded: 0,
+      };
+    }
+
+    const indices =
+      targetIndices === "all"
+        ? state.tasks.map((_, i) => i)
+        : Array.isArray(targetIndices)
+          ? [...new Set(targetIndices.filter((i) => Number.isInteger(i) && i >= 0 && i < state.tasks.length))]
+          : [];
+    if (!indices.length) {
+      return { ok: false, error: "Could not find matching immersion tasks." };
+    }
+
+    const completed = state.tasks.map((_, i) => Boolean(state.completed[i]));
+    let changedCount = 0;
+    for (const idx of indices) {
+      if (completed[idx] !== Boolean(done)) {
+        completed[idx] = Boolean(done);
+        changedCount += 1;
+      }
+    }
+
+    const allCompleted = completed.length > 0 && completed.every(Boolean);
+    const isCompletingAll = allCompleted && !batch.rewarded;
+    const next = isCompletingAll
+      ? { ...batch, completed, rewarded: true, rewardedAt: new Date().toISOString() }
+      : { ...batch, completed };
+
+    let xpAwarded = 0;
+    if (!npub) return { ok: false, error: "No learner account is available." };
+    if (changedCount > 0 || isCompletingAll) {
+      try {
+        if (isCompletingAll) {
+          const award = await awardCompletion(next, scopeRef.current);
+          if (!award) return { ok: false, error: "The immersion reward is still pending." };
+          xpAwarded = award.amount;
+        } else {
+          await persist(next);
+        }
+      } catch (cause) {
+        console.error("Could not save immersion progress:", cause);
+        return { ok: false, error: "Could not confirm the immersion task save. Please retry." };
+      }
+    }
+
+    return {
+      ok: true,
+      changedCount,
+      completedCount: completed.filter(Boolean).length,
+      totalCount: state.tasks.length,
+      allCompleted,
+      xpAwarded,
+    };
+  }, [batch, pending, claiming, state, awaitingPlacement, npub, persist, awardCompletion]);
+
   const retryReward = useCallback(() => {
     if (!batch || state.status !== "ready" || !state.completed.length ||
         !state.completed.every(Boolean) || state.rewarded) return;
@@ -278,6 +356,6 @@ export default function useDailyImmersionTasks({
     ...(awaitingPlacement ? { status: "awaiting_placement", tasks: [], completed: [] } : {}),
     awaitingPlacement, goal: Boolean(goal?.text),
     isGenerating: !awaitingPlacement && (pending || (enabled && Boolean(user) && Boolean(npub) && state.status !== "ready" && !error)),
-    isClaiming: claiming, rewardJustAwarded, rewardError, error, retry, retryReward, toggleTask,
+    isClaiming: claiming, rewardJustAwarded, rewardError, error, retry, retryReward, toggleTask, setTasksCompleted,
   };
 }

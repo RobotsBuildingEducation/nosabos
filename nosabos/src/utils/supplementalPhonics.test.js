@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSupplementalPhonicsDeck, supplementalPhonicsRecord, restoreSupplementalPhonics, supplementalPhonicsEvents } from './supplementalPhonics.js';
+import { buildSupplementalPhonicsDeck, supplementalPhonicsRecord, restoreSupplementalPhonics, staleSupplementalRecordIds, supplementalPhonicsEvents } from './supplementalPhonics.js';
 import { getAuthoredPhonicsDeck } from '../data/phonics/index.js';
 import { getPhonicsCourseProgress } from './phonicsCourseProgress.js';
 import { phonicsCompletionEvidence } from '../achievements/phonicsProgress.js';
@@ -65,4 +65,19 @@ test('all six acknowledged successes earn one stable deck event without changing
   const progress = getPhonicsCourseProgress({ cards: required, counts: Object.fromEntries(records.map(record => [record.letterId, 1])) });
   assert.equal(progress.levels['Pre-A1'].completed, 0);
   assert.equal(progress.unlockedLevel, 'Pre-A1');
+});
+
+test('staleSupplementalRecordIds prunes only the oldest batches past the retention cap for one scope', () => {
+  const makeBatch = (batchId, overrides = {}) =>
+    buildSupplementalPhonicsDeck(units, { ...options, ...overrides, batchId }).map(supplementalPhonicsRecord);
+  const b1 = makeBatch(1728000000000001);
+  const b2 = makeBatch(1728000000000002);
+  const b3 = makeBatch(1728000000000003);
+  const otherLevel = makeBatch(1728000000000000, { level: 'B2' });
+  const authored = { letterId: 'de_a', targetLang: 'de', correctCount: 1 };
+  const all = [...b1, ...b2, ...b3, ...otherLevel, authored];
+
+  assert.deepEqual(staleSupplementalRecordIds(all, { target: 'de', support: 'hi', level: 'C2', maxDecks: 3 }), []);
+  const stale = staleSupplementalRecordIds(all, { target: 'de', support: 'hi', level: 'C2', maxDecks: 2 });
+  assert.deepEqual(new Set(stale), new Set(b1.map(r => r.letterId)));
 });

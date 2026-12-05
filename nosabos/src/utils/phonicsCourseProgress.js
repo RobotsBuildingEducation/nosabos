@@ -1,4 +1,4 @@
-import { PHONICS_LEVELS } from '../data/phonics/index.js';
+import { PHONICS_LEVELS } from '../data/phonics/constants.js';
 
 export function getPhonicsCourseProgress({ cards = [], counts = {}, placementLevel, courseLevel } = {}) {
   const entryIndex = Math.max(0, PHONICS_LEVELS.indexOf(placementLevel), PHONICS_LEVELS.indexOf(courseLevel));

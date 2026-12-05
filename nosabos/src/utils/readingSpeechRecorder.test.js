@@ -226,6 +226,9 @@ test("Reading's actual Record handler stops narration and configures native Andr
     setSpeechTranscript: text => calls.push(["text", text]), setSpeechRecordingError() {},
     setIsListening() {}, setIsSpeechFinalizing() {}, getSpeechPracticeErrorFeedback() {}, t() {},
     BCP47: { es: { tts: "es-MX" } }, targetLang: "es",
+    // Voice mode: the voice stops talking and stays deaf while the screen records.
+    noteHandsFreeAudioTap: () => calls.push("voice quiet"), releaseVoiceMicHold() {},
+    voiceMicHoldRef: { current: null }, holdHandsFreeMic: () => { calls.push("voice mic held"); return () => {}; },
     createReadingSpeechRecorder: options => {
       assert.equal(options.Recognition, SpeechRecognition);
       assert.equal(options.singleUtterance, true);
@@ -233,5 +236,5 @@ test("Reading's actual Record handler stops narration and configures native Andr
     },
   };
   new Function(...Object.keys(deps), `${handler}; startListening();`)(...Object.values(deps));
-  assert.deepEqual(calls, ["stop narration", "dispose", ["text", ""], ["start native", "es-MX"]]);
+  assert.deepEqual(calls, ["stop narration", "voice quiet", "dispose", ["text", ""], ["start native", "es-MX"], "voice mic held"]);
 });

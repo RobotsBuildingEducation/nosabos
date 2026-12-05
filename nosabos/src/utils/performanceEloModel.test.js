@@ -14,6 +14,9 @@ import {
   questionWorthForUser,
   migrateLegacyEloRating,
   migrateScoreV2,
+  skillEloForUser,
+  skillProfileForUser,
+  skillDisplayProfileForUser,
 } from "./performanceEloModel.js";
 
 test("an easier missed question costs more Score across CEFR levels", () => {
@@ -227,4 +230,165 @@ test("generation receives compact Elo evidence without public Score or answer hi
   assert.deepEqual(context.selfReportedStatements, []);
   assert.equal("ratingGuide" in context, false);
   assert.equal("recentResults" in context, false);
+});
+
+test("Glicko-style uncertainty calibrates misplaced learners faster and settles down over time", () => {
+  const freshUser = { learningIntelligence: { es: { elo: { rating: scoreToElo(18), scaleVersion: 4, rd: 120, totalGraded: 0 } } } };
+  const calibratedUser = { learningIntelligence: { es: { elo: { rating: scoreToElo(18), scaleVersion: 4, rd: 40, totalGraded: 80 } } } };
+  const freshCrossLevel = questionWorthForUser(freshUser, "es", "B2");
+  const calibratedCrossLevel = questionWorthForUser(calibratedUser, "es", "B2");
+  assert.ok(freshCrossLevel.gainBySupport.independent > calibratedCrossLevel.gainBySupport.independent);
+
+  const afterOne = applyGradedOutcome(freshUser.learningIntelligence.es, {
+    id: "cal-1", success: true, questionLevel: "B2", mode: "tutor",
+  }, "A1", "2026-10-01T12:00:00.000Z");
+  assert.ok(afterOne.elo.rd < 120);
+
+  // Returning after 45 idle days widens uncertainty again so re-calibration is responsive.
+  const afterIdle = applyGradedOutcome(afterOne, {
+    id: "cal-2", success: false, questionLevel: "A1", mode: "grammar",
+  }, "A1", "2026-11-15T12:00:00.000Z");
+  assert.ok(afterIdle.elo.rd > afterOne.elo.rd);
+});
+
+test("sub-skill Elo offsets track heritage-speaker asymmetry while sharing one public Score", () => {
+  let bucket = { elo: { rating: scoreToElo(35), scaleVersion: 4, totalGraded: 20, rd: 50 } };
+  // Strong speaking (tutor at B2), weaker grammar (misses at A2)
+  for (let i = 0; i < 6; i += 1) {
+    bucket = applyGradedOutcome(bucket, {
+      id: `speak-${i}`, success: true, questionLevel: "B2", mode: "tutor",
+    }, "A2");
+    bucket = applyGradedOutcome(bucket, {
+      id: `gram-${i}`, success: false, questionLevel: "A2", mode: "grammar",
+    }, "A2");
+  }
+  const user = { learningIntelligence: { es: bucket } };
+  assert.ok(skillEloForUser(user, "es", "tutor") > skillEloForUser(user, "es", "grammar"));
+  const profile = skillProfileForUser(user, "es");
+  assert.ok(profile.speaking.offset > 0);
+  assert.ok(profile.grammar.offset < 0);
+
+  const speakCtx = generationPerformanceContextFor(user, "es", { mode: "tutor" });
+  const grammarCtx = generationPerformanceContextFor(user, "es", { mode: "grammar" });
+  assert.ok(speakCtx.skillProfile.speaking.offset > grammarCtx.skillProfile.grammar.offset);
+  assert.equal("score" in speakCtx, false);
+});
+
+test("canonical skillTag clusters and resolves weakConcepts across different question prompts", () => {
+  let bucket = { elo: { rating: scoreToElo(30), scaleVersion: 4 } };
+  bucket = applyGradedOutcome(bucket, {
+    id: "m1", success: false, questionLevel: "A2", mode: "grammar",
+    concept: "Translate: I went to the market", skillTag: "grammar:preterite-ir",
+  }, "A2");
+  bucket = applyGradedOutcome(bucket, {
+    id: "m2", success: false, questionLevel: "A2", mode: "tutor",
+    concept: "Say you went to school yesterday", skillTag: "grammar:preterite-ir",
+  }, "A2");
+  assert.equal(bucket.performanceSummary.weakConcepts.length, 1);
+  assert.equal(bucket.performanceSummary.weakConcepts[0].misses, 2);
+  assert.equal(bucket.performanceSummary.weakConcepts[0].skillTag, "grammar:preterite-ir");
+
+  // Passing a fresh question with the same skillTag clears the weak concept.
+  bucket = applyGradedOutcome(bucket, {
+    id: "p1", success: true, questionLevel: "A2", mode: "lesson",
+    concept: "Ayer fui al parque", skillTag: "grammar:preterite-ir",
+  }, "A2");
+  assert.equal(bucket.performanceSummary.weakConcepts.length, 0);
+  assert.ok(bucket.performanceSummary.ewmaAccuracy > 0 && bucket.performanceSummary.ewmaAccuracy < 1);
+});
+
+test("a settled learner's below-level slip costs no more than the steady K", () => {
+  const rating = scoreToElo(50); // settled B1
+  const settled = { elo: { rating, scaleVersion: 4, rd: 40, totalGraded: 200, updatedAt: "2026-10-01T00:00:00.000Z" } };
+  const fresh = { elo: { rating, scaleVersion: 4, rd: 120, totalGraded: 0, updatedAt: "2026-10-01T00:00:00.000Z" } };
+  const now = "2026-10-02T00:00:00.000Z";
+  const steadyLoss = -eloDelta({ rating, questionLevel: "A1", success: false });
+  const settledNext = applyGradedOutcome(settled, { id: "s", questionLevel: "A1", success: false, mode: "repair" }, "B1", now);
+  const freshNext = applyGradedOutcome(fresh, { id: "f", questionLevel: "A1", success: false, mode: "repair" }, "B1", now);
+  const settledLoss = rating - settledNext.elo.rating;
+  const freshLoss = rating - freshNext.elo.rating;
+  assert.ok(Math.abs(settledLoss - steadyLoss) < 1e-9, `${settledLoss} vs ${steadyLoss}`);
+  assert.ok(freshLoss > settledLoss * 1.5);
+});
+
+// ---- "Your skills" (learner-facing skill profile) ----------------------------
+
+function practiceSkills(plan, rounds, { start = 32, rd = 120 } = {}) {
+  let bucket = { elo: { rating: scoreToElo(start), scaleVersion: 4, rd, totalGraded: 0, updatedAt: "2026-10-01T00:00:00.000Z" } };
+  let clock = Date.parse("2026-10-01T00:00:00.000Z");
+  for (let round = 0; round < rounds; round += 1) {
+    for (const { mode, pattern, support = "independent" } of plan) {
+      clock += 60000;
+      bucket = applyGradedOutcome(bucket, {
+        id: `${mode}-${round}`, mode, support, questionLevel: "A2",
+        success: pattern[round % pattern.length],
+      }, "A2", new Date(clock).toISOString());
+    }
+  }
+  return { learningIntelligence: { es: bucket } };
+}
+const bySkill = (profile) => Object.fromEntries(profile.map((entry) => [entry.skill, entry]));
+
+test("day one: all five skills show at the learner's starting proficiency, untagged", () => {
+  const profile = skillDisplayProfileForUser({ proficiencyPlacements: { es: "B1" } }, "es");
+  assert.deepEqual(profile.map((entry) => entry.skill), ["speaking", "grammar", "vocabulary", "comprehension", "pronunciation"]);
+  assert.ok(profile.every((entry) => entry.level === "B1" && entry.signal === null && entry.count === 0));
+  // A brand-new learner with no placement starts at the very beginning.
+  const fresh = skillDisplayProfileForUser({ onboarding: { completed: true } }, "es");
+  assert.ok(fresh.every((entry) => entry.level === "Pre-A1" && entry.signal === null));
+});
+
+test("a clear gap between skills shows a Strength and a Focus area", () => {
+  const user = practiceSkills([
+    { mode: "reading", pattern: [true] },
+    { mode: "tutor", pattern: [false] },
+  ], 8);
+  const profile = bySkill(skillDisplayProfileForUser(user, "es"));
+  assert.equal(profile.comprehension.signal, "strength");
+  assert.equal(profile.speaking.signal, "focus");
+  assert.equal(profile.grammar.signal, null, "unpracticed skills stay untagged");
+  assert.equal(profile.grammar.level, practiceLevelForElo(eloForUser(user, "es")));
+});
+
+test("equal skills are not tagged, even when the overall Score lags behind", () => {
+  // Both skills ~67% right on A2 questions: well above what a fresh A2 rating
+  // predicts, so every raw offset drifts up together — no skill is ahead.
+  const user = practiceSkills([
+    { mode: "flashcards", pattern: [true, true, false] },
+    { mode: "tutor", pattern: [true, false, true] },
+    { mode: "reading", pattern: [false, true, true] },
+  ], 30);
+  assert.ok(skillDisplayProfileForUser(user, "es").every((entry) => entry.signal === null));
+});
+
+test("one practiced skill alone is never tagged — there is nothing to compare", () => {
+  const user = practiceSkills([{ mode: "flashcards", pattern: [true] }], 30);
+  assert.ok(skillDisplayProfileForUser(user, "es").every((entry) => entry.signal === null));
+});
+
+test("always-modeled phonics is not marked as a focus area for the same results", () => {
+  const user = practiceSkills([
+    { mode: "phonics", pattern: [true, true, false], support: "modeled" },
+    { mode: "flashcards", pattern: [true, false, true] },
+    { mode: "tutor", pattern: [false, true, true] },
+  ], 30);
+  assert.equal(bySkill(skillDisplayProfileForUser(user, "es")).pronunciation.signal, null);
+});
+
+test("a skill offset moves with that skill's own result, even while the Score calibrates", () => {
+  // Old math stored the offset as (skill step − overall step); while the
+  // overall step was larger (calibration) a correct answer LOWERED the skill.
+  const fresh = { elo: { rating: scoreToElo(32), scaleVersion: 4, rd: 200, totalGraded: 0 } };
+  const right = applyGradedOutcome(fresh, { id: "r", mode: "tutor", success: true, questionLevel: "B2" }, "A2");
+  const wrong = applyGradedOutcome(fresh, { id: "w", mode: "tutor", success: false, questionLevel: "A1" }, "A2");
+  assert.ok(right.elo.skills.speaking.offset > 0);
+  assert.ok(wrong.elo.skills.speaking.offset < 0);
+});
+
+test("stored skill entries without the new statistics read untagged, not broken", () => {
+  const legacy = { learningIntelligence: { es: { elo: { rating: scoreToElo(40), scaleVersion: 4, skills: {
+    speaking: { offset: -60, count: 30 }, vocabulary: { offset: 70, count: 30 },
+  } } } } };
+  const profile = skillDisplayProfileForUser(legacy, "es");
+  assert.ok(profile.every((entry) => entry.signal === null && entry.level === "A2"));
 });

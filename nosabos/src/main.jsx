@@ -1,5 +1,6 @@
 import { preparePublicPageCopy } from "./features/publicCopy/startup";
 import { loadFirebaseBackend } from "./firebaseResources/loadBackend.js";
+import { detectInitialLanguage } from "./utils/initialLanguage.js";
 import {
   Suspense,
   lazy,
@@ -20,9 +21,19 @@ import { BrowserRouter as Router, Route, Routes, Outlet } from "react-router-dom
 import { theme } from "./theme";
 import LoadingEllipsis from "./components/LoadingEllipsis.jsx";
 import RouteLoadingFallback from "./components/RouteLoadingFallback.jsx";
-import BootReadyBoundary from "./components/BootReadyBoundary.jsx";
 import AppLoadBoundary from "./components/AppLoadBoundary.jsx";
 import { initAppUpdateCoordinator } from "./pwa/appUpdateCoordinator";
+
+// Dev only: mirror the Voice-Only Mode route trace to voice-route.log.
+if (import.meta.env.DEV && typeof window !== "undefined") {
+  globalThis.__voiceRouteSink = (line) => {
+    try {
+      void fetch("/__voice-route", { method: "POST", body: String(line), keepalive: true });
+    } catch {
+      // Tracing is best-effort.
+    }
+  };
+}
 
 // Keep the one-time cache-busting recovery parameter out of the visible URL
 // once the fresh application entry point has loaded.
@@ -34,25 +45,48 @@ if (typeof window !== "undefined") {
   }
 }
 
+// Signed-in boot: start the user's Firestore reads while the App chunk is
+// still downloading. App boot consumes them once; failures fall back to a
+// normal read, so this never blocks or changes startup.
+function startUserBootPrefetch() {
+  let userId = "";
+  try {
+    userId = (localStorage.getItem("local_npub") || "").trim();
+  } catch {
+    return;
+  }
+  if (!userId) return;
+  void import("./firebaseResources/prefetchUserBoot.js")
+    .then((module) => module.prefetchUserBoot(userId))
+    .catch(() => {});
+}
+
 function lazyPage(key, load) {
   return lazy(() => {
-    window.__piyaliStartupResources?.beginPage(key);
+    if (key === "app") startUserBootPrefetch();
     // Only the public landing/links pages postpone backend startup.
-    const preparation = ["landing", "links"].includes(key) ? preparePublicPageCopy(key) : loadFirebaseBackend();
-    return Promise.all([load(), preparation]).then(([module]) => {
-      window.__piyaliStartupResources?.completeCode(key);
-      return module;
-    });
+    const isPublicPage = ["landing", "links"].includes(key);
+    const preparation = isPublicPage
+      ? preparePublicPageCopy(key)
+      : Promise.all([
+          loadFirebaseBackend(),
+          import("./utils/translation").then((m) =>
+            m.ensureTranslationsLoaded(detectInitialLanguage()),
+          ),
+        ]);
+    return Promise.all([load(), preparation]).then(([module]) => module);
   });
 }
 
 const App = lazyPage("app", () => import("./App.jsx"));
 const LandingPage = lazyPage("landing", () => import("./components/LandingPage.jsx"));
 const LinksPage = lazyPage("links", () => import("./components/LinksPage.jsx"));
-const LegacyLinksPage = lazyPage("legacy-links", () => import("./components/LegacyLinksPage.jsx"));
+const NahuatlVillage = lazyPage("links", () => import("./features/nahuatl/NahuatlVillage.jsx"));
 const ProficiencyTest = lazyPage("proficiency", () => import("./components/ProficiencyTest.jsx"));
 const SquirclePlayground = lazyPage("squircle", () => import("./components/SquirclePlayground.jsx"));
 const OrbingPlayground = lazyPage("orbing", () => import("./components/orbing/OrbingPlayground.jsx"));
+// TEMP: code-switching pronunciation A/B for the hands-free voice host.
+const VoiceTestPage = lazyPage("voicetest", () => import("./features/voiceTest/VoiceTestPage.jsx"));
 const CitizenshipGuide = lazyPage("citizenship", () => import("./components/CitizenshipGuide.jsx"));
 const PatreonOAuthDrawerReturn = lazyPage("patreon-return", () => import("./components/PatreonOAuthDrawerReturn.jsx"));
 
@@ -64,9 +98,7 @@ const hasStoredKey = () => {
 
 function AppContainer() {
   const [isAuthenticated, setIsAuthenticated] = useState(hasStoredKey);
-  const [appReady, setAppReady] = useState(false);
   const handleAuthenticated = useCallback(() => {
-    window.__piyaliStartupResources?.beginPage("app");
     setIsAuthenticated(true);
   }, []);
 
@@ -80,21 +112,15 @@ function AppContainer() {
   }, []);
 
   if (!isAuthenticated) {
-    return (
-      <BootReadyBoundary pageKey="landing">
-        <LandingPage onAuthenticated={handleAuthenticated} />
-      </BootReadyBoundary>
-    );
+    return <LandingPage onAuthenticated={handleAuthenticated} />;
   }
 
   return (
     <AppLoadBoundary>
-      <BootReadyBoundary pageKey="app" ready={appReady}>
-        <Suspense fallback={<LoadingEllipsis />}>
-          <App onBootReady={setAppReady} />
-        </Suspense>
-        <Outlet />
-      </BootReadyBoundary>
+      <Suspense fallback={<LoadingEllipsis showSlowFallback />}>
+        <App />
+      </Suspense>
+      <Outlet />
     </AppLoadBoundary>
   );
 }
@@ -103,12 +129,11 @@ function ProficiencyContainer() {
   const [isAuthenticated, setIsAuthenticated] = useState(hasStoredKey);
 
   const handleAuthenticated = useCallback(() => {
-    window.__piyaliStartupResources?.beginPage("proficiency");
     setIsAuthenticated(true);
   }, []);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined") return undefined;
     const handleStorage = (event) => {
       if (event.key && event.key !== "local_nsec") return;
       setIsAuthenticated(hasStoredKey());
@@ -118,94 +143,52 @@ function ProficiencyContainer() {
   }, []);
 
   if (!isAuthenticated) {
-    return (
-      <BootReadyBoundary pageKey="landing">
-        <LandingPage onAuthenticated={handleAuthenticated} />
-      </BootReadyBoundary>
-    );
+    return <LandingPage onAuthenticated={handleAuthenticated} />;
   }
 
   return (
-    <Suspense fallback={<LoadingEllipsis />}>
-      <BootReadyBoundary pageKey="proficiency">
-        <ProficiencyTest />
-      </BootReadyBoundary>
+    <Suspense fallback={<LoadingEllipsis showSlowFallback />}>
+      <ProficiencyTest />
     </Suspense>
   );
 }
 
-// Leave the inline screen in place while non-blocking application CSS loads.
-// Fonts are optional; they never delay mounting or the initial feedback.
-Promise.resolve(window.__piyaliStartupResources?.whenStylesReady()).then(() => {
-  window.__piyaliStartupResources?.completeShell();
-  initAppUpdateCoordinator();
-  createRoot(document.getElementById("root")).render(
-    <ChakraProvider theme={theme}>
-      <div className="app-shell">
-        <Router>
-          <AppLoadBoundary>
-            <Suspense fallback={<RouteLoadingFallback />}>
-              <Routes>
-                <Route element={<AppContainer />}>
-                  <Route path="/" element={null} />
-                  <Route path="/onboarding" element={null} />
-                  <Route path="/onboarding/*" element={null} />
-                  <Route path="/subscribe" element={null} />
-                </Route>
-                <Route
-                  path="/patreon-return"
-                  element={
-                    <BootReadyBoundary pageKey="patreon-return">
-                      <PatreonOAuthDrawerReturn />
-                    </BootReadyBoundary>
-                  }
-                />
-                <Route path="/proficiency" element={<ProficiencyContainer />} />
-                <Route
-                  path="/orbing"
-                  element={
-                    <AppLoadBoundary>
-                      <BootReadyBoundary pageKey="orbing"><OrbingPlayground /></BootReadyBoundary>
-                    </AppLoadBoundary>
-                  }
-                />
-                <Route
-                  path="/links"
-                  element={
-                    <BootReadyBoundary pageKey="links">
-                      <LinksPage />
-                    </BootReadyBoundary>
-                  }
-                />
-                <Route
-                  path="/legacy-links"
-                  element={
-                    <BootReadyBoundary pageKey="legacy-links">
-                      <LegacyLinksPage />
-                    </BootReadyBoundary>
-                  }
-                />
-                <Route
-                  path="/squircle"
-                  element={
-                    <BootReadyBoundary pageKey="squircle">
-                      <SquirclePlayground />
-                    </BootReadyBoundary>
-                  }
-                />
-                <Route
-                  path="/citizenship"
-                  element={
-                    <BootReadyBoundary pageKey="citizenship">
-                      <CitizenshipGuide />
-                    </BootReadyBoundary>
-                  }
-                />
-              </Routes>
-            </Suspense>
-          </AppLoadBoundary>
-        </Router>
-      </div>
-    </ChakraProvider>,
-  );
-});
+initAppUpdateCoordinator();
+createRoot(document.getElementById("root")).render(
+  <ChakraProvider theme={theme}>
+    <div className="app-shell">
+      <Router>
+        <AppLoadBoundary>
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <Routes>
+              <Route element={<AppContainer />}>
+                <Route path="/" element={null} />
+                <Route path="/onboarding" element={null} />
+                <Route path="/onboarding/*" element={null} />
+                <Route path="/subscribe" element={null} />
+              </Route>
+              <Route
+                path="/patreon-return"
+                element={<PatreonOAuthDrawerReturn />}
+              />
+              <Route path="/proficiency" element={<ProficiencyContainer />} />
+              <Route
+                path="/orbing"
+                element={
+                  <AppLoadBoundary>
+                    <OrbingPlayground />
+                  </AppLoadBoundary>
+                }
+              />
+              <Route path="/links" element={<LinksPage />} />
+              <Route path="/nahuatl" element={<NahuatlVillage />} />
+              <Route path="/squircle" element={<SquirclePlayground />} />
+              <Route path="/voicetest" element={<VoiceTestPage />} />
+              <Route path="/citizenship" element={<CitizenshipGuide />} />
+            </Routes>
+          </Suspense>
+        </AppLoadBoundary>
+      </Router>
+    </div>
+  </ChakraProvider>,
+);
