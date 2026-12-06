@@ -1,19 +1,28 @@
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import {
   Modal, ModalBody, ModalCloseButton, ModalContent, ModalHeader, ModalOverlay,
 } from "@chakra-ui/react";
 import SupportLanguageMenu from "../../components/SupportLanguageMenu";
 import { getSupportLanguageOptions } from "../../constants/languages";
+import { musicOffIcon, musicOnIcon } from "./villageIcons.js";
 import { voiceChoices } from "./villageVoice.js";
 
-export default function VillageSettings({ onClose, locale, copy, profile, voice, onVoice }) {
+function MusicIcon({ on }) {
+  const canvas = useRef(null);
+  useEffect(() => {
+    (on ? musicOnIcon : musicOffIcon)(canvas.current);
+  }, [on]);
+  return <canvas ref={canvas} aria-hidden="true" />;
+}
+
+export default function VillageSettings({ onClose, locale, copy, profile, voice, onVoice, music, onMusic }) {
   const { language, setLanguage, translations, pageDirection } = locale;
   const options = getSupportLanguageOptions({ ui: translations, uiLang: language });
   const languageLabelId = useId();
   const panelRef = useRef(null);
 
   return (
-    <Modal isOpen onClose={onClose} isCentered scrollBehavior="inside" motionPreset="none">
+    <Modal isOpen onClose={onClose} closeOnOverlayClick={false} isCentered scrollBehavior="inside" motionPreset="none">
       <ModalOverlay bg="#0d0a16b8" backdropFilter="blur(2px)" />
       <ModalContent ref={panelRef} className="village-panel village-settings" lang={language} dir={pageDirection}>
         <ModalHeader>{copy.settings}</ModalHeader>
@@ -41,6 +50,11 @@ export default function VillageSettings({ onClose, locale, copy, profile, voice,
               ))}
             </div>
           </fieldset>
+          <button type="button" role="switch" aria-checked={music} className="village-music" onClick={onMusic}>
+            <MusicIcon on={music} />
+            <span>{copy.music}</span>
+            <i className="village-switch" aria-hidden="true" />
+          </button>
           <details className="village-account">
             <summary>{copy.account}</summary>
             <form onSubmit={(event) => {

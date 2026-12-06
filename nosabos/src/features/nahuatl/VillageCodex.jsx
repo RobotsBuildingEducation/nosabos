@@ -22,7 +22,7 @@ export default function VillageCodex({ onClose, onLearn, copy, locale, quests, l
   const learned = entries.filter((entry) => entry.status === "learned").length;
 
   return (
-    <VillageScroll label={copy.log} dir={locale.pageDirection} onClose={onClose}>
+    <VillageScroll label={copy.log} dir={locale.pageDirection} tone="gold" onClose={onClose}>
       <header>
         <p className="codex-kicker" lang="nah">Amoxtli</p>
         <h2>{copy.log}</h2>

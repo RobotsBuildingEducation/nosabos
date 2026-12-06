@@ -88,7 +88,8 @@ export default function VillageGreeting({ lines, locale, voice, player, onFinish
 
   const visible = index === visibleIndex;
   return (
-    <VillageScroll label={line.speaker} dir={locale.pageDirection} className="village-scroll--under-hud" onClose={close}>
+    <VillageScroll label={line.speaker} dir={locale.pageDirection} className="village-scroll--under-hud" tone="jade"
+      closeOnBackdropClick onClose={close}>
       <div className="village-talk">
         <SpeakerPortrait kind={line.portrait} />
         <div className="village-talk-copy">

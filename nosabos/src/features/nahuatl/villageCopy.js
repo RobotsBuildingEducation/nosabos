@@ -14,6 +14,7 @@ const labels = {
     saveKeyBody: "Your key is your account. Keep it somewhere safe to sign back in here and to every app on the platform.",
     copyKey: "Copy key", copied: "Copied", otherApps: "Use the same key on",
     codingTutor: "Coding tutor", languageTutor: "Language tutor", done: "Done",
+    bitcoin: "Bitcoin", level: "Level", levelUp: "Level up!", experience: "Experience",
   },
   es: {
     village: "Aldea nahua", settings: "Ajustes", language: "Idioma de apoyo", voice: "Voz",
@@ -30,6 +31,7 @@ const labels = {
     saveKeyBody: "Tu clave es tu cuenta. Guárdala en un lugar seguro para volver a entrar aquí y en todas las apps de la plataforma.",
     copyKey: "Copiar clave", copied: "Copiada", otherApps: "Usa la misma clave en",
     codingTutor: "Tutor de programación", languageTutor: "Tutor de idiomas", done: "Listo",
+    bitcoin: "Bitcoin", level: "Nivel", levelUp: "¡Subiste de nivel!", experience: "Experiencia",
   },
   pt: {
     village: "Aldeia nahua", settings: "Configurações", language: "Idioma de apoio", voice: "Voz",
@@ -46,6 +48,7 @@ const labels = {
     saveKeyBody: "Sua chave é a sua conta. Guarde-a em um lugar seguro para entrar de novo aqui e em todos os apps da plataforma.",
     copyKey: "Copiar chave", copied: "Copiada", otherApps: "Use a mesma chave em",
     codingTutor: "Tutor de programação", languageTutor: "Tutor de idiomas", done: "Pronto",
+    bitcoin: "Bitcoin", level: "Nível", levelUp: "Subiu de nível!", experience: "Experiência",
   },
   it: {
     village: "Villaggio nahua", settings: "Impostazioni", language: "Lingua di supporto", voice: "Voce",
@@ -62,6 +65,7 @@ const labels = {
     saveKeyBody: "La tua chiave è il tuo account. Conservala in un posto sicuro per accedere di nuovo qui e in tutte le app della piattaforma.",
     copyKey: "Copia chiave", copied: "Copiata", otherApps: "Usa la stessa chiave su",
     codingTutor: "Tutor di programmazione", languageTutor: "Tutor di lingue", done: "Fatto",
+    bitcoin: "Bitcoin", level: "Livello", levelUp: "Livello superiore!", experience: "Esperienza",
   },
   fr: {
     village: "Village nahua", settings: "Paramètres", language: "Langue d’aide", voice: "Voix",
@@ -78,6 +82,7 @@ const labels = {
     saveKeyBody: "Votre clé, c’est votre compte. Conservez-la en lieu sûr pour vous reconnecter ici et dans toutes les applis de la plateforme.",
     copyKey: "Copier la clé", copied: "Copiée", otherApps: "Utilisez la même clé sur",
     codingTutor: "Tuteur de programmation", languageTutor: "Tuteur de langues", done: "Terminé",
+    bitcoin: "Bitcoin", level: "Niveau", levelUp: "Niveau supérieur !", experience: "Expérience",
   },
   de: {
     village: "Nahua-Dorf", settings: "Einstellungen", language: "Hilfssprache", voice: "Stimme",
@@ -94,6 +99,7 @@ const labels = {
     saveKeyBody: "Dein Schlüssel ist dein Konto. Bewahre ihn sicher auf, um dich hier und in allen Apps der Plattform wieder anzumelden.",
     copyKey: "Schlüssel kopieren", copied: "Kopiert", otherApps: "Derselbe Schlüssel gilt auch für",
     codingTutor: "Programmier-Tutor", languageTutor: "Sprach-Tutor", done: "Fertig",
+    bitcoin: "Bitcoin", level: "Level", levelUp: "Level-Up!", experience: "Erfahrung",
   },
   ja: {
     village: "ナワの村", settings: "設定", language: "サポート言語", voice: "音声",
@@ -110,6 +116,7 @@ const labels = {
     saveKeyBody: "この鍵があなたのアカウントです。安全な場所に保存しておけば、ここでもプラットフォームのすべてのアプリでもサインインできます。",
     copyKey: "鍵をコピー", copied: "コピーしました", otherApps: "同じ鍵で使えるアプリ",
     codingTutor: "コーディングチューター", languageTutor: "語学チューター", done: "完了",
+    bitcoin: "ビットコイン", level: "レベル", levelUp: "レベルアップ！", experience: "経験値",
   },
   hi: {
     village: "नाहुआ गाँव", settings: "सेटिंग्स", language: "सहायक भाषा", voice: "आवाज़",
@@ -126,6 +133,7 @@ const labels = {
     saveKeyBody: "आपकी कुंजी ही आपका खाता है। इसे सुरक्षित जगह रखें, ताकि आप यहाँ और प्लेटफ़ॉर्म के हर ऐप में फिर से साइन इन कर सकें।",
     copyKey: "कुंजी कॉपी करें", copied: "कॉपी हो गई", otherApps: "यही कुंजी इन ऐप्स में भी चलती है",
     codingTutor: "कोडिंग ट्यूटर", languageTutor: "भाषा ट्यूटर", done: "हो गया",
+    bitcoin: "बिटकॉइन", level: "स्तर", levelUp: "लेवल अप!", experience: "अनुभव",
   },
   ar: {
     village: "قرية الناهوا", settings: "الإعدادات", language: "اللغة المساعدة", voice: "الصوت",
@@ -142,6 +150,7 @@ const labels = {
     saveKeyBody: "مفتاحك هو حسابك. احفظه في مكان آمن لتسجّل الدخول مجددًا هنا وفي كل تطبيقات المنصة.",
     copyKey: "نسخ المفتاح", copied: "تم النسخ", otherApps: "استخدم المفتاح نفسه في",
     codingTutor: "مدرّس البرمجة", languageTutor: "مدرّس اللغات", done: "تم",
+    bitcoin: "بيتكوين", level: "المستوى", levelUp: "ارتفع مستواك!", experience: "الخبرة",
   },
   zh: {
     village: "纳瓦村", settings: "设置", language: "辅助语言", voice: "语音",
@@ -158,6 +167,7 @@ const labels = {
     saveKeyBody: "你的密钥就是你的账户。请妥善保存，以便在这里以及平台上的所有应用中重新登录。",
     copyKey: "复制密钥", copied: "已复制", otherApps: "同一个密钥也可用于",
     codingTutor: "编程导师", languageTutor: "语言导师", done: "完成",
+    bitcoin: "比特币", level: "等级", levelUp: "升级了！", experience: "经验",
   },
 };
 

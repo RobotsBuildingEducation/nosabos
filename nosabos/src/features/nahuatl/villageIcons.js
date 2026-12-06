@@ -86,6 +86,35 @@ export const scrollIcon = pixelIcon((fill) => {
   fill(1, 12, 14, 1, woodLit);
 });
 
+// A Bitcoin coin: orange face, a rim along the bottom-right, a glint at the
+// top-left, and the ₿ struck in cream over its own shadow.
+export const bitcoinIcon = pixelIcon((fill) => {
+  const rim = "#c96a12",
+    face = "#f7931a",
+    glint = "#ffc566",
+    cream = "#fff4dc",
+    strike = "#a2520c";
+  for (const [y, x, w] of [[1, 5, 6], [2, 3, 10], [3, 2, 12], [12, 2, 12], [13, 3, 10], [14, 5, 6]]) {
+    fill(x, y, w, 1, rim);
+  }
+  fill(1, 4, 14, 8, rim);
+  for (const [y, x, w] of [[1, 5, 5], [2, 3, 9], [3, 2, 11], [11, 1, 13], [12, 2, 11], [13, 3, 9]]) {
+    fill(x, y, w, 1, face);
+  }
+  fill(1, 4, 13, 7, face);
+  fill(4, 2, 3, 1, glint);
+  fill(3, 3, 2, 1, glint);
+  fill(2, 4, 1, 3, glint);
+  const glyph = (dx, color) => {
+    for (const [x, y, w, h] of [
+      [6, 3, 1, 1], [8, 3, 1, 1], [5, 4, 2, 8], [7, 4, 3, 1], [10, 5, 1, 2],
+      [7, 7, 4, 1], [11, 8, 1, 3], [7, 11, 4, 1], [6, 12, 1, 1], [8, 12, 1, 1],
+    ]) fill(x + dx, y + dx, w, h, color);
+  };
+  glyph(1, strike);
+  glyph(0, cream);
+});
+
 /* --------------------------------------------------------- codex glyphs -- */
 
 // Each lesson is illustrated with the village's own art, drawn small.

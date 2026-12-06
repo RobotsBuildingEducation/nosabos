@@ -25,8 +25,8 @@ export const PRACTICE_LANGUAGE_VOICES = {
     libraryVoice("es-419-commercial-1", "Alonso", "boy"),
   ],
   en: [
-    libraryVoice("knox", "Knox", "boy", true),
-    libraryVoice("enya", "Naomi", "girl"),
+    libraryVoice("en-us-knox", "Knox", "boy", true),
+    libraryVoice("en-us-enya", "Naomi", "girl"),
   ],
   fr: [
     libraryVoice("fr-ca-advisor-4", "Marie", "girl", true),
@@ -111,6 +111,11 @@ const CLASSIC_VOICE_BY_KEY = new Map([
   ]),
 ]);
 
+const LIBRARY_VOICE_ALIASES = {
+  knox: "en-us-knox",
+  enya: "en-us-enya",
+};
+
 const LIBRARY_VOICE_BY_KEY = new Map(
   [
     ...Object.values(PRACTICE_LANGUAGE_VOICES).flat(),
@@ -121,6 +126,11 @@ const LIBRARY_VOICE_BY_KEY = new Map(
 
 function voiceKey(voice) {
   return String(voice || "").trim().toLowerCase();
+}
+
+function libraryVoiceKey(voice) {
+  const key = voiceKey(voice);
+  return LIBRARY_VOICE_ALIASES[key] || key;
 }
 
 function practiceLanguageKey(targetLang) {
@@ -137,13 +147,13 @@ export function normalizeClassicGeminiLiveVoice(voice) {
 }
 
 export function isGeminiLiveLibraryVoice(voice) {
-  return LIBRARY_VOICE_BY_KEY.has(voiceKey(voice));
+  return LIBRARY_VOICE_BY_KEY.has(libraryVoiceKey(voice));
 }
 
 // Any voice a Live session may request: library voice IDs pass through.
 export function normalizeGeminiLiveVoice(voice) {
   return (
-    LIBRARY_VOICE_BY_KEY.get(voiceKey(voice))?.value ||
+    LIBRARY_VOICE_BY_KEY.get(libraryVoiceKey(voice))?.value ||
     normalizeClassicGeminiLiveVoice(voice)
   );
 }
@@ -190,7 +200,7 @@ export function getGeminiLiveVoiceChoices(targetLang, model) {
 export function resolvePracticeLanguageVoice(voiceByLang, targetLang) {
   const options = getPracticeLanguageVoiceOptions(targetLang);
   if (!options.length) return "";
-  const saved = voiceKey(voiceByLang?.[practiceLanguageKey(targetLang)]);
+  const saved = libraryVoiceKey(voiceByLang?.[practiceLanguageKey(targetLang)]);
   return (
     options.find((option) => option.value.toLowerCase() === saved) ||
     options.find((option) => option.isDefault) ||
@@ -211,10 +221,12 @@ export function getPracticeLanguageVoiceOption(voiceByLang, targetLang) {
 export function findPracticeLanguageVoice(name, targetLang) {
   const key = voiceKey(name);
   if (!key) return null;
+  const aliased = libraryVoiceKey(name);
   return (
     getPracticeLanguageVoiceOptions(targetLang).find(
       (option) =>
-        option.value.toLowerCase() === key || option.label.toLowerCase() === key,
+        option.value.toLowerCase() === aliased ||
+        option.label.toLowerCase() === key,
     ) || null
   );
 }

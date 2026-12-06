@@ -41,3 +41,15 @@ export function saveStoryProgress(npub, fields) {
   void loadStore().then((module) => module.saveNahuaStory(npub, fields))
     .catch((error) => console.warn("Could not save NahuaStory progress", error));
 }
+
+// The app records that the account made a wallet; so does the village.
+export function saveWalletCreated(npub) {
+  void loadStore().then((module) => module.saveWalletCreated(npub))
+    .catch((error) => console.warn("Could not record the new wallet", error));
+}
+
+// The educator every XP award sends a sat to, shared with the main app.
+export function saveBitcoinRecipient(npub, identity) {
+  void loadStore().then((module) => module.saveIdentity(npub, identity))
+    .catch((error) => console.warn("Could not save the Bitcoin recipient", error));
+}

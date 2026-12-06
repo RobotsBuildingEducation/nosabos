@@ -2,7 +2,17 @@ import { useLayoutEffect, useRef } from "react";
 
 // A codex page: gesso over hide, framed in red, with native dialog focus and
 // keyboard handling. The frame and folded leaves are drawn in CSS.
-export default function VillageScroll({ children, label, onClose, className = "", dir }) {
+export default function VillageScroll({
+  children,
+  label,
+  onClose,
+  closeOnBackdropClick = false,
+  className = "",
+  // The trim's color: "jade" for dialogue, "gold" for lessons and quests,
+  // "crimson" for the HUD's own pages.
+  tone = "crimson",
+  dir,
+}) {
   const scroll = useRef(null);
 
   useLayoutEffect(() => {
@@ -13,14 +23,14 @@ export default function VillageScroll({ children, label, onClose, className = ""
   }, []);
 
   return (
-    <dialog ref={scroll} className={`village-scroll ${className}`} aria-label={label} dir={dir}
+    <dialog ref={scroll} className={`village-scroll codex-tone--${tone} ${className}`} aria-label={label} dir={dir}
       onCancel={(event) => {
         event.preventDefault();
         onClose?.();
       }}
-      onClick={(event) => {
+      onClick={closeOnBackdropClick ? (event) => {
         if (event.target === event.currentTarget) onClose?.();
-      }}>
+      } : undefined}>
       <div className="codex">
         <div className="codex-paper">{children}</div>
       </div>

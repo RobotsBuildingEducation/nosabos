@@ -1,4 +1,5 @@
 import { brush, line, oval, polygon, randomSeed, rect, surface } from "./pixelArt.js";
+import { GROUND_GRADES, MOUNTAIN_GRADES, daylightLayers, drawDaylit, graded } from "./villageDaylight.js";
 
 import { moonHare } from "./villageVisitors.js";
 import {
@@ -16,16 +17,22 @@ import {
 const WIDTH = 1080;
 const HEIGHT = 360;
 
-function cloud(ctx, x, y, size, rand) {
+const DUSK_CLOUD = {
+  lobes: ["#bd8aa9", "#e9b2ac", "#ffd8ae"],
+  belly: ["#f2b4a3", "#facaac", "#ffe4bc"],
+  flecks: ["#f2c7b4", "#ffdfbc"],
+};
+
+function cloud(ctx, x, y, size, rand, palette = DUSK_CLOUD) {
   const lobes = Array.from({ length: 10 }, (_, i) => ({
     x: x + i * size * 0.55,
     y: y - Math.sin((i * Math.PI) / 9) * size * 0.6,
     r: rand(0.6, 1.25) * size,
   }));
   for (const [dy, color] of [
-    [4, "#bd8aa9"],
-    [0, "#e9b2ac"],
-    [-3, "#ffd8ae"],
+    [4, palette.lobes[0]],
+    [0, palette.lobes[1]],
+    [-3, palette.lobes[2]],
   ]) {
     for (const lobe of lobes) {
       oval(ctx, color, lobe.x, lobe.y + dy, lobe.r * 1.18, lobe.r * 0.53);
@@ -34,14 +41,14 @@ function cloud(ctx, x, y, size, rand) {
   for (const [index, lobe] of lobes.entries()) {
     const r = lobe.r,
       level = lobe.y + size * 0.1 + Math.sin(index * 2) * 2;
-    oval(ctx, "#f2b4a3", lobe.x, level, r * 0.9, r * 0.27);
-    oval(ctx, "#facaac", lobe.x - r * 0.22, level - 2, r * 0.74, r * 0.22);
-    if (index % 2 === 0) oval(ctx, "#ffe4bc", lobe.x - r * 0.38, level - 4, r * 0.46, r * 0.19);
+    oval(ctx, palette.belly[0], lobe.x, level, r * 0.9, r * 0.27);
+    oval(ctx, palette.belly[1], lobe.x - r * 0.22, level - 2, r * 0.74, r * 0.22);
+    if (index % 2 === 0) oval(ctx, palette.belly[2], lobe.x - r * 0.38, level - 4, r * 0.46, r * 0.19);
   }
   for (let i = 0; i < 26; i++) {
     rect(
       ctx,
-      i % 3 ? "#f2c7b4" : "#ffdfbc",
+      palette.flecks[i % 3 ? 0 : 1],
       x + rand(-15, size * 5.6),
       y + rand(2, size * 0.65),
       rand(3, 21),
@@ -95,20 +102,66 @@ function ridge(ctx, points, shadow, light, rock, rand) {
   ctx.restore();
 }
 
-function drawDistance(ctx) {
-  const rand = randomSeed(6377);
+// Each time of day repaints the sky from the same seed, so the stars,
+// strokes and clouds keep their places. Dusk is the original painting.
+// Only x 0–576 of this layer ever shows (it moves at 0.16 of the camera),
+// so the suns sit inside that, clear of the jacaranda: dawn's low over the islet.
+const SKY_LOOKS = {
+  dusk: {
+    gradient: ["#213579", "#5963a6", "#c28faf", "#ffb499", "#ffd99f"],
+    stars: 1, moon: 1, gouache: ["#f5c0bb12", "#686a9d18"], cloud: DUSK_CLOUD,
+  },
+  night: {
+    gradient: ["#070b24", "#111a46", "#1f2a62", "#36407a", "#4f4f86"],
+    stars: 1, moon: 1, gouache: ["#7f95d812", "#05081c1c"],
+    cloud: {
+      lobes: ["#2c3266", "#3d4479", "#56598c"],
+      belly: ["#474d82", "#525790", "#6d70a3"],
+      flecks: ["#4b5086", "#62669a"],
+    },
+  },
+  dawn: {
+    gradient: ["#34478f", "#6f7cbd", "#d79fbb", "#ffb9a0", "#ffe2b0"],
+    stars: 0.3, moon: 0.5, gouache: ["#ffd0c214", "#7d80c018"],
+    sun: { x: 296, y: 92, r: 15, core: "#ffe2a8", lit: "#fff4d6", glow: "#ffb98a", reach: 110 },
+    cloud: {
+      lobes: ["#c391b6", "#eeb2bd", "#ffdcc6"],
+      belly: ["#f4bcc0", "#ffcfc2", "#ffecd6"],
+      flecks: ["#f6cdc6", "#ffe6d0"],
+    },
+  },
+  day: {
+    gradient: ["#3b7bd0", "#5a9ae0", "#86bdea", "#b7dcf1", "#e3f2ec"],
+    stars: 0, moon: 0.28, gouache: ["#ffffff16", "#6aa2dc18"],
+    sun: { x: 232, y: 34, r: 13, core: "#fff3cf", lit: "#ffffff", glow: "#fff1c4", reach: 72 },
+    cloud: {
+      lobes: ["#a9c3df", "#dbe8f5", "#ffffff"],
+      belly: ["#cfdff0", "#ebf3fb", "#ffffff"],
+      flecks: ["#e2edf8", "#ffffff"],
+    },
+  },
+};
+
+function paintSun(ctx, { x, y, r, core, lit, glow, reach }) {
+  const halo = ctx.createRadialGradient(x, y, r * 0.5, x, y, reach);
+  halo.addColorStop(0, `${glow}aa`);
+  halo.addColorStop(0.35, `${glow}44`);
+  halo.addColorStop(1, `${glow}00`);
+  ctx.fillStyle = halo;
+  ctx.fillRect(x - reach, y - reach, reach * 2, reach * 2);
+  oval(ctx, core, x, y, r, r);
+  oval(ctx, lit, x - r * 0.2, y - r * 0.2, r * 0.6, r * 0.6);
+}
+
+// Every look draws the same strokes in the same order (a hidden star still
+// takes its random numbers), so the mountains after it stay the same.
+function paintSky(ctx, look, rand) {
   const grad = ctx.createLinearGradient(0, 0, 0, 205);
-  for (const [stop, color] of [
-    [0, "#213579"],
-    [0.25, "#5963a6"],
-    [0.5, "#c28faf"],
-    [0.75, "#ffb499"],
-    [1, "#ffd99f"],
-  ])
-    grad.addColorStop(stop, color);
+  look.gradient.forEach((color, index) => grad.addColorStop(index / 4, color));
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
+  ctx.globalAlpha = look.stars;
   for (let i = 0; i < 230; i++) {
     const x = rand(0, WIDTH),
       y = rand(1, 94);
@@ -118,13 +171,14 @@ function drawDistance(ctx) {
       rect(ctx, "#fff2cf", x, y - 2, 1, 5);
     }
   }
+  ctx.globalAlpha = 1;
   // Thin gouache across the sky catches the last light in broad, imperfect strokes.
   for (let i = 0; i < 370; i++) {
     const x = rand(-60, WIDTH),
       y = rand(0, 151);
     brush(
       ctx,
-      i % 3 ? "#f5c0bb12" : "#686a9d18",
+      look.gouache[i % 3 ? 0 : 1],
       x,
       y,
       rand(15, 112),
@@ -133,6 +187,9 @@ function drawDistance(ctx) {
       rand(-4, 4),
     );
   }
+  if (look.sun) paintSun(ctx, look.sun);
+  // By day the moon (and its hare) hangs pale in the blue.
+  ctx.globalAlpha = look.moon;
   const halo = ctx.createRadialGradient(369, 78, 18, 369, 78, 49);
   halo.addColorStop(0, "#ffcead8c");
   halo.addColorStop(1, "#ffcfb000");
@@ -160,6 +217,7 @@ function drawDistance(ctx) {
   moonHare(ctx);
   ctx.restore();
   paintYoungMoon(ctx);
+  ctx.globalAlpha = 1;
   for (const [x, y, s] of [
     [-18, 88, 14],
     [120, 102, 8],
@@ -169,8 +227,12 @@ function drawDistance(ctx) {
     [682, 99, 9],
     [841, 78, 18],
   ])
-    cloud(ctx, x, y, s, rand);
+    cloud(ctx, x, y, s, rand, look.cloud);
+}
 
+// The ridges and the sky river, on their own transparent layer, continuing
+// the sky's random stream.
+function paintMountains(ctx, rand) {
   ridge(
     ctx,
     [
@@ -327,14 +389,30 @@ export function fishSprite() {
   });
 }
 
+const DUSK = { from: "dusk", to: "dusk", mix: 0 };
+
 export function createSky() {
-  const distance = surface(WIDTH, HEIGHT, drawDistance);
-  const hills = surface(WIDTH, HEIGHT, drawFoothills);
+  let mountains = null;
+  const mountainLayer = () => mountains ||= surface(WIDTH, HEIGHT, (ctx) => {
+    const rand = randomSeed(6377);
+    // Replay the sky's strokes on a 1-pixel scratch canvas to reach the
+    // same point in the random stream the ridges have always started from.
+    const scratch = document.createElement("canvas");
+    scratch.width = scratch.height = 1;
+    paintSky(scratch.getContext("2d"), SKY_LOOKS.dusk, rand);
+    paintMountains(ctx, rand);
+  });
+  const distance = daylightLayers((phase) => surface(WIDTH, HEIGHT, (ctx) => {
+    paintSky(ctx, SKY_LOOKS[phase], randomSeed(6377));
+    ctx.drawImage(graded(mountainLayer(), MOUNTAIN_GRADES[phase]), 0, 0);
+  }));
+  const plainHills = surface(WIDTH, HEIGHT, drawFoothills);
+  const hills = daylightLayers((phase) => graded(plainHills, GROUND_GRADES[phase]));
   const fish = fishSprite();
   const islets = createIslets();
   const eagle = createEagle();
-  return (ctx, camera, t) => {
-    ctx.drawImage(distance, -Math.round(camera * 0.16), 0);
+  return (ctx, camera, t, look = DUSK) => {
+    drawDaylit(ctx, distance, look, -Math.round(camera * 0.16), 0);
     drawSkyRiver(ctx, -Math.round(camera * 0.16), t);
     // Keep the lead fish in view as the courtyard opens on a portrait screen.
     const portraitOffset = Math.max(0, 320 - ctx.canvas.width) * 0.44;
@@ -381,6 +459,6 @@ export function createSky() {
     const from = eagleAt(dropped);
     drawFallingFeather(ctx, from.x - camera * 0.3 + Math.sin(age * 1.4) * 7 + age * 3, from.y + 4 + age * 9, age);
     islets(ctx, camera, t);
-    ctx.drawImage(hills, -Math.round(camera * 0.48), 0);
+    drawDaylit(ctx, hills, look, -Math.round(camera * 0.48), 0);
   };
 }

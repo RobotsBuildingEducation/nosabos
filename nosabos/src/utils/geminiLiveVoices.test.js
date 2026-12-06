@@ -82,12 +82,18 @@ test("every practice language has one default voice plus a female and a male voi
 test("library voice IDs pass through normalization unchanged", () => {
   assert.equal(normalizeGeminiLiveVoice("es-419-advisor-4"), "es-419-advisor-4");
   assert.equal(normalizeGeminiLiveVoice("ES-419-Advisor-4"), "es-419-advisor-4");
-  assert.equal(normalizeGeminiLiveVoice("knox"), "knox");
+  assert.equal(normalizeGeminiLiveVoice("en-us-knox"), "en-us-knox");
+  assert.equal(normalizeGeminiLiveVoice("en-us-enya"), "en-us-enya");
+  // Legacy unprefixed US English IDs migrate to the locale-prefixed IDs
+  assert.equal(normalizeGeminiLiveVoice("knox"), "en-us-knox");
+  assert.equal(normalizeGeminiLiveVoice("enya"), "en-us-enya");
 });
 
 test("the Gemini 4 Live voice is saved per practice language, else that language's default", () => {
   assert.equal(resolvePracticeLanguageVoice(null, "es"), "es-419-advisor-4");
-  assert.equal(resolvePracticeLanguageVoice({}, "en"), "knox");
+  assert.equal(resolvePracticeLanguageVoice({}, "en"), "en-us-knox");
+  assert.equal(resolvePracticeLanguageVoice({ en: "enya" }, "en"), "en-us-enya");
+  assert.equal(resolvePracticeLanguageVoice({ en: "en-us-enya" }, "en"), "en-us-enya");
   assert.equal(resolvePracticeLanguageVoice({}, "pt"), "pt-br-assistant-1");
   const saved = { es: "es-419-commercial-1" };
   assert.equal(resolvePracticeLanguageVoice(saved, "es"), "es-419-commercial-1");
@@ -98,11 +104,13 @@ test("the Gemini 4 Live voice is saved per practice language, else that language
   assert.equal(resolvePracticeLanguageVoice({ fr: "es-419-commercial-1" }, "fr"), "fr-ca-advisor-4");
   assert.equal(resolvePracticeLanguageVoice({}, "nah"), "");
   assert.deepEqual(
-    normalizePracticeLanguageVoices({ es: "ES-419-Commercial-1", fr: "knox", xx: "a" }),
-    { es: "es-419-commercial-1" },
+    normalizePracticeLanguageVoices({ es: "ES-419-Commercial-1", en: "enya", fr: "knox", xx: "a" }),
+    { es: "es-419-commercial-1", en: "en-us-enya" },
   );
   assert.equal(findPracticeLanguageVoice("alonso", "es")?.value, "es-419-commercial-1");
   assert.equal(findPracticeLanguageVoice("Alonso", "fr"), null);
+  assert.equal(findPracticeLanguageVoice("enya", "en")?.value, "en-us-enya");
+  assert.equal(findPracticeLanguageVoice("Naomi", "en")?.value, "en-us-enya");
 });
 
 test("Xochitl's dialogue voice stays on Gemini 4 Live without entering the tutor picker", () => {

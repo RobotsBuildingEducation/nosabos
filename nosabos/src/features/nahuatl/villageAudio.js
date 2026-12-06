@@ -12,6 +12,7 @@ const CUES = {
   visit: "sparkle", // something comes to the dog
   open: "rpgDialogueOpen", // an interaction or panel begins
   select: "rpgDialogueSelect", // a button, a toggle, closing a panel
+  levelUp: "rpgLevelComplete", // the XP bar rolls over into a new level
 };
 
 export function cue(kind) {

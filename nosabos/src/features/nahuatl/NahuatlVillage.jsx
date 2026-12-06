@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import FeatureErrorBoundary from "../../components/FeatureErrorBoundary.jsx";
 import { useLinksLanguage } from "../publicCopy/useLinksLanguage.js";
+import { afterPublicPaint } from "../publicStartup/afterPublicPaint.js";
 import { usePublicIdentity } from "../publicStartup/usePublicIdentity.jsx";
 import { usePublicProfile } from "../publicStartup/usePublicProfile.js";
 import VillageGreeting from "./VillageGreeting.jsx";
+import VillageXpBar from "./VillageXpBar.jsx";
+import { hydrateVillageWallet, sendVillageSat } from "./villageWallet.js";
+import { QUEST_STEP_XP, awardVillageXp, restoreVillageXp, saveVillageXp } from "./villageXp.js";
 import { VillageIntroductionNote, VillageQuestNotice } from "./VillageIntroduction.jsx";
 import VillageBoneNote from "./VillageBoneNote.jsx";
 import { getVillageBoneCopy } from "./villageBoneCopy.js";
@@ -10,7 +15,8 @@ import { getVillageIntroCopy } from "./villageIntroCopy.js";
 import VillageSettings from "./VillageSettings.jsx";
 import { VillageSaveKey, VillageWelcome } from "./VillageAccount.jsx";
 import {
-  furthestQuest, readStoryProgress, restoreVillageAccount, saveStoryProgress, saveVillageAccount,
+  furthestQuest, readStoryProgress, restoreVillageAccount, saveBitcoinRecipient, saveStoryProgress,
+  saveVillageAccount,
 } from "./villageAccount.js";
 import { getVillageCopy } from "./villageCopy.js";
 import { BONE_STAGES, restoreBoneQuest, restoreFirstQuest, saveBoneQuest, saveFirstQuest } from "./villageQuest.js";
@@ -21,14 +27,21 @@ import { xochitl } from "./xochitl.js";
 import { xolotl } from "./xolotl.js";
 import VillageCodex from "./VillageCodex.jsx";
 import { createVillageMusic, cue, musicPreference, saveMusicPreference, unlockSound } from "./villageAudio.js";
-import { musicOffIcon, musicOnIcon, scrollIcon, settingsIcon } from "./villageIcons.js";
+import { bitcoinIcon, scrollIcon, settingsIcon } from "./villageIcons.js";
 import { createVillageScene } from "./villageScene.js";
 import "./NahuatlVillage.css";
+
+// The purse (the app's wallet as a codex page) loads the first time the coin
+// is tapped; its transactions are the app's own list.
+const VillageWallet = lazy(() => import("./VillageWallet.jsx"));
+const NutzapTransactionsDrawer = lazy(() => import("../../components/NutzapTransactionsDrawer.jsx"));
 
 const STICK_RADIUS = 46;
 // Panels with a full backdrop hide the scene, so it stops drawing behind them.
 // Dialogue and quest notices sit under the HUD over a live scene.
-const COVERING_PANELS = new Set(["codex", "settings", "note", "welcome", "saveKey"]);
+const COVERING_PANELS = new Set(["codex", "settings", "note", "welcome", "saveKey", "bitcoin", "transactions"]);
+const XP_GAIN_MS = 2000;
+const WALLET_DELAY_MS = 1600;
 const DEAD_ZONE = 0.14;
 
 // Touch steering stays anchored while a sideways drag on the right moves the dog.
@@ -92,6 +105,14 @@ function PixelIcon({ paint }) {
   return <canvas ref={canvas} aria-hidden="true" />;
 }
 
+// If the wallet panel can't load, the scene comes back instead of a dead end.
+function ClosesOnMount({ onClose }) {
+  useEffect(() => {
+    onClose();
+  }, [onClose]);
+  return null;
+}
+
 export default function NahuatlVillage() {
   const canvas = useRef(null);
   const scene = useRef(null);
@@ -130,9 +151,43 @@ export default function NahuatlVillage() {
     cue("select");
   }, []);
 
+  const [accountNpub, setAccountNpub] = useState(joined?.npub || "");
   const rememberAccount = useCallback((next) => {
     accountRef.current = next;
+    setAccountNpub(next?.npub || "");
     saveVillageAccount(next);
+  }, []);
+
+  // XP is the account's Nahuatl XP in the main app. As in the app, every
+  // award also sends one sat to the chosen recipient when the wallet has one.
+  const [xp, setXp] = useState(() => restoreVillageXp(joined?.npub));
+  const [xpGain, setXpGain] = useState(null);
+  const [recipient, setRecipient] = useState("");
+  const recipientRef = useRef("");
+
+  const awardStep = useCallback((questKey, stage) => {
+    const amount = QUEST_STEP_XP[questKey]?.[stage];
+    const npub = accountRef.current?.npub;
+    if (!amount || !npub) return;
+    const takeBack = () => {
+      if (accountRef.current?.npub === npub) setXp((current) => Math.max(0, current - amount));
+    };
+    setXp((current) => current + amount);
+    setXpGain({ id: `${questKey}:${stage}:${Date.now()}`, amount });
+    awardVillageXp(npub, amount, `${questKey}:${stage}`).then((result) => {
+      // Already paid on another device: the bar settles back.
+      if (!result || result.duplicate) {
+        takeBack();
+        return;
+      }
+      if (accountRef.current?.npub === npub && Number.isFinite(result.languageXp)) {
+        setXp((current) => Math.max(current, result.languageXp));
+      }
+      sendVillageSat(npub, recipientRef.current).catch((error) => console.warn("Could not send a sat", error));
+    }, (error) => {
+      console.warn("Could not award NahuaStory XP", error);
+      takeBack();
+    });
   }, []);
 
   const restoreQuest = useCallback((next) => {
@@ -142,10 +197,12 @@ export default function NahuatlVillage() {
   }, []);
 
   const updateQuest = useCallback((next) => {
+    const previous = firstQuestRef.current;
     restoreQuest(next);
     const npub = accountRef.current?.npub;
     if (npub) saveStoryProgress(npub, { firstQuest: next });
-  }, [restoreQuest]);
+    if (next !== previous && furthestQuest(previous, next) === next) awardStep("introduction", next);
+  }, [awardStep, restoreQuest]);
 
   const restoreBone = useCallback((next) => {
     boneQuestRef.current = next;
@@ -154,39 +211,70 @@ export default function NahuatlVillage() {
   }, []);
 
   const updateBoneQuest = useCallback((next) => {
+    const previous = boneQuestRef.current;
     restoreBone(next);
     const npub = accountRef.current?.npub;
     if (npub) saveStoryProgress(npub, { boneQuest: next });
-  }, [restoreBone]);
+    if (next !== previous && furthestQuest(previous, next, BONE_STAGES) === next) awardStep("omitl", next);
+  }, [awardStep, restoreBone]);
 
-  // Joining (or switching accounts) links this device to the account's user
-  // document: the furthest quest progress on either side wins, and the
-  // onboarding is recorded the first time the account joins NahuaStory.
-  const joinAccount = useCallback(async (npub, method) => {
-    rememberAccount({ npub, method, keyPrompted: method === "signedIn" });
+  // Catches this device up with the account: the furthest quest progress on
+  // either side wins, and the XP bar and Bitcoin recipient are the account's.
+  const syncAccount = useCallback(async (npub) => {
     let saved;
     try {
       saved = await readStoryProgress(npub);
     } catch (error) {
       console.warn("Could not read NahuaStory progress", error);
-      return;
+      return null;
     }
-    if (accountRef.current?.npub !== npub) return;
-    const progress = furthestQuest(firstQuestRef.current, saved?.firstQuest);
+    if (accountRef.current?.npub !== npub) return null;
+    const progress = furthestQuest(firstQuestRef.current, saved.story?.firstQuest);
     if (progress !== firstQuestRef.current) restoreQuest(progress);
-    const bones = furthestQuest(boneQuestRef.current, saved?.boneQuest, BONE_STAGES);
+    const bones = furthestQuest(boneQuestRef.current, saved.story?.boneQuest, BONE_STAGES);
     if (bones !== boneQuestRef.current) restoreBone(bones);
-    if (saved?.keyPromptedAt && !accountRef.current.keyPrompted) {
+    setXp(saved.xp);
+    recipientRef.current = saved.identity;
+    setRecipient(saved.identity);
+    return { story: saved.story, progress, bones };
+  }, [restoreBone, restoreQuest]);
+
+  // Joining (or switching accounts) links this device to the account's user
+  // document, and the onboarding is recorded the first time the account
+  // joins NahuaStory.
+  const joinAccount = useCallback(async (npub, method) => {
+    if (accountRef.current?.npub !== npub) {
+      setXp(restoreVillageXp(npub));
+      recipientRef.current = "";
+      setRecipient("");
+    }
+    rememberAccount({ npub, method, keyPrompted: method === "signedIn" });
+    const synced = await syncAccount(npub);
+    if (!synced) return;
+    const { story, progress, bones } = synced;
+    if (story?.keyPromptedAt && !accountRef.current.keyPrompted) {
       rememberAccount({ ...accountRef.current, keyPrompted: true });
     }
     saveStoryProgress(npub, {
       firstQuest: progress,
       boneQuest: bones,
-      ...(saved?.onboarding?.completed ? {} : {
+      ...(story?.onboarding?.completed ? {} : {
         onboarding: { completed: true, method, completedAt: new Date().toISOString() },
       }),
     });
-  }, [rememberAccount, restoreBone, restoreQuest]);
+  }, [rememberAccount, syncAccount]);
+
+  // If the purse can't load, the scene comes back without a sound.
+  const closeWallet = useCallback(() => {
+    scene.current?.setPaused(false);
+    setPanel(null);
+  }, []);
+  const chooseRecipient = useCallback((npub) => {
+    recipientRef.current = npub;
+    setRecipient(npub);
+    const owner = accountRef.current?.npub;
+    if (owner) saveBitcoinRecipient(owner, npub);
+  }, []);
 
   const { generateNostrKeys } = identity;
   // One click: the keys this device holds (or makes now) are the account.
@@ -224,6 +312,31 @@ export default function NahuatlVillage() {
   useEffect(() => {
     scene.current?.setBone({ onLane: boneQuest === "active", carried: boneQuest === "carrying" });
   }, [boneQuest]);
+
+  // A device that already joined catches up with the account on load, then
+  // loads the wallet once the scene is up so sats go out with the first award.
+  useEffect(() => {
+    if (!joined) return undefined;
+    void syncAccount(joined.npub);
+    let timer = 0;
+    const cancel = afterPublicPaint(() => {
+      timer = window.setTimeout(() => void hydrateVillageWallet(accountRef.current?.npub), WALLET_DELAY_MS);
+    });
+    return () => {
+      cancel();
+      window.clearTimeout(timer);
+    };
+  }, [joined, syncAccount]);
+
+  useEffect(() => {
+    saveVillageXp(accountRef.current?.npub, xp);
+  }, [xp]);
+
+  useEffect(() => {
+    if (!xpGain) return undefined;
+    const timer = window.setTimeout(() => setXpGain(null), XP_GAIN_MS);
+    return () => window.clearTimeout(timer);
+  }, [xpGain]);
 
   useEffect(() => {
     scene.current?.setFrozen(COVERING_PANELS.has(panel));
@@ -323,7 +436,7 @@ export default function NahuatlVillage() {
         openQuest("omitl");
       });
     } else if (stage === "learned") {
-      startDialogue(xolotlGreeting, cancelGreeting);
+      startDialogue(xolotlThanks, cancelGreeting);
     } else {
       startDialogue(xolotlGreeting, () => {
         updateBoneQuest("active");
@@ -398,14 +511,15 @@ export default function NahuatlVillage() {
         onClick={enterPortal} />
       <button ref={boneTarget} hidden type="button" className="nahuatl-npc" aria-label={copy.bone}
         onClick={fetchBone} />
+      <VillageXpBar xp={xp} gain={xpGain} copy={copy} />
       <nav className="nahuatl-hud">
         <button type="button" className="nahuatl-hud-button" aria-label={copy.log} title={copy.log}
           aria-haspopup="dialog" onClick={() => openPanel("codex")}>
           <PixelIcon paint={scrollIcon} />
         </button>
-        <button type="button" className="nahuatl-hud-button" aria-label={copy.music} aria-pressed={musicOn}
-          title={copy.music} onClick={toggleMusic}>
-          <PixelIcon paint={musicOn ? musicOnIcon : musicOffIcon} />
+        <button type="button" className="nahuatl-hud-button" aria-label={copy.bitcoin} title={copy.bitcoin}
+          aria-haspopup="dialog" aria-expanded={panel === "bitcoin"} onClick={() => openPanel("bitcoin")}>
+          <PixelIcon paint={bitcoinIcon} />
         </button>
         <button type="button" className="nahuatl-hud-button" aria-label={copy.settings} title={copy.settings}
           aria-haspopup="dialog" aria-expanded={panel === "settings"} onClick={() => openPanel("settings")}>
@@ -421,6 +535,7 @@ export default function NahuatlVillage() {
       )}
       {panel === "settings" && (
         <VillageSettings onClose={closePanel} locale={locale} copy={copy} profile={profile} voice={voice}
+          music={musicOn} onMusic={toggleMusic}
           onVoice={(choice) => {
             setVoice(choice);
             saveVoicePreference(choice);
@@ -436,10 +551,10 @@ export default function NahuatlVillage() {
           onLearn={() => openNote(questId)} onClose={introduction ? finishQuestNotice : closePanel} />
       )}
       {panel === "note" && questId === "omitl" && (
-        <VillageBoneNote quest={bone} locale={locale} onClose={closePanel} />
+        <VillageBoneNote quest={bone} copy={copy} locale={locale} onClose={closePanel} />
       )}
       {panel === "note" && questId !== "omitl" && (
-        <VillageIntroductionNote quest={quest} locale={locale} completed={firstQuest === "learned"}
+        <VillageIntroductionNote quest={quest} copy={copy} locale={locale} completed={firstQuest === "learned"}
           onComplete={finishIntroduction} onClose={closePanel} />
       )}
       {panel === "welcome" && (
@@ -447,6 +562,22 @@ export default function NahuatlVillage() {
       )}
       {panel === "saveKey" && (
         <VillageSaveKey copy={copy} quest={quest} locale={locale} profile={profile} onClose={closePanel} />
+      )}
+      {panel === "bitcoin" && (
+        <FeatureErrorBoundary fallback={() => <ClosesOnMount onClose={closeWallet} />}>
+          <Suspense fallback={null}>
+            <VillageWallet npub={accountNpub} recipient={recipient} onRecipient={chooseRecipient} locale={locale}
+              onClose={closePanel} onHistory={() => setPanel("transactions")} />
+          </Suspense>
+        </FeatureErrorBoundary>
+      )}
+      {panel === "transactions" && (
+        <FeatureErrorBoundary fallback={() => <ClosesOnMount onClose={closeWallet} />}>
+          <Suspense fallback={null}>
+            <NutzapTransactionsDrawer isOpen onClose={() => setPanel("bitcoin")} userLanguage={locale.language}
+              visualStyle="paper" />
+          </Suspense>
+        </FeatureErrorBoundary>
       )}
     </main>
   );

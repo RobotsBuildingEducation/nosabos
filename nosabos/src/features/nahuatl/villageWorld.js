@@ -3,6 +3,7 @@ import { agave, corn, jacaranda, marigolds } from "./villagePlanting.js";
 import { home, jar, kitchenOven } from "./villageHomes.js";
 import { drawCornLights, drawHummingbird, drawShawl } from "./villageVisitors.js";
 import { createSky } from "./villageSky.js";
+import { GROUND_GRADES, createDaylightClock, daylightLayers, drawDaylit, graded } from "./villageDaylight.js";
 import { createCanalMarvels, createVillageMarvels, paintVillageMarvels } from "./villageMagic.js";
 import { drawRipplePortal, portals } from "./villageQuestProps.js";
 import { many } from "./villageDetail.js";
@@ -345,16 +346,22 @@ export function createVillageWorld() {
   const sky = createSky();
   const marvels = createVillageMarvels();
   const canal = createCanalMarvels();
-  const lane = surface(village.width, village.height, drawVillage);
-  const reeds = surface(1250, village.height, foreground);
+  // The village keeps the player's time of day; Mictlan doesn't.
+  const timeOfDay = createDaylightClock();
+  let look = timeOfDay();
+  const plainLane = surface(village.width, village.height, drawVillage);
+  const plainReeds = surface(1250, village.height, foreground);
+  const lane = daylightLayers((phase) => graded(plainLane, GROUND_GRADES[phase]));
+  const reeds = daylightLayers((phase) => graded(plainReeds, GROUND_GRADES[phase]));
   const reflectionStrip = document.createElement("canvas");
   reflectionStrip.height = 54;
   const reflected = reflectionStrip.getContext("2d");
   const drawBehindDog = (ctx, camera, t, playerX, facing, visit, clock = t) => {
-    sky(ctx, camera, t);
+    look = timeOfDay();
+    sky(ctx, camera, t, look);
     ctx.save();
     ctx.translate(-camera, 0);
-    ctx.drawImage(lane, 0, 0);
+    drawDaylit(ctx, lane, look, 0, 0);
     paperFlags(ctx, 357, 159, 532, 197, t);
     paperFlags(ctx, 636, 198, 708, 205, t);
     drawShawl(ctx);
@@ -429,7 +436,7 @@ export function createVillageWorld() {
     const portal = portals.village;
     drawRipplePortal(ctx, portal.x, portal.y, t, Math.max(0, 1 - Math.abs(playerX - portal.x) / 60));
     ctx.restore();
-    ctx.drawImage(reeds, -Math.round(camera * 1.15), 0);
+    drawDaylit(ctx, reeds, look, -Math.round(camera * 1.15), 0);
   };
   return { drawBehindDog, drawFront, drawWater, footstep: marvels.footstep };
 }
