@@ -14,32 +14,45 @@ import { drawXochitl } from "./xochitl.js";
 // pixel touching them becomes outline, so the edge is always one clean pixel.
 const OUTLINE = "#2b2233";
 
+// Fills a w×h grid with paint(fill), then outlines it: the pixels to draw, as
+// [x, y, color]. fill(x, y, w, h, null) erases.
+function outlinedPixels(width, height, paint) {
+  const grid = new Map();
+  const fill = (x, y, w, h, color) => {
+    for (let j = y; j < y + h; j++) {
+      for (let i = x; i < x + w; i++) {
+        if (color) grid.set(i + j * width, color);
+        else grid.delete(i + j * width);
+      }
+    }
+  };
+  paint(fill);
+  const pixels = [];
+  for (let j = 0; j < height; j++) {
+    for (let i = 0; i < width; i++) {
+      const color = grid.get(i + j * width);
+      const edge =
+        !color &&
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+          const a = i + dx,
+            b = j + dy;
+          return a >= 0 && a < width && b >= 0 && b < height && grid.has(a + b * width);
+        });
+      if (color || edge) pixels.push([i, j, color || OUTLINE]);
+    }
+  }
+  return pixels;
+}
+
 function pixelIcon(paint) {
   return (canvas) => {
     canvas.width = 16;
     canvas.height = 16;
-    const grid = new Map();
-    const fill = (x, y, w, h, color) => {
-      for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) grid.set(i + j * 16, color);
-    };
-    paint(fill);
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, 16, 16);
-    for (let j = 0; j < 16; j++) {
-      for (let i = 0; i < 16; i++) {
-        const color = grid.get(i + j * 16);
-        const edge =
-          !color &&
-          [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
-            const a = i + dx,
-              b = j + dy;
-            return a >= 0 && a < 16 && b >= 0 && b < 16 && grid.has(a + b * 16);
-          });
-        if (color || edge) {
-          ctx.fillStyle = color || OUTLINE;
-          ctx.fillRect(i, j, 1, 1);
-        }
-      }
+    for (const [x, y, color] of outlinedPixels(16, 16, paint)) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, 1, 1);
     }
   };
 }
@@ -114,6 +127,181 @@ export const bitcoinIcon = pixelIcon((fill) => {
   glyph(1, strike);
   glyph(0, cream);
 });
+
+// A QR code, as the purse's intro draws it: three finder squares and a
+// scatter of modules on cream. Not a real code; it only says "scan".
+export const qrIcon = pixelIcon((fill) => {
+  const cream = "#fff4dc",
+    ink = OUTLINE;
+  fill(1, 1, 14, 14, cream);
+  for (const [x, y] of [[2, 2], [9, 2], [2, 9]]) {
+    fill(x, y, 5, 5, ink);
+    fill(x + 1, y + 1, 3, 3, cream);
+    fill(x + 2, y + 2, 1, 1, ink);
+  }
+  for (const [x, y] of [
+    [8, 8], [10, 8], [13, 8], [9, 9], [12, 9], [8, 10], [11, 10], [13, 10], [10, 11],
+    [9, 12], [12, 12], [8, 13], [11, 13], [13, 13], [8, 3], [8, 5], [3, 8], [5, 8],
+  ]) fill(x, y, 1, 1, ink);
+});
+
+/* ------------------------------------------------------- toast glyphs -- */
+
+// Cream glyphs for the toasts' colored tiles: a check, a cross, a warning
+// mark and an "i", each with the icons' one-pixel outline.
+const GLYPH = "#fff4dc";
+const GLYPH_SHADE = "#e7c58c";
+export const toastIcons = {
+  success: pixelIcon((fill) => {
+    for (const [x, y, w] of [
+      [11, 3, 2], [10, 4, 3], [9, 5, 3], [8, 6, 3], [2, 7, 2], [7, 7, 3], [2, 8, 3], [6, 8, 3], [3, 9, 5], [4, 10, 3],
+    ]) fill(x, y, w, 1, GLYPH);
+    fill(5, 11, 1, 1, GLYPH_SHADE);
+  }),
+  error: pixelIcon((fill) => {
+    for (let i = 0; i < 8; i++) {
+      fill(3 + i, 3 + i, 2, 1, GLYPH);
+      fill(11 - i, 3 + i, 2, 1, GLYPH);
+    }
+  }),
+  warning: pixelIcon((fill) => {
+    fill(7, 2, 2, 8, GLYPH);
+    fill(8, 3, 1, 7, GLYPH_SHADE);
+    fill(7, 12, 2, 2, GLYPH);
+  }),
+  info: pixelIcon((fill) => {
+    fill(7, 2, 2, 2, GLYPH);
+    fill(6, 5, 3, 1, GLYPH);
+    fill(7, 6, 2, 6, GLYPH);
+    fill(5, 12, 6, 1, GLYPH);
+    fill(5, 13, 6, 1, GLYPH_SHADE);
+  }),
+};
+
+/* ---------------------------------------------------------- secret key -- */
+
+// The account's key as a codex treasure: a gold sun-disc bow around a
+// turquoise mosaic with a gold quincunx, red studs on the ring, a mosaic
+// shaft and stepped-fret teeth. Drawn at 1 texel per pixel, shown at 4×.
+const KEY_W = 45;
+const KEY_H = 21;
+const KEY = {
+  gold: "#e8a83a",
+  goldLit: "#ffd77a",
+  goldDark: "#a8651e",
+  jade: "#36b5a0",
+  jadeLit: "#9be8d2",
+  jadeDark: "#1f7469",
+  seal: "#cf4f4a",
+};
+// What each color turns into under the passing glint.
+const KEY_SHINE = {
+  [KEY.gold]: "#fff1bf",
+  [KEY.goldLit]: "#ffffff",
+  [KEY.goldDark]: "#f6c35e",
+  [KEY.jade]: "#c9fff1",
+  [KEY.jadeLit]: "#ffffff",
+  [KEY.jadeDark]: "#7fe0c8",
+  [KEY.seal]: "#ffa596",
+};
+
+// Painted one texel in from the top-left, so the rays keep their outline.
+const keyPixels = () => outlinedPixels(KEY_W, KEY_H, (paint) => {
+  const fill = (x, y, w, h, color) => paint(x + 1, y + 1, w, h, color);
+  const { gold, goldLit, goldDark, jade, jadeLit, jadeDark, seal } = KEY;
+  // The bow: a ring of gold around a turquoise disc, centered on (9, 9).
+  for (let y = 0; y < 19; y++) {
+    for (let x = 0; x < 19; x++) {
+      const dx = x - 9,
+        dy = y - 9;
+      const d = Math.hypot(dx, dy);
+      if (d > 8.4) continue;
+      let color;
+      if (d <= 4.6) color = dx + dy <= -3 && d > 2.2 ? jadeLit : dx + dy >= 3 && d > 2.2 ? jadeDark : jade;
+      else color = d > 6.6 && dx + dy <= -5 ? goldLit : d > 6.6 && dx + dy >= 5 ? goldDark : gold;
+      fill(x, y, 1, 1, color);
+    }
+  }
+  // A quincunx of gold on the turquoise, and the four red studs of the ring.
+  for (const [x, y] of [[9, 9], [7, 7], [11, 7], [7, 11], [11, 11]]) fill(x, y, 1, 1, goldLit);
+  for (const [x, y] of [[4, 4], [13, 4], [4, 13], [13, 13]]) fill(x, y, 2, 2, seal);
+  // Sun rays on the rim, all around but where the collar meets it.
+  for (const [x, y, w, h] of [[8, 0, 3, 1], [0, 8, 1, 3], [8, 18, 3, 1], [2, 2, 2, 2], [2, 15, 2, 2], [15, 2, 2, 2], [15, 15, 2, 2]]) {
+    fill(x, y, w, h, gold);
+  }
+  // The collar where the shaft meets the bow, banded in red.
+  fill(17, 5, 4, 9, gold);
+  fill(17, 5, 4, 1, goldLit);
+  fill(17, 13, 4, 1, goldDark);
+  fill(18, 6, 2, 7, seal);
+  // The shaft, inlaid with turquoise tiles.
+  fill(21, 7, 19, 5, gold);
+  fill(21, 7, 19, 1, goldLit);
+  fill(21, 11, 19, 1, goldDark);
+  for (const x of [23, 27, 31]) {
+    fill(x, 8, 2, 3, jade);
+    fill(x, 8, 2, 1, jadeLit);
+    fill(x + 1, 9, 1, 2, jadeDark);
+  }
+  // The end cap.
+  fill(40, 6, 3, 7, gold);
+  fill(40, 6, 3, 1, goldLit);
+  fill(42, 7, 1, 6, goldDark);
+  // Teeth in a stepped fret, the codex border's own motif, ending in a hook.
+  const tooth = (x, w, h) => {
+    fill(x, 12, w, h, gold);
+    fill(x, 12, 1, h, goldLit);
+    fill(x + w - 1, 12, 1, h, goldDark);
+  };
+  tooth(29, 2, 2);
+  tooth(31, 2, 4);
+  tooth(33, 5, 6);
+  fill(34, 14, 2, 2, null);
+  fill(33, 17, 5, 1, goldDark);
+  tooth(39, 2, 3);
+});
+
+// Paints the key into the canvas, with a glint that sweeps across it every
+// few seconds (still, with reduced motion). Returns a stop function.
+export function paintSecretKey(canvas) {
+  const pixels = keyPixels();
+  canvas.width = KEY_W;
+  canvas.height = KEY_H;
+  const ctx = canvas.getContext("2d");
+  const draw = (glint) => {
+    ctx.clearRect(0, 0, KEY_W, KEY_H);
+    for (const [x, y, color] of pixels) {
+      const band = glint === null ? -1 : x + y * 0.6 - glint;
+      ctx.fillStyle = band >= 0 && band < 3 ? KEY_SHINE[color] || color : color;
+      ctx.fillRect(x, y, 1, 1);
+    }
+  };
+  draw(null);
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return () => {};
+  let frame = 0;
+  let timer = 0;
+  let start = 0;
+  let shown = null;
+  const sweep = (now) => {
+    start ||= now;
+    // One texel at a time, like the rest of the pixel art.
+    const glint = Math.floor((now - start) * 0.08) - 14;
+    if (glint > KEY_W) {
+      draw(null);
+      start = 0;
+      shown = null;
+      timer = window.setTimeout(() => (frame = requestAnimationFrame(sweep)), 2800);
+      return;
+    }
+    if (glint !== shown) draw((shown = glint));
+    frame = requestAnimationFrame(sweep);
+  };
+  timer = window.setTimeout(() => (frame = requestAnimationFrame(sweep)), 600);
+  return () => {
+    window.clearTimeout(timer);
+    cancelAnimationFrame(frame);
+  };
+}
 
 /* --------------------------------------------------------- codex glyphs -- */
 

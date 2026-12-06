@@ -22,22 +22,11 @@ import {
   DEFAULT_SUPPORT_LANGUAGE,
   normalizeSupportLanguage,
 } from "../constants/languages";
+import { getFeedbackContactLabels } from "../utils/appFeedbackCopy";
 
 export const SHEILFER_INSTAGRAM_URL = "https://www.instagram.com/sheilfer";
 export const SHEILFER_EMAIL = "sheilfer@robotsbuildingeducation.com";
 
-const CONTACT_LABELS = {
-  en: { instagram: "Message on Instagram", email: "Contact via Email" },
-  es: { instagram: "Escribir por Instagram", email: "Contactar por correo" },
-  pt: { instagram: "Mensagem no Instagram", email: "Contato por e-mail" },
-  it: { instagram: "Scrivi su Instagram", email: "Contatta via email" },
-  fr: { instagram: "Écrire sur Instagram", email: "Contacter par e-mail" },
-  de: { instagram: "Auf Instagram schreiben", email: "Per E-Mail kontaktieren" },
-  ja: { instagram: "Instagramでメッセージ", email: "メールで連絡" },
-  hi: { instagram: "Instagram पर संदेश भेजें", email: "ईमेल से संपर्क करें" },
-  ar: { instagram: "راسله على Instagram", email: "تواصل عبر البريد الإلكتروني" },
-  zh: { instagram: "在 Instagram 上留言", email: "通过邮件联系" },
-};
 
 const SQUIRCLE_STYLE = { cornerShape: APP_SQUIRCLE_SHAPE };
 
@@ -61,7 +50,7 @@ export default function FeedbackContactModal({
   onSelectSound,
 }) {
   const lang = normalizeSupportLanguage(language, DEFAULT_SUPPORT_LANGUAGE);
-  const labels = CONTACT_LABELS[lang] || CONTACT_LABELS.en;
+  const labels = getFeedbackContactLabels(lang);
   const mailtoHref = `mailto:${SHEILFER_EMAIL}?subject=${encodeURIComponent(
     emailSubject,
   )}`;

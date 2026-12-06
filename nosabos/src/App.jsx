@@ -194,6 +194,7 @@ import { clampCefrLevel, maxCefrLevel } from "./utils/phonicsLevel";
 import { isMasterUnlockActive } from "./utils/masterUnlock";
 import ActivityMenu from "./components/ActivityMenu";
 import FeedbackContactModal from "./components/FeedbackContactModal";
+import { seenInDocument } from "./utils/bitcoinIntro";
 import { getAppFeedbackCopy } from "./utils/appFeedbackCopy";
 import { getActivityMenuLabels } from "./utils/activityMenuCopy";
 import QuestionActionArea from "./components/QuestionActionArea";
@@ -14388,6 +14389,7 @@ export default function App() {
               identity={user?.identity || ""}
               onSelectIdentity={handleIdentitySelection}
               isIdentitySaving={isIdentitySaving}
+              introSeen={seenInDocument(user)}
             />
           </Suspense>
         </FeatureErrorBoundary>

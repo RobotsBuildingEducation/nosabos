@@ -52,6 +52,8 @@ import { FaKey } from "react-icons/fa";
 import { doc, updateDoc } from "firebase/firestore";
 
 import { database } from "../firebaseResources/firebaseResources";
+import BitcoinIntroCarousel from "./BitcoinIntroCarousel";
+import { markBitcoinIntroSeen, seenInDocument, useBitcoinIntroSeen } from "../utils/bitcoinIntro";
 import { useNostrWalletStore } from "../hooks/useNostrWalletStore";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound, submitActionSound } from "../constants/sounds";
@@ -275,6 +277,13 @@ export function IdentityPanel({
   const toast = useToast();
   const themeMode = useThemeStore((s) => s.themeMode);
   const isLightTheme = themeMode === "light";
+  // The Bitcoin wallet opens on the five-step intro until the account has
+  // seen it (here, after a lesson, or in NahuaStory).
+  const walletNpub =
+    activeNpub ||
+    (typeof window === "undefined" ? "" : localStorage.getItem("local_npub")) ||
+    "";
+  const showBitcoinIntro = !useBitcoinIntroSeen(walletNpub, seenInDocument(user));
   const panelTheme = useMemo(
     () =>
       isLightTheme
@@ -827,6 +836,14 @@ export function IdentityPanel({
               </AccordionButton>
               <AccordionPanel px={0} pb={4} pt={0}>
                 <Box {...accountAccordionPanelCardProps}>
+                  {/* The five-step Bitcoin intro comes first, once per account. */}
+                  {showBitcoinIntro ? (
+                    <BitcoinIntroCarousel
+                      language={lang}
+                      visualStyle={isLightTheme ? "paper" : "default"}
+                      onFinish={() => markBitcoinIntroSeen(walletNpub, "piyali")}
+                    />
+                  ) : (
                   <BitcoinWalletSection
                     userLanguage={appLanguage}
                     identity={user?.identity || ""}
@@ -839,6 +856,7 @@ export function IdentityPanel({
                     }
                     visualStyle={isLightTheme ? "paper" : "default"}
                   />
+                  )}
                 </Box>
               </AccordionPanel>
             </AccordionItem>
@@ -1061,7 +1079,6 @@ export function BitcoinWalletSection({
   onSelectIdentity,
   isIdentitySaving = false,
   showSectionTitle = true,
-  showScholarshipNote = true,
   containerProps = {},
   sectionBg = "gray.900",
   identitySelectorPlacement = "top",
@@ -1257,8 +1274,6 @@ export function BitcoinWalletSection({
       generateNew: "Generar nuevo QR",
       balanceLabel: "Saldo",
       cardNameLabel: "Billetera",
-      scholarshipNote:
-        "Tus depósitos ayudan a crear becas con aprendizaje con ",
       nip07NsecTitle: "Se requiere clave secreta",
       nip07NsecDescription:
         "Iniciaste sesión con una extensión de navegador, así que no tenemos acceso a tu clave privada. Para crear una billetera, ingresa tu nsec abajo.",
@@ -1279,8 +1294,6 @@ export function BitcoinWalletSection({
       generateNew: "Generate New Address",
       balanceLabel: "Balance",
       cardNameLabel: "Wallet",
-      scholarshipNote:
-        "Your deposits help us create scholarships with learning with ",
       nip07NsecTitle: "Secret key required",
       nip07NsecDescription:
         "You signed in with a browser extension, so we don't have access to your private key. To create a wallet, enter your nsec below.",
@@ -1301,8 +1314,6 @@ export function BitcoinWalletSection({
       generateNew: "Gerar novo QR",
       balanceLabel: "Saldo",
       cardNameLabel: "Carteira",
-      scholarshipNote:
-        "Seus depósitos nos ajudam a criar bolsas com aprendizagem com ",
       nip07NsecTitle: "Chave secreta necessária",
       nip07NsecDescription:
         "Você entrou com uma extensão do navegador, então não temos acesso à sua chave privada. Para criar uma carteira, digite seu nsec abaixo.",
@@ -1323,8 +1334,6 @@ export function BitcoinWalletSection({
       generateNew: "नया QR बनाएं",
       balanceLabel: "बैलेंस",
       cardNameLabel: "वॉलेट",
-      scholarshipNote:
-        "आपकी जमा राशि सीखने के माध्यम से छात्रवृत्तियां बनाने में हमारी मदद करती है: ",
       nip07NsecTitle: "सीक्रेट की आवश्यक है",
       nip07NsecDescription:
         "आपने ब्राउज़र एक्सटेंशन से साइन इन किया है, इसलिए हमें आपकी निजी कुंजी तक पहुंच नहीं है। वॉलेट बनाने के लिए नीचे अपना nsec दर्ज करें।",
@@ -1345,8 +1354,6 @@ export function BitcoinWalletSection({
       generateNew: "Genera nuovo QR",
       balanceLabel: "Saldo",
       cardNameLabel: "Portafoglio",
-      scholarshipNote:
-        "I tuoi depositi ci aiutano a creare borse di studio con l'apprendimento con ",
       nip07NsecTitle: "Chiave segreta richiesta",
       nip07NsecDescription:
         "Hai effettuato l'accesso con un'estensione del browser, quindi non abbiamo accesso alla tua chiave privata. Per creare un portafoglio, inserisci il tuo nsec qui sotto.",
@@ -1367,8 +1374,6 @@ export function BitcoinWalletSection({
       generateNew: "Generer un nouveau QR",
       balanceLabel: "Solde",
       cardNameLabel: "Portefeuille",
-      scholarshipNote:
-        "Tes depots nous aident a creer des bourses grace a l'apprentissage avec ",
       nip07NsecTitle: "Cle secrete requise",
       nip07NsecDescription:
         "Tu t'es connecte avec une extension de navigateur, donc nous n'avons pas acces a ta cle privee. Pour creer un portefeuille, saisis ton nsec ci-dessous.",
@@ -1389,7 +1394,6 @@ export function BitcoinWalletSection({
       generateNew: "新しいQRを生成",
       balanceLabel: "残高",
       cardNameLabel: "ウォレット",
-      scholarshipNote: "あなたの入金は学習による奨学金づくりを支援します: ",
       nip07NsecTitle: "シークレットキーが必要です",
       nip07NsecDescription:
         "ブラウザ拡張機能でサインインしているため、秘密鍵にアクセスできません。ウォレットを作成するには、下にnsecを入力してください。",
@@ -1409,7 +1413,6 @@ export function BitcoinWalletSection({
       generateNew: "أنشئ QR جديدًا",
       balanceLabel: "الرصيد",
       cardNameLabel: "المحفظة",
-      scholarshipNote: "إيداعاتك تساعدنا نعمل منح دراسية من خلال التعلّم مع ",
       nip07NsecTitle: "مطلوب المفتاح السري",
       nip07NsecDescription:
         "أنت مسجل الدخول من إضافة في المتصفح، لذلك لا نملك الوصول إلى مفتاحك الخاص. لإنشاء محفظة، أدخل nsec بالأسفل.",
@@ -1429,8 +1432,6 @@ export function BitcoinWalletSection({
       generateNew: "Neue Adresse erstellen",
       balanceLabel: "Guthaben",
       cardNameLabel: "Wallet",
-      scholarshipNote:
-        "Deine Einzahlungen helfen uns, durch Lernen Stipendien zu schaffen mit ",
       nip07NsecTitle: "Geheimer Schlüssel erforderlich",
       nip07NsecDescription:
         "Du bist mit einer Browser-Erweiterung angemeldet, daher haben wir keinen Zugriff auf deinen privaten Schlüssel. Gib unten deinen nsec ein, um eine Wallet zu erstellen.",
@@ -1451,7 +1452,6 @@ export function BitcoinWalletSection({
       generateNew: "生成新地址",
       balanceLabel: "余额",
       cardNameLabel: "钱包",
-      scholarshipNote: "你的充值帮助我们通过学习创造奖学金：",
       nip07NsecTitle: "需要私密密钥",
       nip07NsecDescription:
         "你通过浏览器扩展登录，因此我们无法访问你的私钥。要创建钱包，请在下方输入你的 nsec。",
@@ -1951,19 +1951,6 @@ export function BitcoinWalletSection({
             "Bitcoinウォレット",
             "Carteira Bitcoin",
           )}
-        </Text>
-      ) : null}
-
-      {showScholarshipNote ? (
-        <Text fontSize="xs" color={walletTheme.note} mb={3}>
-          {W("scholarshipNote")}{" "}
-          <Link
-            href="https://robotsbuildingeducation.com"
-            isExternal
-            textDecoration="underline"
-          >
-            RobotsBuildingEducation.com
-          </Link>
         </Text>
       ) : null}
 

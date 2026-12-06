@@ -64,3 +64,25 @@ export function getAppFeedbackCopy(language) {
     ] || APP_FEEDBACK_COPY.en
   );
 }
+
+// The feedback modal's two contact buttons.
+const FEEDBACK_CONTACT_LABELS = {
+  en: { instagram: "Message on Instagram", email: "Contact via Email" },
+  es: { instagram: "Escribir por Instagram", email: "Contactar por correo" },
+  pt: { instagram: "Mensagem no Instagram", email: "Contato por e-mail" },
+  it: { instagram: "Scrivi su Instagram", email: "Contatta via email" },
+  fr: { instagram: "Écrire sur Instagram", email: "Contacter par e-mail" },
+  de: { instagram: "Auf Instagram schreiben", email: "Per E-Mail kontaktieren" },
+  ja: { instagram: "Instagramでメッセージ", email: "メールで連絡" },
+  hi: { instagram: "Instagram पर संदेश भेजें", email: "ईमेल से संपर्क करें" },
+  ar: { instagram: "راسله على Instagram", email: "تواصل عبر البريد الإلكتروني" },
+  zh: { instagram: "在 Instagram 上留言", email: "通过邮件联系" },
+};
+
+export function getFeedbackContactLabels(language) {
+  return (
+    FEEDBACK_CONTACT_LABELS[
+      normalizeSupportLanguage(language, DEFAULT_SUPPORT_LANGUAGE)
+    ] || FEEDBACK_CONTACT_LABELS.en
+  );
+}

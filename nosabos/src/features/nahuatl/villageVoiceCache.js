@@ -1,7 +1,9 @@
 import { getAudioCacheUrl } from "../../utils/proxyEndpoints.js";
 
 const DIALOGUE_CACHE_PREFIX = "nahuatl-dialogue-v1-";
-const LOOKUP_TIMEOUT_MS = 1200;
+// Waiting on the cache is still faster than opening a Gemini Live session, so
+// only an unresponsive Worker falls back. Once it answers, the clip downloads in full.
+const LOOKUP_TIMEOUT_MS = 3500;
 const MAX_CLIP_BYTES = 512 * 1024;
 
 export async function villageVoiceCacheUrl({ model, voice, language, personality, text }) {
@@ -20,8 +22,10 @@ export async function readVillageVoiceClip(url, signal) {
   signal.addEventListener("abort", cancel, { once: true });
   const timeout = setTimeout(() => lookup.abort(), LOOKUP_TIMEOUT_MS);
   try {
-    // Revalidate any 404 left in the browser by an older Worker deployment.
-    const response = await fetch(url, { cache: "no-cache", signal: lookup.signal });
+    // Clips are immutable and the Worker never lets a browser keep a dialogue 404,
+    // so a line heard before plays straight from the browser cache.
+    const response = await fetch(url, { signal: lookup.signal });
+    clearTimeout(timeout);
     if (!response.ok || !response.headers.get("Content-Type")?.startsWith("audio/wav")) return null;
     const blob = await response.blob();
     return blob.size > 44 && blob.size <= MAX_CLIP_BYTES ? blob : null;

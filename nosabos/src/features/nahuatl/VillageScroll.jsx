@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
+import VillageToasts from "./VillageToasts.jsx";
+import { holdToasts } from "./villageToasts.js";
 
 // A codex page: gesso over hide, framed in red, with native dialog focus and
 // keyboard handling. The frame and folded leaves are drawn in CSS.
@@ -19,7 +21,12 @@ export default function VillageScroll({
     const dialog = scroll.current;
     dialog.showModal();
     dialog.querySelector("[data-scroll-focus]")?.focus({ preventScroll: true });
-    return () => dialog.close();
+    // The page sits in the top layer, so its toasts have to be shown inside it.
+    const release = holdToasts();
+    return () => {
+      release();
+      dialog.close();
+    };
   }, []);
 
   return (
@@ -34,6 +41,7 @@ export default function VillageScroll({
       <div className="codex">
         <div className="codex-paper">{children}</div>
       </div>
+      <VillageToasts inPage />
     </dialog>
   );
 }

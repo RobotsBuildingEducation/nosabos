@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import VillageScroll, { ScrollClose } from "./VillageScroll.jsx";
-import { paintCodexIcon } from "./villageIcons.js";
+import { cue } from "./villageAudio.js";
+import { paintCodexIcon, paintSecretKey } from "./villageIcons.js";
 
 const PLATFORM_APPS = [
   { name: "Robots Building Education", href: "https://robotsbuildingeducation.com", role: "codingTutor" },
@@ -16,15 +17,16 @@ function Portrait({ kind }) {
 }
 
 // The first page of the game: join with the key this device already holds,
-// or sign in with a key from another app on the platform.
-export function VillageWelcome({ copy, locale, profile, onCreate }) {
+// or sign in with a key from another app on the platform. joining: the
+// account is being looked up after either one.
+export function VillageWelcome({ copy, locale, profile, onCreate, joining = false }) {
   const [step, setStep] = useState("welcome");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const keyInput = useRef(null);
   const signInButton = useRef(null);
   const stepChanged = useRef(false);
-  const busy = creating || profile.isSwitching;
+  const busy = creating || profile.isSwitching || joining;
 
   useEffect(() => {
     if (!stepChanged.current) return;
@@ -89,10 +91,138 @@ export function VillageWelcome({ copy, locale, profile, onCreate }) {
               onChange={(event) => profile.setNsecInput(event.target.value)} required />
           </label>
           <button type="submit" className="codex-action" disabled={busy || !profile.nsecInput.trim()}
-            aria-busy={profile.isSwitching}>
-            {profile.isSwitching ? "…" : copy.signIn}
+            aria-busy={profile.isSwitching || joining}>
+            {profile.isSwitching || joining ? "…" : copy.signIn}
           </button>
         </form>
+      )}
+    </VillageScroll>
+  );
+}
+
+function SecretKeyArt() {
+  const canvas = useRef(null);
+  useEffect(() => paintSecretKey(canvas.current), []);
+  return <canvas ref={canvas} aria-hidden="true" />;
+}
+
+const ONBOARDING_STEPS = ["thanks", "name", "key"];
+// Escape (or the dialog's cancel) steps back a page; the first page has no way out.
+const PREVIOUS_STEP = { name: "thanks", key: "name" };
+
+function Pips({ step }) {
+  return (
+    <span className="village-pips" aria-hidden="true">
+      {ONBOARDING_STEPS.map((name) => <i key={name} className={step === name ? "is-on" : undefined} />)}
+    </span>
+  );
+}
+
+// Three pages right after joining, once per account (the flag lives on the
+// user document): how NahuaStory is played, the account's username (its
+// Nostr name, shared by every app), then the account's secret key.
+export function VillageOnboarding({ copy, locale, profile, onFinish }) {
+  const [step, setStep] = useState("thanks");
+  const name = profile.usernameInput.trim();
+  const [copied, setCopied] = useState(false);
+  const [nsec] = useState(() => {
+    const saved = localStorage.getItem("local_nsec") || "";
+    return saved.startsWith("nsec") ? saved : "";
+  });
+  const heading = useRef(null);
+  const nameInput = useRef(null);
+  const stepChanged = useRef(false);
+
+  // Each page starts at its heading; the username page, ready to type.
+  useEffect(() => {
+    if (stepChanged.current) (step === "name" ? nameInput : heading).current?.focus();
+  }, [step]);
+
+  function goTo(next) {
+    stepChanged.current = true;
+    cue("select");
+    setStep(next);
+  }
+
+  async function copyKey() {
+    if (await profile.handleCopySecretKey({ showSuccessToast: false })) {
+      setCopied(true);
+      cue("select");
+    }
+  }
+
+  // A new or changed name is published as the account's Nostr profile name;
+  // an unchanged one (signing in) just moves on.
+  async function saveName(event) {
+    event.preventDefault();
+    if (!name || profile.isSaving) return;
+    if (name !== profile.displayName && !(await profile.handleSaveProfile())) return;
+    goTo("key");
+  }
+
+  const label = { thanks: copy.thanksTitle, name: copy.nameTitle, key: copy.keyTitle }[step];
+  const back = PREVIOUS_STEP[step];
+
+  return (
+    <VillageScroll label={label} dir={locale.pageDirection} className="village-scroll--onboarding"
+      onClose={back && !profile.isSaving ? () => goTo(back) : undefined}>
+      {step === "thanks" ? (
+        <div className="village-onboarding">
+          <div className="village-stories">
+            <span className="village-story-ring"><Portrait kind="xochitl" /></span>
+            <span className="village-story-ring"><Portrait kind="itskwintsin" /></span>
+          </div>
+          <h2 ref={heading} tabIndex={-1} data-scroll-focus>{copy.thanksTitle}</h2>
+          <p>{copy.thanksBody}</p>
+          <div className="village-onboarding-footer">
+            <Pips step={step} />
+            <button type="button" className="codex-action" onClick={() => goTo("name")}>{copy.next}</button>
+          </div>
+        </div>
+      ) : step === "name" ? (
+        <form className="village-onboarding" onSubmit={(event) => void saveName(event)}>
+          {/* The name as the village will show it, beside the dog's portrait. */}
+          <div className="village-name-preview" aria-hidden="true">
+            <span className="village-name-portrait"><Portrait kind="itskwintsin" /></span>
+            <span className="village-name-plate">{name || "…"}</span>
+          </div>
+          <h2 ref={heading} tabIndex={-1}>{copy.nameTitle}</h2>
+          <label className="village-field village-name-field">
+            <span>{locale.translations.username}</span>
+            <input ref={nameInput} value={profile.usernameInput} placeholder={locale.translations.enterUsername}
+              maxLength={40}
+              autoComplete="nickname" autoCapitalize="words" spellCheck={false} required
+              onChange={(event) => profile.setUsernameInput(event.target.value)} />
+          </label>
+          <div className="village-onboarding-footer">
+            <Pips step={step} />
+            <button type="submit" className="codex-action" disabled={!name || profile.isSaving}
+              aria-busy={profile.isSaving}>
+              {profile.isSaving ? "…" : copy.next}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="village-onboarding">
+          <div className="village-key-plate"><SecretKeyArt /></div>
+          <h2 ref={heading} tabIndex={-1}>{copy.keyTitle}</h2>
+          <p>{copy.keyBody}</p>
+          {/* Masked throughout: the key is copied, never shown. */}
+          {nsec && (
+            <input className="village-key-field" type="password" readOnly value={nsec} dir="ltr"
+              aria-label={copy.keyTitle} autoComplete="off" />
+          )}
+          <button type="button" className="codex-action village-copy-key" onClick={() => void copyKey()}>
+            {copied ? `✓ ${copy.copied}` : copy.copyKey}
+          </button>
+          <p className="nahuatl-sr" aria-live="polite">{copied ? copy.copied : ""}</p>
+          <div className="village-onboarding-footer">
+            <Pips step={step} />
+            <button type="button" className="codex-action codex-action--quiet" onClick={onFinish}>
+              {copy.startPlaying}
+            </button>
+          </div>
+        </div>
       )}
     </VillageScroll>
   );

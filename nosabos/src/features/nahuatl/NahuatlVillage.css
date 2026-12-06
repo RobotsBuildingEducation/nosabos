@@ -213,16 +213,18 @@
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
+/* The plate wears the portrait's frame (ink rule, cream ring) over a soft
+   slate blue taken from the portrait's sky, dark enough for cream text. */
 .village-xp-meter {
   flex: 1;
   min-width: 0;
   display: grid;
   gap: 5px;
-  padding: 6px 9px 8px;
+  padding: 7px 10px 9px;
   border: 2px solid #241b17;
   border-radius: 4px;
-  background: linear-gradient(#3d2e45f2, #251b2df2);
-  box-shadow: inset 0 0 0 1px #e6bb8070, inset 0 3px 0 #ffffff12, 3px 3px 0 #241b17;
+  background: linear-gradient(#5b7887, #47616f);
+  box-shadow: inset 0 0 0 2px #f8eedb, inset 0 4px 0 #ffffff1a, 3px 3px 0 #241b17;
 }
 .village-xp-row {
   display: flex;
@@ -237,31 +239,31 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #ffe2a0;
+  color: #fff6e4;
   font-size: 12px;
   font-weight: 800;
   letter-spacing: .08em;
   text-transform: uppercase;
-  text-shadow: 0 1px 0 #140e1a;
+  text-shadow: 0 1px 0 #26333d;
 }
 .village-xp-count {
   flex: none;
   margin-inline-start: auto;
-  color: #fff0d4;
+  color: #fff6e4;
   font-size: 11px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 0 #140e1a;
+  text-shadow: 0 1px 0 #26333d;
 }
 .village-xp-count small { font-size: inherit; opacity: .7; }
 .village-xp-track {
   position: relative;
   height: 12px;
   overflow: hidden;
-  border: 2px solid #140e1a;
+  border: 2px solid #26333d;
   border-radius: 2px;
-  background: #1a1220;
-  box-shadow: inset 0 2px 0 #00000066;
+  background: #33485a;
+  box-shadow: inset 0 2px 0 #0000002e;
 }
 .village-xp-track i {
   position: absolute;
@@ -278,7 +280,7 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), #140e1a8c calc(10% - 2px) 10%);
+  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), #26333d59 calc(10% - 2px) 10%);
 }
 .village-xp-shine {
   position: absolute;
@@ -305,7 +307,7 @@
   animation: village-xp-pop .6s cubic-bezier(.3, 1.6, .5, 1);
 }
 .village-xp.is-leveling .village-xp-meter {
-  box-shadow: inset 0 0 0 1px #ffe08a, inset 0 3px 0 #ffffff12, 3px 3px 0 #241b17, 0 0 16px #ffd45c99;
+  box-shadow: inset 0 0 0 2px #ffe08a, inset 0 4px 0 #ffffff1a, 3px 3px 0 #241b17, 0 0 16px #ffd45c99;
 }
 .village-xp.is-leveling .village-xp-level {
   color: #fff8e0;
@@ -777,6 +779,31 @@
   margin-block: 6px 14px;
 }
 .village-account p { font-size: 13px; line-height: 1.4; }
+/* Report an issue: the language app's thank-you, then its two contacts. */
+.village-feedback-body {
+  display: grid;
+  gap: 8px;
+  margin-block: 2px 14px;
+}
+.village-feedback-body strong { font: 700 16px/1.25 Georgia, serif; }
+.village-feedback-body p { margin: 0; }
+.village-feedback-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+}
+.village-feedback-actions .village-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  justify-self: stretch;
+  text-decoration: none;
+}
+/* Links take the page's own link colors on hover; these stay buttons. */
+.village-feedback-actions .village-action:is(:link, :visited, :hover) { color: var(--codex-gesso-lit); }
+.village-feedback-actions .codex-action--quiet:is(:link, :visited, :hover) { color: var(--codex-ink); }
+.village-feedback-actions svg { flex: none; width: 17px; height: 17px; }
 /* Buttons are blocks of pigment with a carbon outline. */
 .village-action,
 .codex-action {
@@ -894,17 +921,6 @@
   align-items: center;
   gap: 5px 10px;
 }
-.village-carousel-counter {
-  padding: 2px 8px;
-  border: 1.5px solid var(--codex-ink);
-  border-radius: 999px;
-  background: var(--codex-gesso-lit);
-  color: var(--codex-ink-soft);
-  font: 700 11px/1.2 "DM Sans", sans-serif;
-  letter-spacing: .04em;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 .village-note-carousel {
   display: flex;
   flex-direction: column;
@@ -923,6 +939,7 @@
   scrollbar-width: none;
   font: 400 15px/1.6 "DM Sans", sans-serif;
 }
+.village-carousel-track.is-animating { scroll-snap-type: none; }
 .village-carousel-track::-webkit-scrollbar { display: none; }
 .village-carousel-slide {
   display: flex;
@@ -1005,7 +1022,7 @@
   border: 1.5px solid var(--codex-ink);
   border-radius: 999px;
   background: var(--codex-gesso-lit);
-  transition: width .22s cubic-bezier(.25, .9, .3, 1.15), background-color .18s ease;
+  transition: width .13s cubic-bezier(.25, .9, .3, 1.15), background-color .11s ease;
 }
 .village-carousel-dot:hover i { background: #f3d99a; }
 .village-carousel-dot.is-active i {
@@ -1288,6 +1305,182 @@
   border-top: 2px solid var(--codex-trim);
 }
 
+/* Onboarding: two pages after joining, once per account. The first shows the
+   cast as a row of stories; the second the key, as a treasure on a plate. */
+.village-scroll--onboarding { width: min(440px, calc(100% - 52px)); }
+.village-onboarding {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 22px clamp(14px, 4vw, 30px) 14px;
+  font: 400 15px/1.55 "DM Sans", sans-serif;
+  text-align: center;
+}
+.village-onboarding h2 { margin: 0; font-size: clamp(22px, 4.4vw, 27px); }
+.village-onboarding h2:focus { outline: none; }
+.village-onboarding p { margin: 0; max-width: 36ch; }
+.village-stories {
+  display: flex;
+  gap: 14px;
+}
+.village-story-ring {
+  display: block;
+  width: 80px;
+  height: 80px;
+  padding: 3px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 50%;
+  corner-shape: round;
+  background: conic-gradient(from 200deg, #feda75, #fa7e1e, #d62976, #962fbf, #4f5bd5, #feda75);
+  box-shadow: 2px 2px 0 var(--codex-ink);
+}
+.village-story-ring canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 3px solid var(--codex-gesso-lit);
+  border-radius: 50%;
+  corner-shape: round;
+  background: #9fcbd2;
+  image-rendering: pixelated;
+}
+.village-story-ring + .village-story-ring canvas { background: #f3d99a; }
+.village-onboarding .codex-action { margin: 0; }
+.village-onboarding-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 2px solid var(--codex-trim);
+}
+.village-pips {
+  display: flex;
+  gap: 8px;
+  padding-inline-start: 4px;
+}
+.village-pips i {
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--codex-ink);
+  background: var(--codex-gesso-lit);
+  transform: rotate(45deg);
+}
+.village-pips i.is-on { background: var(--codex-trim); }
+.village-key-plate {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(100%, 270px);
+  padding: 18px 12px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 4px;
+  background:
+    radial-gradient(ellipse 58% 62% at 50% 52%, #f7c45a3d, transparent 72%),
+    linear-gradient(#3d2e45, #251b2d);
+  box-shadow: inset 0 0 0 1px #e6bb8070, inset 0 3px 0 #ffffff12, 3px 3px 0 var(--codex-ink);
+}
+.village-key-plate canvas {
+  width: 180px;
+  height: 84px;
+  image-rendering: pixelated;
+  animation: village-key-bob 1.3s steps(1) infinite;
+}
+/* Two pixel sparkles that blink in turn. */
+.village-key-plate::before,
+.village-key-plate::after {
+  content: "";
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  background: #fff4d0;
+  box-shadow: 0 -4px #fff4d0, 0 4px #fff4d0, -4px 0 #fff4d0, 4px 0 #fff4d0;
+  opacity: 0;
+  animation: village-key-twinkle 2.6s steps(1) infinite;
+}
+.village-key-plate::before { top: 16px; left: 26px; }
+.village-key-plate::after { right: 30px; bottom: 18px; animation-delay: 1.3s; }
+@keyframes village-key-bob {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+@keyframes village-key-twinkle {
+  0%, 100% { opacity: 0; }
+  62%, 80% { opacity: 1; }
+  70% { opacity: .45; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .village-key-plate canvas,
+  .village-key-plate::before,
+  .village-key-plate::after { animation: none; }
+}
+/* The key itself, masked from end to end. */
+.village-key-field {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 3px;
+  color: var(--codex-ink);
+  background: var(--codex-gesso-lit);
+  box-shadow: inset 2px 2px 0 #241b1712;
+  font: 700 15px/1 ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: .14em;
+  cursor: default;
+}
+.village-key-field:focus-visible { outline: 3px solid var(--codex-trim); outline-offset: 2px; }
+.village-copy-key { min-width: min(100%, 200px); }
+/* The username page previews the name the way the HUD shows the player:
+   the dog's portrait beside a slate plate in the portrait's frame. */
+.village-name-preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.village-name-portrait {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  padding: 2px;
+  border: 2px solid #241b17;
+  border-radius: 4px;
+  background: #9fcbd2;
+  box-shadow: inset 0 0 0 2px #f8eedb, 3px 3px 0 #241b17;
+}
+.village-name-portrait canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.village-name-plate {
+  min-width: 120px;
+  max-width: min(240px, 60vw);
+  overflow: hidden;
+  padding: 11px 14px;
+  border: 2px solid #241b17;
+  border-radius: 4px;
+  color: #fff6e4;
+  background: linear-gradient(#5b7887, #47616f);
+  box-shadow: inset 0 0 0 2px #f8eedb, inset 0 4px 0 #ffffff1a, 3px 3px 0 #241b17;
+  font: 800 16px/1.2 "DM Sans", sans-serif;
+  text-align: start;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 0 #26333d;
+  white-space: nowrap;
+}
+.village-name-field {
+  justify-self: stretch;
+  text-align: start;
+}
+
 /* Quest two's note: the objective first, then the two constructions side by side. */
 .village-note-goal {
   padding: 9px 12px;
@@ -1333,12 +1526,6 @@
   scrollbar-color: var(--codex-trim) transparent;
 }
 .village-wallet:focus-visible { outline-offset: -4px; }
-.village-wallet-intro {
-  margin: 0;
-  color: var(--codex-ink-soft);
-  font-size: 14px;
-  line-height: 1.45;
-}
 .village-purse {
   display: flex;
   align-items: center;
@@ -1479,3 +1666,187 @@
   font-size: 13px;
   font-weight: 700;
 }
+
+/* Toasts are HUD plates, like the XP bar: a colored status tile with a pixel
+   glyph, the message on the dark plate, and a gold fuse burning down. They
+   drop in under the HUD's top row; a tap sends one away early. */
+.village-toasts {
+  /* On the page body they're outside the village, so they carry its HUD row. */
+  --village-hud-top: max(14px, env(safe-area-inset-top) + 8px);
+  --village-hud-size: 52px;
+  position: fixed;
+  z-index: 40;
+  top: var(--village-hud-top);
+  left: 50%;
+  display: grid;
+  gap: 8px;
+  width: min(360px, calc(100vw - 24px));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+/* Where the XP plate and the HUD buttons would meet a centered toast. */
+@media (max-width: 1140px) {
+  .village-toasts {
+    top: calc(var(--village-hud-top) + var(--village-hud-size) + 12px);
+  }
+}
+@media (max-width: 520px) {
+  .village-toasts { --village-hud-size: 48px; }
+}
+/* Above Chakra's modal layer (1400), below its own toasts. */
+.village-toasts--screen { z-index: 1500; }
+.village-toast {
+  --toast-tile: #2b7488;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  padding: 7px 12px 10px 7px;
+  border: 2px solid #241b17;
+  border-radius: 4px;
+  color: #fff0d4;
+  background: linear-gradient(#3d2e45f7, #251b2df7);
+  box-shadow: inset 0 0 0 1px #e6bb8070, inset 0 3px 0 #ffffff12, 3px 3px 0 #241b17, 0 10px 24px #0000004d;
+  font: 400 13px/1.35 "DM Sans", sans-serif;
+  text-align: start;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.village-toast--success { --toast-tile: #2c7a57; }
+.village-toast--error { --toast-tile: #a8322a; }
+.village-toast--warning { --toast-tile: #c9862a; }
+.village-toast.is-new { animation: village-toast-in .34s cubic-bezier(.2, 1.5, .4, 1) both; }
+.village-toast.is-leaving { animation: village-toast-out .18s ease-in both; }
+.village-toast-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 2px solid #241b17;
+  border-radius: 3px;
+  background: var(--toast-tile);
+  box-shadow: inset 0 0 0 2px #ffffff26, 2px 2px 0 #241b17;
+}
+.village-toast-tile canvas {
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+}
+.village-toast-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.village-toast-text strong {
+  color: #ffe2a0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 0 #140e1a;
+}
+.village-toast-text span { color: #fff0d4e6; overflow-wrap: anywhere; }
+.village-toast-fuse {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+  height: 3px;
+  background: linear-gradient(90deg, #f0a63a, #ffe48a);
+  transform-origin: left;
+  animation: village-toast-fuse var(--toast-ms, 3000ms) linear both;
+  animation-delay: calc(-1 * var(--toast-elapsed, 0ms));
+}
+[dir="rtl"] .village-toast-fuse { transform-origin: right; }
+@keyframes village-toast-in {
+  from { opacity: 0; transform: translateY(-14px) scale(.96); }
+}
+@keyframes village-toast-out {
+  to { opacity: 0; transform: translateY(-8px); }
+}
+@keyframes village-toast-fuse {
+  to { transform: scaleX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .village-toast.is-new,
+  .village-toast.is-leaving { animation-name: codex-fade; }
+  .village-toast.is-leaving { animation-direction: reverse; }
+}
+
+/* The purse's intro: the lesson carousel in crimson, each step with its
+   picture on the purse's plum plate. */
+.village-scroll--purse-intro { width: min(480px, calc(100% - 44px)); }
+.village-scroll--purse-intro .village-carousel-track { min-height: min(330px, 50dvh); }
+/* The picture stays centered; the words read from the start edge. */
+.village-purse-step {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  text-align: start;
+}
+.village-purse-step .village-purse-art { justify-self: center; }
+.village-purse-step h3 {
+  margin: 0;
+  font: 700 clamp(20px, 4.2vw, 24px)/1.15 Georgia, serif;
+  color: var(--codex-ink);
+}
+.village-purse-step p { margin: 0; max-width: 38ch; }
+.village-purse-art {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: min(100%, 300px);
+  min-height: 92px;
+  padding: 14px 12px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 4px;
+  background:
+    radial-gradient(ellipse 60% 65% at 50% 50%, #f7c45a33, transparent 72%),
+    linear-gradient(#3d2e45, #251b2d);
+  box-shadow: inset 0 0 0 1px #e6bb8070, inset 0 3px 0 #ffffff12, 3px 3px 0 var(--codex-ink);
+}
+.village-purse-tile {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 4px;
+  background: #f3d99a;
+  box-shadow: inset 0 0 0 2px var(--codex-gesso-lit), 2px 2px 0 #140e1a;
+}
+/* The coin sits straight on the plate, no frame. */
+.village-purse-tile--coin {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.village-purse-tile canvas {
+  width: 48px;
+  height: 48px;
+  image-rendering: pixelated;
+}
+.village-purse-arrow {
+  color: #ffe2a0;
+  font: 800 20px/1 "DM Sans", sans-serif;
+  text-shadow: 0 1px 0 #140e1a;
+}
+[dir="rtl"] .village-purse-arrow { transform: scaleX(-1); }
+.village-purse-chip {
+  padding: 7px 11px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 4px;
+  color: #241b17;
+  background: linear-gradient(#ffe48a 0 45%, #f0a63a 45%);
+  box-shadow: 2px 2px 0 #140e1a;
+  font: 900 17px/1 "DM Sans", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.village-purse-chip--coin { background: linear-gradient(#ffc566 0 45%, #f7931a 45%); }

@@ -7,20 +7,17 @@ const PREF_KEY = "nahuatl-village:music";
 
 // Synth cues from the shared SoundManager, the same ones RPG mode uses.
 // They respect the app-wide sound setting.
+// Walking past things and visitors (the hummingbird) make no sound; the
+// sparkle is only for doing something in the world.
 const CUES = {
-  approach: "sparkle", // arriving somewhere the dog can interact with
-  visit: "sparkle", // something comes to the dog
-  open: "rpgDialogueOpen", // an interaction or panel begins
+  interact: "sparkle", // the dog does something: goes through the portal, picks up the bone
+  open: "rpgDialogueOpen", // a conversation or panel begins
   select: "rpgDialogueSelect", // a button, a toggle, closing a panel
   levelUp: "rpgLevelComplete", // the XP bar rolls over into a new level
 };
 
 export function cue(kind) {
   const name = CUES[kind];
-  // Ambient cues (arrivals, visitors) wait until the page has had a tap or
-  // key press: before that, audio and haptics are locked anyway.
-  const ambient = kind === "approach" || kind === "visit";
-  if (ambient && navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
   if (name) void useSoundSettings.getState().playSound(name);
 }
 

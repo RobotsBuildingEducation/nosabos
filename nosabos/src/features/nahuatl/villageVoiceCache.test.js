@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { webcrypto } from "node:crypto";
-import { villageVoiceCacheUrl } from "./villageVoiceCache.js";
+import { readVillageVoiceClip, villageVoiceCacheUrl } from "./villageVoiceCache.js";
 import { greeting, repeatGreeting } from "./villageVoice.js";
 
 test("scripted dialogue cache keys follow the chosen voice, model, and exact prompt", async (t) => {
@@ -33,4 +33,41 @@ test("scripted dialogue cache keys follow the chosen voice, model, and exact pro
   ]) {
     assert.notEqual(await villageVoiceCacheUrl({ ...input, ...update }), url);
   }
+});
+
+const CLIP_URL = "https://worker.test/audio/nahuatl-dialogue-v1-clip";
+
+function stubFetch(t, respond) {
+  const original = globalThis.fetch;
+  globalThis.fetch = respond;
+  t.after(() => { globalThis.fetch = original; });
+}
+
+test("a cached clip still plays when its download outlasts the lookup timeout", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const wav = new Uint8Array(4096);
+  let release;
+  stubFetch(t, async (_url, { signal }) => new Response(new ReadableStream({
+    start(controller) {
+      signal.addEventListener("abort", () => controller.error(signal.reason));
+      release = () => { controller.enqueue(wav); controller.close(); };
+    },
+  }), { headers: { "Content-Type": "audio/wav" } }));
+
+  const pending = readVillageVoiceClip(CLIP_URL, new AbortController().signal);
+  await new Promise(setImmediate);
+  t.mock.timers.tick(10_000);
+  release();
+  assert.equal((await pending)?.size, wav.byteLength);
+});
+
+test("an unresponsive cache falls back to generating the line", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  stubFetch(t, (_url, { signal }) => new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason));
+  }));
+
+  const pending = readVillageVoiceClip(CLIP_URL, new AbortController().signal);
+  t.mock.timers.tick(3500);
+  assert.equal(await pending, null);
 });

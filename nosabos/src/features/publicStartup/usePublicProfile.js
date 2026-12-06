@@ -2,9 +2,12 @@ import { useState } from "react";
 import { useToast } from "@chakra-ui/react";
 import { updatePublicUser } from "./firebase.js";
 
-export function usePublicProfile(identity, translations, onAccountSwitched) {
+// options.toast: a page's own toast(), called with Chakra's toast options
+// (NahuaStory shows them as game toasts). Chakra's toasts otherwise.
+export function usePublicProfile(identity, translations, onAccountSwitched, options = {}) {
   const { generateNostrKeys, auth, postNostrContent, connectToNostr } = identity;
-  const toast = useToast();
+  const chakraToast = useToast();
+  const toast = options.toast || chakraToast;
   const [displayName, setDisplayName] = useState(() => {
     if (typeof window === "undefined") return "";
     return localStorage.getItem("displayName") || "";
@@ -29,7 +32,7 @@ export function usePublicProfile(identity, translations, onAccountSwitched) {
     return localStorage.getItem("profilePictureUrl") || "";
   });
 
-  // Handle profile save (username and picture)
+  // Handle profile save (username and picture). Resolves to whether it saved.
   const handleSaveProfile = async () => {
     if (!usernameInput.trim() && !profilePictureUrlInput.trim()) {
       toast({
@@ -39,7 +42,7 @@ export function usePublicProfile(identity, translations, onAccountSwitched) {
         duration: 3000,
         isClosable: true,
       });
-      return;
+      return false;
     }
 
     setIsSaving(true);
@@ -92,6 +95,7 @@ export function usePublicProfile(identity, translations, onAccountSwitched) {
         duration: 3000,
         isClosable: true,
       });
+      return true;
     } catch (error) {
       console.error("Failed to save profile:", error);
       toast({
@@ -101,6 +105,7 @@ export function usePublicProfile(identity, translations, onAccountSwitched) {
         duration: 3000,
         isClosable: true,
       });
+      return false;
     } finally {
       setIsSaving(false);
     }

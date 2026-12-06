@@ -1,10 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { BITCOIN_RECIPIENTS } from "../../constants/bitcoinRecipients.js";
+import VillageLessonCarousel from "./VillageLessonCarousel.jsx";
 import VillageScroll, { ScrollClose } from "./VillageScroll.jsx";
 import { saveWalletCreated } from "./villageAccount.js";
 import { cue } from "./villageAudio.js";
-import { bitcoinIcon } from "./villageIcons.js";
+import { getBitcoinIntroCopy } from "../../utils/bitcoinIntroCopy.js";
+import { getVillageCopy } from "./villageCopy.js";
+import { bitcoinIcon, paintCodexIcon, qrIcon, scrollIcon } from "./villageIcons.js";
 import { hydrateVillageWallet, useVillageWalletStore } from "./villageWallet.js";
 import { getVillageWalletCopy } from "./villageWalletCopy.js";
 
@@ -19,11 +22,72 @@ function Coin() {
   return <canvas ref={canvas} aria-hidden="true" />;
 }
 
+// One framed pixel picture: a 16px icon painter, or a codex glyph by name.
+function Tile({ paint, glyph, tone }) {
+  const canvas = useRef(null);
+  useEffect(() => {
+    if (glyph) paintCodexIcon(canvas.current, glyph, false);
+    else paint(canvas.current);
+  }, [glyph, paint]);
+  return (
+    <span className={`village-purse-tile${tone ? ` village-purse-tile--${tone}` : ""}`}>
+      <canvas ref={canvas} aria-hidden="true" />
+    </span>
+  );
+}
+
+const Arrow = () => <span className="village-purse-arrow" aria-hidden="true">→</span>;
+
+// Each intro step's picture, on the purse's plum plate: learning into
+// Bitcoin; a small ₿100; XP sending ₿1 to someone; scan a code; a village.
+const INTRO_ART = [
+  () => <><Tile paint={scrollIcon} /><Arrow /><Tile paint={bitcoinIcon} tone="coin" /></>,
+  () => <><Tile paint={bitcoinIcon} tone="coin" /><b className="village-purse-chip" dir="ltr">₿100</b></>,
+  () => (
+    <>
+      <b className="village-purse-chip" dir="ltr">+XP</b><Arrow />
+      <b className="village-purse-chip village-purse-chip--coin" dir="ltr">₿1</b><Arrow />
+      <Tile glyph="xochitl" />
+    </>
+  ),
+  () => <><Tile paint={qrIcon} /><Arrow /><Tile paint={bitcoinIcon} tone="coin" /></>,
+  () => <><Tile glyph="house" /><Tile glyph="corn" /><Tile glyph="house" /></>,
+];
+
+// Shown once, the first time the purse opens: what the purse is for, how
+// little it holds, and why. The last step opens the purse itself.
+function PurseIntro({ copy, locale, onClose, onDone }) {
+  const village = getVillageCopy(locale.language);
+  const intro = getBitcoinIntroCopy(locale.language);
+  const slides = intro.steps.map((step, index) => {
+    const Art = INTRO_ART[index];
+    return {
+      id: `purse-${index}`,
+      content: (
+        <div className="village-purse-step">
+          {Art && <div className="village-purse-art"><Art /></div>}
+          {step.title && <h3>{step.title}</h3>}
+          {step.body.map((paragraph, at) => (
+            <p key={at} className={at === 0 ? "village-slide-lead" : undefined}>{paragraph}</p>
+          ))}
+        </div>
+      ),
+    };
+  });
+  return (
+    <VillageLessonCarousel label={copy.title} kicker={copy.kicker} title={copy.title} slides={slides}
+      locale={locale} copy={village} onClose={onClose} tone="crimson"
+      className="village-scroll--wallet village-scroll--purse-intro" onFinish={onDone} finishLabel={intro.finish} />
+  );
+}
+
 // The Bitcoin panel as a page of the codex: the app's wallet (create,
 // deposit by Lightning invoice, balance, transactions, recipient), drawn
 // as the game's purse. Transactions open the app's own list, which can't
 // sit over a modal page, so the purse hands off to it (onHistory).
-export default function VillageWallet({ npub, recipient, onRecipient, locale, onClose, onHistory }) {
+export default function VillageWallet({
+  npub, recipient, onRecipient, locale, onClose, onHistory, introSeen = true, onIntroSeen,
+}) {
   const copy = getVillageWalletCopy(locale.language);
   const { store, state } = useVillageWalletStore();
   const [loading, setLoading] = useState(true);
@@ -73,7 +137,6 @@ export default function VillageWallet({ npub, recipient, onRecipient, locale, on
       if (await store.getState().createNewWallet(needsKey ? key : null)) {
         setNsec("");
         setNoWallet(false);
-        cue("visit");
       } else {
         console.warn("Could not create the wallet", store.getState().errorMessage);
         setError(copy.createFailed);
@@ -118,6 +181,8 @@ export default function VillageWallet({ npub, recipient, onRecipient, locale, on
     onRecipient(next);
   }
 
+  if (!introSeen) return <PurseIntro copy={copy} locale={locale} onClose={onClose} onDone={onIntroSeen} />;
+
   return (
     <VillageScroll label={copy.title} dir={locale.pageDirection} className="village-scroll--wallet"
       onClose={onClose}>
@@ -127,7 +192,6 @@ export default function VillageWallet({ npub, recipient, onRecipient, locale, on
         <ScrollClose label={locale.translations.close} onClose={onClose} />
       </header>
       <div className="village-wallet" tabIndex={0}>
-        <p className="village-wallet-intro">{copy.intro}</p>
         <section className="village-purse" aria-live="polite" aria-busy={loading}>
           <Coin />
           {loading ? (
@@ -135,7 +199,7 @@ export default function VillageWallet({ npub, recipient, onRecipient, locale, on
           ) : wallet ? (
             <p className="village-purse-balance">
               <span>{copy.balance}</span>
-              <strong dir="ltr">{balance.toLocaleString(locale.language)} <small>{copy.sats}</small></strong>
+              <strong dir="ltr">₿{balance.toLocaleString(locale.language)}</strong>
             </p>
           ) : (
             <p className="village-purse-note">{copy.empty}</p>

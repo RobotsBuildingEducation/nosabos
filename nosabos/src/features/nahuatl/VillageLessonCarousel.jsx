@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { cue } from "./villageAudio.js";
 import VillageScroll, { ScrollClose } from "./VillageScroll.jsx";
 
+const SLIDE_TRANSITION_MS = 160;
+
 function prefersReducedMotion() {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
@@ -11,15 +13,20 @@ function isEditableTarget(target) {
   return Boolean(target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']"));
 }
 
-// Turns a codex lesson note into bite-sized, swipeable slides with an
-// Instagram-style counter, pagination dots, keyboard arrows, and footer controls.
-export default function VillageLessonCarousel({ label, kicker, title, slides, locale, copy, onClose }) {
+// Turns a codex lesson note into bite-sized, swipeable slides with
+// pagination dots, keyboard arrows, and footer controls. Other pages use it
+// too: tone and className style the page, and the last slide's button
+// (finishLabel) calls onFinish, or closes.
+export default function VillageLessonCarousel({
+  label, kicker, title, slides, locale, copy, onClose,
+  tone = "gold", className = "village-scroll--note", onFinish = onClose, finishLabel = copy.done,
+}) {
   const [index, setIndex] = useState(0);
   const trackRef = useRef(null);
   const slideRefs = useRef([]);
-  const rafRef = useRef(0);
-  const settlingRef = useRef(null);
-  const settlingTimerRef = useRef(0);
+  const scrollRafRef = useRef(0);
+  const slideRafRef = useRef(0);
+  const animatingRef = useRef(false);
 
   const count = slides.length;
   const activeIndex = Math.min(index, Math.max(0, count - 1));
@@ -28,14 +35,16 @@ export default function VillageLessonCarousel({ label, kicker, title, slides, lo
   const isLast = activeIndex === count - 1;
   const isRtl = locale.pageDirection === "rtl";
 
-  const clearSettling = useCallback(() => {
-    settlingRef.current = null;
-    window.clearTimeout(settlingTimerRef.current);
+  const stopAnimation = useCallback(() => {
+    window.cancelAnimationFrame(slideRafRef.current);
+    slideRafRef.current = 0;
+    animatingRef.current = false;
+    trackRef.current?.classList.remove("is-animating");
   }, []);
 
   const syncIndexFromScroll = useCallback(() => {
     const track = trackRef.current;
-    if (!track) return;
+    if (!track || animatingRef.current) return;
     const trackRect = track.getBoundingClientRect();
     const trackCenter = trackRect.left + trackRect.width / 2;
     let closest = 0;
@@ -50,12 +59,8 @@ export default function VillageLessonCarousel({ label, kicker, title, slides, lo
         closest = i;
       }
     }
-    if (settlingRef.current !== null) {
-      if (closest === settlingRef.current) clearSettling();
-      return;
-    }
     setIndex((current) => (current === closest ? current : closest));
-  }, [clearSettling, count]);
+  }, [count]);
 
   const goTo = useCallback((nextIndex, { silent = false } = {}) => {
     const clamped = Math.max(0, Math.min(count - 1, nextIndex));
@@ -64,38 +69,43 @@ export default function VillageLessonCarousel({ label, kicker, title, slides, lo
     if (!silent && clamped !== activeIndex) cue("select");
     setIndex(clamped);
     if (!track || !slide) return;
+    stopAnimation();
     const delta = slide.getBoundingClientRect().left - track.getBoundingClientRect().left;
-    if (Math.abs(delta) < 1) {
-      clearSettling();
+    if (Math.abs(delta) < 1) return;
+    if (prefersReducedMotion()) {
+      track.scrollLeft += delta;
       return;
     }
-    settlingRef.current = clamped;
-    window.clearTimeout(settlingTimerRef.current);
-    settlingTimerRef.current = window.setTimeout(clearSettling, 480);
-    track.scrollBy({
-      left: delta,
-      behavior: prefersReducedMotion() ? "auto" : "smooth",
-    });
-  }, [activeIndex, clearSettling, count]);
+    const startLeft = track.scrollLeft;
+    const targetLeft = startLeft + delta;
+    const startTime = performance.now();
+    animatingRef.current = true;
+    track.classList.add("is-animating");
 
-  useEffect(() => {
-    const track = trackRef.current;
-    if (!track) return undefined;
-    const handleScrollEnd = () => {
-      clearSettling();
-      syncIndexFromScroll();
-    };
-    track.addEventListener("scrollend", handleScrollEnd);
-    return () => {
-      track.removeEventListener("scrollend", handleScrollEnd);
-      window.cancelAnimationFrame(rafRef.current);
-      window.clearTimeout(settlingTimerRef.current);
-    };
-  }, [clearSettling, syncIndexFromScroll]);
+    function step(now) {
+      const progress = Math.min(1, (now - startTime) / SLIDE_TRANSITION_MS);
+      const eased = 1 - (1 - progress) ** 3;
+      track.scrollLeft = startLeft + delta * eased;
+      if (progress < 1) {
+        slideRafRef.current = window.requestAnimationFrame(step);
+      } else {
+        track.scrollLeft = targetLeft;
+        stopAnimation();
+      }
+    }
+
+    slideRafRef.current = window.requestAnimationFrame(step);
+  }, [activeIndex, count, stopAnimation]);
+
+  useEffect(() => () => {
+    window.cancelAnimationFrame(scrollRafRef.current);
+    stopAnimation();
+  }, [stopAnimation]);
 
   function handleScroll() {
-    window.cancelAnimationFrame(rafRef.current);
-    rafRef.current = window.requestAnimationFrame(syncIndexFromScroll);
+    if (animatingRef.current) return;
+    window.cancelAnimationFrame(scrollRafRef.current);
+    scrollRafRef.current = window.requestAnimationFrame(syncIndexFromScroll);
   }
 
   function handleKeyDown(event) {
@@ -110,15 +120,11 @@ export default function VillageLessonCarousel({ label, kicker, title, slides, lo
   }
 
   return (
-    <VillageScroll label={label} dir={locale.pageDirection} className="village-scroll--note" tone="gold"
-      onClose={onClose}>
+    <VillageScroll label={label} dir={locale.pageDirection} className={className} tone={tone} onClose={onClose}>
       <div className="village-note-carousel" onKeyDown={handleKeyDown}>
         <header className="village-note-header">
           <div className="village-note-meta">
             <p className="codex-kicker">{kicker}</p>
-            <span className="village-carousel-counter" aria-live="polite" aria-atomic="true">
-              {activeIndex + 1} / {count}
-            </span>
           </div>
           <h2 tabIndex={-1} data-scroll-focus>{title}</h2>
           <ScrollClose label={locale.translations.close} onClose={onClose} />
@@ -130,6 +136,8 @@ export default function VillageLessonCarousel({ label, kicker, title, slides, lo
           role="region"
           aria-roledescription="carousel"
           aria-label={title}
+          onPointerDown={stopAnimation}
+          onWheel={stopAnimation}
           onScroll={handleScroll}
         >
           {slides.map((slide, slideIndex) => {
@@ -201,9 +209,9 @@ export default function VillageLessonCarousel({ label, kicker, title, slides, lo
               <button
                 type="button"
                 className="codex-action village-carousel-next"
-                onClick={onClose}
+                onClick={onFinish}
               >
-                {copy.done}
+                {finishLabel}
               </button>
             )}
           </div>

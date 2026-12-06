@@ -2,7 +2,11 @@ import { useEffect, useId, useRef } from "react";
 import {
   Modal, ModalBody, ModalCloseButton, ModalContent, ModalHeader, ModalOverlay,
 } from "@chakra-ui/react";
+import { FaInstagram } from "react-icons/fa";
+import { SHEILFER_EMAIL, SHEILFER_INSTAGRAM_URL } from "../../components/FeedbackContactModal";
+import GmailIcon from "../../components/GmailIcon";
 import SupportLanguageMenu from "../../components/SupportLanguageMenu";
+import { getAppFeedbackCopy, getFeedbackContactLabels } from "../../utils/appFeedbackCopy";
 import { getSupportLanguageOptions } from "../../constants/languages";
 import { musicOffIcon, musicOnIcon } from "./villageIcons.js";
 import { voiceChoices } from "./villageVoice.js";
@@ -20,6 +24,15 @@ export default function VillageSettings({ onClose, locale, copy, profile, voice,
   const options = getSupportLanguageOptions({ ui: translations, uiLang: language });
   const languageLabelId = useId();
   const panelRef = useRef(null);
+  // The language app's own report-issue words and contacts, thanking the
+  // player for NahuaStory instead of Piyali.
+  const appFeedback = getAppFeedbackCopy(language);
+  const feedback = {
+    ...appFeedback,
+    title: appFeedback.title.replaceAll("Piyali", "NahuaStory"),
+    body: appFeedback.body.replaceAll("Piyali", "NahuaStory"),
+  };
+  const contact = getFeedbackContactLabels(language);
 
   return (
     <Modal isOpen onClose={onClose} closeOnOverlayClick={false} isCentered scrollBehavior="inside" motionPreset="none">
@@ -93,6 +106,24 @@ export default function VillageSettings({ onClose, locale, copy, profile, voice,
                 <p>{translations.switchAccountHelp}</p>
               </form>
             </details>
+          </details>
+          <details className="village-account village-feedback">
+            <summary>{feedback.button}</summary>
+            <div className="village-feedback-body">
+              <strong>{feedback.title}</strong>
+              <p>{feedback.body}</p>
+              <div className="village-feedback-actions">
+                <a className="village-action" href={SHEILFER_INSTAGRAM_URL} target="_blank" rel="noopener noreferrer">
+                  <FaInstagram aria-hidden="true" />
+                  {contact.instagram}
+                </a>
+                <a className="village-action codex-action--quiet"
+                  href={`mailto:${SHEILFER_EMAIL}?subject=${encodeURIComponent("NahuaStory feedback")}`}>
+                  <GmailIcon size={16} />
+                  {contact.email}
+                </a>
+              </div>
+            </div>
           </details>
         </ModalBody>
       </ModalContent>

@@ -3300,6 +3300,7 @@ function MangaProjectScene({
               color={isLightTheme ? APP_TEXT_SECONDARY : "gray.300"}
               mb={7}
               textAlign={pageDirection === "rtl" ? "right" : "left"}
+              whiteSpace="pre-line"
             >
               {link.description}
             </Text>

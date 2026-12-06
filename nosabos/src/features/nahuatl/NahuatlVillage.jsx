@@ -5,7 +5,9 @@ import { afterPublicPaint } from "../publicStartup/afterPublicPaint.js";
 import { usePublicIdentity } from "../publicStartup/usePublicIdentity.jsx";
 import { usePublicProfile } from "../publicStartup/usePublicProfile.js";
 import VillageGreeting from "./VillageGreeting.jsx";
+import VillageToasts from "./VillageToasts.jsx";
 import VillageXpBar from "./VillageXpBar.jsx";
+import { villageToast } from "./villageToasts.js";
 import { hydrateVillageWallet, sendVillageSat } from "./villageWallet.js";
 import { QUEST_STEP_XP, awardVillageXp, restoreVillageXp, saveVillageXp } from "./villageXp.js";
 import { VillageIntroductionNote, VillageQuestNotice } from "./VillageIntroduction.jsx";
@@ -13,11 +15,14 @@ import VillageBoneNote from "./VillageBoneNote.jsx";
 import { getVillageBoneCopy } from "./villageBoneCopy.js";
 import { getVillageIntroCopy } from "./villageIntroCopy.js";
 import VillageSettings from "./VillageSettings.jsx";
-import { VillageSaveKey, VillageWelcome } from "./VillageAccount.jsx";
+import { VillageOnboarding, VillageSaveKey, VillageWelcome } from "./VillageAccount.jsx";
 import {
   furthestQuest, readStoryProgress, restoreVillageAccount, saveBitcoinRecipient, saveStoryProgress,
   saveVillageAccount,
 } from "./villageAccount.js";
+import {
+  markBitcoinIntroSeen, rememberBitcoinIntro, seenInDocument, useBitcoinIntroSeen,
+} from "../../utils/bitcoinIntro.js";
 import { getVillageCopy } from "./villageCopy.js";
 import { BONE_STAGES, restoreBoneQuest, restoreFirstQuest, saveBoneQuest, saveFirstQuest } from "./villageQuest.js";
 import {
@@ -36,10 +41,14 @@ import "./NahuatlVillage.css";
 const VillageWallet = lazy(() => import("./VillageWallet.jsx"));
 const NutzapTransactionsDrawer = lazy(() => import("../../components/NutzapTransactionsDrawer.jsx"));
 
+// Sign-in, key and profile messages come up as the game's own toasts.
+const PROFILE_OPTIONS = { toast: villageToast };
 const STICK_RADIUS = 46;
 // Panels with a full backdrop hide the scene, so it stops drawing behind them.
 // Dialogue and quest notices sit under the HUD over a live scene.
-const COVERING_PANELS = new Set(["codex", "settings", "note", "welcome", "saveKey", "bitcoin", "transactions"]);
+const COVERING_PANELS = new Set([
+  "codex", "settings", "note", "welcome", "onboarding", "saveKey", "bitcoin", "transactions",
+]);
 const XP_GAIN_MS = 2000;
 const WALLET_DELAY_MS = 1600;
 const DEAD_ZONE = 0.14;
@@ -130,6 +139,9 @@ export default function NahuatlVillage() {
   // A device that hasn't joined yet opens on the welcome page.
   const startsOnWelcome = useRef(!joined);
   const [panel, setPanel] = useState(() => (joined ? null : "welcome"));
+  const panelRef = useRef(panel);
+  // While a new account's user document is read, before the welcome moves on.
+  const [joining, setJoining] = useState(false);
   const [introduction, setIntroduction] = useState("");
   const [firstQuest, setFirstQuest] = useState(restoreFirstQuest);
   const firstQuestRef = useRef(firstQuest);
@@ -236,12 +248,14 @@ export default function NahuatlVillage() {
     setXp(saved.xp);
     recipientRef.current = saved.identity;
     setRecipient(saved.identity);
+    if (seenInDocument({ bitcoinIntro: saved.bitcoinIntro, nahuaStory: saved.story })) rememberBitcoinIntro(npub);
     return { story: saved.story, progress, bones };
   }, [restoreBone, restoreQuest]);
 
   // Joining (or switching accounts) links this device to the account's user
-  // document, and the onboarding is recorded the first time the account
-  // joins NahuaStory.
+  // document. Resolves to whether the account has been through NahuaStory's
+  // onboarding (false if the document couldn't be read), or null if another
+  // account took over meanwhile.
   const joinAccount = useCallback(async (npub, method) => {
     if (accountRef.current?.npub !== npub) {
       setXp(restoreVillageXp(npub));
@@ -250,24 +264,59 @@ export default function NahuatlVillage() {
     }
     rememberAccount({ npub, method, keyPrompted: method === "signedIn" });
     const synced = await syncAccount(npub);
-    if (!synced) return;
+    if (accountRef.current?.npub !== npub) return null;
+    if (!synced) return false;
     const { story, progress, bones } = synced;
     if (story?.keyPromptedAt && !accountRef.current.keyPrompted) {
       rememberAccount({ ...accountRef.current, keyPrompted: true });
     }
-    saveStoryProgress(npub, {
-      firstQuest: progress,
-      boneQuest: bones,
-      ...(story?.onboarding?.completed ? {} : {
-        onboarding: { completed: true, method, completedAt: new Date().toISOString() },
-      }),
-    });
+    saveStoryProgress(npub, { firstQuest: progress, boneQuest: bones });
+    return story?.onboarding?.completed === true;
   }, [rememberAccount, syncAccount]);
+
+  const openOnboarding = useCallback(() => {
+    scene.current?.setPaused(true);
+    setPanel("onboarding");
+    cue("open");
+  }, []);
+
+  // Creating an account or signing in (from the welcome or from settings)
+  // lands here: an account new to NahuaStory gets the onboarding pages.
+  const enterAccount = useCallback(async (npub, method) => {
+    setJoining(true);
+    const onboarded = await joinAccount(npub, method);
+    setJoining(false);
+    if (onboarded === null) return;
+    if (onboarded) closePanel();
+    else openOnboarding();
+  }, [closePanel, joinAccount, openOnboarding]);
+
+  // Recorded on the account once both pages are read. The key was shown, so
+  // the end of the first quest won't show it again.
+  const finishOnboarding = useCallback(() => {
+    const current = accountRef.current;
+    if (current) {
+      const now = new Date().toISOString();
+      rememberAccount({ ...current, keyPrompted: true });
+      saveStoryProgress(current.npub, {
+        onboarding: { completed: true, method: current.method, completedAt: now },
+        keyPromptedAt: now,
+      });
+    }
+    closePanel();
+  }, [closePanel, rememberAccount]);
 
   // If the purse can't load, the scene comes back without a sound.
   const closeWallet = useCallback(() => {
     scene.current?.setPaused(false);
     setPanel(null);
+  }, []);
+  // The Bitcoin intro is shown once per account, here or in the language
+  // app; its last step opens the coins.
+  const purseIntroSeen = useBitcoinIntroSeen(accountNpub);
+  const finishPurseIntro = useCallback(() => {
+    markBitcoinIntroSeen(accountRef.current?.npub, "nahuaStory");
+    cue("select");
   }, []);
   const chooseRecipient = useCallback((npub) => {
     recipientRef.current = npub;
@@ -282,22 +331,20 @@ export default function NahuatlVillage() {
     const keys = await generateNostrKeys("");
     const npub = keys?.npub || localStorage.getItem("local_npub");
     if (!npub) throw new Error("No account key was created");
-    void joinAccount(npub, "created");
-    closePanel();
-  }, [closePanel, generateNostrKeys, joinAccount]);
+    await enterAccount(npub, "created");
+  }, [enterAccount, generateNostrKeys]);
 
   // Signing in from the welcome page and switching from settings both land here.
   const accountSwitched = useCallback(() => {
     const npub = localStorage.getItem("local_npub");
-    if (npub) void joinAccount(npub, "signedIn");
-    closePanel();
-  }, [closePanel, joinAccount]);
-  const profile = usePublicProfile(identity, locale.translations, accountSwitched);
+    if (npub) void enterAccount(npub, "signedIn");
+    else closePanel();
+  }, [closePanel, enterAccount]);
+  const profile = usePublicProfile(identity, locale.translations, accountSwitched, PROFILE_OPTIONS);
 
   useEffect(() => {
     scene.current = createVillageScene(canvas.current, {
       onLocation: setLocation,
-      onInteract: (event) => cue(event.type),
       onPlace: setPlace,
       targets: { npc: npcTarget.current, portal: portalTarget.current, bone: boneTarget.current },
     });
@@ -313,11 +360,14 @@ export default function NahuatlVillage() {
     scene.current?.setBone({ onLane: boneQuest === "active", carried: boneQuest === "carrying" });
   }, [boneQuest]);
 
-  // A device that already joined catches up with the account on load, then
-  // loads the wallet once the scene is up so sats go out with the first award.
+  // A device that already joined catches up with the account on load (and
+  // picks the onboarding back up if it was left halfway), then loads the
+  // wallet once the scene is up so sats go out with the first award.
   useEffect(() => {
     if (!joined) return undefined;
-    void syncAccount(joined.npub);
+    void syncAccount(joined.npub).then((synced) => {
+      if (synced && synced.story?.onboarding?.completed !== true && !panelRef.current) openOnboarding();
+    });
     let timer = 0;
     const cancel = afterPublicPaint(() => {
       timer = window.setTimeout(() => void hydrateVillageWallet(accountRef.current?.npub), WALLET_DELAY_MS);
@@ -326,7 +376,7 @@ export default function NahuatlVillage() {
       cancel();
       window.clearTimeout(timer);
     };
-  }, [joined, syncAccount]);
+  }, [joined, openOnboarding, syncAccount]);
 
   useEffect(() => {
     saveVillageXp(accountRef.current?.npub, xp);
@@ -339,6 +389,7 @@ export default function NahuatlVillage() {
   }, [xpGain]);
 
   useEffect(() => {
+    panelRef.current = panel;
     scene.current?.setFrozen(COVERING_PANELS.has(panel));
   }, [panel]);
 
@@ -456,7 +507,7 @@ export default function NahuatlVillage() {
   function enterPortal() {
     if (panel) return;
     scene.current?.approach("portal", () => {
-      cue("open");
+      cue("interact");
       scene.current?.cross();
     });
   }
@@ -465,7 +516,7 @@ export default function NahuatlVillage() {
     if (panel) return;
     scene.current?.approach("bone", () => {
       updateBoneQuest("carrying");
-      cue("visit");
+      cue("interact");
     });
   }
 
@@ -512,6 +563,7 @@ export default function NahuatlVillage() {
       <button ref={boneTarget} hidden type="button" className="nahuatl-npc" aria-label={copy.bone}
         onClick={fetchBone} />
       <VillageXpBar xp={xp} gain={xpGain} copy={copy} />
+      <VillageToasts />
       <nav className="nahuatl-hud">
         <button type="button" className="nahuatl-hud-button" aria-label={copy.log} title={copy.log}
           aria-haspopup="dialog" onClick={() => openPanel("codex")}>
@@ -558,7 +610,10 @@ export default function NahuatlVillage() {
           onComplete={finishIntroduction} onClose={closePanel} />
       )}
       {panel === "welcome" && (
-        <VillageWelcome copy={copy} locale={locale} profile={profile} onCreate={createAccount} />
+        <VillageWelcome copy={copy} locale={locale} profile={profile} onCreate={createAccount} joining={joining} />
+      )}
+      {panel === "onboarding" && (
+        <VillageOnboarding copy={copy} locale={locale} profile={profile} onFinish={finishOnboarding} />
       )}
       {panel === "saveKey" && (
         <VillageSaveKey copy={copy} quest={quest} locale={locale} profile={profile} onClose={closePanel} />
@@ -567,7 +622,8 @@ export default function NahuatlVillage() {
         <FeatureErrorBoundary fallback={() => <ClosesOnMount onClose={closeWallet} />}>
           <Suspense fallback={null}>
             <VillageWallet npub={accountNpub} recipient={recipient} onRecipient={chooseRecipient} locale={locale}
-              onClose={closePanel} onHistory={() => setPanel("transactions")} />
+              onClose={closePanel} onHistory={() => setPanel("transactions")}
+              introSeen={purseIntroSeen} onIntroSeen={finishPurseIntro} />
           </Suspense>
         </FeatureErrorBoundary>
       )}
