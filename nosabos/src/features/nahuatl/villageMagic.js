@@ -462,8 +462,9 @@ export function createIslets() {
 
 /* ------------------------------------------------------------- village -- */
 
-// The lone door at the end of the milpa.
-export const door = { x: 1010, base: 256 };
+// The lone door at the west end of the village, past the kitchen. It opens
+// onto Abuelo's farm; the ripple pool to Mictlan is at the other end.
+export const door = { x: 44, base: 256 };
 
 // Baked into the lane surface. Uses its own seed so the village's own
 // scatter stays where it was.

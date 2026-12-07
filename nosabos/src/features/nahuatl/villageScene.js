@@ -4,13 +4,19 @@ import { drawXolotl, xolotl } from "./xolotl.js";
 import { drawHotspot } from "./villageMagic.js";
 import { createVillageWorld, village } from "./villageWorld.js";
 import { createMictlanWorld, mictlan } from "./mictlanWorld.js";
-import { drawCrossing, drawGroundBone, portals, villageBone } from "./villageQuestProps.js";
+import { createFarmWorld, farm } from "./farmWorld.js";
+import { abuelo, drawAbuelo } from "./abuelo.js";
+import {
+  doors, drawCrossing, drawGroundBone, drawGroundCorn, drawPageTurn, farmEars, portals, villageBone,
+} from "./villageQuestProps.js";
 import { sceneDetail, setSceneDetail } from "./villageDetail.js";
 
-// Both places share a frame height; each has its own width, people and portal.
+// Every place shares a frame height; each has its own width, people and ways
+// out. Someone who `talks: false` can't be tapped.
 const PLACES = {
   village: { layout: village, createWorld: createVillageWorld, npc: { ...xochitl, draw: drawXochitl, lift: -3 } },
   mictlan: { layout: mictlan, createWorld: createMictlanWorld, npc: { ...xolotl, draw: drawXolotl, lift: 0 } },
+  farm: { layout: farm, createWorld: createFarmWorld, npc: { ...abuelo, draw: drawAbuelo } },
 };
 const HEIGHT = 360;
 const WALK = 52; // relaxed walk (Shift, or a short drag)
@@ -18,6 +24,7 @@ const RUN = 118; // full trot
 const EDGE = 29;
 const CLOSE_TIME = 0.75;
 const OPEN_TIME = 0.85;
+const TURN_TIME = 1.1;
 const SAVE_KEY = "nahuatl-village:v1";
 // Frame pacing: up to 60 a second while anything moves, 30 while the dog
 // rests (the ambient magic still reads fine), never faster on 120 Hz screens.
@@ -30,7 +37,9 @@ const SLOW_PAINT_MS = 8;
 const WARMUP_FRAMES = 45;
 // Tap targets, in game pixels: width and height above their anchor.
 const PORTAL_TARGET = { w: 48, h: 32, below: 7 };
+const DOOR_TARGET = { w: 30, h: 44, below: 4 };
 const BONE_TARGET = { w: 28, h: 20, below: 4 };
+const EXITS = ["portal", "door"];
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const ease = (u) => u * u * (3 - 2 * u);
 
@@ -40,6 +49,22 @@ const keys = new Map([
   ["ArrowRight", 1],
   ["KeyD", 1],
 ]);
+
+// The ways out of a place: the ripple portal on the water, the lone door in
+// the fields. `mark` is where the lit diamond floats; `center` is where the
+// crossing closes over the screen.
+function exitsOf(id) {
+  const exits = {};
+  const portal = portals[id];
+  const door = doors[id];
+  if (portal) {
+    exits.portal = { ...portal, mark: portal.y - 18, center: portal.y, anchor: portal.y + PORTAL_TARGET.below, box: PORTAL_TARGET };
+  }
+  if (door) {
+    exits.door = { ...door, mark: door.base - 46, center: door.base - 16, anchor: door.base + DOOR_TARGET.below, box: DOOR_TARGET };
+  }
+  return exits;
+}
 
 // Where the dog was, so a reload, a hot update or a phone dropping the tab
 // picks the walk back up instead of starting over.
@@ -71,7 +96,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
   let layout;
   let world;
   let npc;
-  let portal;
+  let exits = {};
   let near = new Map();
   let stick = 0;
   let strolling = false;
@@ -96,6 +121,10 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
   let crossing = null;
   let boneOnLane = false;
   let carrying = false;
+  // Ears of corn still lying in Abuelo's milpa, and whether one is in the
+  // dog's mouth.
+  let earsLeft = new Set();
+  let cornCarried = false;
   let frozen = false;
   let moving = true;
   let paintCost = 0;
@@ -114,7 +143,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     placeId = id;
     layout = place.layout;
     npc = place.npc;
-    portal = portals[id];
+    exits = exitsOf(id);
     if (!worlds.has(id)) worlds.set(id, place.createWorld());
     world = worlds.get(id);
     if (arrival) {
@@ -126,7 +155,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     birdVisit = 0;
     // Starting beside something isn't arriving at it, so no cue on arrival.
     near = new Map(
-      [...layout.hotspots, { id: "portal", x: portal.x, reach: 30 }].map((spot) => {
+      [...layout.hotspots, ...Object.entries(exits).map(([name, exit]) => ({ id: name, x: exit.x, reach: 30 }))].map((spot) => {
         const inside = Math.abs(x - spot.x) < spot.reach;
         return [spot.id, { spot, glow: inside ? 1 : 0, inside, last: -Infinity }];
       }),
@@ -166,7 +195,8 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     const lift = top();
     const left = Math.round(camera);
     const time = reducedMotion.matches ? 0 : elapsed;
-    const pose = { phase, stride, gait, trot, time, attention: birdVisit, idle: idleTime, carry: carrying };
+    const carry = placeId === "farm" && cornCarried ? "corn" : carrying ? "bone" : cornCarried ? "corn" : false;
+    const pose = { phase, stride, gait, trot, time, attention: birdVisit, idle: idleTime, carry };
     ctx.save();
     ctx.translate(0, -lift);
     world.drawBehindDog(ctx, left, time, x, facing, birdVisit, elapsed);
@@ -176,25 +206,37 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       if (spot.y && glow > 0.01) drawHotspot(ctx, spot.x, spot.y, time, glow);
     }
     if (boneVisible()) drawGroundBone(ctx, villageBone.x, villageBone.y, time);
+    if (placeId === "farm") for (const i of earsLeft) drawGroundCorn(ctx, farmEars[i].x, farmEars[i].y, time, i);
     ctx.restore();
     npc.draw(ctx, npc.x - left, layout.ground + npc.lift, x <= npc.x ? -1 : 1, time, greeting);
+    world.drawNear?.(ctx, left, time, x);
     dog(ctx, x - left, layout.ground, facing, pose);
     world.drawFront(ctx, left, time, x, facing);
     world.drawWater(ctx, left, time, lift, x, idleTime);
     // What can be tapped keeps a small lit diamond over it.
     ctx.save();
     ctx.translate(-left, 0);
-    drawHotspot(ctx, portal.x, portal.y - 18, time, 0.7 + 0.3 * near.get("portal").glow);
+    for (const [name, exit] of Object.entries(exits)) {
+      drawHotspot(ctx, exit.x, exit.mark, time, 0.7 + 0.3 * near.get(name).glow);
+    }
     if (boneVisible()) drawHotspot(ctx, villageBone.x, villageBone.y - 15, time, 0.9);
+    if (placeId === "farm") for (const i of earsLeft) drawHotspot(ctx, farmEars[i].x, farmEars[i].y - 15, time, 0.9);
     ctx.restore();
     ctx.restore();
     if (crossing) {
       const amount = clamp(crossing.t / (crossing.closing ? CLOSE_TIME : OPEN_TIME), 0, 1);
-      drawCrossing(ctx, crossing.cx, crossing.cy, amount, crossing.closing, elapsed, reducedMotion.matches);
+      if (crossing.turn) {
+        drawPageTurn(ctx, crossing.page, clamp(crossing.t / TURN_TIME, 0, 1), crossing.heading, reducedMotion.matches);
+      } else {
+        drawCrossing(ctx, crossing.cx, crossing.cy, amount, crossing.closing, elapsed, reducedMotion.matches);
+      }
     }
     const open = !crossing;
-    placeTarget("npc", npc.x - left, layout.ground + npc.lift, npc.width, npc.height, open);
-    placeTarget("portal", portal.x - left, portal.y + PORTAL_TARGET.below, PORTAL_TARGET.w, PORTAL_TARGET.h, open);
+    placeTarget("npc", npc.x - left, layout.ground + npc.lift, npc.width, npc.height, open && npc.talks !== false);
+    for (const name of EXITS) {
+      const exit = exits[name];
+      placeTarget(name, exit ? exit.x - left : 0, exit?.anchor ?? 0, exit?.box.w ?? 0, exit?.box.h ?? 0, open && Boolean(exit));
+    }
     placeTarget("bone", villageBone.x - left, villageBone.y + BONE_TARGET.below, BONE_TARGET.w, BONE_TARGET.h,
       open && boneVisible());
     const location = layout.zones.findIndex((zone) => x < zone.end);
@@ -233,13 +275,18 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     }
   }
 
-  // The crossing closes over the screen from one portal and opens from the other.
+  // The crossing closes over the screen from one portal (or door) and opens
+  // from its twin on the other side.
   function advanceCrossing(dt) {
     crossing.t += dt;
+    if (crossing.turn) {
+      if (crossing.t >= TURN_TIME) crossing = null;
+      return;
+    }
     if (crossing.closing && crossing.t >= CLOSE_TIME) {
-      const arrival = portals[crossing.to];
+      const arrival = exitsOf(crossing.to)[crossing.via];
       enter(crossing.to, { x: arrival.arrive, facing: arrival.face });
-      crossing = { ...crossing, closing: false, t: 0, cx: portal.x - camera, cy: portal.y - top() };
+      crossing = { ...crossing, closing: false, t: 0, cx: arrival.x - camera, cy: arrival.center - top() };
     } else if (!crossing.closing && crossing.t >= OPEN_TIME) {
       crossing = null;
     }
@@ -322,6 +369,14 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       if (visit < 0.97 && birdVisit >= 0.97) onInteract?.({ type: "visit", id: "huitzilin" });
     }
     checkHotspots(dt);
+    // The dog picks up an ear of corn by walking over it.
+    if (placeId === "farm" && !locked) {
+      for (const i of [...earsLeft]) {
+        if (Math.abs(x - farmEars[i].x) > 9) continue;
+        earsLeft.delete(i);
+        onInteract?.({ type: "pickup", id: "centli", index: i });
+      }
+    }
 
     const goal = cameraTarget();
     camera += (goal - camera) * (1 - Math.exp(-4 * dt));
@@ -410,21 +465,35 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     },
     // While a panel is open the dog stays put and keys belong to the panel.
     setPaused,
-    // Trot to the portal or the bone, then let the page know.
+    // Trot to the portal, the door or the bone, then let the page know.
     approach(name, done) {
       if (paused || crossing) return;
-      const goal = name === "portal" ? portal.x : name === "bone" && boneVisible() ? villageBone.x : null;
+      const goal = exits[name] ? exits[name].x : name === "bone" && boneVisible() ? villageBone.x : null;
       if (goal === null) return;
       autopilot = { x: clamp(goal, EDGE, layout.width - EDGE), done };
       moving = true;
       wake();
     },
-    // Go through the portal here to the place on its other side.
-    cross() {
-      if (crossing) return;
+    // Go through the portal (or the door) here to the place on its other side.
+    cross(name = "portal") {
+      const exit = exits[name];
+      if (crossing || !exit) return;
       autopilot = null;
       clearInput();
-      crossing = { to: portal.to, closing: true, t: 0, cx: portal.x - camera, cy: portal.y - top() };
+      if (name === "door") {
+        // The door turns the scene like a page: keep a picture of the place
+        // being left, arrive at once, and turn the picture away over it.
+        const page = document.createElement("canvas");
+        page.width = canvas.width;
+        page.height = canvas.height;
+        page.getContext("2d").drawImage(canvas, 0, 0);
+        const heading = exit.x < layout.width / 2 ? -1 : 1;
+        const arrival = exitsOf(exit.to).door;
+        enter(exit.to, { x: arrival.arrive, facing: arrival.face });
+        crossing = { via: name, turn: true, page, heading, t: 0 };
+      } else {
+        crossing = { to: exit.to, via: name, closing: true, t: 0, cx: exit.x - camera, cy: exit.center - top() };
+      }
       moving = true;
       wake();
     },
@@ -432,6 +501,12 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       boneOnLane = Boolean(onLane);
       carrying = Boolean(carried);
       shownTargets.delete("bone");
+      wake();
+    },
+    // `left` lists the ears still lying in the milpa.
+    setCorn({ left = [], carried }) {
+      earsLeft = new Set(left.filter((i) => farmEars[i]));
+      cornCarried = Boolean(carried);
       wake();
     },
     beginGreeting() {

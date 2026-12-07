@@ -7,6 +7,7 @@ import { drawHummingbird, moonHare } from "./villageVisitors.js";
 import { createXolo } from "./xolo.js";
 import { XOLOTL_LOOK } from "./xolotl.js";
 import { drawXochitl } from "./xochitl.js";
+import { drawAbuelo } from "./abuelo.js";
 
 /* ----------------------------------------------------------- HUD icons -- */
 
@@ -76,6 +77,23 @@ function note(on) {
 
 export const musicOnIcon = note(true);
 export const musicOffIcon = note(false);
+
+// A megaphone calling out: the lessons' button for hearing a line again.
+export const listenIcon = pixelIcon((fill) => {
+  const cream = "#fff0d4",
+    shade = "#e7c58c",
+    red = "#d0524a";
+  fill(1, 7, 2, 2, shade);
+  fill(3, 6, 2, 4, cream);
+  fill(5, 5, 2, 6, cream);
+  fill(7, 4, 2, 8, cream);
+  fill(9, 3, 1, 10, cream);
+  fill(10, 2, 1, 12, shade);
+  fill(4, 10, 2, 3, red);
+  fill(12, 4, 1, 1, cream);
+  fill(13, 7, 2, 1, cream);
+  fill(12, 11, 1, 1, cream);
+});
 
 // A codex scroll on its two rods, inked with glyphs and sealed in red.
 export const scrollIcon = pixelIcon((fill) => {
@@ -321,6 +339,11 @@ const art = {
     ctx.translate(16, 16);
     ctx.scale(1.5, 1.5);
     drawXochitl(ctx, 0, 44, -1, 0.4, false);
+  },
+  abuelo(ctx) {
+    ctx.translate(16, 16);
+    ctx.scale(1.2, 1.2);
+    drawAbuelo(ctx, 3, 48, -1, 0.4, false);
   },
   xolotl(ctx) {
     ctx.translate(16, 16);

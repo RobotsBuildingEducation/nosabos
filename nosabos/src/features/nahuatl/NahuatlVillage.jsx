@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import FeatureErrorBoundary from "../../components/FeatureErrorBoundary.jsx";
 import { useLinksLanguage } from "../publicCopy/useLinksLanguage.js";
 import { afterPublicPaint } from "../publicStartup/afterPublicPaint.js";
@@ -14,7 +14,9 @@ import {
 } from "./villageXp.js";
 import { VillageIntroductionNote, VillageQuestNotice } from "./VillageIntroduction.jsx";
 import VillageBoneNote from "./VillageBoneNote.jsx";
+import VillageCornNote from "./VillageCornNote.jsx";
 import { getVillageBoneCopy } from "./villageBoneCopy.js";
+import { getVillageCornCopy } from "./villageCornCopy.js";
 import { getVillageIntroCopy } from "./villageIntroCopy.js";
 import VillageSettings from "./VillageSettings.jsx";
 import { VillageOnboarding, VillageSaveKey, VillageWelcome } from "./VillageAccount.jsx";
@@ -26,13 +28,20 @@ import {
   markBitcoinIntroSeen, rememberBitcoinIntro, seenInDocument, useBitcoinIntroSeen,
 } from "../../utils/bitcoinIntro.js";
 import { getVillageCopy } from "./villageCopy.js";
-import { BONE_STAGES, restoreBoneQuest, restoreFirstQuest, saveBoneQuest, saveFirstQuest } from "./villageQuest.js";
 import {
-  createVillageVoice, greeting, repeatGreeting, saveVoicePreference, voicePreference, xolotlGreeting, xolotlThanks,
+  BONE_STAGES, CORN_STAGES, restoreBoneQuest, restoreCornEars, restoreCornQuest, restoreFirstQuest, saveBoneQuest,
+  saveCornEars, saveCornQuest, saveFirstQuest,
+} from "./villageQuest.js";
+import { farmEars } from "./villageQuestProps.js";
+import {
+  abueloGreeting, abueloRepeat, abueloThanks, createVillageVoice, greeting, repeatGreeting, saveVoicePreference,
+  voicePreference, xolotlGreeting, xolotlThanks,
 } from "./villageVoice.js";
+import { abuelo } from "./abuelo.js";
 import { xochitl } from "./xochitl.js";
 import { xolotl } from "./xolotl.js";
 import VillageCodex from "./VillageCodex.jsx";
+import { VillageSayContext } from "./villageSayContext.js";
 import { createVillageMusic, cue, musicPreference, saveMusicPreference, unlockSound } from "./villageAudio.js";
 import { bitcoinIcon, scrollIcon, settingsIcon } from "./villageIcons.js";
 import { createVillageScene } from "./villageScene.js";
@@ -52,6 +61,9 @@ const COVERING_PANELS = new Set([
   "codex", "settings", "note", "welcome", "onboarding", "saveKey", "bitcoin", "transactions",
 ]);
 const XP_GAIN_MS = 2000;
+// TEMPORARY: the quest reset in Settings is only offered on a local dev server.
+const ON_LOCALHOST = typeof window !== "undefined"
+  && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
 const WALLET_DELAY_MS = 1600;
 const DEAD_ZONE = 0.14;
 
@@ -129,6 +141,7 @@ export default function NahuatlVillage() {
   const scene = useRef(null);
   const npcTarget = useRef(null);
   const portalTarget = useRef(null);
+  const doorTarget = useRef(null);
   const boneTarget = useRef(null);
   const [place, setPlace] = useState("village");
   const [location, setLocation] = useState(1);
@@ -149,13 +162,25 @@ export default function NahuatlVillage() {
   const firstQuestRef = useRef(firstQuest);
   const [boneQuest, setBoneQuest] = useState(restoreBoneQuest);
   const boneQuestRef = useRef(boneQuest);
-  // Which quest the open notice or note is about: "introduction" or "omitl".
+  const [cornQuest, setCornQuest] = useState(restoreCornQuest);
+  const cornQuestRef = useRef(cornQuest);
+  // The ears of corn already picked up (indices into farmEars).
+  const [ears, setEars] = useState(restoreCornEars);
+  const earsRef = useRef(ears);
+  // The scene reports pickups here; set each render so it sees current state.
+  const interactRef = useRef(null);
+  // Which quest the open notice or note is about: "introduction", "omitl" or "centli".
   const [questId, setQuestId] = useState("introduction");
   const [dialogue, setDialogue] = useState(null);
+  // A lesson opened from inside a quest, and the status line it opens with.
+  const [noteFrom, setNoteFrom] = useState(null);
   const locale = useLinksLanguage();
   const copy = getVillageCopy(locale.language);
   const quest = getVillageIntroCopy(locale.language);
   const bone = getVillageBoneCopy(locale.language);
+  const corn = getVillageCornCopy(locale.language);
+  // Lesson examples play through the same voice player as the quest lines.
+  const listen = useMemo(() => ({ getPlayer: () => speech.current, voice, label: copy.listen }), [voice, copy.listen]);
   const identity = usePublicIdentity();
 
   const closePanel = useCallback(() => {
@@ -234,6 +259,36 @@ export default function NahuatlVillage() {
     if (next !== previous && furthestQuest(previous, next, BONE_STAGES) === next) awardStep("omitl", next);
   }, [awardStep, restoreBone]);
 
+  const restoreCorn = useCallback((next) => {
+    cornQuestRef.current = next;
+    setCornQuest(next);
+    saveCornQuest(next);
+  }, []);
+
+  const updateCornQuest = useCallback((next) => {
+    const previous = cornQuestRef.current;
+    restoreCorn(next);
+    const npub = accountRef.current?.npub;
+    if (npub) saveStoryProgress(npub, { cornQuest: next });
+    if (next !== previous && furthestQuest(previous, next, CORN_STAGES) === next) awardStep("centli", next);
+  }, [awardStep, restoreCorn]);
+
+  // TEMPORARY, for testing: every quest back to the start, here and on the
+  // account (or the account's progress would come back on the next load).
+  // XP and its receipts stay, so a replayed quest doesn't pay or send a sat
+  // again; the bar shows the gain and settles back.
+  const resetQuests = useCallback(() => {
+    restoreQuest("locked");
+    restoreBone("locked");
+    restoreCorn("locked");
+    earsRef.current = [];
+    setEars([]);
+    saveCornEars([]);
+    const npub = accountRef.current?.npub;
+    if (npub) saveStoryProgress(npub, { firstQuest: "locked", boneQuest: "locked", cornQuest: "locked" });
+    closePanel();
+  }, [closePanel, restoreBone, restoreCorn, restoreQuest]);
+
   // Catches this device up with the account: the furthest quest progress on
   // either side wins, and the XP bar and Bitcoin recipient are the account's.
   const syncAccount = useCallback(async (npub) => {
@@ -249,6 +304,8 @@ export default function NahuatlVillage() {
     if (progress !== firstQuestRef.current) restoreQuest(progress);
     const bones = furthestQuest(boneQuestRef.current, saved.story?.boneQuest, BONE_STAGES);
     if (bones !== boneQuestRef.current) restoreBone(bones);
+    const cornStage = furthestQuest(cornQuestRef.current, saved.story?.cornQuest, CORN_STAGES);
+    if (cornStage !== cornQuestRef.current) restoreCorn(cornStage);
     setXp(saved.xp);
     // Quests finished before joining (or before the game kept its own XP)
     // are paid now, without a sat or the +XP flourish.
@@ -256,6 +313,7 @@ export default function NahuatlVillage() {
     const unpaid = Object.fromEntries(Object.entries({
       ...questReward("introduction", progress),
       ...questReward("omitl", bones),
+      ...questReward("centli", cornStage),
     }).filter(([step]) => !receipts[step]));
     if (Object.keys(unpaid).length) {
       settleVillageXp(npub, unpaid).then((total) => {
@@ -265,8 +323,8 @@ export default function NahuatlVillage() {
     recipientRef.current = saved.identity;
     setRecipient(saved.identity);
     if (seenInDocument({ bitcoinIntro: saved.bitcoinIntro, nahuaStory: saved.story })) rememberBitcoinIntro(npub);
-    return { story: saved.story, progress, bones };
-  }, [restoreBone, restoreQuest]);
+    return { story: saved.story, progress, bones, cornStage };
+  }, [restoreBone, restoreCorn, restoreQuest]);
 
   // Joining (or switching accounts) links this device to the account's user
   // document. Resolves to whether the account has been through NahuaStory's
@@ -282,11 +340,11 @@ export default function NahuatlVillage() {
     const synced = await syncAccount(npub);
     if (accountRef.current?.npub !== npub) return null;
     if (!synced) return false;
-    const { story, progress, bones } = synced;
+    const { story, progress, bones, cornStage } = synced;
     if (story?.keyPromptedAt && !accountRef.current.keyPrompted) {
       rememberAccount({ ...accountRef.current, keyPrompted: true });
     }
-    saveStoryProgress(npub, { firstQuest: progress, boneQuest: bones });
+    saveStoryProgress(npub, { firstQuest: progress, boneQuest: bones, cornQuest: cornStage });
     return story?.onboarding?.completed === true;
   }, [rememberAccount, syncAccount]);
 
@@ -362,7 +420,10 @@ export default function NahuatlVillage() {
     scene.current = createVillageScene(canvas.current, {
       onLocation: setLocation,
       onPlace: setPlace,
-      targets: { npc: npcTarget.current, portal: portalTarget.current, bone: boneTarget.current },
+      onInteract: (event) => interactRef.current?.(event),
+      targets: {
+        npc: npcTarget.current, portal: portalTarget.current, door: doorTarget.current, bone: boneTarget.current,
+      },
     });
     if (startsOnWelcome.current) scene.current.setPaused(true);
     return () => {
@@ -375,6 +436,29 @@ export default function NahuatlVillage() {
   useEffect(() => {
     scene.current?.setBone({ onLane: boneQuest === "active", carried: boneQuest === "carrying" });
   }, [boneQuest]);
+
+  // While Abuelo's quest is on, the ears not yet found lie in his milpa;
+  // once all are found, one rides in the dog's mouth.
+  useEffect(() => {
+    scene.current?.setCorn({
+      left: cornQuest === "active" ? farmEars.map((_, i) => i).filter((i) => !ears.includes(i)) : [],
+      carried: cornQuest === "carrying",
+    });
+  }, [cornQuest, ears]);
+
+  // Picking up an ear: count it, and once all are found, carry them to Abuelo.
+  useEffect(() => {
+    interactRef.current = (event) => {
+      if (event.type !== "pickup" || event.id !== "centli" || cornQuestRef.current !== "active") return;
+      const next = [...new Set([...earsRef.current, event.index])];
+      earsRef.current = next;
+      setEars(next);
+      saveCornEars(next);
+      cue("interact");
+      villageToast({ title: `${corn.found} ${next.length} / ${farmEars.length}`, status: "success", duration: 2200 });
+      if (next.length >= farmEars.length) updateCornQuest("carrying");
+    };
+  });
 
   // A device that already joined catches up with the account on load (and
   // picks the onboarding back up if it was left halfway), then loads the
@@ -513,9 +597,35 @@ export default function NahuatlVillage() {
     }
   }
 
+  // Abuelo knows the dog by name. The dog asks if he's hungry; he is. Bring
+  // him corn and he thanks you, and says what he misses. Once it's done, the
+  // lesson opens as a review of everything that was said.
+  function talkToAbuelo() {
+    const stage = cornQuestRef.current;
+    if (stage === "active") {
+      setQuestId("centli");
+      openPanel("quest");
+    } else if (stage === "carrying") {
+      startDialogue(abueloThanks, () => {
+        updateCornQuest("learned");
+        scene.current?.endGreeting();
+        openNote("centli", { status: corn.completed });
+      });
+    } else if (stage === "learned") {
+      startDialogue(abueloRepeat, cancelGreeting);
+    } else {
+      startDialogue(abueloGreeting, () => {
+        updateCornQuest("active");
+        scene.current?.endGreeting();
+        openQuest("centli");
+      });
+    }
+  }
+
   function talkToNpc() {
     if (panel) return;
     if (place === "mictlan") talkToXolotl();
+    else if (place === "farm") talkToAbuelo();
     else talkToXochitl();
   }
 
@@ -528,6 +638,15 @@ export default function NahuatlVillage() {
     });
   }
 
+  // The lone door at the end of the milpa opens onto Abuelo's farm, and back.
+  function enterDoor() {
+    if (panel) return;
+    scene.current?.approach("door", () => {
+      cue("interact");
+      scene.current?.cross("door");
+    });
+  }
+
   function fetchBone() {
     if (panel) return;
     scene.current?.approach("bone", () => {
@@ -536,8 +655,10 @@ export default function NahuatlVillage() {
     });
   }
 
-  function openNote(id = questId) {
+  function openNote(id = questId, from = null) {
+    scene.current?.setPaused(true);
     setQuestId(id);
+    setNoteFrom(from);
     setPanel("note");
     cue("open");
   }
@@ -563,19 +684,25 @@ export default function NahuatlVillage() {
   }
 
   const inMictlan = place === "mictlan";
-  const placeName = inMictlan ? copy.underworld : copy.village;
-  const questCopy = questId === "omitl" ? bone : quest;
+  const onFarm = place === "farm";
+  const placeName = inMictlan ? copy.underworld : onFarm ? copy.farm : copy.village;
+  const zoneNames = inMictlan ? copy.mictlanZones : onFarm ? copy.farmZones : copy.zones;
+  const npcName = inMictlan ? xolotl.name : onFarm ? abuelo.name : xochitl.name;
+  const questCopy = questId === "omitl" ? bone : questId === "centli" ? corn : quest;
 
   return (
     <main className="nahuatl-village" lang={locale.language} aria-label={placeName}>
+      <VillageSayContext.Provider value={listen}>
       {identity.identityRuntime}
       <canvas ref={canvas} role="img" aria-label={placeName} />
-      <p className="nahuatl-sr" aria-live="polite">{(inMictlan ? copy.mictlanZones : copy.zones)[location]}</p>
+      <p className="nahuatl-sr" aria-live="polite">{zoneNames[location]}</p>
       <TouchStick onSteer={(value) => scene.current?.steer(value)} />
       <button ref={npcTarget} hidden type="button" className="nahuatl-npc"
-        aria-label={inMictlan ? xolotl.name : xochitl.name} aria-haspopup="dialog" onClick={talkToNpc} />
+        aria-label={npcName} aria-haspopup="dialog" onClick={talkToNpc} />
       <button ref={portalTarget} hidden type="button" className="nahuatl-npc nahuatl-portal" aria-label={copy.portal}
         onClick={enterPortal} />
+      <button ref={doorTarget} hidden type="button" className="nahuatl-npc" aria-label={copy.door}
+        onClick={enterDoor} />
       <button ref={boneTarget} hidden type="button" className="nahuatl-npc" aria-label={copy.bone}
         onClick={fetchBone} />
       <VillageXpBar xp={xp} gain={xpGain} copy={copy} />
@@ -599,11 +726,12 @@ export default function NahuatlVillage() {
           quests={{
             introduction: { status: firstQuest, title: quest.quest },
             omitl: { status: boneQuest, title: bone.quest },
+            centli: { status: cornQuest, title: corn.quest, review: true },
           }} />
       )}
       {panel === "settings" && (
         <VillageSettings onClose={closePanel} locale={locale} copy={copy} profile={profile} voice={voice}
-          music={musicOn} onMusic={toggleMusic}
+          music={musicOn} onMusic={toggleMusic} onResetQuests={ON_LOCALHOST ? resetQuests : undefined}
           onVoice={(choice) => {
             setVoice(choice);
             saveVoicePreference(choice);
@@ -616,12 +744,17 @@ export default function NahuatlVillage() {
       )}
       {panel === "quest" && (
         <VillageQuestNotice quest={questCopy} next={copy.next} locale={locale} introduction={introduction}
-          onLearn={() => openNote(questId)} onClose={introduction ? finishQuestNotice : closePanel} />
+          onLearn={questId === "centli" ? null : () => openNote(questId)}
+          onClose={introduction ? finishQuestNotice : closePanel} />
       )}
       {panel === "note" && questId === "omitl" && (
         <VillageBoneNote quest={bone} copy={copy} locale={locale} onClose={closePanel} />
       )}
-      {panel === "note" && questId !== "omitl" && (
+      {panel === "note" && questId === "centli" && (
+        <VillageCornNote quest={corn} copy={copy} locale={locale} completed={cornQuest === "learned"}
+          status={noteFrom?.status} onClose={closePanel} />
+      )}
+      {panel === "note" && questId === "introduction" && (
         <VillageIntroductionNote quest={quest} copy={copy} locale={locale} completed={firstQuest === "learned"}
           onComplete={finishIntroduction} onClose={closePanel} />
       )}
@@ -651,6 +784,7 @@ export default function NahuatlVillage() {
           </Suspense>
         </FeatureErrorBoundary>
       )}
+      </VillageSayContext.Provider>
     </main>
   );
 }

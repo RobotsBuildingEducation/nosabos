@@ -179,6 +179,34 @@ function carriedBone(ctx) {
   ctx.fillRect(5, 0.8, 7, 0.35);
 }
 
+// An ear of corn carried the same way: kernels toward the nose, the husk
+// folded back past the cheek.
+function carriedCorn(ctx) {
+  ctx.fillStyle = "#c98a2a";
+  ctx.beginPath();
+  ctx.ellipse(10.4, 1, 4.2, 1.4, -0.08, 0, tau);
+  ctx.fill();
+  ctx.fillStyle = "#f2c14e";
+  ctx.beginPath();
+  ctx.ellipse(10.6, 0.7, 3.8, 1, -0.08, 0, tau);
+  ctx.fill();
+  ctx.fillStyle = "#ffe08a";
+  for (let k = 0; k < 4; k++) ctx.fillRect(8 + k * 1.6, 0.3 - k * 0.1, 0.7, 0.5);
+  ctx.fillStyle = "#b8b27a";
+  ctx.beginPath();
+  ctx.moveTo(6.8, 0.6);
+  ctx.lineTo(2.6, -0.6);
+  ctx.lineTo(3, 2.4);
+  ctx.lineTo(6.8, 1.6);
+  ctx.fill();
+  ctx.fillStyle = "#8f9a5a";
+  ctx.beginPath();
+  ctx.moveTo(6.6, 1.4);
+  ctx.lineTo(3.4, 3.2);
+  ctx.lineTo(5.8, 2.2);
+  ctx.fill();
+}
+
 export function createXolo(look = {}) {
   const c = { ...ITSKWINTSIN, ...look };
   return (ctx, x, y, facing, pose) => {
@@ -625,7 +653,8 @@ export function createXolo(look = {}) {
         ctx.fillStyle = c.paint;
         for (const [dx, dy] of [[2.2, -3.5], [3.3, -4.1], [8.6, -0.5], [10, -0.4]]) ctx.fillRect(dx, dy, 0.6, 0.6);
       }
-      if (carry) carriedBone(ctx);
+      if (carry === "corn") carriedCorn(ctx);
+      else if (carry) carriedBone(ctx);
       ctx.save();
       ctx.translate(0.4, -3.9);
       ctx.rotate(nearEar);

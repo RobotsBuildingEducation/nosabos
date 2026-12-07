@@ -1,5 +1,9 @@
 import { useState } from "react";
+import { QuestLines } from "./VillageSay.jsx";
+import { ThanksSlide } from "./VillageWordSlides.jsx";
+import { getVillageLinesCopy } from "./villageLinesCopy.js";
 import VillageLessonCarousel from "./VillageLessonCarousel.jsx";
+import { xolotlGreeting, xolotlThanks } from "./villageVoice.js";
 
 // The lesson Xolotl's quest teaches: subject/verb/object building blocks,
 // how Nahuatl attaches the subject and -k- object pointer to the verb
@@ -17,8 +21,18 @@ function Chip({ className, word, gloss }) {
 
 export default function VillageBoneNote({ quest, copy, locale, onClose }) {
   const [revealed, setRevealed] = useState(false);
+  const lines = getVillageLinesCopy(locale.language);
 
   const slides = [
+    {
+      id: "lines",
+      content: (
+        <QuestLines title={lines.title} lines={[
+          { line: xolotlGreeting[0], meaning: lines.xolotlBone },
+          { line: xolotlThanks[0], meaning: lines.xolotlThanks },
+        ]} />
+      ),
+    },
     {
       id: "blocks",
       content: (
@@ -233,6 +247,10 @@ export default function VillageBoneNote({ quest, copy, locale, onClose }) {
           <p>{quest.swapNote}</p>
         </section>
       ),
+    },
+    {
+      id: "thanks",
+      content: <ThanksSlide quest={quest} lines={lines} />,
     },
     {
       id: "check",

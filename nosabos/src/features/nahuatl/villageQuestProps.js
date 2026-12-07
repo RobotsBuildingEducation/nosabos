@@ -1,5 +1,152 @@
-import { glowSprite } from "./villageMagic.js";
-import { oval, rect } from "./pixelArt.js";
+import { door, glowSprite } from "./villageMagic.js";
+import { line, oval, polygon, rect } from "./pixelArt.js";
+
+// The lone door stands at the west end of the village and, on its other
+// side, at the east end of Abuelo's farm: farm, then village, then the pool
+// to Mictlan. `base` is its threshold.
+export const doors = {
+  village: { x: door.x, base: door.base, to: "farm", arrive: door.x + 26, face: 1 },
+  farm: { x: 950, base: 256, to: "village", arrive: 924, face: -1 },
+};
+
+// Keeps the part of a polygon where side(point) >= 0.
+function clipPolygon(points, side) {
+  const out = [];
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i],
+      b = points[(i + 1) % points.length];
+    const sa = side(a),
+      sb = side(b);
+    if (sa >= 0) out.push(a);
+    if (sa >= 0 !== sb >= 0) {
+      const k = sa / (sa - sb);
+      out.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]);
+    }
+  }
+  return out;
+}
+
+function trace(ctx, points) {
+  ctx.beginPath();
+  points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.closePath();
+}
+
+// Walking through the lone door turns the scene like a page of a codex. The
+// place being left (`page`, a picture of the last frame) peels away from the
+// side the dog is heading, corner first, its gesso back showing as it folds
+// over, and the new place lies underneath.
+export function drawPageTurn(ctx, page, amount, heading, plain) {
+  const { width, height } = ctx.canvas;
+  if (plain) {
+    ctx.globalAlpha = 1 - amount;
+    ctx.drawImage(page, 0, 0, width, height);
+    ctx.globalAlpha = 1;
+    return;
+  }
+  const p = amount * amount * (3 - 2 * amount);
+  // Worked out as a page peeling from the right edge; mirrored for the left.
+  ctx.save();
+  if (heading < 0) {
+    ctx.translate(width, 0);
+    ctx.scale(-1, 1);
+  }
+  const lean = Math.sin(p * Math.PI) * height * 0.22;
+  const fx = width + 2 - p * (width + 4);
+  const A = [fx + lean, 0],
+    B = [fx - lean, height];
+  const dx = B[0] - A[0],
+    dy = B[1] - A[1];
+  const length = Math.hypot(dx, dy);
+  const ux = dx / length,
+    uy = dy / length;
+  const side = ([x, y]) => dx * (y - A[1]) - dy * (x - A[0]);
+  const reflect = ([x, y]) => {
+    const along = (x - A[0]) * ux + (y - A[1]) * uy;
+    return [2 * (A[0] + ux * along) - x, 2 * (A[1] + uy * along) - y];
+  };
+  const sheet = [[0, 0], [width, 0], [width, height], [0, height]];
+  const flat = clipPolygon(sheet, side);
+  const flap = clipPolygon(sheet, (point) => -side(point)).map(reflect);
+
+  // The lifted page shades the new place along the fold.
+  for (let k = 0; k < 4; k++) {
+    ctx.globalAlpha = 0.2 * (1 - k / 4);
+    ctx.fillStyle = "#1b1222";
+    trace(ctx, [[A[0], 0], [A[0] + (k + 1) * 4, 0], [B[0] + (k + 1) * 4, height], [B[0], height]]);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // What hasn't turned yet still lies flat.
+  if (flat.length > 2) {
+    ctx.save();
+    trace(ctx, flat);
+    ctx.clip();
+    if (heading < 0) {
+      ctx.translate(width, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(page, 0, 0, width, height);
+    ctx.restore();
+  }
+  if (flap.length > 2) {
+    // The flap's shadow on the page beneath it.
+    ctx.save();
+    trace(ctx, flat);
+    ctx.clip();
+    ctx.globalAlpha = 0.28;
+    ctx.fillStyle = "#1b1222";
+    trace(ctx, flap.map(([x, y]) => [x - 5, y + 2]));
+    ctx.fill();
+    ctx.restore();
+    // The back of the page: lime gesso, darker in the crease, with the
+    // codex's cochineal frame and black rule along its edges.
+    ctx.save();
+    trace(ctx, flap);
+    ctx.clip();
+    const mid = [(A[0] + B[0]) / 2, height / 2];
+    const shade = ctx.createLinearGradient(mid[0], mid[1], mid[0] - uy * width * 0.6, mid[1] + ux * width * 0.6);
+    shade.addColorStop(0, "#cdbb95");
+    shade.addColorStop(0.18, "#e9dcc0");
+    shade.addColorStop(1, "#fbf4e4");
+    ctx.fillStyle = shade;
+    ctx.fillRect(-width, 0, width * 3, height);
+    // The picture shows faintly through the paper, reversed.
+    ctx.save();
+    ctx.globalAlpha = 0.12;
+    const a = ux * ux - uy * uy,
+      b = 2 * ux * uy;
+    ctx.transform(a, b, b, -a, A[0] - (a * A[0] + b * A[1]), A[1] - (b * A[0] - a * A[1]));
+    if (heading < 0) {
+      ctx.translate(width, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(page, 0, 0, width, height);
+    ctx.restore();
+    const top = reflect([width, 0]),
+      bottom = reflect([width, height]);
+    for (const [color, weight] of [["#2a1c24", 10], ["#b23a2e", 7], ["#fbf4e4", 1]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = weight;
+      ctx.beginPath();
+      ctx.moveTo(...A);
+      ctx.lineTo(...top);
+      ctx.lineTo(...bottom);
+      ctx.lineTo(...B);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.strokeStyle = "#fff8ea";
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(...A);
+    ctx.lineTo(...B);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
 
 // The ripple portals sit on the water, one at the east end of the village
 // canal and one on the black river of Mictlan. The dog crosses from the lane
@@ -10,6 +157,13 @@ export const portals = {
   mictlan: { x: 84, y: 323, to: "village", arrive: 110, face: 1 },
 };
 export const villageBone = { x: 158, y: 283 };
+// Three ears of corn for Abuelo's quest: two fallen at the edge of his milpa,
+// the last in front of his house.
+export const farmEars = [
+  { x: 352, y: 280 },
+  { x: 474, y: 279 },
+  { x: 156, y: 280 },
+];
 
 const frac = (v) => v - Math.floor(v);
 let portalGlow = null;
@@ -87,6 +241,30 @@ export function drawGroundBone(ctx, x, y, t) {
     const gx = x - 5 + glint * 44;
     rect(ctx, "#ffffff", gx, y - 4, 1, 3);
     rect(ctx, "#ffffff", gx - 1, y - 3, 3, 1);
+  }
+}
+
+// An ear of corn lying on the path, its husk folded back from the kernels.
+let cornGlow = null;
+export function drawGroundCorn(ctx, x, y, t, i = 0) {
+  cornGlow ||= glowSprite(9, "255,220,140", 0.55);
+  ctx.globalAlpha = 0.55 + Math.sin(t * 2.4 + i * 1.7) * 0.2;
+  ctx.drawImage(cornGlow, Math.round(x - 9), Math.round(y - 10));
+  ctx.globalAlpha = 1;
+  rect(ctx, "#5c4a4a66", x - 6, y + 1, 15, 1);
+  oval(ctx, "#c98a2a", x - 1, y - 1, 5, 2);
+  oval(ctx, "#f2c14e", x - 1, y - 2, 4.5, 1.5);
+  for (let k = -4; k <= 2; k += 2) rect(ctx, "#ffe08a", x + k, y - 3, 1, 1);
+  for (let k = -3; k <= 3; k += 2) rect(ctx, "#d99a2e", x + k, y - 1, 1, 1);
+  polygon(ctx, "#b8b27a", [x + 3, y - 3, x + 9, y - 5, x + 7, y - 1, x + 3, y]);
+  polygon(ctx, "#8f9a5a", [x + 3, y - 1, x + 9, y + 1, x + 4, y + 1]);
+  line(ctx, "#d9d3a0", x + 4, y - 3, x + 8, y - 4);
+  // A glint walks along it every few seconds.
+  const glint = frac(t / 3.2 + i * 0.3);
+  if (glint < 0.25) {
+    const gx = x - 5 + glint * 36;
+    rect(ctx, "#fffbe8", gx, y - 4, 1, 3);
+    rect(ctx, "#fffbe8", gx - 1, y - 3, 3, 1);
   }
 }
 

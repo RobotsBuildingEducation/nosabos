@@ -19,7 +19,9 @@ function MusicIcon({ on }) {
   return <canvas ref={canvas} aria-hidden="true" />;
 }
 
-export default function VillageSettings({ onClose, locale, copy, profile, voice, onVoice, music, onMusic }) {
+export default function VillageSettings({
+  onClose, locale, copy, profile, voice, onVoice, music, onMusic, onResetQuests,
+}) {
   const { language, setLanguage, translations, pageDirection } = locale;
   const options = getSupportLanguageOptions({ ui: translations, uiLang: language });
   const languageLabelId = useId();
@@ -125,6 +127,14 @@ export default function VillageSettings({ onClose, locale, copy, profile, voice,
               </div>
             </div>
           </details>
+          {/* TEMPORARY, for testing quests: remove before release. */}
+          {onResetQuests && (
+            <button type="button" className="village-action" onClick={() => {
+              if (window.confirm("Reset every quest to the start? (Testing only.)")) onResetQuests();
+            }}>
+              Reset quests (testing)
+            </button>
+          )}
         </ModalBody>
       </ModalContent>
     </Modal>

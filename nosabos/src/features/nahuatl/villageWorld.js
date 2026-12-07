@@ -23,7 +23,6 @@ export const village = {
   hotspots: [
     { id: "horno", x: 211, y: 222, reach: 34 },
     { id: "jarro", x: 467, y: 212, reach: 34 },
-    { id: "puerta", x: 1010, y: 210, reach: 40 },
   ],
   zones: [
     { end: 322, name: "La cocina" },

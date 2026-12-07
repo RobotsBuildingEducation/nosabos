@@ -22,6 +22,12 @@ const TL_SOUND = "In Nahuatl, \"tl\" is ONE sound (IPA t͡ɬ), not a t followed 
   + "voice stays OFF and a puff of air hisses out past both sides of the tongue, so it sounds like one soft, "
   + "airy click. It is NOT the \"cl\" in \"class\" or the \"tl\" in \"atlas\": there the l is voiced; "
   + "here there is no voice in it at all, only air.";
+// The shared direction names "Piyali", and a voice once said "Piyali" before
+// a line that doesn't have it. Lines without it can carry this instead (as
+// `direction`); it's part of their clips' cache keys, so changing it
+// re-records only them.
+const LINE_ONLY_DIRECTION = "You are speaking Nahuatl. Use Nahuatl pronunciation. Say only the line exactly as "
+  + "written: no greeting, and no other word before or after it.";
 const mexicanVoices = getPracticeLanguageVoiceOptions("es");
 const dogVoices = {
   female: mexicanVoices.find(({ type }) => type === "girl").value,
@@ -104,6 +110,59 @@ export const xolotlThanks = [
   },
 ];
 
+// Abuelo, Huitzilin's husband, out in his milpa. He knows the dog by name.
+// He speaks with the game's male voice, read as an old farmer.
+const abueloSpeaker = {
+  speaker: "Abuelo",
+  portrait: "abuelo",
+  voice: () => dogVoices.male,
+};
+const ABUELO_STYLE = "An old Nahua farmer at dawn in his cornfield: warm, slow, a little hoarse, fond of the dog.";
+
+export const abueloGreeting = [
+  {
+    ...abueloSpeaker,
+    text: "Piyali, Itskuintsin.",
+    style: `${ABUELO_STYLE} Glad to see an old friend.`,
+  },
+  {
+    speaker: "Itskwintsin",
+    portrait: "itskwintsin",
+    text: "¿Tiapismiki?",
+    direction: LINE_ONLY_DIRECTION,
+    voice: (choice) => dogVoices[choice],
+    pronunciation: "Tiapismiki is ti-a-pis-MI-ki. It is a question: the voice rises at the end.",
+    style: "A friendly, curious dog asking an old friend if he's hungry.",
+  },
+  {
+    ...abueloSpeaker,
+    text: "Kena.",
+    direction: LINE_ONLY_DIRECTION,
+    pronunciation: "Kena is KE-na, and means yes.",
+    style: `${ABUELO_STYLE} He answers yes with a small, tired smile.`,
+  },
+];
+
+export const abueloThanks = [
+  {
+    ...abueloSpeaker,
+    text: "Tlasokamati, Itskuintsin.",
+    direction: LINE_ONLY_DIRECTION,
+    pronunciation: `${TL_SOUND} "Tlasokamati" starts with that airy tl: tla-so-ka-MA-ti.`,
+    style: `${ABUELO_STYLE} Grateful.`,
+  },
+  {
+    ...abueloSpeaker,
+    text: "Nikilnamiki itlaxkal Huitzilin.",
+    direction: LINE_ONLY_DIRECTION,
+    pronunciation: `${TL_SOUND} Say it slowly: ni-kil-na-MI-ki i-TLASH-kal wi-TSI-lin. The x is "sh", and the tl `
+      + "in itlaxkal is that airy tl, straight into the a.",
+    style: `${ABUELO_STYLE} Quietly, remembering someone he misses.`,
+  },
+];
+
+export const abueloRepeat = [abueloThanks[0]];
+
 // A recording without its final vowel, as a WAV; null if it couldn't be cut.
 async function trimRecording(blob) {
   const Offline = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
@@ -145,7 +204,7 @@ export function createVillageVoice() {
       const options = {
         text: line.say || line.text,
         voice: line.voice(voice),
-        personality: `${line.style} ${NAHUATL_DIRECTION}`,
+        personality: `${line.style} ${line.direction || NAHUATL_DIRECTION}`,
         language: "Nahuatl",
         model: "gemini-4-live",
         ...(line.pronunciation ? { pronunciation: line.pronunciation } : {}),

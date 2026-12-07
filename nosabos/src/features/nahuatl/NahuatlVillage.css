@@ -958,6 +958,10 @@
   padding: 20px clamp(14px, 3.6vw, 26px);
 }
 .village-carousel-slide-inner {
+  /* Lessons lay themselves out by the page's width, not the screen's. The
+     container sits inside the scrolling slide, not on it: a size container
+     that also scrolls doesn't scroll by touch in WebKit. */
+  container-type: inline-size;
   display: grid;
   gap: 16px;
   margin-block: auto;
@@ -1207,13 +1211,22 @@
   font-size: 13px;
 }
 .village-note-spellings h3 { font-weight: 700; }
-@media (max-width: 370px) {
-  .village-word-breakdown { grid-template-columns: 1fr 1fr; }
-  .village-word-breakdown > div:last-child {
-    grid-column: 1 / -1;
+/* On a narrow page the breakdown stacks its parts in rows, each with its
+   label beside it, instead of squeezing three columns. */
+@container (max-width: 540px) {
+  .village-word-breakdown { grid-template-columns: minmax(0, 1fr); }
+  .village-word-breakdown > div {
+    grid-template-columns: 6.5em minmax(0, 1fr);
+    align-items: center;
+    column-gap: 10px;
+  }
+  .village-word-breakdown > div + div {
     border-inline-start: 0;
     border-top: 2px solid var(--codex-trim);
   }
+}
+@container (max-width: 300px) {
+  .village-word-breakdown > div { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Onboarding: the first page of the codex. Joining needs no form. */
@@ -1960,3 +1973,68 @@
   font-variant-numeric: tabular-nums;
 }
 .village-purse-chip--coin { background: linear-gradient(#ffc566 0 45%, #f7931a 45%); }
+
+/* Listen: a small blue tile beside a lesson example that plays it aloud. */
+.village-say {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-inline-start: 8px;
+  padding: 0;
+  vertical-align: middle;
+  border: 2px solid var(--codex-ink);
+  border-radius: 3px;
+  background: var(--codex-blue);
+  box-shadow: 2px 2px 0 var(--codex-ink);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.village-say canvas {
+  width: 16px;
+  height: 16px;
+  image-rendering: pixelated;
+}
+.village-say:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--codex-ink); }
+.village-say:focus-visible { outline: 2px solid var(--codex-trim); outline-offset: 2px; }
+.village-say.is-loading { animation: village-say-wait 0.9s ease-in-out infinite; }
+.village-say.is-playing { background: var(--codex-jade); }
+@keyframes village-say-wait {
+  50% { opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .village-say.is-loading { animation: none; opacity: 0.7; }
+}
+/* Lines from the quest: the speaker's portrait beside each line, their name
+   above it, and the meaning always under it. */
+.village-quest-lines li {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 12px;
+}
+.village-quest-lines canvas.village-speaker-portrait {
+  flex: none;
+  width: clamp(44px, 11cqi, 56px);
+  height: auto;
+  aspect-ratio: 1;
+  padding: 2px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 9px;
+  background: #9fcbd2;
+  box-shadow: inset 0 0 0 2px var(--codex-gesso-lit), 2px 2px 0 var(--codex-ink);
+  image-rendering: pixelated;
+}
+.village-quest-line {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+}
+.village-quest-line .codex-kicker {
+  flex-basis: 100%;
+  margin: 0 0 -4px;
+}
+.village-quest-line > span { flex-basis: 100%; }

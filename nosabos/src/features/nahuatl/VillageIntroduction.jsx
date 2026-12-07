@@ -1,11 +1,18 @@
 import { useId, useState } from "react";
+import { QuestLines } from "./VillageSay.jsx";
+import { DogNameSlide } from "./VillageWordSlides.jsx";
+import { getVillageLinesCopy } from "./villageLinesCopy.js";
 import VillageLessonCarousel from "./VillageLessonCarousel.jsx";
 import VillageScroll, { ScrollClose } from "./VillageScroll.jsx";
 import { introductionLine } from "./villageQuest.js";
+import { greeting, repeatGreeting } from "./villageVoice.js";
 
+// Without onLearn (a quest whose lesson waits until it's done) the notice
+// just continues.
 export function VillageQuestNotice({ quest, next, locale, introduction, onLearn, onClose }) {
   const complete = Boolean(introduction);
   const status = complete ? quest.completed : quest.started;
+  const learnable = !complete && Boolean(onLearn);
 
   return (
     <VillageScroll label={status} dir={locale.pageDirection} className="village-scroll--under-hud" tone="gold"
@@ -17,8 +24,8 @@ export function VillageQuestNotice({ quest, next, locale, introduction, onLearn,
       </header>
       <div className="village-quest-footer">
         {complete && <p className="village-spoken" lang="nah" dir="ltr">{introduction}</p>}
-        <button type="button" className="codex-action" data-scroll-focus onClick={complete ? onClose : onLearn}>
-          {complete ? next : quest.learn}
+        <button type="button" className="codex-action" data-scroll-focus onClick={learnable ? onLearn : onClose}>
+          {learnable ? quest.learn : next}
         </button>
       </div>
     </VillageScroll>
@@ -29,8 +36,19 @@ export function VillageIntroductionNote({ quest, copy, locale, completed, onComp
   const [name, setName] = useState("");
   const nameId = useId();
   const playerName = name.trim();
+  const lines = getVillageLinesCopy(locale.language);
 
   const slides = [
+    {
+      id: "lines",
+      content: (
+        <QuestLines title={lines.title} lines={[
+          { line: greeting[0], meaning: lines.dogIntro },
+          { line: greeting[1], meaning: lines.xochitlHello },
+          { line: repeatGreeting[0], meaning: lines.xochitlRepeat },
+        ]} />
+      ),
+    },
     {
       id: "word",
       content: (
@@ -90,6 +108,10 @@ export function VillageIntroductionNote({ quest, copy, locale, completed, onComp
           <p>{quest.formation}</p>
         </section>
       ),
+    },
+    {
+      id: "name",
+      content: <DogNameSlide quest={quest} lines={lines} />,
     },
     {
       id: "greeting",
