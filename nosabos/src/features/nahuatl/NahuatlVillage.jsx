@@ -9,7 +9,9 @@ import VillageToasts from "./VillageToasts.jsx";
 import VillageXpBar from "./VillageXpBar.jsx";
 import { villageToast } from "./villageToasts.js";
 import { hydrateVillageWallet, sendVillageSat } from "./villageWallet.js";
-import { QUEST_STEP_XP, awardVillageXp, restoreVillageXp, saveVillageXp } from "./villageXp.js";
+import {
+  awardVillageXp, questReward, restoreVillageXp, saveVillageXp, settleVillageXp,
+} from "./villageXp.js";
 import { VillageIntroductionNote, VillageQuestNotice } from "./VillageIntroduction.jsx";
 import VillageBoneNote from "./VillageBoneNote.jsx";
 import { getVillageBoneCopy } from "./villageBoneCopy.js";
@@ -170,30 +172,32 @@ export default function NahuatlVillage() {
     saveVillageAccount(next);
   }, []);
 
-  // XP is the account's Nahuatl XP in the main app. As in the app, every
-  // award also sends one sat to the chosen recipient when the wallet has one.
+  // XP is NahuaStory's own, apart from the main app's (the game is free: it
+  // never counts toward the app's subscription). As in the app, every award
+  // also sends one sat to the chosen recipient when the wallet has one.
   const [xp, setXp] = useState(() => restoreVillageXp(joined?.npub));
   const [xpGain, setXpGain] = useState(null);
   const [recipient, setRecipient] = useState("");
   const recipientRef = useRef("");
 
+  // A finished quest pays its XP; the stages before it pay nothing.
   const awardStep = useCallback((questKey, stage) => {
-    const amount = QUEST_STEP_XP[questKey]?.[stage];
+    const [[step, amount] = []] = Object.entries(questReward(questKey, stage));
     const npub = accountRef.current?.npub;
     if (!amount || !npub) return;
     const takeBack = () => {
       if (accountRef.current?.npub === npub) setXp((current) => Math.max(0, current - amount));
     };
     setXp((current) => current + amount);
-    setXpGain({ id: `${questKey}:${stage}:${Date.now()}`, amount });
-    awardVillageXp(npub, amount, `${questKey}:${stage}`).then((result) => {
+    setXpGain({ id: `${step}:${Date.now()}`, amount });
+    awardVillageXp(npub, amount, step).then((result) => {
       // Already paid on another device: the bar settles back.
       if (!result || result.duplicate) {
         takeBack();
         return;
       }
-      if (accountRef.current?.npub === npub && Number.isFinite(result.languageXp)) {
-        setXp((current) => Math.max(current, result.languageXp));
+      if (accountRef.current?.npub === npub && Number.isFinite(result.xp)) {
+        setXp((current) => Math.max(current, result.xp));
       }
       sendVillageSat(npub, recipientRef.current).catch((error) => console.warn("Could not send a sat", error));
     }, (error) => {
@@ -246,6 +250,18 @@ export default function NahuatlVillage() {
     const bones = furthestQuest(boneQuestRef.current, saved.story?.boneQuest, BONE_STAGES);
     if (bones !== boneQuestRef.current) restoreBone(bones);
     setXp(saved.xp);
+    // Quests finished before joining (or before the game kept its own XP)
+    // are paid now, without a sat or the +XP flourish.
+    const receipts = saved.story?.xpReceipts || {};
+    const unpaid = Object.fromEntries(Object.entries({
+      ...questReward("introduction", progress),
+      ...questReward("omitl", bones),
+    }).filter(([step]) => !receipts[step]));
+    if (Object.keys(unpaid).length) {
+      settleVillageXp(npub, unpaid).then((total) => {
+        if (accountRef.current?.npub === npub) setXp(total);
+      }, (error) => console.warn("Could not settle NahuaStory XP", error));
+    }
     recipientRef.current = saved.identity;
     setRecipient(saved.identity);
     if (seenInDocument({ bitcoinIntro: saved.bitcoinIntro, nahuaStory: saved.story })) rememberBitcoinIntro(npub);

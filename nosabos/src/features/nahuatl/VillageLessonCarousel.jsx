@@ -123,9 +123,11 @@ export default function VillageLessonCarousel({
     <VillageScroll label={label} dir={locale.pageDirection} className={className} tone={tone} onClose={onClose}>
       <div className="village-note-carousel" onKeyDown={handleKeyDown}>
         <header className="village-note-header">
-          <div className="village-note-meta">
-            <p className="codex-kicker">{kicker}</p>
-          </div>
+          {kicker && (
+            <div className="village-note-meta">
+              <p className="codex-kicker">{kicker}</p>
+            </div>
+          )}
           <h2 tabIndex={-1} data-scroll-focus>{title}</h2>
           <ScrollClose label={locale.translations.close} onClose={onClose} />
         </header>

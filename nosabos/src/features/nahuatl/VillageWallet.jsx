@@ -75,7 +75,7 @@ function PurseIntro({ copy, locale, onClose, onDone }) {
     };
   });
   return (
-    <VillageLessonCarousel label={copy.title} kicker={copy.kicker} title={copy.title} slides={slides}
+    <VillageLessonCarousel label={copy.title} title={copy.title} slides={slides}
       locale={locale} copy={village} onClose={onClose} tone="crimson"
       className="village-scroll--wallet village-scroll--purse-intro" onFinish={onDone} finishLabel={intro.finish} />
   );
@@ -187,7 +187,6 @@ export default function VillageWallet({
     <VillageScroll label={copy.title} dir={locale.pageDirection} className="village-scroll--wallet"
       onClose={onClose}>
       <header>
-        <p className="codex-kicker">{copy.kicker}</p>
         <h2 tabIndex={-1} data-scroll-focus>{copy.title}</h2>
         <ScrollClose label={locale.translations.close} onClose={onClose} />
       </header>

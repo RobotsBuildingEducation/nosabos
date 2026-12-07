@@ -1232,6 +1232,7 @@ function schedulePcmAudio({
   nextStartTime,
   base64Audio,
   capturedChunks,
+  play = true,
 }) {
   const bytes = fromBase64(base64Audio);
   const evenLength = bytes.byteLength - (bytes.byteLength % 2);
@@ -1246,6 +1247,7 @@ function schedulePcmAudio({
     channel[i] = samples[i] / 32768;
   }
   capturedChunks?.push(channel.slice());
+  if (!play) return nextStartTime;
   const source = audioContext.createBufferSource();
   source.buffer = buffer;
   source.connect(destination);
@@ -1282,10 +1284,16 @@ export async function createGeminiLiveVoicePreviewPlayer({
   voice = DEFAULT_GEMINI_LIVE_VOICE,
   personality = "",
   language = "en",
+  // How to say particular sounds or words, kept apart from personality so
+  // it isn't cut short.
+  pronunciation = "",
   model = "",
   signal,
   playbackContext,
   captureAudio = false,
+  // Record without playing (with captureAudio): the caller plays the clip
+  // itself once it has finished and been edited.
+  muted = false,
 } = {}) {
   if (
     typeof AudioContext === "undefined" &&
@@ -1302,7 +1310,7 @@ export async function createGeminiLiveVoicePreviewPlayer({
   const destination = playbackContext
     ? audioContext.destination
     : audioContext.createMediaStreamDestination();
-  const audio = playbackContext ? null : new Audio();
+  const audio = playbackContext || muted ? null : new Audio();
   if (audio) {
     audio.srcObject = destination.stream;
     audio.autoplay = true;
@@ -1384,8 +1392,9 @@ export async function createGeminiLiveVoicePreviewPlayer({
       ? `Use this tutor personality and style: ${String(personality).slice(0, 240)}.`
       : "Use a friendly, encouraging tutor style.",
     `Speak in ${language}.`,
+    pronunciation ? `Pronunciation: ${String(pronunciation).slice(0, 800)}` : "",
     `Say only this short voice preview, without adding extra words: ${text || "Hi, I am ready to practice with you."}`,
-  ].join(" ");
+  ].filter(Boolean).join(" ");
 
   if (signal) {
     // Some callers only await the full turn.
@@ -1418,6 +1427,7 @@ export async function createGeminiLiveVoicePreviewPlayer({
             nextStartTime,
             base64Audio: inlineData.data,
             capturedChunks,
+            play: !muted,
           });
           if (!readyResolved) {
             readyResolved = true;
@@ -1433,7 +1443,7 @@ export async function createGeminiLiveVoicePreviewPlayer({
         readyResolved = true;
         resolveReady?.();
       }
-      await waitForAudioSchedule(audioContext, nextStartTime);
+      if (!muted) await waitForAudioSchedule(audioContext, nextStartTime);
       let clip;
       if (capturedChunks && turnComplete && !interrupted && !cleanedUp) {
         clip = encodeCapturedLiveAudio(audioContext, capturedChunks);

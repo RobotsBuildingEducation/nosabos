@@ -1,7 +1,7 @@
 // The in-game Bitcoin purse. Same wallet as the app; its own words.
 const labels = {
   en: {
-    kicker: "Cross-platform", title: "Coins",
+    title: "Coins",
     loading: "Opening your purse…", empty: "You don’t have a wallet yet.",
     create: "Create wallet", creating: "Creating wallet…",
     keyTitle: "Secret key required",
@@ -17,7 +17,7 @@ const labels = {
     invoiceFailed: "Couldn’t make an invoice. Try again in a moment.",
   },
   es: {
-    kicker: "Multiplataforma", title: "Monedas",
+    title: "Monedas",
     loading: "Abriendo tu bolsa…", empty: "Todavía no tienes billetera.",
     create: "Crear billetera", creating: "Creando billetera…",
     keyTitle: "Se requiere clave secreta",
@@ -33,7 +33,7 @@ const labels = {
     invoiceFailed: "No se pudo crear la factura. Inténtalo en un momento.",
   },
   pt: {
-    kicker: "Multiplataforma", title: "Moedas",
+    title: "Moedas",
     loading: "Abrindo seu cofre…", empty: "Você ainda não tem uma carteira.",
     create: "Criar carteira", creating: "Criando carteira…",
     keyTitle: "Chave secreta necessária",
@@ -49,7 +49,7 @@ const labels = {
     invoiceFailed: "Não foi possível gerar a fatura. Tente de novo em instantes.",
   },
   it: {
-    kicker: "Multipiattaforma", title: "Monete",
+    title: "Monete",
     loading: "Apertura dello scrigno…", empty: "Non hai ancora un portafoglio.",
     create: "Crea portafoglio", creating: "Creazione del portafoglio…",
     keyTitle: "Chiave segreta richiesta",
@@ -65,7 +65,7 @@ const labels = {
     invoiceFailed: "Impossibile creare la fattura. Riprova tra poco.",
   },
   fr: {
-    kicker: "Multiplateforme", title: "Pièces",
+    title: "Pièces",
     loading: "Ouverture de votre coffre…", empty: "Vous n’avez pas encore de portefeuille.",
     create: "Créer un portefeuille", creating: "Création du portefeuille…",
     keyTitle: "Clé secrète requise",
@@ -81,7 +81,7 @@ const labels = {
     invoiceFailed: "Impossible de créer la facture. Réessayez dans un instant.",
   },
   de: {
-    kicker: "Plattformübergreifend", title: "Münzen",
+    title: "Münzen",
     loading: "Dein Beutel wird geöffnet…", empty: "Du hast noch keine Wallet.",
     create: "Wallet erstellen", creating: "Wallet wird erstellt…",
     keyTitle: "Geheimer Schlüssel erforderlich",
@@ -97,7 +97,7 @@ const labels = {
     invoiceFailed: "Die Rechnung konnte nicht erstellt werden. Versuch es gleich noch einmal.",
   },
   ja: {
-    kicker: "クロスプラットフォーム", title: "コイン",
+    title: "コイン",
     loading: "財布を開いています…", empty: "まだウォレットがありません。",
     create: "ウォレットを作成", creating: "ウォレットを作成中…",
     keyTitle: "シークレットキーが必要です",
@@ -113,7 +113,7 @@ const labels = {
     invoiceFailed: "請求書を作成できませんでした。少し待ってからお試しください。",
   },
   hi: {
-    kicker: "क्रॉस-प्लेटफ़ॉर्म", title: "सिक्के",
+    title: "सिक्के",
     loading: "आपकी थैली खुल रही है…", empty: "आपके पास अभी कोई वॉलेट नहीं है।",
     create: "वॉलेट बनाएं", creating: "वॉलेट बन रहा है…",
     keyTitle: "सीक्रेट की ज़रूरी है",
@@ -129,7 +129,7 @@ const labels = {
     invoiceFailed: "इनवॉइस नहीं बन सका। थोड़ी देर में फिर कोशिश करें।",
   },
   ar: {
-    kicker: "متعدد المنصات", title: "العملات",
+    title: "العملات",
     loading: "جارٍ فتح صُرّتك…", empty: "ليس لديك محفظة بعد.",
     create: "إنشاء محفظة", creating: "جارٍ إنشاء المحفظة…",
     keyTitle: "المفتاح السري مطلوب",
@@ -145,7 +145,7 @@ const labels = {
     invoiceFailed: "تعذّر إنشاء الفاتورة. حاول بعد لحظات.",
   },
   zh: {
-    kicker: "跨平台", title: "金币",
+    title: "金币",
     loading: "正在打开你的钱袋…", empty: "你还没有钱包。",
     create: "创建钱包", creating: "正在创建钱包…",
     keyTitle: "需要私钥",

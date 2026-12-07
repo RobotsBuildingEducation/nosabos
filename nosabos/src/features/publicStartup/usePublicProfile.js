@@ -33,7 +33,8 @@ export function usePublicProfile(identity, translations, onAccountSwitched, opti
   });
 
   // Handle profile save (username and picture). Resolves to whether it saved.
-  const handleSaveProfile = async () => {
+  // showSuccessToast: false saves quietly (problems still show).
+  const handleSaveProfile = async ({ showSuccessToast = true } = {}) => {
     if (!usernameInput.trim() && !profilePictureUrlInput.trim()) {
       toast({
         title: translations.noChanges,
@@ -87,14 +88,16 @@ export function usePublicProfile(identity, translations, onAccountSwitched, opti
         setProfilePicture(trimmedProfilePictureUrl);
       }
 
-      toast({
-        position: "top",
-        title: translations.profileUpdated,
-        description: translations.profileSaved,
-        status: "success",
-        duration: 3000,
-        isClosable: true,
-      });
+      if (showSuccessToast) {
+        toast({
+          position: "top",
+          title: translations.profileUpdated,
+          description: translations.profileSaved,
+          status: "success",
+          duration: 3000,
+          isClosable: true,
+        });
+      }
       return true;
     } catch (error) {
       console.error("Failed to save profile:", error);

@@ -6,9 +6,15 @@ const DIALOGUE_CACHE_PREFIX = "nahuatl-dialogue-v1-";
 const LOOKUP_TIMEOUT_MS = 3500;
 const MAX_CLIP_BYTES = 512 * 1024;
 
-export async function villageVoiceCacheUrl({ model, voice, language, personality, text }) {
+export async function villageVoiceCacheUrl({ model, voice, language, personality, text, pronunciation, trim }) {
   if (!globalThis.crypto?.subtle) return "";
-  const inputs = new TextEncoder().encode(JSON.stringify([model, voice, language, personality, text]));
+  // Lines without a pronunciation guide or a trim keep the keys they were
+  // recorded under.
+  const key = [
+    model, voice, language, personality, text,
+    ...(pronunciation ? [pronunciation] : []), ...(trim ? [trim] : []),
+  ];
+  const inputs = new TextEncoder().encode(JSON.stringify(key));
   const digest = await globalThis.crypto.subtle.digest("SHA-256", inputs);
   const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
   return getAudioCacheUrl(DIALOGUE_CACHE_PREFIX + hex);

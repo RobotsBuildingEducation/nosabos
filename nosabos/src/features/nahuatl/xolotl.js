@@ -2,9 +2,10 @@ import { glowSprite } from "./villageMagic.js";
 import { rect } from "./pixelArt.js";
 import { createXolo } from "./xolo.js";
 
-// Xolotl keeps the black river of Mictlan. In the old stories only a reddish
-// dog will carry a soul across, so he is copper, with bone-white paint on his
-// face, a white crest, turquoise eyes and a garland of cempasúchil.
+// Xolotl keeps the black river of Mictlan. He is a bone dog: a skeleton
+// xoloitzcuintle in a faint turquoise spirit, with spirit ears, turquoise
+// light in his eye sockets, calavera paint on his skull and a garland of
+// cempasúchil.
 export const xolotl = {
   id: "xolotl",
   name: "Xolotl",
@@ -14,11 +15,10 @@ export const xolotl = {
 };
 
 export const XOLOTL_LOOK = {
-  skin: "#9a4f36", farSkin: "#763a2a", underSkin: "#82422e", sheen: "#bd6d48", rim: "#f3b878",
-  ink: "#2a1620", shadow: "#0a061455", legLight: "#c27a52", neckLight: "#eaa56c", mouth: "#3a1420",
-  tongue: "#e27b8c", jaw: "#7c3f2e", cheek: "#b0603f", brow: "#f2d9b0", eye: "#7ff5e0",
-  eyeGlint: "#ffffff", noseGlint: "#c9928a", ear: "#8a4632", earInner: "#d98a76",
-  spots: "#f2dcb4", tuft: "#f6eedb", paint: "#f6eedb", garland: ["#f49b2a", "#ffcc4d"],
+  bones: true,
+  bone: "#efe4cc", farBone: "#a6977d", boneShade: "#c9b99a", socket: "#1c1024",
+  spirit: "#7ff5e01f", spiritEar: "#7ff5e04d", rim: "#fffaf0",
+  shadow: "#0a061455", eye: "#7ff5e0", paint: "#f49b2a", garland: ["#f49b2a", "#ffcc4d"],
 };
 
 const SCALE = 1.16;

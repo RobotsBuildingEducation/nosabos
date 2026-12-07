@@ -15,10 +15,7 @@ import { LuArrowUpRight, LuPencilLine } from "react-icons/lu";
 import { keyframes } from "@emotion/react";
 import RandomCharacter from "./RandomCharacter";
 
-// NahuaStory is local-only for now: production builds drop its hero entry
-// and its chapter entirely.
-const SHOW_NAHUASTORY = import.meta.env.DEV;
-const NahuaStoryArt = SHOW_NAHUASTORY ? lazy(() => import("./NahuaStoryArt.jsx")) : null;
+const NahuaStoryArt = lazy(() => import("./NahuaStoryArt.jsx"));
 
 const toolbarEntrance = keyframes`
   0% { opacity: 0; transform: translate3d(54px, -54px, 0) scale(0.72) rotate(7deg); }
@@ -630,7 +627,7 @@ function MangaCover({
   const panel = isLightTheme ? "#f3efe5" : "#151519";
   const muted = isLightTheme ? "#71717a" : "#a1a1aa";
   const focusAreas = [
-    ...(SHOW_NAHUASTORY ? [heroCopy.nahuaStoryFocus || "NAHUATL\nSTORY GAME"] : []),
+    heroCopy.nahuaStoryFocus || "NAHUATL\nSTORY GAME",
     ...(heroCopy.focusAreas || [
       "LANGUAGE TUTOR",
       "CODING\nTUTOR",
@@ -1684,9 +1681,7 @@ function MangaStories({
   const paper = isLightTheme ? "#fffcf4" : "#0c0c0f";
 
   const chapters = [
-    ...(SHOW_NAHUASTORY
-      ? [{ link: nahuaStoryLink(heroCopy), chapter: NAHUASTORY_CHAPTER, verb: heroCopy.nahuaStoryVerb }]
-      : []),
+    { link: nahuaStoryLink(heroCopy), chapter: NAHUASTORY_CHAPTER, verb: heroCopy.nahuaStoryVerb },
     ...links.map((link, index) => ({ link, chapter: CHAPTERS[index], verb: heroCopy.chapterVerbs?.[index] })),
   ];
 

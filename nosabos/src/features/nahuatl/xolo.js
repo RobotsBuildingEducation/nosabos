@@ -241,6 +241,19 @@ export function createXolo(look = {}) {
       const hx = qx - Math.cos(toe) * 0.4,
         hy = qy - Math.sin(toe) * 0.4;
       const scale = leg.far ? 0.9 : 1;
+      if (c.bones) {
+        // Bare leg bones, a knuckle at each joint and a little bony foot.
+        const color = leg.far ? c.farBone : c.bone;
+        const widths = (leg.hind ? [2.6, 1.3, 1.1, 1, 1.4] : [2.2, 1.2, 1.1, 1, 1.4]).map((w) => w * scale);
+        limb(ctx, color, [[rx, ry], [kx, ky], [jx, jy], [hx, hy], [tx, ty]], widths);
+        ctx.fillStyle = color;
+        for (const [nx, ny] of [[kx, ky], [jx, jy]]) {
+          ctx.beginPath();
+          ctx.arc(nx, ny, 0.9 * scale, 0, tau);
+          ctx.fill();
+        }
+        return;
+      }
       const widths = (leg.hind ? [6, 2.9, 1.9, 1.7, 1.6] : [4.8, 2.7, 1.9, 1.7, 1.6]).map((w) => w * scale);
       limb(ctx, leg.far ? c.farSkin : c.skin, [[rx, ry], [kx, ky], [jx, jy], [hx, hy], [tx, ty]], widths);
       if (!leg.far) {
@@ -279,8 +292,16 @@ export function createXolo(look = {}) {
       ty += Math.sin(angle) * 1.65;
       tailPoints.push([tx, ty]);
     }
-    limb(ctx, c.skin, tailPoints, tailPoints.map((_, i) => lerp(2.2, 0.55, i / 8)));
-    if (c.tuft) {
+    if (c.bones) {
+      // One vertebra per link, shrinking to the tip.
+      ctx.fillStyle = c.bone;
+      tailPoints.forEach(([vx, vy], i) => {
+        ctx.beginPath();
+        ctx.arc(vx, vy, lerp(0.95, 0.45, i / 8), 0, tau);
+        ctx.fill();
+      });
+    } else limb(ctx, c.skin, tailPoints, tailPoints.map((_, i) => lerp(2.2, 0.55, i / 8)));
+    if (c.tuft && !c.bones) {
       const [ex, ey] = tailPoints.at(-1),
         [px, py] = tailPoints.at(-3);
       ctx.strokeStyle = c.tuft;
@@ -293,31 +314,71 @@ export function createXolo(look = {}) {
       }
     }
 
-    blob(ctx, c.skin, trunk.map(([bx, by]) => {
+    const body = trunk.map(([bx, by]) => {
       const belly = by > -16 ? breath * 0.22 : 0;
       return [bx, by + lift(bx) + belly];
-    }));
-    // Volume: a darker underline, a sheen across the ribs and a warm topline.
-    blob(ctx, c.underSkin, [at(7, -11.3), at(1.5, -11.4), at(-3.4, -14.6), at(1, -12.7)]);
-    blob(ctx, c.sheen, [at(-3, -18.9), at(2.6, -19.3), at(6.4, -18), at(2.2, -16.6), at(-2, -17.2)]);
-    if (c.spots) {
-      ctx.fillStyle = c.spots;
-      for (const [sx, sy, r] of [[-8.6, -17.6, 1.1], [-4.4, -16.2, 0.8], [-0.6, -17.8, 1], [3.6, -15.4, 0.7]]) {
-        const [px, py] = at(sx, sy);
-        ctx.beginPath();
-        ctx.arc(px, py, r, 0, tau);
-        ctx.fill();
+    });
+
+    // The coat: volume from a darker underline, a sheen across the ribs and a
+    // warm topline.
+    const drawCoat = () => {
+      blob(ctx, c.skin, body);
+      blob(ctx, c.underSkin, [at(7, -11.3), at(1.5, -11.4), at(-3.4, -14.6), at(1, -12.7)]);
+      blob(ctx, c.sheen, [at(-3, -18.9), at(2.6, -19.3), at(6.4, -18), at(2.2, -16.6), at(-2, -17.2)]);
+      if (c.spots) {
+        ctx.fillStyle = c.spots;
+        for (const [sx, sy, r] of [[-8.6, -17.6, 1.1], [-4.4, -16.2, 0.8], [-0.6, -17.8, 1], [3.6, -15.4, 0.7]]) {
+          const [px, py] = at(sx, sy);
+          ctx.beginPath();
+          ctx.arc(px, py, r, 0, tau);
+          ctx.fill();
+        }
       }
-    }
-    ctx.strokeStyle = c.rim;
-    ctx.lineWidth = 0.75;
-    ctx.beginPath();
-    const [r0x, r0y] = at(-12, -20.2),
-      [r1x, r1y] = at(-4, -21),
-      [r2x, r2y] = at(4.2, -21.4);
-    ctx.moveTo(r0x, r0y);
-    ctx.quadraticCurveTo(r1x, r1y, r2x, r2y);
-    ctx.stroke();
+      ctx.strokeStyle = c.rim;
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      const [r0x, r0y] = at(-12, -20.2),
+        [r1x, r1y] = at(-4, -21),
+        [r2x, r2y] = at(4.2, -21.4);
+      ctx.moveTo(r0x, r0y);
+      ctx.quadraticCurveTo(r1x, r1y, r2x, r2y);
+      ctx.stroke();
+    };
+
+    // The bone dog: a faint spirit where the body was, the pelvis, a spine
+    // with its knobs, a shoulder blade and a cage of ribs.
+    const drawSkeleton = () => {
+      if (c.spirit) blob(ctx, c.spirit, body);
+      blob(ctx, c.boneShade, [at(5.4, -21.2), at(8.4, -20.8), at(9.4, -18.2), at(7.6, -16.6), at(5.6, -18.6)]);
+      ctx.strokeStyle = c.bone;
+      ctx.lineWidth = 0.85;
+      const chestFloor = (bx) => (bx < -3.6 ? -14.4 : bx < 2 ? lerp(-14.4, -10.9, (bx + 3.6) / 5.6) : -10.9);
+      for (const sx of [-2.6, -0.6, 1.4, 3.4, 5.4]) {
+        const ex = sx - 1.5;
+        const [x0, y0] = at(sx, -20.2),
+          [cx, cy] = at(sx + 1.3, -15.6),
+          [x1, y1] = at(ex, chestFloor(ex) - 0.7);
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(cx, cy, x1, y1);
+        ctx.stroke();
+      }
+      blob(ctx, c.bone, [at(-14.2, -19.8), at(-10.6, -20.8), at(-8.2, -19.2), at(-9.6, -16.8), at(-12.8, -16.6)]);
+      ctx.fillStyle = c.socket;
+      const [hx, hy] = at(-11.2, -18.6);
+      ctx.beginPath();
+      ctx.arc(hx, hy, 0.7, 0, tau);
+      ctx.fill();
+      limb(ctx, c.bone, [at(-13, -19.8), at(-4, -20.4), at(6.6, -20.8)], [1.3, 1.4, 1.4]);
+      ctx.fillStyle = c.bone;
+      for (let bx = -11; bx <= 5; bx += 2) {
+        const [kx, ky] = at(bx, -21.3);
+        ctx.fillRect(kx - 0.4, ky - 0.5, 0.8, 1);
+      }
+    };
+
+    if (c.bones) drawSkeleton();
+    else drawCoat();
 
     // Neck and head. The neck swings from the withers; the head nods after
     // each fore paw lands and half-stabilises against it.
@@ -348,17 +409,37 @@ export function createXolo(look = {}) {
     );
     neck.lineTo(withers[0], withers[1] + 4);
     neck.closePath();
-    ctx.fillStyle = c.skin;
-    ctx.fill(neck);
-    ctx.strokeStyle = c.neckLight;
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(withers[0] + 0.4, withers[1] - 0.2);
-    ctx.quadraticCurveTo(
-      lerp(withers[0], crest[0], 0.45) - 0.25, lerp(withers[1], crest[1], 0.45) - 0.6,
-      crest[0], crest[1] - 0.2,
-    );
-    ctx.stroke();
+    if (c.bones) {
+      // A chain of neck bones from the shoulders up to the skull.
+      if (c.spirit) {
+        ctx.fillStyle = c.spirit;
+        ctx.fill(neck);
+      }
+      const base = at(6.4, -20.6);
+      const vertebrae = [0, 0.25, 0.5, 0.75, 1].map((u) => [
+        lerp(base[0], ax, u) - Math.sin(u * Math.PI) * 0.5,
+        lerp(base[1], ay, u) - Math.sin(u * Math.PI) * 0.7,
+      ]);
+      limb(ctx, c.bone, vertebrae, [1.4, 1.2, 1.2, 1.1, 1.1]);
+      ctx.fillStyle = c.bone;
+      for (const [vx, vy] of vertebrae.slice(1, -1)) {
+        ctx.beginPath();
+        ctx.arc(vx, vy, 0.95, 0, tau);
+        ctx.fill();
+      }
+    } else {
+      ctx.fillStyle = c.skin;
+      ctx.fill(neck);
+      ctx.strokeStyle = c.neckLight;
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.moveTo(withers[0] + 0.4, withers[1] - 0.2);
+      ctx.quadraticCurveTo(
+        lerp(withers[0], crest[0], 0.45) - 0.25, lerp(withers[1], crest[1], 0.45) - 0.6,
+        crest[0], crest[1] - 0.2,
+      );
+      ctx.stroke();
+    }
 
     drawLeg(LEGS[2]);
     drawLeg(LEGS[3]);
@@ -404,91 +485,164 @@ export function createXolo(look = {}) {
       0.11 * still * Math.max(0, 1 - look - sniff) * (0.75 + 0.25 * Math.sin(time * 7)) +
       0.14 * trot * (0.8 + 0.2 * Math.sin(time * 11));
 
+    // A skull for the bone dog: dark sockets with a turquoise light deep in
+    // them, a nasal hollow, a row of teeth, and calavera paint. Its ears are
+    // spirit, the only part of it that isn't bone.
+    const drawSkull = () => {
+      if (c.spiritEar) {
+        ctx.save();
+        ctx.translate(2.9, -4.4);
+        ctx.rotate(farEar);
+        ctx.scale(0.92, 0.94);
+        ctx.fillStyle = c.spiritEar;
+        ctx.fill(ear);
+        ctx.restore();
+      }
+      if (open > 0.04) {
+        ctx.fillStyle = c.socket;
+        ctx.fill(mouth);
+      }
+      ctx.save();
+      ctx.translate(3, 1.1);
+      ctx.rotate(open);
+      ctx.translate(-3, -1.1);
+      ctx.fillStyle = c.boneShade;
+      ctx.fill(lowerJaw);
+      ctx.restore();
+      ctx.fillStyle = c.bone;
+      ctx.fill(head);
+      ctx.strokeStyle = c.boneShade;
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(3.2, -0.6);
+      ctx.quadraticCurveTo(6, -0.1, 8.6, -1.1);
+      ctx.stroke();
+      ctx.fillStyle = c.socket;
+      ctx.fillRect(6.6, 0, 5.4, 0.45);
+      ctx.fillStyle = c.bone;
+      for (let tx = 7.2; tx < 12; tx += 1.2) ctx.fillRect(tx, 0, 0.6, 0.45);
+      ctx.fillStyle = c.socket;
+      ctx.beginPath();
+      ctx.ellipse(5.4, -2.3, 1.55, 1.3, 0, 0, tau);
+      ctx.fill();
+      ctx.fillRect(11.7, -1.6, 1.4, 0.95);
+      ctx.globalAlpha = 0.75 + 0.25 * Math.sin(time * 3.1);
+      ctx.fillStyle = c.eye;
+      ctx.fillRect(5.1, -2.7, 1, 0.9);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = c.rim;
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.moveTo(-0.8, -3.6);
+      ctx.quadraticCurveTo(2.6, -5.3, 6.4, -3.3);
+      ctx.stroke();
+      if (c.paint) {
+        ctx.strokeStyle = c.paint;
+        ctx.lineWidth = 0.45;
+        ctx.beginPath();
+        ctx.arc(5.4, -2.3, 2.1, Math.PI * 0.9, Math.PI * 2.15);
+        ctx.stroke();
+        ctx.fillStyle = c.paint;
+        for (const [dx, dy] of [[1.6, -3.4], [2.7, -4], [8.6, -1.3], [9.8, -1.1]]) ctx.fillRect(dx, dy, 0.6, 0.6);
+      }
+      if (c.spiritEar) {
+        ctx.save();
+        ctx.translate(0.4, -3.9);
+        ctx.rotate(nearEar);
+        ctx.fillStyle = c.spiritEar;
+        ctx.fill(ear);
+        ctx.restore();
+      }
+    };
+
     ctx.save();
     ctx.translate(ax, ay);
     ctx.rotate(headAngle);
-    ctx.save();
-    ctx.translate(2.9, -4.4);
-    ctx.rotate(farEar);
-    ctx.scale(0.92, 0.94);
-    ctx.fillStyle = c.farSkin;
-    ctx.fill(ear);
-    ctx.restore();
-    if (open > 0.04) {
-      ctx.fillStyle = c.mouth;
-      ctx.fill(mouth);
-    }
-    ctx.save();
-    ctx.translate(3, 1.1);
-    ctx.rotate(open);
-    ctx.translate(-3, -1.1);
-    if (open > 0.07) {
-      ctx.fillStyle = c.tongue;
-      ctx.fill(tongue);
-    }
-    ctx.fillStyle = c.jaw;
-    ctx.fill(lowerJaw);
-    ctx.restore();
-    ctx.fillStyle = c.skin;
-    ctx.fill(head);
-    // Lit cheek and the long plane of the muzzle.
-    ctx.fillStyle = c.cheek;
-    ctx.beginPath();
-    ctx.moveTo(6.2, -1.6);
-    ctx.lineTo(12, -0.9);
-    ctx.lineTo(11.6, -0.2);
-    ctx.lineTo(6, 0.2);
-    ctx.fill();
-    ctx.strokeStyle = c.rim;
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(-0.8, -3.6);
-    ctx.quadraticCurveTo(2.6, -5.3, 6.4, -3.3);
-    ctx.stroke();
-    const blink = frac(time / 3.7 + 0.3) < 0.035;
-    ctx.fillStyle = c.brow;
-    ctx.fillRect(4.5, -3.8, 2, 0.6);
-    ctx.fillStyle = c.eye;
-    if (blink) ctx.fillRect(4.6, -2.4, 1.8, 0.45);
+    if (c.bones) drawSkull();
     else {
-      ctx.fillRect(4.7, -2.9, 1.7, 1.05);
-      ctx.fillStyle = c.eyeGlint;
-      ctx.fillRect(5.7, -2.9, 0.55, 0.45);
-    }
-    ctx.fillStyle = c.ink;
-    ctx.fillRect(12.2, -1.5, 1.5, 1.15);
-    ctx.fillStyle = c.noseGlint;
-    ctx.fillRect(12.5, -1.5, 0.6, 0.35);
-    if (c.paint) {
-      ctx.strokeStyle = c.paint;
-      ctx.lineWidth = 0.45;
+      ctx.save();
+      ctx.translate(2.9, -4.4);
+      ctx.rotate(farEar);
+      ctx.scale(0.92, 0.94);
+      ctx.fillStyle = c.farSkin;
+      ctx.fill(ear);
+      ctx.restore();
+      if (open > 0.04) {
+        ctx.fillStyle = c.mouth;
+        ctx.fill(mouth);
+      }
+      ctx.save();
+      ctx.translate(3, 1.1);
+      ctx.rotate(open);
+      ctx.translate(-3, -1.1);
+      if (open > 0.07) {
+        ctx.fillStyle = c.tongue;
+        ctx.fill(tongue);
+      }
+      ctx.fillStyle = c.jaw;
+      ctx.fill(lowerJaw);
+      ctx.restore();
+      ctx.fillStyle = c.skin;
+      ctx.fill(head);
+      // Lit cheek and the long plane of the muzzle.
+      ctx.fillStyle = c.cheek;
       ctx.beginPath();
-      ctx.arc(5.5, -2.4, 1.75, Math.PI * 0.85, Math.PI * 2.2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(7.6, -2.4);
-      ctx.lineTo(11.6, -1.5);
-      ctx.stroke();
-      ctx.fillStyle = c.paint;
-      for (const [dx, dy] of [[2.2, -3.5], [3.3, -4.1], [8.6, -0.5], [10, -0.4]]) ctx.fillRect(dx, dy, 0.6, 0.6);
-    }
-    if (carry) carriedBone(ctx);
-    ctx.save();
-    ctx.translate(0.4, -3.9);
-    ctx.rotate(nearEar);
-    ctx.fillStyle = c.ear;
-    ctx.fill(ear);
-    ctx.fillStyle = c.earInner;
-    ctx.fill(earInner);
-    ctx.restore();
-    if (c.tuft) {
-      ctx.strokeStyle = c.tuft;
+      ctx.moveTo(6.2, -1.6);
+      ctx.lineTo(12, -0.9);
+      ctx.lineTo(11.6, -0.2);
+      ctx.lineTo(6, 0.2);
+      ctx.fill();
+      ctx.strokeStyle = c.rim;
       ctx.lineWidth = 0.6;
-      for (const [rx, lean, h] of [[0.6, -0.5, 2.6], [1.7, -0.2, 3.2], [2.8, 0.3, 2.7], [3.8, 0.7, 2]]) {
+      ctx.beginPath();
+      ctx.moveTo(-0.8, -3.6);
+      ctx.quadraticCurveTo(2.6, -5.3, 6.4, -3.3);
+      ctx.stroke();
+      const blink = frac(time / 3.7 + 0.3) < 0.035;
+      ctx.fillStyle = c.brow;
+      ctx.fillRect(4.5, -3.8, 2, 0.6);
+      ctx.fillStyle = c.eye;
+      if (blink) ctx.fillRect(4.6, -2.4, 1.8, 0.45);
+      else {
+        ctx.fillRect(4.7, -2.9, 1.7, 1.05);
+        ctx.fillStyle = c.eyeGlint;
+        ctx.fillRect(5.7, -2.9, 0.55, 0.45);
+      }
+      ctx.fillStyle = c.ink;
+      ctx.fillRect(12.2, -1.5, 1.5, 1.15);
+      ctx.fillStyle = c.noseGlint;
+      ctx.fillRect(12.5, -1.5, 0.6, 0.35);
+      if (c.paint) {
+        ctx.strokeStyle = c.paint;
+        ctx.lineWidth = 0.45;
         ctx.beginPath();
-        ctx.moveTo(rx, -4.3);
-        ctx.quadraticCurveTo(rx + lean, -4.3 - h * 0.6, rx + lean * 2.2, -4.3 - h);
+        ctx.arc(5.5, -2.4, 1.75, Math.PI * 0.85, Math.PI * 2.2);
         ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(7.6, -2.4);
+        ctx.lineTo(11.6, -1.5);
+        ctx.stroke();
+        ctx.fillStyle = c.paint;
+        for (const [dx, dy] of [[2.2, -3.5], [3.3, -4.1], [8.6, -0.5], [10, -0.4]]) ctx.fillRect(dx, dy, 0.6, 0.6);
+      }
+      if (carry) carriedBone(ctx);
+      ctx.save();
+      ctx.translate(0.4, -3.9);
+      ctx.rotate(nearEar);
+      ctx.fillStyle = c.ear;
+      ctx.fill(ear);
+      ctx.fillStyle = c.earInner;
+      ctx.fill(earInner);
+      ctx.restore();
+      if (c.tuft) {
+        ctx.strokeStyle = c.tuft;
+        ctx.lineWidth = 0.6;
+        for (const [rx, lean, h] of [[0.6, -0.5, 2.6], [1.7, -0.2, 3.2], [2.8, 0.3, 2.7], [3.8, 0.7, 2]]) {
+          ctx.beginPath();
+          ctx.moveTo(rx, -4.3);
+          ctx.quadraticCurveTo(rx + lean, -4.3 - h * 0.6, rx + lean * 2.2, -4.3 - h);
+          ctx.stroke();
+        }
       }
     }
     ctx.restore();

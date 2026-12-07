@@ -156,7 +156,7 @@ export function VillageOnboarding({ copy, locale, profile, onFinish }) {
   async function saveName(event) {
     event.preventDefault();
     if (!name || profile.isSaving) return;
-    if (name !== profile.displayName && !(await profile.handleSaveProfile())) return;
+    if (name !== profile.displayName && !(await profile.handleSaveProfile({ showSuccessToast: false }))) return;
     goTo("key");
   }
 
