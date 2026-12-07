@@ -1029,6 +1029,10 @@
   transition: width .13s cubic-bezier(.25, .9, .3, 1.15), background-color .11s ease;
 }
 .village-carousel-dot:hover i { background: #f3d99a; }
+/* Long lessons pack their dots closer so they still fit a phone's footer. */
+.village-carousel-dots:has(> :nth-child(11)) .village-carousel-dot { min-width: 18px; }
+.village-carousel-dots:has(> :nth-child(11)) .village-carousel-dot i { width: 8px; height: 8px; }
+.village-carousel-dots:has(> :nth-child(11)) .village-carousel-dot.is-active i { width: 16px; }
 .village-carousel-dot.is-active i {
   width: 22px;
   background: var(--codex-trim);

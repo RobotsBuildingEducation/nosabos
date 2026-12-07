@@ -2,7 +2,7 @@
 // edge of the corn (`lift` sets him back from the path) leaning on his coa.
 export const abuelo = {
   id: "abuelo",
-  name: "Abuelo",
+  name: "Weyitatah",
   x: 580,
   lift: -10,
   width: 30,

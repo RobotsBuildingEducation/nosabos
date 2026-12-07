@@ -18,7 +18,7 @@ Also live: the kitchen, the courtyard with the hummingbird shawl, and the milpa 
 ## Tone
 
 - **Magical realism.** The tone sits between 100 Years of Solitude and Spirited Away. Marvels are ordinary: the river runs uphill, dogs talk and the dead walk around, and nobody remarks on any of it.
-- **Grief, shown quietly.** People don't explain their feelings. Abuelo stops eating, and Xochitl stays cheerful the way kids do.
+- **Grief, shown quietly.** People don't explain their feelings. Weyitatah stops eating, and Xochitl stays cheerful the way kids do.
 - **Mictlan is dreamlike, not horror.** No death is ever shown on screen.
 - **It's a story about what you inherit,** not only what you lose. It ends with a girl speaking Nahuatl.
 
@@ -31,13 +31,13 @@ Also live: the kitchen, the courtyard with the hummingbird shawl, and the milpa 
 
 ## Characters
 
-**Itskwintsin (the player).** Huitzilin and Abuelo's xoloitzcuintle. He speaks Nahuatl because she talked to him in it every day. He died beside her the night she died, though the game never shows it. He didn't understand what happened, so he went home to wait for her. He doesn't know he's dead, and he never eats.
+**Itskwintsin (the player).** Huitzilin and Weyitatah's xoloitzcuintle. He speaks Nahuatl because she talked to him in it every day. He died beside her the night she died, though the game never shows it. He didn't understand what happened, so he went home to wait for her. He doesn't know he's dead, and he never eats.
 
-**Xochitl.** Their granddaughter, just arrived from the city to keep Abuelo company, which is why she meets the dog for the first time. She's a heritage speaker: she understands Nahuatl but answers in Spanish, and she knows the names of things but not how to build sentences. On screen, her everyday speech shows in the player's support language and her Nahuatl stays in Nahuatl. As the player learns, more of her lines turn into Nahuatl.
+**Xochitl.** Their granddaughter, just arrived from the city to keep Weyitatah company, which is why she meets the dog for the first time. She's a heritage speaker: she understands Nahuatl but answers in Spanish, and she knows the names of things but not how to build sentences. On screen, her everyday speech shows in the player's support language and her Nahuatl stays in Nahuatl. As the player learns, more of her lines turn into Nahuatl.
 
-**Abuelo.** Huitzilin's husband, alone on the farm and not eating since she died. He knows the dog by name and talks to him as he always has. Like everyone in the village, he knows the dead are around and never mentions it.
+**Weyitatah** ("grandfather", literally "great father"). Huitzilin's husband, alone on the farm and not eating since she died. He knows the dog by name and talks to him as he always has. Like everyone in the village, he knows the dead are around and never mentions it.
 
-**Huitzilin (Nana).** Her name means "hummingbird," and the hummingbird stitched on her shawl is her name, written the old way as a picture. She's never seen alive; she's present through her shawl, her tortillas, and her words in other people's mouths. She waits at the black river for her dog, and she won't cross while Abuelo isn't eating.
+**Huitzilin (Nana).** Her name means "hummingbird," and the hummingbird stitched on her shawl is her name, written the old way as a picture. She's never seen alive; she's present through her shawl, her tortillas, and her words in other people's mouths. She waits at the black river for her dog, and she won't cross while Weyitatah isn't eating.
 
 **Xolotl.** The bone dog who keeps the black river: ancient, gentle and a little funny. He has known what Itskwintsin is since the first bone, and he waits for the dog to work it out himself.
 
@@ -52,22 +52,22 @@ Also live: the kitchen, the courtyard with the hummingbird shawl, and the milpa 
 
 1. *(live)* **Meet Xochitl.**
 2. *(live)* **A bone for Xolotl.** It's the dog's first crossing, and Xolotl doesn't say what that means.
-3. *(next)* **Abuelo on the farm.**
-   - Abuelo greets the dog by name.
-   - The dog asks "¿Tiapismiki?" ("Are you hungry?"), and Abuelo answers "Kena" ("Yes").
+3. *(next)* **Weyitatah on the farm.**
+   - Weyitatah greets the dog by name.
+   - The dog asks "¿Tiapismiki?" ("Are you hungry?"), and Weyitatah answers "Kema, niapismiki" ("Yes, I'm starving").
    - Quest: gather corn.
-   - Abuelo: "Tlasokamati," then says he misses Huitzilin's tortillas (grammar target: *itlaxkal*, "her tortilla").
+   - Weyitatah: "Tlasokamati," then says he misses Huitzilin's tortillas (grammar target: *itlaxkal*, "her tortilla").
    - To the player, it sounds as if she's simply away.
 4. **The hummingbird.** The codex lesson for *huitzilin* lands here. Players have heard "Huitzilin" as a name, and now they learn it means hummingbird, while the stitched hummingbird keeps flying off the shawl.
-5. **Everyday quests.** These are small errands for Abuelo and Xochitl. The dog waits by the door at dusk.
-6. **The tortillas.** Xochitl tries to make tortillas for Abuelo and fails. She never learned, and Huitzilin's way of making them lived in Nahuatl.
+5. **Everyday quests.** These are small errands for Weyitatah and Xochitl. The dog waits by the door at dusk.
+6. **The tortillas.** Xochitl tries to make tortillas for Weyitatah and fails. She never learned, and Huitzilin's way of making them lived in Nahuatl.
 7. **End of Act 1.** The hummingbird flies through the portal and past Xolotl, and the dog follows it down, further than he's ever gone.
 
 ## Act 2: Down (the nine levels of Mictlan)
 
 The dog goes down alone, one level per drop. Xolotl lets him go: "A dog who doesn't know the road can't guide anyone." Each level is a trial passed with language, and each one sends a piece of Huitzilin's tortilla recipe back up to Xochitl.
 
-**Midpoint, after level 5.** Back at the river, a grey old woman sits by the water. The dog asks her name the way he gave his on the first day, and she answers "Notoka Huitzilin." Xolotl tells him she's waiting for her dog, but not why that dog hasn't come. She won't cross anyway while Abuelo isn't eating. From here on, the dog keeps going down to learn the road for her.
+**Midpoint, after level 5.** Back at the river, a grey old woman sits by the water. The dog asks her name the way he gave his on the first day, and she answers "Notoka Huitzilin." Xolotl tells him she's waiting for her dog, but not why that dog hasn't come. She won't cross anyway while Weyitatah isn't eating. From here on, the dog keeps going down to learn the road for her.
 
 To set this up, a faint figure can appear by the river in live Mictlan, a little more visible with each drop, so players spot her before the reveal.
 
@@ -92,17 +92,17 @@ At level 9, Mictecacihuatl tells him they'll keep his place. It's a clue for the
 
 ## Act 3: The crossing
 
-1. **Tortillas.** Xochitl makes them with the words the dog brought back. Abuelo eats and says "Tlasokamati." That closes the loop from his first quest.
-2. **The ofrenda (reveal 2).** Xochitl sets the first tortilla on the ofrenda in Abuelo's house, by Huitzilin's photo. She sets a second one beside a smaller photo: the dog's, with a bowl of water nobody drinks. It's the first food in the game that's meant for him.
-3. **The crossing.** The dog goes back to the river. Abuelo has eaten, so Huitzilin can go, and now he knows whose dog she has been waiting for. He carries her across.
-4. **The goodbye.** Xochitl and Abuelo are on the other side of the ripple. Huitzilin says "Nimitstlasohtla, Xochitl." This time Xochitl answers in Nahuatl, with no subtitle, and by now the player can read it.
+1. **Tortillas.** Xochitl makes them with the words the dog brought back. Weyitatah eats and says "Tlasokamati." That closes the loop from his first quest.
+2. **The ofrenda (reveal 2).** Xochitl sets the first tortilla on the ofrenda in Weyitatah's house, by Huitzilin's photo. She sets a second one beside a smaller photo: the dog's, with a bowl of water nobody drinks. It's the first food in the game that's meant for him.
+3. **The crossing.** The dog goes back to the river. Weyitatah has eaten, so Huitzilin can go, and now he knows whose dog she has been waiting for. He carries her across.
+4. **The goodbye.** Xochitl and Weyitatah are on the other side of the ripple. Huitzilin says "Nimitstlasohtla, Xochitl." This time Xochitl answers in Nahuatl, with no subtitle, and by now the player can read it.
 5. **The walk.** He guides her down through all nine levels. The player knows the road now, because he learned it in Act 2.
 6. **The end.** At the ninth level she rests, and he lies down beside her. The story ends there, with no epilogue or continuation; future stories will be separate.
 
 ## Threads to carry through every drop
 
 - **Waiting.** He waits at the door, and she waits at the river.
-- **Tortillas.** Abuelo misses them, Xochitl can't make them, the recipe comes back up from Mictlan, Abuelo eats, and the ofrenda gets a tortilla for the dog.
+- **Tortillas.** Weyitatah misses them, Xochitl can't make them, the recipe comes back up from Mictlan, Weyitatah eats, and the ofrenda gets a tortilla for the dog.
 - **The hummingbird.** It's on the shawl, it leads him down, and it turns out to be her name.
 - **"Nimitstlasohtla."** It's never translated. Players decode it piece by piece: ni- "I," -mits- "you," tlasohtla "love." At the end they read it unaided.
 - **"Notoka."** The dog says it on the first day, Huitzilin says it at the midpoint, and the dog says it again at the ninth level.
@@ -110,10 +110,10 @@ At level 9, Mictecacihuatl tells him they'll keep his place. It's a clue for the
 
 ## Clues to plant for the second reveal
 
-- **He never eats.** He asks Abuelo if he's hungry, brings Xolotl a bone and gathers corn, but never eats anything himself.
+- **He never eats.** He asks Weyitatah if he's hungry, brings Xolotl a bone and gathers corn, but never eats anything himself.
 - **Only he can pass through the portal.**
 - **Xolotl treats him as one of his own.**
-- **Abuelo sets out water that nobody drinks.**
+- **Weyitatah sets out water that nobody drinks.**
 - **Mictecacihuatl says they'll keep his place.**
 
 ## Grammar ladder so far
@@ -122,8 +122,8 @@ At level 9, Mictecacihuatl tells him they'll keep his place. It's a clue for the
 |---|---|---|
 | Xochitl *(live)* | no- | "my" (*notoka*, "my name") |
 | Xolotl *(live)* | ni-, -k-, -tla- | "I," pointing at an object (*nikkwa*, *nitlakwa*) |
-| Abuelo | ti- | "you" (*¿tiapismiki?*), plus *kena* "yes" |
-| Abuelo | i- | "her/his" (*itlaxkal*, "her tortilla") |
+| Weyitatah | ti- | "you" (*¿tiapismiki?*), plus *kema* "yes" |
+| Weyitatah | i- | "her/his" (*itlaxkal*, "her tortilla") |
 | Mictlan levels | see the level table | — |
 | Ending | -mits- | "you" as the object (*nimitstlasohtla*) |
 

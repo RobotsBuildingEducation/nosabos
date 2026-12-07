@@ -113,7 +113,7 @@ export const xolotlThanks = [
 // Abuelo, Huitzilin's husband, out in his milpa. He knows the dog by name.
 // He speaks with the game's male voice, read as an old farmer.
 const abueloSpeaker = {
-  speaker: "Abuelo",
+  speaker: "Weyitatah",
   portrait: "abuelo",
   voice: () => dogVoices.male,
 };
@@ -136,10 +136,10 @@ export const abueloGreeting = [
   },
   {
     ...abueloSpeaker,
-    text: "Kena.",
+    text: "Kema, niapismiki.",
     direction: LINE_ONLY_DIRECTION,
-    pronunciation: "Kena is KE-na, and means yes.",
-    style: `${ABUELO_STYLE} He answers yes with a small, tired smile.`,
+    pronunciation: "Kema is KE-ma, and means yes. Niapismiki is ni-a-pis-MI-ki.",
+    style: `${ABUELO_STYLE} He answers yes, he's very hungry, with a small, tired smile.`,
   },
 ];
 
