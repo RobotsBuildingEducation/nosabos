@@ -7,6 +7,7 @@ import { usePublicProfile } from "../publicStartup/usePublicProfile.js";
 import VillageGreeting from "./VillageGreeting.jsx";
 import VillageToasts from "./VillageToasts.jsx";
 import VillageXpBar from "./VillageXpBar.jsx";
+import VillageZoneBanner from "./VillageZoneBanner.jsx";
 import { villageToast } from "./villageToasts.js";
 import { hydrateVillageWallet, sendVillageSat } from "./villageWallet.js";
 import {
@@ -144,6 +145,7 @@ export default function NahuatlVillage() {
   const doorTarget = useRef(null);
   const boneTarget = useRef(null);
   const [place, setPlace] = useState("village");
+  const [enteredPlace, setEnteredPlace] = useState(null);
   const [location, setLocation] = useState(1);
   const music = useRef(null);
   const speech = useRef(null);
@@ -419,7 +421,10 @@ export default function NahuatlVillage() {
   useEffect(() => {
     scene.current = createVillageScene(canvas.current, {
       onLocation: setLocation,
-      onPlace: setPlace,
+      onPlace: (id) => {
+        setPlace(id);
+        setEnteredPlace(id);
+      },
       onInteract: (event) => interactRef.current?.(event),
       targets: {
         npc: npcTarget.current, portal: portalTarget.current, door: doorTarget.current, bone: boneTarget.current,
@@ -706,6 +711,7 @@ export default function NahuatlVillage() {
       <button ref={boneTarget} hidden type="button" className="nahuatl-npc" aria-label={copy.bone}
         onClick={fetchBone} />
       <VillageXpBar xp={xp} gain={xpGain} copy={copy} />
+      <VillageZoneBanner place={enteredPlace} blocked={COVERING_PANELS.has(panel)} copy={copy} />
       <VillageToasts />
       <nav className="nahuatl-hud">
         <button type="button" className="nahuatl-hud-button" aria-label={copy.log} title={copy.log}
