@@ -75,6 +75,88 @@ export const repeatGreeting = [
   { ...xochitlLine, text: "Piyali, itskuintsin" },
 ];
 
+// What the voice is told to speak, per support language.
+const LANGUAGE_NAMES = {
+  en: "English", es: "Spanish", pt: "Portuguese", it: "Italian", fr: "French", de: "German",
+  ja: "Japanese", hi: "Hindi", ar: "Arabic", zh: "Mandarin Chinese",
+};
+
+// How the Nahuatl names in support-language lines are said, the way a
+// Mexican says them. "Nahuatl" came out as na-wah-til, with a vowel slipped
+// in before the final l.
+const SUPPORT_NAMES = "These are Nahuatl names, said the way Mexicans say them. Itskuintzin: eets-KWEEN-tseen, "
+  + "stressed on KWEEN. Huitzilin: wee-TSEE-leen. The girl's nickname, Xochi, is written as it sounds: "
+  + "SHO-chee, stressed on SHO. Náhuatl: NA-watl, only TWO syllables, "
+  + "stressed on NA. It ends right after \"watl\": no vowel between the t and the l, so never na-wah-til or "
+  + "na-wa-tul.";
+
+// Xochi (SHO-chee: Nahuatl's x is "sh") written the way each language
+// reads that sound, since the voice misread "Xochi" itself.
+const XOCHI_SAID = {
+  en: "Shochi", es: "Shochi", pt: "Xótchi", it: "Sciòci", fr: "Chotchi", de: "Schotschi",
+  ja: "ショチ", hi: "शोची", ar: "شوتشي", zh: "Shochi",
+};
+
+// What the voice reads: the dog's name spelled the way it's said
+// (Itskuintzin, whatever the subtitle's spelling), Xochi respelled for the
+// language, and Nahuatl with its Spanish accent mark, which steers the
+// voice to NA-watl.
+function spoken(text, language) {
+  return text
+    .replace(/Itsk[wu]intsin/g, "Itskuintzin")
+    .replace(/\bXochi\b/g, XOCHI_SAID[language] || XOCHI_SAID.en)
+    .replace(/\b([Nn])ahuatl\b/g, (_, n) => `${n}áhuatl`);
+}
+
+// Lines in the player's support language, each language recorded once and
+// cached like the Nahuatl lines. `lang` marks the subtitle's language.
+function supportLines(speaker, texts, language) {
+  const name = LANGUAGE_NAMES[language] || LANGUAGE_NAMES.en;
+  return texts.map((text) => ({
+    ...speaker,
+    text,
+    say: spoken(text, language),
+    lang: LANGUAGE_NAMES[language] ? language : "en",
+    language: name,
+    direction: `Speak ${name}. Say only the line exactly as written, nothing before or after it.`,
+    pronunciation: SUPPORT_NAMES,
+  }));
+}
+
+// Huitzilin's note: Xochitl, upset, in the player's support language (she
+// never practiced her Nahuatl).
+export function xochitlNoteLines(lines, language) {
+  return supportLines({
+    speaker: "Xochitl",
+    portrait: "xochitl",
+    voice: () => XOCHITL_GEMINI_LIVE_VOICE,
+    style: "A girl, sad and frustrated, close to tears, speaking softly to her dog.",
+  }, lines, language);
+}
+
+// The dog reads the note to her in her own language: each line carries the
+// Nahuatl it translates as `quote`, shown above it (not spoken).
+export function dogTranslationLines(lines, quotes, language) {
+  return supportLines({
+    speaker: "Itskwintsin",
+    portrait: "itskwintsin",
+    voice: (choice) => dogVoices[choice],
+    style: "A gentle, loyal dog reading a grandmother's note aloud to a sad girl, slowly and warmly.",
+  }, lines, language).map((line, i) => ({
+    ...line, quote: quotes[i],
+  }));
+}
+
+// Then Xochitl thanks him, in her own language.
+export function xochitlThanksLines(lines, language) {
+  return supportLines({
+    speaker: "Xochitl",
+    portrait: "xochitl",
+    voice: () => XOCHITL_GEMINI_LIVE_VOICE,
+    style: "A girl, moved and grateful after hearing her grandmother's words, speaking softly to her dog.",
+  }, lines, language);
+}
+
 // Xolotl, the dog who keeps the river in Mictlan. say is what the voice
 // reads when it differs from the text on screen (the accent marks the
 // stress the way Spanish writes náhuatl); pronunciation guides the tl.
@@ -205,7 +287,7 @@ export function createVillageVoice() {
         text: line.say || line.text,
         voice: line.voice(voice),
         personality: `${line.style} ${line.direction || NAHUATL_DIRECTION}`,
-        language: "Nahuatl",
+        language: line.language || "Nahuatl",
         model: "gemini-4-live",
         ...(line.pronunciation ? { pronunciation: line.pronunciation } : {}),
       };

@@ -16,6 +16,11 @@ export const codexEntries = [
     icon: "corn",
   },
   {
+    id: "amatl",
+    word: "amatl",
+    icon: "note",
+  },
+  {
     id: "xochitl",
     word: "xochitl",
     icon: "flower",

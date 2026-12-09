@@ -94,9 +94,12 @@ export default function VillageGreeting({ lines, locale, voice, player, onFinish
         <SpeakerPortrait kind={line.portrait} />
         <div className="village-talk-copy">
           <p className="codex-kicker" dir="auto">{line.speaker}</p>
+          {line.quote && <p className="village-quote" lang="nah" dir="ltr">{line.quote}</p>}
           {!visible && <LoadingEllipsis language={locale.language} />}
           <div aria-live="polite">
-            {visible && <p className="village-spoken" lang="nah" dir="ltr">{line.text}</p>}
+            {visible && (line.lang
+              ? <p className="village-spoken village-spoken--support" lang={line.lang} dir="auto">{line.text}</p>
+              : <p className="village-spoken" lang="nah" dir="ltr">{line.text}</p>)}
           </div>
         </div>
       </div>

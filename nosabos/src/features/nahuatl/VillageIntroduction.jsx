@@ -8,8 +8,8 @@ import { introductionLine } from "./villageQuest.js";
 import { greeting, repeatGreeting } from "./villageVoice.js";
 
 // Without onLearn (a quest whose lesson waits until it's done) the notice
-// just continues.
-export function VillageQuestNotice({ quest, next, locale, introduction, onLearn, onClose }) {
+// just continues. `lineLang` marks a completing line that isn't in Nahuatl.
+export function VillageQuestNotice({ quest, next, locale, introduction, lineLang, onLearn, onClose }) {
   const complete = Boolean(introduction);
   const status = complete ? quest.completed : quest.started;
   const learnable = !complete && Boolean(onLearn);
@@ -23,7 +23,9 @@ export function VillageQuestNotice({ quest, next, locale, introduction, onLearn,
         <ScrollClose label={locale.translations.close} onClose={onClose} />
       </header>
       <div className="village-quest-footer">
-        {complete && <p className="village-spoken" lang="nah" dir="ltr">{introduction}</p>}
+        {complete && (lineLang
+          ? <p className="village-spoken village-spoken--support" lang={lineLang} dir="auto">{introduction}</p>
+          : <p className="village-spoken" lang="nah" dir="ltr">{introduction}</p>)}
         <button type="button" className="codex-action" data-scroll-focus onClick={learnable ? onLearn : onClose}>
           {learnable ? quest.learn : next}
         </button>

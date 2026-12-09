@@ -38,17 +38,31 @@ export function toastSnapshot() {
 }
 
 // Takes Chakra's toast options: title, description, status and duration.
-export function villageToast({ title, description, status = "info", duration = 3000 } = {}) {
+// The quest helper's toasts (status "guide") also carry a heading: "left",
+// "right" or "here", with headingLabel saying it in words.
+export function villageToast({
+  title, description, status = "info", duration = 3000, heading, headingLabel,
+} = {}) {
   const id = nextId++;
   for (const old of toasts.slice(0, Math.max(0, toasts.length - MAX_TOASTS + 1))) clearTimers(old.id);
   toasts = [...toasts.slice(-(MAX_TOASTS - 1)), {
-    id, title, description, status, duration: duration ?? null, born: Date.now(), settled: false, leaving: false,
+    id, title, description, status, heading, headingLabel, duration: duration ?? null, born: Date.now(),
+    settled: false, leaving: false,
   }];
   emit();
   const own = [window.setTimeout(() => update(id, { settled: true }), SETTLE_MS)];
   if (duration !== null) own.push(window.setTimeout(() => dismissToast(id), duration));
   timers.set(id, own);
   return id;
+}
+
+// Changes a toast still on screen (the helper's arrow as the dog walks).
+export function updateToast(id, fields) {
+  if (toasts.some((toast) => toast.id === id && !toast.leaving)) update(id, fields);
+}
+
+export function isToastShown(id) {
+  return toasts.some((toast) => toast.id === id && !toast.leaving);
 }
 
 export function dismissToast(id) {

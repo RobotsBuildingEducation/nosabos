@@ -20,7 +20,7 @@ function MusicIcon({ on }) {
 }
 
 export default function VillageSettings({
-  onClose, locale, copy, profile, voice, onVoice, music, onMusic, onResetQuests,
+  onClose, locale, copy, profile, voice, onVoice, music, onMusic, onResetQuests, onResetNote,
 }) {
   const { language, setLanguage, translations, pageDirection } = locale;
   const options = getSupportLanguageOptions({ ui: translations, uiLang: language });
@@ -133,6 +133,13 @@ export default function VillageSettings({
               if (window.confirm("Reset every quest to the start? (Testing only.)")) onResetQuests();
             }}>
               Reset quests (testing)
+            </button>
+          )}
+          {onResetNote && (
+            <button type="button" className="village-action" onClick={() => {
+              if (window.confirm("Reset only Huitzilin's note quest? (Testing only.)")) onResetNote();
+            }}>
+              Reset Huitzilin’s note (testing)
             </button>
           )}
         </ModalBody>

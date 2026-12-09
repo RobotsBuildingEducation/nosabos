@@ -196,6 +196,36 @@ export const toastIcons = {
   }),
 };
 
+/* ------------------------------------------------------- quest helper -- */
+
+// The quest helper's gold arrow: pointing right (the toast mirrors it to
+// point left) or down, for "right here".
+const ARROW = { lit: "#fff2b8", gold: "#ffcf55", shade: "#e08a24" };
+export const guideIcons = {
+  right: pixelIcon((fill) => {
+    const { lit, gold, shade } = ARROW;
+    fill(1, 6, 8, 4, gold);
+    fill(1, 6, 8, 1, lit);
+    fill(1, 9, 8, 1, shade);
+    for (let i = 0; i < 6; i++) {
+      fill(9 + i, 2 + i, 1, 12 - 2 * i, gold);
+      fill(9 + i, 2 + i, 1, 1, lit);
+      fill(9 + i, 13 - i, 1, 1, shade);
+    }
+  }),
+  here: pixelIcon((fill) => {
+    const { lit, gold, shade } = ARROW;
+    fill(6, 1, 4, 8, gold);
+    fill(6, 1, 1, 8, lit);
+    fill(9, 1, 1, 8, shade);
+    for (let i = 0; i < 6; i++) {
+      fill(2 + i, 9 + i, 12 - 2 * i, 1, gold);
+      fill(2 + i, 9 + i, 1, 1, lit);
+      fill(13 - i, 9 + i, 1, 1, shade);
+    }
+  }),
+};
+
 /* ---------------------------------------------------------- secret key -- */
 
 // The account's key as a codex treasure: a gold sun-disc bow around a
@@ -403,6 +433,54 @@ const art = {
   },
   corn(ctx) {
     corn(ctx, 16, 31, 24, randomSeed(8));
+  },
+  // Huitzilin's note: amate (bark paper) folded once, a corner turned down,
+  // a few handwritten words, and a hummingbird, her name, in the corner.
+  note(ctx) {
+    const paper = "#cda16b",
+      light = "#e2bb85",
+      dark = "#a67647",
+      ink = "#2a1d17";
+    ctx.fillStyle = "#5e3f24";
+    ctx.fillRect(7, 6, 21, 23);
+    ctx.fillStyle = paper;
+    ctx.fillRect(5, 4, 21, 23);
+    // Fibers: short, faint, uneven.
+    for (const [x, y, w, color] of [
+      [6, 6, 5, light], [14, 9, 6, dark], [8, 13, 4, light], [17, 18, 5, light], [6, 22, 7, dark],
+      [15, 25, 6, light], [20, 12, 3, dark], [10, 17, 3, dark],
+    ]) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, w, 1);
+    }
+    // The turned-down corner.
+    ctx.clearRect(21, 4, 5, 5);
+    for (let i = 0; i < 5; i++) {
+      ctx.clearRect(22 + i, 4, 1, 1 + i);
+      ctx.fillStyle = light;
+      ctx.fillRect(21, 4 + i, 1 + i, 1);
+    }
+    ctx.fillStyle = dark;
+    ctx.fillRect(21, 9, 5, 1);
+    // The fold.
+    ctx.fillStyle = "#8a5f35";
+    ctx.fillRect(5, 15, 21, 1);
+    ctx.fillStyle = "#f0cf9c";
+    ctx.fillRect(5, 16, 21, 1);
+    // Handwriting: words of uneven length.
+    ctx.fillStyle = ink;
+    for (const [x, y, w] of [[8, 8, 4], [13, 8, 5], [8, 11, 6], [15, 11, 3], [19, 11, 4], [8, 20, 7], [16, 20, 3]]) {
+      ctx.fillRect(x, y, w, 1);
+    }
+    // The hummingbird: green body, red throat, long black beak.
+    ctx.fillStyle = "#2f8a6a";
+    ctx.fillRect(16, 23, 4, 2);
+    ctx.fillRect(15, 22, 2, 1);
+    ctx.fillRect(17, 21, 1, 2);
+    ctx.fillStyle = "#c8443a";
+    ctx.fillRect(20, 23, 1, 1);
+    ctx.fillStyle = ink;
+    ctx.fillRect(21, 23, 3, 1);
   },
   house(ctx) {
     ctx.fillStyle = "#d8b996";

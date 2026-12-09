@@ -58,6 +58,12 @@ Also live: the kitchen, the courtyard with the hummingbird shawl, and the milpa 
    - Quest: gather corn.
    - Weyitatah: "Tlasokamati," then says he misses Huitzilin's tortillas (grammar target: *itlaxkal*, "her tortilla").
    - To the player, it sounds as if she's simply away.
+3b. *(built 2026-12-08)* **Huitzilin's note.** Opens once quests 1–3 are done. Xochitl, upset, says in the player's support language that her grandmother Huitzilin left her a note she can't read, because she never practiced her Nahuatl. The note shows in Nahuatl, signed with a hummingbird (draft, needs a speaker check):
+   - *Ma motlaokol mitsyolchikawa.* (Let your sorrow inspire you.)
+   - *Achi kuali tikpiyas tla timoskaltia.* (The best way to preserve is to grow.)
+   - *Nimitstlasohtla, Xochi.* (I love you, Xochi.)
+   - The dog translates it for her line by line, in her language. Then Xochitl thanks him, in her own language (the player's support language): "Thank you, Itskuintsin. You are truly a blessing in my life." That finishes the quest.
+   - Per the user, "Nimitstlasohtla" is translated here, earlier than the "never translated" thread below planned.
 4. **The hummingbird.** The codex lesson for *huitzilin* lands here. Players have heard "Huitzilin" as a name, and now they learn it means hummingbird, while the stitched hummingbird keeps flying off the shawl.
 5. **Everyday quests.** These are small errands for Weyitatah and Xochitl. The dog waits by the door at dusk.
 6. **The tortillas.** Xochitl tries to make tortillas for Weyitatah and fails. She never learned, and Huitzilin's way of making them lived in Nahuatl.

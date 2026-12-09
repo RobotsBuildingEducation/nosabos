@@ -465,6 +465,10 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     },
     // While a panel is open the dog stays put and keys belong to the panel.
     setPaused,
+    // Where the dog is now (the quest helper points from here).
+    where() {
+      return { place: placeId, x };
+    },
     // Trot to the portal, the door or the bone, then let the page know.
     approach(name, done) {
       if (paused || crossing) return;

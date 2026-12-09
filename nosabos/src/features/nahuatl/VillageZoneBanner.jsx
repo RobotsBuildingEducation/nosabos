@@ -14,7 +14,9 @@ function realmOf(place) {
 // Smooth, WoW-style zone title banner floating over the sky when entering a
 // new realm. Both the village (Xochitl) and the farm (Abuelo) belong to
 // Tlaltícpac; Mictlan (Xolotl) is Itzcuintlan.
-export default function VillageZoneBanner({ place, blocked, copy }) {
+// onShowing(true / false) says when the banner is on screen, so the quest
+// helper can wait for it.
+export default function VillageZoneBanner({ place, blocked, copy, onShowing }) {
   const [banner, setBanner] = useState(null);
   const lastRealm = useRef(null);
   const seq = useRef(0);
@@ -41,8 +43,12 @@ export default function VillageZoneBanner({ place, blocked, copy }) {
     return () => window.clearTimeout(timer);
   }, [banner, blocked]);
 
-  if (!banner || blocked) return null;
-  const info = copy?.realms?.[banner.realm];
+  const info = banner && !blocked ? copy?.realms?.[banner.realm] : null;
+  const showing = Boolean(info);
+  useEffect(() => {
+    onShowing?.(showing);
+  }, [onShowing, showing]);
+
   if (!info) return null;
 
   return (

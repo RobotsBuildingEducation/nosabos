@@ -81,3 +81,26 @@ export function saveCornEars(ears) {
     // The ears stay picked up for this visit.
   }
 }
+
+// Quest four: Huitzilin's note. Once the first three quests are done,
+// Xochitl shows the dog a note her grandmother left her that she can't read.
+// Reading it starts the quest; decoding it comes later in the story.
+const NOTE_KEY = "nahuatl-village:huitzilin-note";
+export const NOTE_STAGES = ["locked", "active", "learned"];
+
+export function restoreNoteQuest() {
+  try {
+    const status = localStorage.getItem(NOTE_KEY);
+    return NOTE_STAGES.includes(status) ? status : "locked";
+  } catch {
+    return "locked";
+  }
+}
+
+export function saveNoteQuest(status) {
+  try {
+    localStorage.setItem(NOTE_KEY, status);
+  } catch {
+    // The quest can still be played in this visit.
+  }
+}

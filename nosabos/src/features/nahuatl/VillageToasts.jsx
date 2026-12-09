@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { toastIcons } from "./villageIcons.js";
+import { guideIcons, toastIcons } from "./villageIcons.js";
 import { dismissToast, subscribeToasts, toastSnapshot } from "./villageToasts.js";
 
 function ToastIcon({ status }) {
@@ -9,6 +9,20 @@ function ToastIcon({ status }) {
     (toastIcons[status] || toastIcons.info)(canvas.current);
   }, [status]);
   return <canvas ref={canvas} aria-hidden="true" />;
+}
+
+// The quest helper's arrow, marching the way to go (mirrored for left).
+function GuideArrow({ heading, label }) {
+  const canvas = useRef(null);
+  const here = heading === "here";
+  useEffect(() => {
+    (here ? guideIcons.here : guideIcons.right)(canvas.current);
+  }, [here]);
+  return (
+    <span className="village-toast-tile village-guide-arrow" role="img" aria-label={label}>
+      <canvas ref={canvas} />
+    </span>
+  );
 }
 
 function ToastCard({ toast }) {
@@ -22,10 +36,13 @@ function ToastCard({ toast }) {
       className={[
         "village-toast", `village-toast--${toast.status}`,
         toast.settled ? "" : "is-new", toast.leaving ? "is-leaving" : "",
+        toast.heading ? `is-${toast.heading}` : "",
       ].filter(Boolean).join(" ")}
       style={toast.duration ? { "--toast-ms": `${toast.duration}ms` } : undefined}
       onClick={() => dismissToast(toast.id)}>
-      <span className="village-toast-tile"><ToastIcon status={toast.status} /></span>
+      {toast.status === "guide"
+        ? <GuideArrow heading={toast.heading} label={toast.headingLabel} />
+        : <span className="village-toast-tile"><ToastIcon status={toast.status} /></span>}
       <span className="village-toast-text">
         {toast.title && <strong>{toast.title}</strong>}
         {toast.description && <span>{toast.description}</span>}
