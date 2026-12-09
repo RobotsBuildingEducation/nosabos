@@ -20,7 +20,8 @@ function SpeakerPortrait({ kind }) {
   return <canvas ref={canvas} className="village-speaker-portrait" aria-hidden="true" />;
 }
 
-export default function VillageGreeting({ lines, locale, voice, player, onFinish, onClose }) {
+// onLine(line) hears each line as it starts (a speaker's face follows it).
+export default function VillageGreeting({ lines, locale, voice, player, onFinish, onClose, onLine }) {
   const [index, setIndex] = useState(0);
   const [visibleIndex, setVisibleIndex] = useState(-1);
   const activeTurn = useRef(null);
@@ -49,6 +50,10 @@ export default function VillageGreeting({ lines, locale, voice, player, onFinish
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [close]);
+
+  useEffect(() => {
+    onLine?.(line);
+  }, [line, onLine]);
 
   useEffect(() => {
     const request = new AbortController();
@@ -102,6 +107,7 @@ export default function VillageGreeting({ lines, locale, voice, player, onFinish
             {visible && (line.lang
               ? <p className="village-spoken village-spoken--support" lang={line.lang} dir="auto">{line.text}</p>
               : <p className="village-spoken" lang="nah" dir="ltr">{line.text}</p>)}
+            {visible && line.gloss && <p className="village-gloss" dir="auto">{line.gloss}</p>}
           </div>
         </div>
       </div>

@@ -1,6 +1,7 @@
-import { Breakdown, Patterns } from "./VillageLessonParts.jsx";
+import { AlternateSpellings, Breakdown, Patterns } from "./VillageLessonParts.jsx";
 import VillageLessonCarousel from "./VillageLessonCarousel.jsx";
 import { huitzilinNote } from "./villageNoteCopy.js";
+import { getLessonSpellings } from "./villageSpellings.js";
 
 // The lesson made from Huitzilin's note, opened as a review once the dog has
 // read it to Xochitl. One idea per slide: the note with its meanings; line
@@ -67,9 +68,9 @@ export default function VillageLetterNote({ quest, copy, locale, status, onClose
         <section className="village-note-section">
           <h3>{quest.lineTwoTitle}</h3>
           <p className="village-slide-lead">{quest.lineTwoLead}</p>
-          <NoteLine meaning={quest.literalTwo}>okachi kwali {tikpiyas} intla {timoskaltis}.</NoteLine>
+          <NoteLine meaning={quest.literalTwo}>okachi kwalli {tikpiyas} intla {timoskaltis}.</NoteLine>
           <Patterns rows={[
-            [<span key="kwali">okachi kwali</span>, quest.better],
+            [<span key="kwalli">okachi kwalli</span>, quest.better],
             [tikpiyas, quest.youllKeepIt],
             [<span key="intla">intla</span>, quest.ifWord],
             [timoskaltis, quest.youGrow],
@@ -188,14 +189,7 @@ export default function VillageLetterNote({ quest, copy, locale, status, onClose
     },
     {
       id: "spellings",
-      content: (
-        <aside className="village-note-spellings">
-          <h3>{quest.alternateSpellings}</h3>
-          <p><bdi lang="nah" dir="ltr">motlaocol, mitzyolehua</bdi></p>
-          <p><bdi lang="nah" dir="ltr">ocachi cualli, okachi kuali, tiquipiaz, timozcaltiz</bdi></p>
-          <p><bdi lang="nah" dir="ltr">nimitstlasohtla, nimitztlazohtla</bdi></p>
-        </aside>
-      ),
+      content: <AlternateSpellings {...getLessonSpellings("amatl", locale.language)} />,
     },
   ];
 

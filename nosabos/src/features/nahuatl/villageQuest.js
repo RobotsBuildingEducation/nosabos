@@ -104,3 +104,26 @@ export function saveNoteQuest(status) {
     // The quest can still be played in this visit.
   }
 }
+
+// Quest five: follow the hummingbird. It leaves Huitzilin's shawl once her
+// note is read, leads the dog down through Itzcuintlan (where it comes
+// alive) to Apanohuayan, the river crossing, and to her.
+const BIRD_KEY = "nahuatl-village:hummingbird";
+export const BIRD_STAGES = ["locked", "active", "awake", "open", "learned"];
+
+export function restoreBirdQuest() {
+  try {
+    const status = localStorage.getItem(BIRD_KEY);
+    return BIRD_STAGES.includes(status) ? status : "locked";
+  } catch {
+    return "locked";
+  }
+}
+
+export function saveBirdQuest(status) {
+  try {
+    localStorage.setItem(BIRD_KEY, status);
+  } catch {
+    // The quest can still be played in this visit.
+  }
+}

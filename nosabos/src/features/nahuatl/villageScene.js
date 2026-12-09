@@ -6,9 +6,21 @@ import { createVillageWorld, village } from "./villageWorld.js";
 import { createMictlanWorld, mictlan } from "./mictlanWorld.js";
 import { createFarmWorld, farm } from "./farmWorld.js";
 import { abuelo, drawAbuelo } from "./abuelo.js";
+import { apanohuayan, createApanohuayanWorld } from "./apanohuayanWorld.js";
+import { createHuitzilin, drawHuitzilin, drawStone, huitzilin } from "./huitzilin.js";
+import { createHummingbirdGuide, drawLivingHummingbird, shawlIsEmpty } from "./hummingbird.js";
 import {
-  doors, drawCrossing, drawGroundBone, drawGroundCorn, drawPageTurn, farmEars, portals, villageBone,
+  descents, doors, drawCrossing, drawGroundBone, drawGroundCorn, drawGroundNote, drawPageTurn, farmEars, portals,
+  villageBone,
 } from "./villageQuestProps.js";
+import {
+  DOWN_PORTAL, LEVELS, NOTE_Y, UP_PORTAL, currentLevel, isLevel, levelById, levelLayout, noteXOf, notesHome,
+  restoredSet,
+} from "./mictlanLevels.js";
+import { createLevelWorld } from "./levelWorld.js";
+import { createTrial } from "./levelTrials.js";
+import { drawMictecacihuatl, mictecacihuatl } from "./mictecacihuatl.js";
+import { drawBundle, drawRestored } from "./villageRestored.js";
 import { sceneDetail, setSceneDetail } from "./villageDetail.js";
 
 // Every place shares a frame height; each has its own width, people and ways
@@ -17,7 +29,17 @@ const PLACES = {
   village: { layout: village, createWorld: createVillageWorld, npc: { ...xochitl, draw: drawXochitl, lift: -3 } },
   mictlan: { layout: mictlan, createWorld: createMictlanWorld, npc: { ...xolotl, draw: drawXolotl, lift: 0 } },
   farm: { layout: farm, createWorld: createFarmWorld, npc: { ...abuelo, draw: drawAbuelo } },
+  apanohuayan: { layout: apanohuayan, createWorld: createApanohuayanWorld, npc: { ...huitzilin, draw: drawHuitzilin } },
 };
+// The levels of Mictlan below Apanohuayan. Only the ninth has someone in it.
+const NOBODY = { x: -100, width: 0, height: 0, lift: 0, talks: false, draw: () => {} };
+for (const level of LEVELS) {
+  PLACES[level.id] = {
+    layout: levelLayout(level),
+    createWorld: () => createLevelWorld(level),
+    npc: level.id === "chicunamictlan" ? { ...mictecacihuatl, draw: drawMictecacihuatl } : NOBODY,
+  };
+}
 const HEIGHT = 360;
 const WALK = 52; // relaxed walk (Shift, or a short drag)
 const RUN = 118; // full trot
@@ -39,7 +61,24 @@ const WARMUP_FRAMES = 45;
 const PORTAL_TARGET = { w: 48, h: 32, below: 7 };
 const DOOR_TARGET = { w: 30, h: 44, below: 4 };
 const BONE_TARGET = { w: 28, h: 20, below: 4 };
-const EXITS = ["portal", "door"];
+const EXITS = ["portal", "door", "descent", "up", "down"];
+// Going down arrives at the level's way up, and back.
+const TWIN = { up: "down", down: "up" };
+const KNOCK_TIME = 0.45;
+const FINALE_TIME = 11;
+// The end, in seconds: she comes to his side and lays a hand on his
+// shoulders, they walk the landing together, wade down into the river and
+// swim out. Walking pace in px/s, and the length of the dog's walking stride.
+const FINALE_MEET = 1.6;
+const FINALE_WALK = [2, 5.4];
+const FINALE_WADE = [5.4, 6.8];
+const FINALE_SWIM = [6.8, 10.5];
+const FINALE_PACE = 26;
+const FINALE_STRIDE = 24.5;
+// Where she walks beside him: by his flank, her hand on his back.
+const FINALE_BESIDE = -12;
+// How long the deeper portal takes to arrive once the hummingbird calls it.
+const DESCENT_TIME = 2.4;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const ease = (u) => u * u * (3 - 2 * u);
 
@@ -51,14 +90,26 @@ const keys = new Map([
 ]);
 
 // The ways out of a place: the ripple portal on the water, the lone door in
-// the fields. `mark` is where the lit diamond floats; `center` is where the
+// the fields, and the deeper portal below Itzcuintlan (once it has arrived:
+// `deepOpen`). `mark` is where the lit diamond floats; `center` is where the
 // crossing closes over the screen.
-function exitsOf(id) {
+function exitsOf(id, deepOpen = true, downTo = null) {
   const exits = {};
   const portal = portals[id];
   const door = doors[id];
+  const descent = deepOpen ? descents[id] : null;
+  const passage = (spot, to) => ({
+    ...spot, to, mark: spot.y - 18, center: spot.y, anchor: spot.y + PORTAL_TARGET.below, box: PORTAL_TARGET,
+  });
+  if (isLevel(id)) exits.up = passage(UP_PORTAL, "apanohuayan");
+  if (id === "apanohuayan" && downTo) exits.down = passage(DOWN_PORTAL, downTo);
   if (portal) {
     exits.portal = { ...portal, mark: portal.y - 18, center: portal.y, anchor: portal.y + PORTAL_TARGET.below, box: PORTAL_TARGET };
+  }
+  if (descent) {
+    exits.descent = {
+      ...descent, mark: descent.y - 18, center: descent.y, anchor: descent.y + PORTAL_TARGET.below, box: PORTAL_TARGET,
+    };
   }
   if (door) {
     exits.door = { ...door, mark: door.base - 46, center: door.base - 16, anchor: door.base + DOOR_TARGET.below, box: DOOR_TARGET };
@@ -125,6 +176,30 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
   // dog's mouth.
   let earsLeft = new Set();
   let cornCarried = false;
+  // The hummingbird that leads the dog down to Huitzilin, its quest stage
+  // (from the page), and the deeper portal's arrival at the east end of the
+  // black river (0 to 1).
+  const guide = createHummingbirdGuide();
+  let birdStage = "locked";
+  let birdKnown = false;
+  let descentAmount = 0;
+  let descentOpening = false;
+  // Who a dialogue is with ("npc", or the hummingbird), and the face the
+  // speaker makes for the line playing.
+  let greetingNpc = false;
+  let npcExpression = null;
+  // Act 2: each level's stage, the ending's, and what they bring back up top.
+  let levelStages = {};
+  let endingStage = "locked";
+  let restored = new Set();
+  let trial = null;
+  let pickedUp = false;
+  let knock = null;
+  let finale = null;
+  // Which way her stone faces once she has left it (as she stood up from it).
+  let stoneFacing = -1;
+  const finaleHer = createHuitzilin();
+  const finaleDog = createXolo();
   let frozen = false;
   let moving = true;
   let paintCost = 0;
@@ -138,14 +213,35 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
   const cameraTarget = () => clamp(x - canvas.width / 2 + lookAhead(), 0, Math.max(0, layout.width - canvas.width));
   const boneVisible = () => boneOnLane && placeId === "village";
 
-  function enter(id, arrival) {
+  // The deeper portal only counts as a way out of Itzcuintlan once it's here.
+  const deepOpen = (id) => id !== "mictlan" || descentAmount >= 1;
+  // The deep portal at the east end of Apanohuayan opens once he has met her,
+  // onto the first level whose memory isn't home yet.
+  const downTo = () => (birdStage === "learned" ? currentLevel(levelStages).id : null);
+  const levelHere = () => levelById[placeId];
+  // The level's trial and memory are live until he has the note.
+  const trialLive = () => {
+    const level = levelHere();
+    return Boolean(level && trial && ["locked", "active"].includes(levelStages[level.id] || "locked"));
+  };
+
+  function enter(id, arrival, via = null) {
     const place = PLACES[id];
     placeId = id;
     layout = place.layout;
     npc = place.npc;
-    exits = exitsOf(id);
+    exits = exitsOf(id, deepOpen(id), downTo());
     if (!worlds.has(id)) worlds.set(id, place.createWorld());
     world = worlds.get(id);
+    world.setDescent?.(descentAmount);
+    world.setDown?.(Boolean(downTo()));
+    const level = levelById[id];
+    trial = level ? createTrial(level) : null;
+    if (trial && levelStages[level.id] === "learned") trial = null;
+    pickedUp = false;
+    knock = null;
+    world.setTrial?.(trial ? trial.view() : null);
+    if (level) onInteract?.({ type: "level", id: "enter", level: level.id });
     if (arrival) {
       x = arrival.x;
       facing = arrival.facing;
@@ -163,7 +259,19 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     camera = cameraTarget();
     lastLocation = undefined;
     shownTargets.clear();
+    guide.enter(id, birdStage, via, x, layout.ground);
     onPlace?.(id);
+  }
+
+  // The deeper portal arriving (or a reset taking it away) changes the ways out.
+  function refreshExits() {
+    exits = exitsOf(placeId, deepOpen(placeId), downTo());
+    world?.setDown?.(Boolean(downTo()));
+    for (const [name, exit] of Object.entries(exits)) {
+      if (!near.has(name)) near.set(name, { spot: { id: name, x: exit.x, reach: 30 }, glow: 0, inside: false, last: -Infinity });
+    }
+    for (const name of EXITS) if (!exits[name]) near.delete(name);
+    shownTargets.delete("descent");
   }
 
   function save() {
@@ -173,6 +281,79 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       // Private mode or storage full: the walk simply starts fresh next time.
     }
     lastSave = elapsed;
+  }
+
+  // The end. She doesn't ride him: she comes to his side and rests a hand on
+  // his shoulders, they walk the landing together and wade down into the
+  // river, and out in the water she holds on beside him as he swims, behind
+  // the hummingbird, into the mist by the far shore. Where the dog is (map
+  // coordinates), how big, and how deep in the water they are.
+  function finaleSpot() {
+    const t = finale.t;
+    const span = ([a, b]) => clamp((t - a) / (b - a), 0, 1);
+    const walked = span(FINALE_WALK) * (FINALE_WALK[1] - FINALE_WALK[0]) * FINALE_PACE;
+    const wade = ease(span(FINALE_WADE));
+    const swim = span(FINALE_SWIM);
+    return {
+      t, walked, wade, swim,
+      x: finale.dogX + walked + wade * 14 + swim * 44,
+      y: layout.ground - wade * 26 - swim * 16,
+      s: 1 - wade * 0.12 - swim * 0.33,
+      depth: wade * 10 + swim * 5,
+    };
+  }
+
+  function drawFinale(ctx, left, time) {
+    const { t, walked, wade, x: mapX, y: fy, s, depth } = finaleSpot();
+    const fx = mapX - left;
+    // She walks from where she stood to his side, a little nearer to us.
+    const meet = ease(clamp(t / FINALE_MEET, 0, 1));
+    const fromX = finale.herX - finale.dogX;
+    const herX = fromX + (FINALE_BESIDE - fromX) * meet;
+    const herY = huitzilin.lift + (2 - huitzilin.lift) * meet;
+    const toward = Math.abs(fromX - FINALE_BESIDE) > 3 && t < FINALE_MEET * 0.85 ? Math.sign(FINALE_BESIDE - fromX) : 1;
+    const herSteps = Math.abs(herX - fromX) + walked;
+    const onLand = wade < 0.35 && (t < FINALE_MEET || (t > FINALE_WALK[0] && t < FINALE_WADE[0] + 0.5));
+    const sunk = clamp(depth / 15, 0, 1);
+    ctx.save();
+    ctx.globalAlpha = clamp((10.4 - t) / 2, 0, 1);
+    ctx.translate(fx, fy);
+    ctx.scale(s, s);
+    // Below the water they aren't drawn: the river shows instead.
+    if (depth > 0.5) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-90, -140, 180, 140 - depth);
+      ctx.clip();
+    }
+    const travelled = mapX - finale.dogX;
+    finaleDog(ctx, 0, sunk * 3, 1, {
+      phase: travelled / FINALE_STRIDE, stride: FINALE_STRIDE, gait: t > FINALE_WALK[0] ? 1 : 0, trot: 0, time,
+    });
+    finaleHer(ctx, herX, herY + sunk * 7, toward, time, false, {
+      met: true, seat: false, rest: t > FINALE_MEET * 0.75, walk: onLand ? herSteps / 16 : undefined,
+    });
+    if (depth > 0.5) {
+      ctx.restore();
+      // The waterline around them, and a wake trailing behind.
+      const wl = -depth;
+      ctx.globalAlpha *= clamp(depth / 4, 0, 1);
+      ctx.fillStyle = "#9fe9dc";
+      for (let k = 0; k < 7; k++) {
+        const wx = -26 + k * 8 + Math.sin(time * 3 + k) * 1.5;
+        ctx.fillRect(Math.round(wx), Math.round(wl + (k % 2)), 4, 1);
+      }
+      ctx.fillStyle = "#d4fff6";
+      for (let k = 0; k < 4; k++) {
+        const age = (time * 0.8 + k / 4) % 1;
+        ctx.globalAlpha = clamp((10.4 - t) / 2, 0, 1) * (1 - age) * 0.8;
+        ctx.fillRect(Math.round(-30 - age * 34), Math.round(wl + 1 + (k % 2)), Math.round(6 + age * 8), 1);
+      }
+    }
+    ctx.restore();
+    ctx.globalAlpha = clamp((10.4 - t) / 2, 0, 1);
+    drawLivingHummingbird(ctx, fx + 40 * s + 20, fy - 34 * s - depth * s, 1, time, { scale: s });
+    ctx.globalAlpha = 1;
   }
 
   // The buttons over the canvas follow what they stand for as the camera moves.
@@ -195,10 +376,19 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     const lift = top();
     const left = Math.round(camera);
     const time = reducedMotion.matches ? 0 : elapsed;
-    const carry = placeId === "farm" && cornCarried ? "corn" : carrying ? "bone" : cornCarried ? "corn" : false;
+    const noteCarried = LEVELS.some((level) => levelStages[level.id] === "carrying");
+    const carry = noteCarried ? "note"
+      : placeId === "farm" && cornCarried ? "corn" : carrying ? "bone" : cornCarried ? "corn" : false;
     const pose = { phase, stride, gait, trot, time, attention: birdVisit, idle: idleTime, carry };
+    world.setBirdAway?.(shawlIsEmpty(birdStage, guide));
+    // A world can jolt the whole picture (the clashing mountains do).
+    const [quakeX, quakeY] = (!reducedMotion.matches && world.quake?.(elapsed)) || [0, 0];
     ctx.save();
-    ctx.translate(0, -lift);
+    if (quakeX || quakeY) {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.translate(quakeX, quakeY - lift);
     world.drawBehindDog(ctx, left, time, x, facing, birdVisit, elapsed);
     ctx.save();
     ctx.translate(-left, 0);
@@ -207,10 +397,33 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     }
     if (boneVisible()) drawGroundBone(ctx, villageBone.x, villageBone.y, time);
     if (placeId === "farm") for (const i of earsLeft) drawGroundCorn(ctx, farmEars[i].x, farmEars[i].y, time, i);
+    drawRestored(ctx, placeId, restored, time, xochitl.x);
+    if (trialLive() && trial.ready()) drawGroundNote(ctx, noteXOf(levelHere()), NOTE_Y, time);
+    if (placeId === "apanohuayan" && !finale) {
+      const left = endingStage !== "locked" ? 0 : 1 - notesHome(levelStages) / LEVELS.length;
+      drawBundle(ctx, huitzilin.x - 22, layout.ground - 4, birdStage === "learned" ? left : 1);
+    }
     ctx.restore();
-    npc.draw(ctx, npc.x - left, layout.ground + npc.lift, x <= npc.x ? -1 : 1, time, greeting);
+    // Huitzilin looks out over the water until she sees him.
+    const waiting = placeId === "apanohuayan" && birdStage !== "learned" && !greeting;
+    // After the end she has crossed, and the hummingbird with her.
+    const gone = placeId === "apanohuayan" && endingStage === "learned";
+    // Her stone stays where she left it.
+    if (placeId === "apanohuayan" && (finale || gone)) {
+      drawStone(ctx, huitzilin.x - left, layout.ground + huitzilin.lift, stoneFacing);
+    }
+    if (!finale && !gone) {
+      npc.draw(ctx, npc.x - left, layout.ground + npc.lift, waiting ? 1 : x <= npc.x ? -1 : 1, time,
+        greeting && greetingNpc, { met: birdStage === "learned", expression: npcExpression });
+    }
     world.drawNear?.(ctx, left, time, x);
-    dog(ctx, x - left, layout.ground, facing, pose);
+    if (finale) drawFinale(ctx, left, time);
+    else dog(ctx, x - left, layout.ground, facing, pose);
+    ctx.save();
+    ctx.translate(-left, 0);
+    if (!finale && !gone) guide.draw(ctx, time);
+    if (trialLive() && trial.ready()) drawHotspot(ctx, noteXOf(levelHere()), NOTE_Y - 22, time, 0.9);
+    ctx.restore();
     world.drawFront(ctx, left, time, x, facing);
     world.drawWater(ctx, left, time, lift, x, idleTime);
     // What can be tapped keeps a small lit diamond over it.
@@ -223,6 +436,12 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     if (placeId === "farm") for (const i of earsLeft) drawHotspot(ctx, farmEars[i].x, farmEars[i].y - 15, time, 0.9);
     ctx.restore();
     ctx.restore();
+    if (finale && finale.t > FINALE_TIME - 2.5) {
+      ctx.globalAlpha = clamp((finale.t - (FINALE_TIME - 2.5)) / 2, 0, 1);
+      ctx.fillStyle = "#05030c";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.globalAlpha = 1;
+    }
     if (crossing) {
       const amount = clamp(crossing.t / (crossing.closing ? CLOSE_TIME : OPEN_TIME), 0, 1);
       if (crossing.turn) {
@@ -232,7 +451,9 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       }
     }
     const open = !crossing;
-    placeTarget("npc", npc.x - left, layout.ground + npc.lift, npc.width, npc.height, open && npc.talks !== false);
+    const herGone = placeId === "apanohuayan" && endingStage === "learned";
+    placeTarget("npc", npc.x - left, layout.ground + npc.lift, npc.width, npc.height,
+      open && npc.talks !== false && !herGone && !finale);
     for (const name of EXITS) {
       const exit = exits[name];
       placeTarget(name, exit ? exit.x - left : 0, exit?.anchor ?? 0, exit?.box.w ?? 0, exit?.box.h ?? 0, open && Boolean(exit));
@@ -284,8 +505,9 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       return;
     }
     if (crossing.closing && crossing.t >= CLOSE_TIME) {
-      const arrival = exitsOf(crossing.to)[crossing.via];
-      enter(crossing.to, { x: arrival.arrive, facing: arrival.face });
+      const arrivalName = TWIN[crossing.via] || crossing.via;
+      const arrival = exitsOf(crossing.to, true, downTo() || "tepeme")[arrivalName];
+      enter(crossing.to, { x: arrival.arrive, facing: arrival.face }, arrivalName);
       crossing = { ...crossing, closing: false, t: 0, cx: arrival.x - camera, cy: arrival.center - top() };
     } else if (!crossing.closing && crossing.t >= OPEN_TIME) {
       crossing = null;
@@ -321,7 +543,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     // Keys trot unless Shift is held; the touch stick is analog all the way
     // from a slow walk to a full trot. A tap on something sends the dog
     // trotting over, until a key or the stick takes over again.
-    const locked = paused || crossing;
+    const locked = paused || crossing || knock || finale;
     const key = locked ? 0 : Array.from(held.values()).at(-1) || 0;
     if (key || stick) autopilot = null;
     let target = key ? key * (strolling ? WALK : RUN) : locked ? 0 : stick * RUN;
@@ -344,6 +566,15 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     if (!target && Math.abs(velocity) < 0.4) velocity = 0;
     const previous = x;
     x = clamp(x + velocity * dt, EDGE, layout.width - EDGE);
+    // Pushed back by a trial: he slides to where it starts.
+    if (knock) {
+      knock.t += dt;
+      const k = Math.min(1, knock.t / KNOCK_TIME);
+      x = knock.from + (knock.to - knock.from) * (1 - (1 - k) * (1 - k));
+      velocity = 0;
+      facing = 1;
+      if (k >= 1) knock = null;
+    }
     const moved = x - previous;
     if (dt && Math.abs(moved) + 1e-6 < Math.abs(velocity * dt)) velocity = moved / dt;
 
@@ -363,12 +594,65 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     idleTime = gait > 0.05 ? 0 : idleTime + dt;
 
     if (placeId === "village") {
-      const greet = !reducedMotion.matches && Math.abs(x - 497) < 85 && idleTime % 12 > 1 && idleTime % 12 < 7;
+      const home = !shawlIsEmpty(birdStage, guide);
+      const greet = home && !reducedMotion.matches && Math.abs(x - 497) < 85 && idleTime % 12 > 1 && idleTime % 12 < 7;
       const visit = birdVisit;
       birdVisit = clamp(birdVisit + (greet ? 0.48 : -0.74) * dt, 0, 1);
       if (visit < 0.97 && birdVisit >= 0.97) onInteract?.({ type: "visit", id: "huitzilin" });
     }
     checkHotspots(dt);
+    // The level's trial: a knock back, the wind, words caught, the memory.
+    if (trialLive() && !finale) {
+      const result = trial.update(dt, elapsed, { x, velocity: knock ? 0 : velocity });
+      if (result.knock !== undefined && !knock) {
+        knock = { from: x, to: result.knock, t: 0 };
+        autopilot = null;
+        onInteract?.({ type: "trial", id: "knock", level: placeId });
+      }
+      if (result.drift && !knock) {
+        x = clamp(x + result.drift * dt, levelHere().trial.from - 12, layout.width - EDGE);
+        if (velocity > 0) velocity *= 1 - Math.min(1, dt * 6);
+      }
+      for (const event of result.events) {
+        if (event === "hint") onInteract?.({ type: "trial", id: "hint", level: placeId });
+        else if (event === "ready") moving = true;
+        else if (event?.type === "word") onInteract?.({ type: "trial", id: "word", level: placeId, ...event });
+      }
+      world.setTrial?.(trial.view());
+      if (!pickedUp && trial.ready() && Math.abs(x - noteXOf(levelHere())) < 9) {
+        pickedUp = true;
+        onInteract?.({ type: "pickup", id: "memory", level: placeId });
+      }
+    }
+    if (finale) {
+      finale.t += dt;
+      // The camera follows the swim.
+      x = clamp(finaleSpot().x, EDGE, layout.width - EDGE);
+      facing = 1;
+      if (finale.t >= FINALE_TIME && !finale.over) {
+        finale.over = true;
+        finale.done?.();
+      }
+    }
+    // The deeper portal arriving, and the hummingbird leading the way.
+    if (descentOpening) {
+      descentAmount = Math.min(1, descentAmount + dt / DESCENT_TIME);
+      if (descentAmount >= 1) {
+        descentOpening = false;
+        refreshExits();
+      }
+    }
+    if (placeId === "mictlan") world.setDescent?.(descentAmount);
+    for (const event of guide.update(dt, elapsed, { dogX: x, descentOpen: descentAmount })) {
+      if (event === "arrive") {
+        descentOpening = true;
+        onInteract?.({ type: "guide", id: "open" });
+      } else if (event.startsWith("through:")) {
+        followThrough(event.slice("through:".length));
+      } else {
+        onInteract?.({ type: "guide", id: event });
+      }
+    }
     // The dog picks up an ear of corn by walking over it.
     if (placeId === "farm" && !locked) {
       for (const i of [...earsLeft]) {
@@ -383,7 +667,8 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     measuredPaint();
     if (elapsed - lastSave > 1) save();
     const settling = gait > 0 || velocity || Math.abs(goal - camera) > 0.5;
-    moving = Boolean(held.size || stick || settling || autopilot || crossing);
+    moving = Boolean(held.size || stick || settling || autopilot || crossing || descentOpening || guide.busy() || knock
+      || finale || trialLive());
     if (!request && !frozen && (!reducedMotion.matches || moving)) {
       request = requestAnimationFrame(frame);
     }
@@ -420,6 +705,45 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     cancelAnimationFrame(request);
     request = 0;
     wake();
+  }
+
+  // Go through the portal (or the door) here to the place on its other side.
+  function crossExit(name = "portal") {
+    const exit = exits[name];
+    if (crossing || !exit) return;
+    autopilot = null;
+    clearInput();
+    if (name === "door") {
+      // The door turns the scene like a page: keep a picture of the place
+      // being left, arrive at once, and turn the picture away over it.
+      const page = document.createElement("canvas");
+      page.width = canvas.width;
+      page.height = canvas.height;
+      page.getContext("2d").drawImage(canvas, 0, 0);
+      const heading = exit.x < layout.width / 2 ? -1 : 1;
+      const arrival = exitsOf(exit.to).door;
+      enter(exit.to, { x: arrival.arrive, facing: arrival.face }, "door");
+      crossing = { via: name, turn: true, page, heading, t: 0 };
+    } else {
+      crossing = { to: exit.to, via: name, closing: true, t: 0, cx: exit.x - camera, cy: exit.center - top() };
+    }
+    moving = true;
+    wake();
+  }
+
+  // The hummingbird has gone through an exit: if the dog is close, he trots
+  // after it and goes through too.
+  function followThrough(name) {
+    const exit = exits[name];
+    if (!exit || paused || crossing || Math.abs(x - exit.x) > 80) return;
+    autopilot = {
+      x: clamp(exit.x, EDGE, layout.width - EDGE),
+      done: () => {
+        onInteract?.({ type: "guide", id: "through" });
+        crossExit(name);
+      },
+    };
+    moving = true;
   }
 
   function setPaused(value) {
@@ -479,28 +803,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       wake();
     },
     // Go through the portal (or the door) here to the place on its other side.
-    cross(name = "portal") {
-      const exit = exits[name];
-      if (crossing || !exit) return;
-      autopilot = null;
-      clearInput();
-      if (name === "door") {
-        // The door turns the scene like a page: keep a picture of the place
-        // being left, arrive at once, and turn the picture away over it.
-        const page = document.createElement("canvas");
-        page.width = canvas.width;
-        page.height = canvas.height;
-        page.getContext("2d").drawImage(canvas, 0, 0);
-        const heading = exit.x < layout.width / 2 ? -1 : 1;
-        const arrival = exitsOf(exit.to).door;
-        enter(exit.to, { x: arrival.arrive, facing: arrival.face });
-        crossing = { via: name, turn: true, page, heading, t: 0 };
-      } else {
-        crossing = { to: exit.to, via: name, closing: true, t: 0, cx: exit.x - camera, cy: exit.center - top() };
-      }
-      moving = true;
-      wake();
-    },
+    cross: crossExit,
     setBone({ onLane, carried }) {
       boneOnLane = Boolean(onLane);
       carrying = Boolean(carried);
@@ -513,14 +816,91 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       cornCarried = Boolean(carried);
       wake();
     },
-    beginGreeting() {
+    // A dialogue with the person here, or (target "bird") with the hummingbird.
+    beginGreeting(target) {
       greeting = true;
-      facing = x < npc.x ? 1 : -1;
+      greetingNpc = target !== "bird";
+      const toward = target === "bird" ? guide.x() : npc.x;
+      facing = x < toward ? 1 : -1;
       setPaused(true);
     },
     endGreeting() {
       greeting = false;
+      greetingNpc = false;
+      npcExpression = null;
       wake();
+    },
+    // The speaker's face for the line playing ("shock", "joy", …).
+    setNpcMood(expression) {
+      npcExpression = expression || null;
+      wake();
+    },
+    // Where the hummingbird quest is (locked, active, awake, open, learned).
+    setHummingbird(stage) {
+      const first = !birdKnown;
+      const previous = birdStage;
+      birdKnown = true;
+      birdStage = stage;
+      if (stage === "open" || stage === "learned") {
+        if (!descentOpening) descentAmount = 1;
+      } else {
+        descentAmount = 0;
+        descentOpening = false;
+      }
+      refreshExits();
+      world.setDescent?.(descentAmount);
+      if (first) guide.enter(placeId, stage, null, x, layout.ground);
+      else if (previous !== stage) guide.setStage(stage, x);
+      moving = true;
+      wake();
+    },
+    // Act 2's progress: each level's stage, the ending's, and (on the ninth)
+    // whether he has answered Mictecacihuatl.
+    setStory({ stages = {}, ending = "locked", answered = false }) {
+      const was = levelStages;
+      levelStages = { ...stages };
+      endingStage = ending;
+      restored = restoredSet(levelStages, endingStage);
+      const level = levelHere();
+      if (level) {
+        if (levelStages[level.id] === "learned") trial = null;
+        else if (!trial) trial = createTrial(level);
+        if (answered && trial) trial.setAnswered();
+        // A note given back (a reset) can be picked up again.
+        if (was[level.id] !== levelStages[level.id] && ["locked", "active"].includes(levelStages[level.id])) pickedUp = false;
+        world.setTrial?.(trial ? trial.view() : null);
+      }
+      refreshExits();
+      moving = true;
+      wake();
+    },
+    // The end: he swims out with Huitzilin. `done` runs once it has faded.
+    playFinale(done) {
+      if (placeId !== "apanohuayan" || finale) return;
+      setPaused(false);
+      autopilot = null;
+      clearInput();
+      stoneFacing = x <= npc.x ? -1 : 1;
+      finale = { t: 0, done, dogX: clamp(x, EDGE, layout.width - 170), herX: npc.x };
+      moving = true;
+      wake();
+    },
+    // Straight to a place (after the end card).
+    goTo(id, at) {
+      if (!PLACES[id]) return;
+      finale = null;
+      enter(id, { x: at ?? PLACES[id].layout.start, facing: 1 });
+      wake();
+    },
+    // Calls the stitched hummingbird off the shawl to the dog. The page hears
+    // { type: "guide", id: "arrived" } when it's there.
+    summonHummingbird() {
+      const called = guide.summon(x);
+      if (called) {
+        moving = true;
+        wake();
+      }
+      return called;
     },
     destroy() {
       save();

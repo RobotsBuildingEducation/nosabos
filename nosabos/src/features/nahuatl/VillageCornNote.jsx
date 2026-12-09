@@ -1,8 +1,9 @@
 import { QuestLines } from "./VillageSay.jsx";
-import { Breakdown, Chip, Patterns } from "./VillageLessonParts.jsx";
+import { AlternateSpellings, Breakdown, Chip, Patterns } from "./VillageLessonParts.jsx";
 import { DogNameSlide, ThanksSlide } from "./VillageWordSlides.jsx";
 import { getVillageLinesCopy } from "./villageLinesCopy.js";
 import VillageLessonCarousel from "./VillageLessonCarousel.jsx";
+import { getLessonSpellings } from "./villageSpellings.js";
 import { abueloGreeting, abueloThanks } from "./villageVoice.js";
 
 const [HELLO, ASK, YES] = abueloGreeting;
@@ -195,14 +196,7 @@ export default function VillageCornNote({ quest, copy, locale, completed, status
 
   slides.push({
     id: "spellings",
-    content: (
-      <aside className="village-note-spellings">
-        <h3>{quest.alternateSpellings}</h3>
-        <p><bdi lang="nah" dir="ltr">tiapizmiki, tiapismiqui</bdi></p>
-        <p><bdi lang="nah" dir="ltr">kema, kemah, quema, quemah, kena, quena</bdi></p>
-        {completed && <p><bdi lang="nah" dir="ltr">niquilnamiqui, itlaxcal, Witsilin</bdi></p>}
-      </aside>
-    ),
+    content: <AlternateSpellings {...getLessonSpellings("centli", locale.language, { completed })} />,
   });
 
   return (

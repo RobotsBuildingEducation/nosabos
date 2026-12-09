@@ -8,6 +8,11 @@ import { createXolo } from "./xolo.js";
 import { XOLOTL_LOOK } from "./xolotl.js";
 import { drawXochitl } from "./xochitl.js";
 import { drawAbuelo } from "./abuelo.js";
+import { createHuitzilin } from "./huitzilin.js";
+import { drawMictecacihuatl } from "./mictecacihuatl.js";
+
+// Her portrait has its own figure, so its pose doesn't touch the one in the scene.
+const portraitHuitzilin = createHuitzilin();
 
 /* ----------------------------------------------------------- HUD icons -- */
 
@@ -353,6 +358,17 @@ export function paintSecretKey(canvas) {
 
 /* --------------------------------------------------------- codex glyphs -- */
 
+function fillShape(ctx, color, points) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < points.length; i += 2) {
+    if (i) ctx.lineTo(points[i], points[i + 1]);
+    else ctx.moveTo(points[i], points[i + 1]);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
 // Each lesson is illustrated with the village's own art, drawn small.
 let fish = null;
 const art = {
@@ -374,6 +390,96 @@ const art = {
     ctx.translate(16, 16);
     ctx.scale(1.2, 1.2);
     drawAbuelo(ctx, 3, 48, -1, 0.4, false);
+  },
+  mictecacihuatl(ctx) {
+    ctx.translate(16, 16);
+    ctx.scale(1.4, 1.4);
+    drawMictecacihuatl(ctx, 0, 41, -1, 0.4, false);
+  },
+  // The levels of Mictlan, for the quest log.
+  mountains(ctx) {
+    fillShape(ctx, "#4a2c48", [2, 29, 10, 6, 15, 29]);
+    fillShape(ctx, "#4a2c48", [17, 29, 22, 6, 30, 29]);
+    fillShape(ctx, "#7a4a6a", [10, 6, 15, 29, 12, 29]);
+    fillShape(ctx, "#7a4a6a", [22, 6, 17, 29, 20, 29]);
+  },
+  obsidian(ctx) {
+    fillShape(ctx, "#0c0a18", [6, 29, 12, 3, 16, 29]);
+    fillShape(ctx, "#1d1a3e", [14, 29, 21, 9, 27, 29]);
+    fillShape(ctx, "#b9a6ff", [12, 3, 13, 12, 12, 14]);
+    fillShape(ctx, "#5a5288", [21, 9, 22, 18, 21, 20]);
+  },
+  wind(ctx) {
+    ctx.fillStyle = "#8ea2b6";
+    for (const [y, w] of [[8, 22], [14, 16], [20, 24], [26, 12]]) ctx.fillRect(30 - w, y, w, 2);
+    ctx.fillStyle = "#0c0a14";
+    ctx.fillRect(6, 11, 3, 2);
+    ctx.fillRect(10, 23, 3, 2);
+  },
+  flags(ctx) {
+    ctx.fillStyle = "#3a2e34";
+    ctx.fillRect(4, 4, 2, 26);
+    ctx.fillRect(26, 4, 2, 26);
+    ctx.fillRect(4, 6, 24, 1);
+    ctx.fillStyle = "#e8f2f0";
+    for (let i = 0; i < 4; i++) ctx.fillRect(8 + i * 5, 7, 3, 8 - (i % 2) * 2);
+  },
+  arrows(ctx) {
+    ctx.fillStyle = "#5a3a24";
+    for (const y of [9, 16, 23]) ctx.fillRect(5, y, 20, 1);
+    ctx.fillStyle = "#0c0a14";
+    for (const y of [9, 16, 23]) ctx.fillRect(25, y - 1, 3, 3);
+    ctx.fillStyle = "#b23a2e";
+    for (const y of [9, 16, 23]) ctx.fillRect(4, y - 1, 2, 3);
+  },
+  jaguar(ctx) {
+    ctx.fillStyle = "#c8902a";
+    ctx.beginPath();
+    ctx.ellipse(16, 18, 12, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(6, 7, 5, 6);
+    ctx.fillRect(21, 7, 5, 6);
+    ctx.fillStyle = "#1a1408";
+    for (const [x, y] of [[9, 15], [21, 15], [15, 11], [12, 23], [20, 23]]) ctx.fillRect(x, y, 2, 2);
+    ctx.fillStyle = "#ffd23a";
+    ctx.fillRect(11, 16, 3, 2);
+    ctx.fillRect(18, 16, 3, 2);
+  },
+  fog(ctx) {
+    for (let i = 0; i < 5; i++) {
+      ctx.fillStyle = i % 2 ? "#a6a4b0" : "#7a7886";
+      ctx.fillRect(3 + (i % 2) * 4, 6 + i * 5, 24 - (i % 2) * 6, 3);
+    }
+  },
+  rest(ctx) {
+    ctx.fillStyle = "#efe4cc";
+    ctx.beginPath();
+    ctx.arc(16, 22, 12, Math.PI, Math.PI * 2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#efe4cc";
+    ctx.stroke();
+    ctx.fillStyle = "#f49b2a";
+    for (let a = Math.PI; a <= Math.PI * 2; a += 0.5) ctx.fillRect(16 + Math.cos(a) * 12 - 1, 22 + Math.sin(a) * 12 - 1, 2, 2);
+    ctx.fillStyle = "#d4fff6";
+    ctx.fillRect(15, 18, 2, 2);
+  },
+  crossing(ctx) {
+    ctx.fillStyle = "#11293c";
+    ctx.fillRect(0, 20, 32, 12);
+    ctx.fillStyle = "#3a3038";
+    ctx.beginPath();
+    ctx.ellipse(14, 21, 7, 2, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(19, 16, 4, 4);
+    ctx.fillStyle = "#d4fff6";
+    ctx.fillRect(11, 12, 3, 7);
+    ctx.fillStyle = "#9fe9dc";
+    ctx.fillRect(6, 22, 20, 1);
+  },
+  huitzilin(ctx) {
+    ctx.translate(16, 16);
+    ctx.scale(1.5, 1.5);
+    portraitHuitzilin(ctx, 4.5, 39.5, -1, 0.4, false, { standing: true, still: true });
   },
   xolotl(ctx) {
     ctx.translate(16, 16);

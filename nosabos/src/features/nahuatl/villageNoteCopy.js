@@ -161,14 +161,14 @@ export function getVillageNoteCopy(language) {
 
 // Huitzilin's note, in Nahuatl only; `translation` above is what it says.
 // Wording from the user (2026-12-09), pending a speaker check:
-//   Ma motlaokol mitsyolewa;                  May your sorrow move (raise) your heart;
-//   okachi kwali tikpiyas intla timoskaltis.  you will keep it best if you grow.
-//   Nimitstlasotla, Xochi.                    I love you, Xochi.
-// Spelled the game's way: kw (as in nikkwa), and tlaso‑ as Weyitatah's
-// lesson teaches it in Tlasokamati. It's signed with a hummingbird, her
-// name written as a picture.
+//   Ma motlaokol mitsyolewa;                   May your sorrow move (raise) your heart;
+//   okachi kwalli tikpiyas intla timoskaltis.  you will keep it best if you grow.
+//   Nimitstlasotla, Xochi.                     I love you, Xochi.
+// Standardized modern spelling: kw (as in nikkwa), double ll (as in tlaxkalli,
+// tlaokolli), and tlaso‑ as Weyitatah's lesson teaches it in Tlasokamati. It's
+// signed with a hummingbird, her name written as a picture.
 export const huitzilinNote = [
   "Ma motlaokol mitsyolewa;",
-  "okachi kwali tikpiyas intla timoskaltis.",
+  "okachi kwalli tikpiyas intla timoskaltis.",
   "Nimitstlasotla, Xochi.",
 ];

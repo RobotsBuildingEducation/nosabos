@@ -181,6 +181,21 @@ function carriedBone(ctx) {
 
 // An ear of corn carried the same way: kernels toward the nose, the husk
 // folded back past the cheek.
+// A folded page of amate, held by its corner.
+function carriedNote(ctx) {
+  ctx.fillStyle = "#a67647";
+  ctx.fillRect(8.6, 0.4, 5.6, 4.4);
+  ctx.fillStyle = "#cda16b";
+  ctx.fillRect(8.4, -0.2, 5.6, 4.4);
+  ctx.fillStyle = "#e2bb85";
+  ctx.fillRect(8.4, 1.8, 5.6, 0.5);
+  ctx.fillStyle = "#2a1d17";
+  ctx.fillRect(9.2, 0.6, 2.4, 0.4);
+  ctx.fillRect(9.2, 2.8, 3.4, 0.4);
+  ctx.fillStyle = "#2f8a6a";
+  ctx.fillRect(12, 3.4, 1.2, 0.5);
+}
+
 function carriedCorn(ctx) {
   ctx.fillStyle = "#c98a2a";
   ctx.beginPath();
@@ -654,6 +669,7 @@ export function createXolo(look = {}) {
         for (const [dx, dy] of [[2.2, -3.5], [3.3, -4.1], [8.6, -0.5], [10, -0.4]]) ctx.fillRect(dx, dy, 0.6, 0.6);
       }
       if (carry === "corn") carriedCorn(ctx);
+      else if (carry === "note") carriedNote(ctx);
       else if (carry) carriedBone(ctx);
       ctx.save();
       ctx.translate(0.4, -3.9);

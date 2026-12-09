@@ -1,9 +1,11 @@
 import { useId, useState } from "react";
+import { AlternateSpellings } from "./VillageLessonParts.jsx";
 import { QuestLines } from "./VillageSay.jsx";
 import { DogNameSlide } from "./VillageWordSlides.jsx";
 import { getVillageLinesCopy } from "./villageLinesCopy.js";
 import VillageLessonCarousel from "./VillageLessonCarousel.jsx";
 import VillageScroll, { ScrollClose } from "./VillageScroll.jsx";
+import { getLessonSpellings } from "./villageSpellings.js";
 import { introductionLine } from "./villageQuest.js";
 import { greeting, repeatGreeting } from "./villageVoice.js";
 
@@ -116,21 +118,18 @@ export function VillageIntroductionNote({ quest, copy, locale, completed, onComp
     {
       id: "greeting",
       content: (
-        <>
-          <aside className="village-note-greeting">
-            <div>
-              <strong lang="nah" dir="ltr">Piyali</strong>
-              <span>{quest.hello}</span>
-            </div>
-            <p>{quest.greeting}</p>
-          </aside>
-          <aside className="village-note-spellings">
-            <h3>{quest.alternateSpellings}</h3>
-            <p><bdi lang="nah" dir="ltr">tocaitl, tokaitl, tocatl, tokaj</bdi></p>
-            <p><bdi lang="nah" dir="ltr">itzcuintzin, itzkwintzin, itscuintsin, itzkuintzin, itskuintsin</bdi></p>
-          </aside>
-        </>
+        <aside className="village-note-greeting">
+          <div>
+            <strong lang="nah" dir="ltr">Piyali</strong>
+            <span>{quest.hello}</span>
+          </div>
+          <p>{quest.greeting}</p>
+        </aside>
       ),
+    },
+    {
+      id: "spellings",
+      content: <AlternateSpellings {...getLessonSpellings("introduction", locale.language)} />,
     },
   ];
 

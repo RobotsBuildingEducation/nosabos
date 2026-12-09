@@ -59,52 +59,71 @@ Also live: the kitchen, the courtyard with the hummingbird shawl, and the milpa 
    - Weyitatah: "Tlasokamati," then says he misses Huitzilin's tortillas (grammar target: *itlaxkal*, "her tortilla").
    - To the player, it sounds as if she's simply away.
 3b. *(built 2026-12-08)* **Huitzilin's note.** Opens once quests 1–3 are done. Xochitl, upset, says in the player's support language that her grandmother Huitzilin left her a note she can't read, because she never practiced her Nahuatl. The note shows in Nahuatl, signed with a hummingbird (wording from the user 2026-12-09, needs a speaker check):
-   - *Ma motlaokol mitsyolewa; okachi kwali tikpiyas intla timoskaltis.*
+   - *Ma motlaokol mitsyolewa; okachi kwalli tikpiyas intla timoskaltis.*
      - Idiomatic: "Let your sorrow inspire you; the best way to preserve is to grow."
      - Literal: "May your sorrow move your heart; you will preserve it best if you grow."
    - *Nimitstlasotla, Xochi.* (I love you, Xochi.)
    - The dog translates it for her line by line, in her language. Then Xochitl thanks him, in her own language (the player's support language): "Thank you, Itskwintsin. You are truly a blessing in my life." That finishes the quest.
    - Per the user, "Nimitstlasotla" is translated here, earlier than the "never translated" thread below planned.
+3c. *(built 2026-12-09)* **Follow the hummingbird** (quest key *huitzilin*). Per the user, right after Huitzilin's note: the stitched hummingbird leaves the shawl, hovers to the dog's right and says *¡Xinechtoka!* ("Follow me!"), spoken in Huitzilin's own voice. It leads him through the ripple portal; in Itzcuintlan it comes alive as a real hummingbird, leads him east past Xolotl, and a new portal arrives at the east end of the black river (a star falls into the water and it opens as a jade whirlpool). That portal goes deeper, to **Apanohuayan, the river crossing**: a wide river under nine rivers of light (*Chiconahuapan*), where dogs swim souls across to the far shore. Huitzilin sits on a stone at the water, waiting. This is where the dog first meets her, and she is overjoyed to see her dog (drafts, need a speaker check):
+   - Huitzilin: *¿Itskwintsin? ¿Taja?* ("Itskwintsin? Is it you?")
+   - Itskwintsin: *¡Kema, naja!* ("Yes, it's me!")
+   - Huitzilin: *¿Tlen tikchiwa nikan?* ("What are you doing here?"), a clue for the second reveal, since only the dead come here.
+   - Huitzilin: *¡Nipaki! Nimitstlasotla, Itskwintsin.* ("I'm so happy! I love you, Itskwintsin.")
+   - Afterwards the hummingbird stays with her, and the deeper portal stays open.
+   - Lesson (built 2026-12-09, "Together again"): opens as a review right after the reunion, and from the quest log. Slides: the lines; *xinechtoka* (xi‑ command + nech‑ me + toka follow); xi‑ vs ti‑ (*tinechtoka* / *¿tinechtoka?* / *¡xinechtoka!*); nech‑ and mits‑ (me and you on the receiving end); *naja/taja* as standalone I/you vs ni‑/ti‑; *¿Tlen tikchiwa nikan?* word by word; *tikchiwa* (ti‑ + ‑k‑ + chiwa); *nipaki*; *nimitstlasotla* said to Xochi and now to the dog; spellings.
+   - This moves the first meeting earlier than the midpoint below, and puts her at Apanohuayan rather than at the black river.
 4. **The hummingbird.** The codex lesson for *huitzilin* lands here. Players have heard "Huitzilin" as a name, and now they learn it means hummingbird, while the stitched hummingbird keeps flying off the shawl.
 5. **Everyday quests.** These are small errands for Weyitatah and Xochitl. The dog waits by the door at dusk.
 6. **The tortillas.** Xochitl tries to make tortillas for Weyitatah and fails. She never learned, and Huitzilin's way of making them lived in Nahuatl.
 7. **End of Act 1.** The hummingbird flies through the portal and past Xolotl, and the dog follows it down, further than he's ever gone.
 
-## Act 2: Down (the nine levels of Mictlan)
+## Act 2: Down (the levels of Mictlan) *(first pass built 2026-12-09)*
 
-The dog goes down alone, one level per drop. Xolotl lets him go: "A dog who doesn't know the road can't guide anyone." Each level is a trial passed with language, and each one sends a piece of Huitzilin's tortilla recipe back up to Xochitl.
+Decided with the user (2026-12-09): the theme of Act 2 is **the tragedy of losing culture, tradition and language over generations.**
 
-**Midpoint, after level 5.** Back at the river, a grey old woman sits by the water. The dog asks her name the way he gave his on the first day, and she answers "Notoka Huitzilin." Xolotl tells him she's waiting for her dog, but not why that dog hasn't come. She won't cross anyway while Weyitatah isn't eating. From here on, the dog keeps going down to learn the road for her.
+- **Why she can't rest.** The world rule says that when someone dies, the words they used go down with them. Huitzilin's memories have sunk through the levels ahead of her. Whatever reaches the ninth level is gone for good, and she can't rest while the things she never passed on are still sinking.
+- **The loop, one level per drop.** The deep portal at the east end of Apanohuayan opens onto the next level. He passes its trial and finds the memory, which turns into a note in Nahuatl. He carries it up in his mouth, the way he carried the bone and the corn, to Xochitl or Weyitatah. Something comes back to life in the village, and the bundle Huitzilin holds at the river gets lighter.
+- **Who reads the notes.** Weyitatah is a native speaker, so he reads his notes himself. For Xochitl the dog translates, as in part 4, but she reads a little more herself each time. By the last note she reads all of it alone. He was the bridge, and once she can manage without him, he's free to go. That's the second reveal, landing as the theme.
+- **No villain.** Level 7 holds Huitzilin's regret: she didn't teach her daughter, Xochitl's mother. The loss happened out of love, under pressure. Handle it with care and get a community check.
+- **Trials never hurt him.** At worst they push him back. That's a quiet clue.
 
-To set this up, a faint figure can appear by the river in live Mictlan, a little more visible with each drop, so players spot her before the reveal.
+All Nahuatl below is a draft that needs a speaker check. Standardized lesson orthography across all lessons: saltillo written `j` (*ojtli, kimatij*), `/kʷ/` written `kw` (*kwalli, ijkwak*), absolutive `-lli` (*kwalli, yowalli, chilli*, matching live *kalli, tlaxkalli, tlaokolli*), *itta* as in the bone lesson, Huasteca pronouns (*naja, taja, yaja*), and common noun *witsilin* while keeping recognized proper names (*Huitzilin, Xochitl, Xolotl, Weyitatah, Mictecacihuatl*) in traditional spelling. Every lesson ends with categorized alternate spellings (Classical / traditional, Other modern spellings, Regional & everyday speech) with context. The names and order of the levels come from colonial-era sources that vary.
 
-### The nine levels
+| # | Level | Trial | The heart of her letter (what its lesson teaches) | To | What comes back |
+|---|---|---|---|---|---|
+| 1 | Itzcuintlan *(live)* | the bone | — | — | — |
+| — | Apanohuayan *(live)* | the hummingbird | she meets him | — | — |
+| 2 | Tepeme Monamictiyan | cross while the mountains are apart | *Sintli, tenextli, atl. / Amo axkan. Mostla.* (corn, lime, water; not now, tomorrow: nixtamal) | Xochitl (dog translates) | a nixtamal pot on the kitchen fire |
+| 3 | Itztepetl | walk slowly over the obsidian | *Nomawan kimatij. / Xikitta, xikchiwa.* (my hands know it; watch, then do it) | Xochitl (dog) | embroidery on the courtyard line |
+| 4 | Itzehecayan | wait behind the stones while the wind blows | *Xitlakwa. / Nikan nika.* (eat; I'm here) | Weyitatah (reads it) | he eats again |
+| 5 | Pancuecuetlacayan | catch the words before the wind takes them | *Sintli, etl, ayojtli, chilli. / Xikintoka.* (corn, beans, squash, chili; plant them) | Weyitatah | beans and squash in the milpa |
+| 6 | Temiminaloyan | freeze when the drum sounds; arrows miss what's still | *Sempoalxochitl ipan, tlaxkalli itlan. / Ijkon nimokwepas.* (marigolds on top, tortillas beside; that's how I'll come back) | Xochitl (reads 2 of 5 lines) | an ofrenda in the courtyard, with her photo |
+| 7 | Teyollocualoyan | keep his heart calm: running makes it race, walking or standing still calms it, and a jaguar springs at a racing heart (rebuilt 2026-12-09: three jaguars on grass, stone and branch; a stone jaguar throne by the memory) | *Nimoyolkokoa. / Amo nikmachtij monantsin. / Ximomachti, Xochi.* (my heart aches; I didn't teach your mother; learn, Xochi) | Xochitl (reads 3 of 6 lines) | a slate of words she's studying |
+| 8 | Itzmictlan Apochcalocan | find her memory in the fog: it clears as you get close | *Xikochi, xikochi, noxochitsin. / Nikan nika.* (sleep, sleep, my little flower; I'm here) | Xochitl (reads all) | she hums the lullaby |
+| 9 | Chiconauhmictlan | Mictecacihuatl asks *¿Akin ta?* (who are you?); answer *Notoka Itskwintsin*. She says *Nikan tikpiyas moyeyan* (here you'll have your place) | *Xochi, xikmaka se tlaxkalli Itskwintsin. / Nimitstlasotla.* (give Itskwintsin a tortilla; I love you) | Xochitl (reads all) | the reveal |
 
-The names and order come from colonial-era sources and vary between them; check them before they go on screen.
+**Her letters** *(rewritten 2026-12-09: per the user, the short notes felt vague).* Each memory is now a real letter of 5–6 lines: a memory, a feeling, and a request, built around the lines above. The Nahuatl lives in `mictlanLevels.js` (drafts, need a speaker check); the meanings in 10 languages in `villageDescentCopy.js`. In English:
+- **2, the nixtamal:** Every night she made nixtamal. Xochitl's mother always wanted tortillas right away, and she'd say "not now, tomorrow." Good things need a whole night. So does Xochitl.
+- **3, her hands:** She never drew her flowers first; her mother's hands taught hers without a word. She stitched a hummingbird in thread for Xochitl, and it knows the way. (The bird that led the dog down.)
+- **4, eat:** To Weyitatah: she knows he stops eating when his heart aches. His food goes cold by the fire. She hasn't gone anywhere. Eat, so he can tell Xochi everything she knew.
+- **5, the milpa:** The rain is coming and the milpa is bare. The three sisters and chili grow together and hold each other up, like the two of them. Plant them, and teach Xochi their names while he plants.
+- **6, the ofrenda:** When the marigolds open she'll look for the road home: marigolds on top, tortillas beside, water because the road is long, a light so she can find the house.
+- **7, the regret:** Something she never told Xochi. At school they punished her daughter for speaking Nahuatl, so she stopped teaching her, thinking it protected her. Her heart aches. Learn, Xochi: our language is yours too.
+- **8, the lullaby:** When Xochi was a baby and couldn't sleep, she held her and sang this. The night is long, but she's here. Sing it to your own children one day, so it isn't lost.
+- **9, rest:** Now she can rest: every word reached Xochi. Itskwintsin carried them up one by one, and he's tired. Give him a tortilla, then let him come with her. I love you.
 
-| # | Level | What it is | Trial | Language step |
-|---|---|---|---|---|
-| 1 | Itzcuintlan | The place of dogs: the black river *(live)* | The bone; at the end, the crossing | *nikkwa* (live); at the end, *nimitstlasotla* |
-| 2 | Tepeme Monamictlan | Mountains that crash together | Cross while they're apart | Go and stop, now and not yet |
-| 3 | Iztepetl | The obsidian mountain | A climb over sharp stone | Body parts, which are always possessed (*noma*, "my hand") |
-| 4 | Itzehecayan | A cold wind full of obsidian | Get through the cold | States: cold, tired, hungry (follows *tiapismiki*) |
-| 5 | Paniecatacoyan | Where the dead float like flags | The wind carries words off; catch them | Plurals |
-| — | Midpoint | Back up at the river | The grey woman is Huitzilin | *notoka* again, now in her voice |
-| 6 | Timiminaloyan | Arrows from unseen hands | Dodge by understanding the warnings | Above, below, behind |
-| 7 | Teocoyocualoyan | Jaguars that eat hearts | The jaguars ask what's in your heart instead of eating it | Love and want (*tlasotla*, a piece of Nana's line) |
-| 8 | Izmictlan Apochcalolca | Fog with no way out | Audio only: a voice he knows guides him through | Listening comprehension |
-| 9 | Chicunamictlan | Where the dead rest | Mictecacihuatl asks who he is: "Notoka Itskwintsin" | Back to the first lesson |
+## Act 3: The crossing *(first pass built 2026-12-09)*
 
-At level 9, Mictecacihuatl tells him they'll keep his place. It's a clue for the second reveal.
-
-## Act 3: The crossing
-
-1. **Tortillas.** Xochitl makes them with the words the dog brought back. Weyitatah eats and says "Tlasokamati." That closes the loop from his first quest.
-2. **The ofrenda (reveal 2).** Xochitl sets the first tortilla on the ofrenda in Weyitatah's house, by Huitzilin's photo. She sets a second one beside a smaller photo: the dog's, with a bowl of water nobody drinks. It's the first food in the game that's meant for him.
-3. **The crossing.** The dog goes back to the river. Weyitatah has eaten, so Huitzilin can go, and now he knows whose dog she has been waiting for. He carries her across.
-4. **The goodbye.** Xochitl and Weyitatah are on the other side of the ripple. Huitzilin says "Nimitstlasotla, Xochitl." This time Xochitl answers in Nahuatl, with no subtitle, and by now the player can read it.
-5. **The walk.** He guides her down through all nine levels. The player knows the road now, because he learned it in Act 2.
-6. **The end.** At the ninth level she rests, and he lies down beside her. The story ends there, with no epilogue or continuation; future stories will be separate.
+1. **The reveal.** The last note asks Xochitl to give the dog a tortilla. She says he never eats. Grandpa told her the dog was with Huitzilin that night and never left her side. Dog: *¿Naja?* ("Me?"). She sets the tortilla on the ofrenda by his photo, next to Huitzilin's, with a bowl of water nobody drinks.
+2. **Peace.** Every note is home, so her bundle is gone. At Apanohuayan:
+   - Huitzilin: *Itskwintsin. Nimitschiyaya.* ("I was waiting for you.")
+   - Dog: *Noijki naja.* ("Me too.")
+   - Huitzilin, to Xochitl through the water: *Nimitstlasotla, Xochitl.*
+   - Xochitl answers in Nahuatl, with no subtitle: *Noijki nimitstlasotla.*
+   - Huitzilin: *¡Tiawij!* ("Let's go!")
+3. **The crossing.** She doesn't ride him (per the user, 2026-12-09: too silly). She comes to his side and rests a hand on his back, they walk the landing together past her empty stone, and they wade down into the river. Out in the water she holds on beside him as he swims, behind the hummingbird and into the mist. Her stone stays at the water's edge afterwards. The end card follows.
+4. Still to do: the walk down through all nine levels together, resting at the ninth, and the first-pass return to the village after the end card. The arc says there's no epilogue, so this needs a decision.
 
 ## Threads to carry through every drop
 
@@ -112,7 +131,7 @@ At level 9, Mictecacihuatl tells him they'll keep his place. It's a clue for the
 - **Tortillas.** Weyitatah misses them, Xochitl can't make them, the recipe comes back up from Mictlan, Weyitatah eats, and the ofrenda gets a tortilla for the dog.
 - **The hummingbird.** It's on the shawl, it leads him down, and it turns out to be her name.
 - **"Nimitstlasotla."** It's never translated. Players decode it piece by piece: ni- "I," -mits- "you," tlasotla "love." At the end they read it unaided.
-- **"Notoka."** The dog says it on the first day, Huitzilin says it at the midpoint, and the dog says it again at the ninth level.
+- **"Notoka."** The dog says it on the first day and again at the ninth level, to Mictecacihuatl.
 - **Xochitl's language.** It shifts from mostly the support language to Nahuatl at the same pace as the player.
 
 ## Clues to plant for the second reveal
@@ -133,6 +152,7 @@ At level 9, Mictecacihuatl tells him they'll keep his place. It's a clue for the
 | Weyitatah | i- | "her/his" (*itlaxkal*, "her tortilla") |
 | Mictlan levels | see the level table | — |
 | Huitzilin's note | mo-, -mits-, -s | "your" (*motlaokol*), "you" as the object (*mitsyolewa*, *nimitstlasotla*), future (*tikpiyas*, *timoskaltis*); lesson built 2026-12-09 |
+| Follow the hummingbird | xi-, -nech-, naja/taja, tlen | command (*xinechtoka*), "me" as the object, standalone I/you, a question word (*¿Tlen tikchiwa nikan?*), *nipaki*; lesson built 2026-12-09 |
 
 ## Release shape
 

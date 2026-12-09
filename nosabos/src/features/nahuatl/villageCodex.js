@@ -1,4 +1,6 @@
-// Nahuatl words and illustrations for the village codex.
+import { LEVELS } from "./mictlanLevels.js";
+
+// The quest log's entries, in story order: only quests that exist.
 export const codexEntries = [
   {
     id: "introduction",
@@ -21,38 +23,15 @@ export const codexEntries = [
     icon: "note",
   },
   {
-    id: "xochitl",
-    word: "xochitl",
-    icon: "flower",
-  },
-  {
-    id: "atl",
-    word: "atl",
-    icon: "jar",
-  },
-  {
     id: "huitzilin",
     word: "huitzilin",
     icon: "hummingbird",
   },
+  // Act 2: one entry per level of Mictlan, then the crossing.
+  ...LEVELS.map((level) => ({ id: level.id, word: level.name, icon: level.icon })),
   {
-    id: "michin",
-    word: "michin",
-    icon: "fish",
-  },
-  {
-    id: "metztli",
-    word: "metztli",
-    icon: "moon",
-  },
-  {
-    id: "cuauhtli",
-    word: "cuauhtli",
-    icon: "eagle",
-  },
-  {
-    id: "calli",
-    word: "calli",
-    icon: "house",
+    id: "ending",
+    word: "Apanohuayan",
+    icon: "crossing",
   },
 ];

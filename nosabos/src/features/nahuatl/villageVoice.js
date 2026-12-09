@@ -7,6 +7,7 @@ import {
   playVillageVoiceClip, readVillageVoiceClip, storeVillageVoiceClip, villageVoiceCacheUrl,
 } from "./villageVoiceCache.js";
 import { takeIsTooLong, trimFinalVowel } from "./villageVoiceTrim.js";
+import { nahuatlVoice } from "./nahuatlSay.js";
 
 const VOICE_KEY = "nahuatl-village:voice";
 // Part of each clip's cache key: changing it re-records every line.
@@ -252,6 +253,132 @@ export const abueloThanks = [
 
 export const abueloRepeat = [abueloThanks[0]];
 
+// Huitzilin, the dog's grandmother, waiting at Apanohuayan. She speaks with
+// whichever of the game's women's voices the dog isn't using, read as an old
+// woman, and the hummingbird that leads him to her speaks with it too.
+// `mood` sets her face while the line plays.
+const huitzilinVoice = (choice) => (choice === "female" ? XOCHITL_GEMINI_LIVE_VOICE : dogVoices.female);
+const huitzilinSpeaker = { speaker: "Huitzilin", portrait: "huitzilin", voice: huitzilinVoice };
+const HUITZILIN_STYLE = "An old Nahua grandmother by a river at night: warm, gentle, a little frail.";
+
+// From part five on, every Nahuatl line is read from its respelling with the
+// shared guide (nahuatlSay.js), so the voice says each one the same way.
+export const hummingbirdCall = [
+  {
+    speaker: "Huitzilin",
+    portrait: "hummingbird",
+    voice: huitzilinVoice,
+    ...nahuatlVoice("¡Xinechtoka!", "An eager call, not a question."),
+    style: "A tiny magical hummingbird speaking with a kind old woman's voice, quick and bright, "
+      + "beckoning a dog to follow.",
+  },
+];
+
+export const huitzilinReunion = [
+  {
+    ...huitzilinSpeaker,
+    mood: "shock",
+    ...nahuatlVoice("¿Itskwintsin? ¿Taja?", "Two questions: the voice rises on each."),
+    style: `${HUITZILIN_STYLE} She sees her dog and can't believe it: stunned, her voice trembling.`,
+  },
+  {
+    speaker: "Itskwintsin",
+    portrait: "itskwintsin",
+    mood: "tender",
+    ...nahuatlVoice("¡Kema, naja!"),
+    voice: (choice) => dogVoices[choice],
+    style: "A loyal dog, overjoyed, finding the grandmother he has been waiting for.",
+  },
+  {
+    ...huitzilinSpeaker,
+    mood: "worry",
+    ...nahuatlVoice("¿Tlen tikchiwa nikan?", "A question."),
+    style: `${HUITZILIN_STYLE} Shocked and worried, almost a whisper.`,
+  },
+  {
+    ...huitzilinSpeaker,
+    mood: "joy",
+    ...nahuatlVoice("¡Nipaki! Nimitstlasotla, Itskwintsin."),
+    style: `${HUITZILIN_STYLE} Overjoyed, laughing through tears, holding her dog.`,
+  },
+];
+
+export const huitzilinRepeat = [huitzilinReunion[3]];
+
+// Act 2: the notes from below. A line with `gloss` shows its meaning in the
+// support language under the Nahuatl (the note's meaning matters here).
+const dogSpeaker = { speaker: "Itskwintsin", portrait: "itskwintsin", voice: (choice) => dogVoices[choice] };
+const xochitlSpeaker = { speaker: "Xochitl", portrait: "xochitl", voice: () => XOCHITL_GEMINI_LIVE_VOICE };
+const XOCHITL_READS = "A girl reading her late grandmother's handwriting in Nahuatl, slowly and carefully, getting it right.";
+const WEYITATAH_READS = `${ABUELO_STYLE} Reading his late wife's handwriting aloud, moved.`;
+
+// Xochitl, in the support language (she opens a note, and answers it).
+export function xochitlSays(texts, language, style = "A girl, moved, speaking softly to her dog.") {
+  return supportLines({ ...xochitlSpeaker, style }, texts, language);
+}
+
+// Who reads each line of a note: the dog translating it into the support
+// language (d), Xochitl reading the Nahuatl herself (x), or Weyitatah (a).
+export function noteReadingLines(note, meanings, readers, language) {
+  return note.map((nahuatl, i) => {
+    const who = readers[i] || "d";
+    if (who === "d") return dogTranslationLines([meanings[i]], [nahuatl], language)[0];
+    const speaker = who === "x" ? xochitlSpeaker : abueloSpeaker;
+    return {
+      ...speaker,
+      ...nahuatlVoice(nahuatl),
+      gloss: meanings[i],
+      style: who === "x" ? XOCHITL_READS : WEYITATAH_READS,
+    };
+  });
+}
+
+// Weyitatah, in Nahuatl, before and after he reads.
+export function weyitatahLines(lines) {
+  return lines.map(([text, gloss, style]) => ({
+    ...abueloSpeaker, ...nahuatlVoice(text), gloss,
+    style: `${ABUELO_STYLE} ${style}`,
+  }));
+}
+
+// Mictecacihuatl, lady of the ninth level: ancient, kind, unhurried.
+const MICTECACIHUATL_STYLE = "An ancient, kind goddess of the resting dead, speaking slowly and gently, "
+  + "her voice low and calm as still water.";
+export function mictecacihuatlLines(lines) {
+  return lines.map(([text, gloss]) => ({
+    speaker: "Mictecacihuatl", portrait: "mictecacihuatl", voice: huitzilinVoice, ...nahuatlVoice(text), gloss,
+    style: MICTECACIHUATL_STYLE,
+  }));
+}
+
+// The dog, in Nahuatl, with a gloss.
+export function dogSaysNahuatl(text, gloss, style) {
+  return { ...dogSpeaker, ...nahuatlVoice(text), gloss, style };
+}
+
+// The end, at the river. Xochitl's answer has no gloss: by now it's read unaided.
+export function finaleLines(gloss) {
+  return [
+    {
+      ...huitzilinSpeaker, mood: "joy", ...nahuatlVoice("Itskwintsin. Nimitschiyaya."), gloss: gloss.waiting,
+      style: `${HUITZILIN_STYLE} At peace at last, tender, smiling.`,
+    },
+    dogSaysNahuatl("Noijki naja.", gloss.meToo, "A loyal dog, quiet and sure, understanding at last."),
+    {
+      ...huitzilinSpeaker, mood: "tender", ...nahuatlVoice("Nimitstlasotla, Xochitl."), gloss: gloss.love,
+      style: `${HUITZILIN_STYLE} Saying goodbye to her granddaughter through the water, full of love.`,
+    },
+    {
+      ...xochitlSpeaker, ...nahuatlVoice("Noijki nimitstlasotla."),
+      style: "A girl answering her grandmother in Nahuatl for the first time, through tears, sure of every word.",
+    },
+    {
+      ...huitzilinSpeaker, mood: "joy", ...nahuatlVoice("¡Tiawij!"), gloss: gloss.go,
+      style: `${HUITZILIN_STYLE} Light and happy, ready to go, to her dog.`,
+    },
+  ];
+}
+
 // A recording without its final vowel, as a WAV; null if it couldn't be cut.
 async function trimRecording(blob) {
   const Offline = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
@@ -328,7 +455,11 @@ export function createVillageVoice() {
     return {
       text: line.say || line.text,
       voice: line.voice(voice),
-      personality: `${line.style} ${line.direction || NAHUATL_DIRECTION}`,
+      // The voice keeps only the first 240 characters of these, so a
+      // respelled line puts its direction first, where it can't be cut.
+      personality: line.directionFirst
+        ? `${line.direction} ${line.style}`
+        : `${line.style} ${line.direction || NAHUATL_DIRECTION}`,
       language: line.language || "Nahuatl",
       model: "gemini-4-live",
       ...(line.pronunciation ? { pronunciation: line.pronunciation } : {}),
@@ -374,7 +505,7 @@ export function createVillageVoice() {
   // is kept and stored when it's good. Resolves to a Blob, or null.
   async function load(line, voice) {
     const options = optionsFor(line, voice);
-    const url = await villageVoiceCacheUrl({ ...options, trim: line.trim }).catch(() => "");
+    const url = await villageVoiceCacheUrl({ ...options, trim: line.trim, take: line.take }).catch(() => "");
     if (url && clips.has(url)) return clips.get(url).blob;
     if (url && loads.has(url)) return loads.get(url);
     const job = (async () => {

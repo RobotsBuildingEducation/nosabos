@@ -20,6 +20,8 @@ const linesCopy = {
     xolotlBone: "I eat the bone.", xolotlThanks: "Thank you!",
     abueloHello: "Hello, Itskwintsin.", dogHungry: "Are you hungry?", abueloYes: "Yes, I’m starving.",
     abueloThanks: "Thank you, Itskwintsin.", abueloMisses: "I miss Huitzilin’s tortillas.",
+    birdFollow: "Follow me!", huitzilinIsItYou: "Itskwintsin? Is it you?", dogItsMe: "Yes, it’s me!",
+    huitzilinWhatHere: "What are you doing here?", huitzilinHappy: "I’m so happy! I love you, Itskwintsin.",
   },
   es: {
     itskwintsin: "perrito querido", tlasokamati: "gracias",
@@ -39,6 +41,8 @@ const linesCopy = {
     xolotlBone: "Como el hueso.", xolotlThanks: "¡Gracias!",
     abueloHello: "Hola, Itskwintsin.", dogHungry: "¿Tienes hambre?", abueloYes: "Sí, me muero de hambre.",
     abueloThanks: "Gracias, Itskwintsin.", abueloMisses: "Extraño las tortillas de Huitzilin.",
+    birdFollow: "¡Sígueme!", huitzilinIsItYou: "¿Itskwintsin? ¿Eres tú?", dogItsMe: "¡Sí, soy yo!",
+    huitzilinWhatHere: "¿Qué haces aquí?", huitzilinHappy: "¡Qué feliz estoy! Te quiero, Itskwintsin.",
   },
   pt: {
     itskwintsin: "cachorrinho querido", tlasokamati: "obrigado",
@@ -58,6 +62,8 @@ const linesCopy = {
     xolotlBone: "Eu como o osso.", xolotlThanks: "Obrigado!",
     abueloHello: "Olá, Itskwintsin.", dogHungry: "Você está com fome?", abueloYes: "Sim, estou morrendo de fome.",
     abueloThanks: "Obrigado, Itskwintsin.", abueloMisses: "Sinto falta das tortillas da Huitzilin.",
+    birdFollow: "Siga-me!", huitzilinIsItYou: "Itskwintsin? É você?", dogItsMe: "Sim, sou eu!",
+    huitzilinWhatHere: "O que você está fazendo aqui?", huitzilinHappy: "Estou tão feliz! Eu te amo, Itskwintsin.",
   },
   it: {
     itskwintsin: "caro cagnolino", tlasokamati: "grazie",
@@ -77,6 +83,8 @@ const linesCopy = {
     xolotlBone: "Mangio l’osso.", xolotlThanks: "Grazie!",
     abueloHello: "Ciao, Itskwintsin.", dogHungry: "Hai fame?", abueloYes: "Sì, muoio di fame.",
     abueloThanks: "Grazie, Itskwintsin.", abueloMisses: "Mi mancano le tortillas di Huitzilin.",
+    birdFollow: "Seguimi!", huitzilinIsItYou: "Itskwintsin? Sei tu?", dogItsMe: "Sì, sono io!",
+    huitzilinWhatHere: "Che ci fai qui?", huitzilinHappy: "Sono così felice! Ti voglio bene, Itskwintsin.",
   },
   fr: {
     itskwintsin: "cher petit chien", tlasokamati: "merci",
@@ -96,6 +104,8 @@ const linesCopy = {
     xolotlBone: "Je mange l’os.", xolotlThanks: "Merci !",
     abueloHello: "Bonjour, Itskwintsin.", dogHungry: "Tu as faim ?", abueloYes: "Oui, je meurs de faim.",
     abueloThanks: "Merci, Itskwintsin.", abueloMisses: "Les tortillas de Huitzilin me manquent.",
+    birdFollow: "Suis-moi !", huitzilinIsItYou: "Itskwintsin ? C’est toi ?", dogItsMe: "Oui, c’est moi !",
+    huitzilinWhatHere: "Qu’est-ce que tu fais ici ?", huitzilinHappy: "Je suis si heureuse ! Je t’aime, Itskwintsin.",
   },
   de: {
     itskwintsin: "lieber kleiner Hund", tlasokamati: "danke",
@@ -115,6 +125,8 @@ const linesCopy = {
     xolotlBone: "Ich esse den Knochen.", xolotlThanks: "Danke!",
     abueloHello: "Hallo, Itskwintsin.", dogHungry: "Hast du Hunger?", abueloYes: "Ja, ich sterbe vor Hunger.",
     abueloThanks: "Danke, Itskwintsin.", abueloMisses: "Ich vermisse Huitzilins Tortillas.",
+    birdFollow: "Folge mir!", huitzilinIsItYou: "Itskwintsin? Bist du es?", dogItsMe: "Ja, ich bin’s!",
+    huitzilinWhatHere: "Was machst du hier?", huitzilinHappy: "Ich bin so glücklich! Ich hab dich lieb, Itskwintsin.",
   },
   ja: {
     itskwintsin: "かわいい子犬", tlasokamati: "ありがとう",
@@ -134,6 +146,8 @@ const linesCopy = {
     xolotlBone: "骨を食べる。", xolotlThanks: "ありがとう！",
     abueloHello: "こんにちは、Itskwintsin。", dogHungry: "お腹すいてる？", abueloYes: "うん、お腹がすいて死にそう。",
     abueloThanks: "ありがとう、Itskwintsin。", abueloMisses: "ウィツィリンのトルティーヤが恋しい。",
+    birdFollow: "ついておいで！", huitzilinIsItYou: "Itskwintsin？あなたなの？", dogItsMe: "うん、ぼくだよ！",
+    huitzilinWhatHere: "ここで何をしているの？", huitzilinHappy: "うれしい！愛してるわ、Itskwintsin。",
   },
   hi: {
     itskwintsin: "प्यारा छोटा कुत्ता", tlasokamati: "धन्यवाद",
@@ -153,6 +167,8 @@ const linesCopy = {
     xolotlBone: "मैं हड्डी खाता हूँ।", xolotlThanks: "धन्यवाद!",
     abueloHello: "नमस्ते, Itskwintsin।", dogHungry: "क्या तुम्हें भूख लगी है?", abueloYes: "हाँ, मैं भूख से मर रहा हूँ।",
     abueloThanks: "धन्यवाद, Itskwintsin।", abueloMisses: "मुझे वित्सिलिन की तोर्तिया याद आती है।",
+    birdFollow: "मेरे पीछे आओ!", huitzilinIsItYou: "Itskwintsin? क्या यह तुम हो?", dogItsMe: "हाँ, मैं ही हूँ!",
+    huitzilinWhatHere: "तुम यहाँ क्या कर रहे हो?", huitzilinHappy: "मैं बहुत खुश हूँ! मैं तुमसे प्यार करती हूँ, Itskwintsin।",
   },
   ar: {
     itskwintsin: "كلبي الصغير الغالي", tlasokamati: "شكراً",
@@ -172,6 +188,8 @@ const linesCopy = {
     xolotlBone: "أنا باكل العضمة.", xolotlThanks: "شكراً!",
     abueloHello: "أهلاً يا Itskwintsin.", dogHungry: "إنت جعان؟", abueloYes: "أيوه، أنا هموت من الجوع.",
     abueloThanks: "شكراً يا Itskwintsin.", abueloMisses: "وحشتني تورتيا ويتسيلين.",
+    birdFollow: "تعالَ ورايا!", huitzilinIsItYou: "Itskwintsin؟ ده إنت؟", dogItsMe: "أيوه، أنا!",
+    huitzilinWhatHere: "إنت بتعمل إيه هنا؟", huitzilinHappy: "أنا فرحانة قوي! بحبك يا Itskwintsin.",
   },
   zh: {
     itskwintsin: "亲爱的小狗", tlasokamati: "谢谢",
@@ -191,6 +209,8 @@ const linesCopy = {
     xolotlBone: "我吃骨头。", xolotlThanks: "谢谢！",
     abueloHello: "你好，Itskwintsin。", dogHungry: "你饿了吗？", abueloYes: "嗯，我饿死了。",
     abueloThanks: "谢谢你，Itskwintsin。", abueloMisses: "我想念维齐林做的玉米饼。",
+    birdFollow: "跟我来！", huitzilinIsItYou: "Itskwintsin？是你吗？", dogItsMe: "是的，是我！",
+    huitzilinWhatHere: "你在这里做什么？", huitzilinHappy: "我好高兴！我爱你，Itskwintsin。",
   },
 };
 

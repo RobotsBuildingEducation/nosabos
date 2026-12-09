@@ -355,6 +355,8 @@ export function createVillageWorld() {
   const reflectionStrip = document.createElement("canvas");
   reflectionStrip.height = 54;
   const reflected = reflectionStrip.getContext("2d");
+  // The stitched hummingbird is off leading the dog: the shawl is empty.
+  let birdAway = false;
   const drawBehindDog = (ctx, camera, t, playerX, facing, visit, clock = t) => {
     look = timeOfDay();
     sky(ctx, camera, t, look);
@@ -363,8 +365,8 @@ export function createVillageWorld() {
     drawDaylit(ctx, lane, look, 0, 0);
     paperFlags(ctx, 357, 159, 532, 197, t);
     paperFlags(ctx, 636, 198, 708, 205, t);
-    drawShawl(ctx);
-    drawHummingbird(ctx, playerX, facing, t, visit);
+    drawShawl(ctx, birdAway);
+    if (!birdAway) drawHummingbird(ctx, playerX, facing, t, visit);
     drawCornLights(ctx, t, playerX);
     smoke(ctx, 140, 240, t);
     smoke(ctx, 211, 228, t + 2);
@@ -437,5 +439,8 @@ export function createVillageWorld() {
     ctx.restore();
     drawDaylit(ctx, reeds, look, -Math.round(camera * 1.15), 0);
   };
-  return { drawBehindDog, drawFront, drawWater, footstep: marvels.footstep };
+  const setBirdAway = (away) => {
+    birdAway = Boolean(away);
+  };
+  return { drawBehindDog, drawFront, drawWater, footstep: marvels.footstep, setBirdAway };
 }

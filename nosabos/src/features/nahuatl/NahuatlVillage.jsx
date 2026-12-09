@@ -14,10 +14,20 @@ import {
   awardVillageXp, questReward, restoreVillageXp, saveVillageXp, settleVillageXp,
 } from "./villageXp.js";
 import { VillageIntroductionNote, VillageQuestNotice } from "./VillageIntroduction.jsx";
+import VillageBirdNote from "./VillageBirdNote.jsx";
+import VillageChoice from "./VillageChoice.jsx";
+import VillageEnding from "./VillageEnding.jsx";
+import VillageMemoryNote from "./VillageMemoryNote.jsx";
+import { getVillageDescentCopy } from "./villageDescentCopy.js";
+import {
+  ENDING_STAGES, LEVELS, LEVEL_STAGES, MICTECACIHUATL, currentLevel, isLevel, levelById, restoreEnding,
+  restoreLevelStages, saveEnding, saveLevelStages,
+} from "./mictlanLevels.js";
 import VillageBoneNote from "./VillageBoneNote.jsx";
 import VillageCornNote from "./VillageCornNote.jsx";
 import VillageLetter from "./VillageLetter.jsx";
 import VillageLetterNote from "./VillageLetterNote.jsx";
+import { getVillageBirdCopy } from "./villageBirdCopy.js";
 import { getVillageBoneCopy } from "./villageBoneCopy.js";
 import { getVillageCornCopy } from "./villageCornCopy.js";
 import { getVillageIntroCopy } from "./villageIntroCopy.js";
@@ -36,15 +46,19 @@ import {
 } from "../../utils/bitcoinIntro.js";
 import { getVillageCopy } from "./villageCopy.js";
 import {
-  BONE_STAGES, CORN_STAGES, NOTE_STAGES, restoreBoneQuest, restoreCornEars, restoreCornQuest, restoreFirstQuest,
-  restoreNoteQuest, saveBoneQuest, saveCornEars, saveCornQuest, saveFirstQuest, saveNoteQuest,
+  BIRD_STAGES, BONE_STAGES, CORN_STAGES, NOTE_STAGES, restoreBirdQuest, restoreBoneQuest, restoreCornEars,
+  restoreCornQuest, restoreFirstQuest, restoreNoteQuest, saveBirdQuest, saveBoneQuest, saveCornEars, saveCornQuest,
+  saveFirstQuest, saveNoteQuest,
 } from "./villageQuest.js";
 import { farmEars } from "./villageQuestProps.js";
 import {
-  abueloGreeting, abueloRepeat, abueloThanks, createVillageVoice, greeting, repeatGreeting, saveVoicePreference,
-  dogTranslationLines, voicePreference, xochitlNoteLines, xochitlThanksLines, xolotlGreeting, xolotlThanks,
+  abueloGreeting, abueloRepeat, abueloThanks, createVillageVoice, dogSaysNahuatl, finaleLines, greeting,
+  huitzilinRepeat, huitzilinReunion, hummingbirdCall, mictecacihuatlLines, noteReadingLines, repeatGreeting,
+  saveVoicePreference, dogTranslationLines, voicePreference, weyitatahLines, xochitlNoteLines, xochitlSays,
+  xochitlThanksLines, xolotlGreeting, xolotlThanks,
 } from "./villageVoice.js";
 import { abuelo } from "./abuelo.js";
+import { huitzilin } from "./huitzilin.js";
 import { xochitl } from "./xochitl.js";
 import { xolotl } from "./xolotl.js";
 import VillageCodex from "./VillageCodex.jsx";
@@ -65,13 +79,24 @@ const STICK_RADIUS = 46;
 // Panels with a full backdrop hide the scene, so it stops drawing behind them.
 // Dialogue and quest notices sit under the HUD over a live scene.
 const COVERING_PANELS = new Set([
-  "codex", "settings", "note", "letter", "welcome", "onboarding", "saveKey", "bitcoin", "transactions",
+  "codex", "settings", "note", "letter", "memoryLetter", "ending", "welcome", "onboarding", "saveKey", "bitcoin",
+  "transactions",
 ]);
 const XP_GAIN_MS = 2000;
-// TEMPORARY: the quest reset in Settings is only offered on a local dev server.
-const ON_LOCALHOST = typeof window !== "undefined"
-  && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
+// TEMPORARY: the quest resets in Settings and the quest log's Skip are only
+// offered on a dev server (from any address, a phone on the network too) or
+// on localhost.
+const ON_LOCALHOST = import.meta.env.DEV || (typeof window !== "undefined"
+  && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname));
+// The quests in story order, for the quest log's Skip (testing only).
+const STORY_CHAIN = ["introduction", "omitl", "centli", "amatl", "huitzilin", ...LEVELS.map((level) => level.id), "ending"];
+// The hint a level's trial is explained with. (The words level's own key is
+// the count shown for each word caught, so it opens with "crops".)
+const hintKey = (trial) => trial.watcher || (trial.kind === "words" ? "crops" : trial.kind);
 const WALLET_DELAY_MS = 1600;
+// Once Huitzilin's note is done, the hummingbird leaves the shawl this long
+// after the scene is clear.
+const SUMMON_DELAY_MS = 900;
 const DEAD_ZONE = 0.14;
 
 // Touch steering stays anchored while a sideways drag on the right moves the dog.
@@ -148,7 +173,43 @@ function noteTranslationLines(language) {
 // The conversation each next step leads to (by the quest helper's key), so
 // its lines can be got ready before the player gets there. The note's
 // translation follows straight after the note, so it's got ready with it.
+// Act 2: what's said when a level's note is delivered (opener, reading,
+// answer, and on the ninth, the reveal).
+function deliveryLines(level, words, language) {
+  const reading = noteReadingLines(level.note, words.notes[level.id], level.readers, language);
+  if (level.recipient === "abuelo") {
+    const eats = level.id === "itzehecayan";
+    return [
+      ...weyitatahLines([["¿Huitzilin?", words.gloss.huitzilin, "Surprised and moved to see her handwriting."]]),
+      ...reading,
+      ...weyitatahLines([[eats ? "Kema, nitlakwas." : "Nikintokas.", eats ? words.gloss.eats : words.gloss.plants,
+        eats ? "Quietly, a promise to her." : "Quietly, with a small smile, a promise to her."]]),
+    ];
+  }
+  const reveal = level.id === "chicunamictlan"
+    ? [
+      ...xochitlSays(words.reveal.slice(0, 2), language, "A girl, gently, telling her dog something hard and true."),
+      dogSaysNahuatl("¿Naja?", words.gloss.me, "A dog, stunned, quietly understanding."),
+      ...xochitlSays([words.reveal[2]], language, "A girl, tender, through tears."),
+    ]
+    : [];
+  return [
+    ...xochitlSays([words.xochitl.open], language),
+    ...reading,
+    ...xochitlSays([words.xochitl[level.id]], language),
+    ...reveal,
+  ];
+}
+
 function linesAhead(key, language) {
+  const [id, stage] = key.split(":");
+  if (levelById[id]) {
+    const words = getVillageDescentCopy(language);
+    if (stage === "carrying") return deliveryLines(levelById[id], words, language);
+    if (id === "chicunamictlan") return mictecacihuatlLines([[MICTECACIHUATL.ask, words.gloss.ask]]);
+    return [];
+  }
+  if (key === "ending:active") return finaleLines(getVillageDescentCopy(language).gloss);
   switch (key) {
     case "introduction:locked": return greeting;
     case "omitl:locked": return xolotlGreeting;
@@ -160,6 +221,10 @@ function linesAhead(key, language) {
     case "amatl:locked":
       return [...xochitlNoteLines(getVillageNoteCopy(language).xochitl, language), ...noteTranslationLines(language)];
     case "amatl:active": return noteTranslationLines(language);
+    case "huitzilin:locked": return hummingbirdCall;
+    case "huitzilin:active":
+    case "huitzilin:awake":
+    case "huitzilin:open": return huitzilinReunion;
     default: return [];
   }
 }
@@ -179,6 +244,9 @@ export default function NahuatlVillage() {
   const portalTarget = useRef(null);
   const doorTarget = useRef(null);
   const boneTarget = useRef(null);
+  const descentTarget = useRef(null);
+  const upTarget = useRef(null);
+  const downTarget = useRef(null);
   const [place, setPlace] = useState("village");
   const [enteredPlace, setEnteredPlace] = useState(null);
   const [location, setLocation] = useState(1);
@@ -203,6 +271,16 @@ export default function NahuatlVillage() {
   const cornQuestRef = useRef(cornQuest);
   const [noteQuest, setNoteQuest] = useState(restoreNoteQuest);
   const noteQuestRef = useRef(noteQuest);
+  const [birdQuest, setBirdQuest] = useState(restoreBirdQuest);
+  const birdQuestRef = useRef(birdQuest);
+  // Act 2: each level's stage, the ending's, and whether he has answered
+  // Mictecacihuatl (this visit). `delivery` is the level whose note is open.
+  const [levels, setLevels] = useState(restoreLevelStages);
+  const levelsRef = useRef(levels);
+  const [ending, setEnding] = useState(restoreEnding);
+  const endingRef = useRef(ending);
+  const [answered, setAnswered] = useState(false);
+  const [delivery, setDelivery] = useState(null);
   // The open note offers to translate it for Xochitl (opened beside her).
   const [letterTranslates, setLetterTranslates] = useState(false);
   // The realm banner is on screen (the quest helper waits for it).
@@ -212,18 +290,32 @@ export default function NahuatlVillage() {
   const earsRef = useRef(ears);
   // The scene reports pickups here; set each render so it sees current state.
   const interactRef = useRef(null);
-  // Which quest the open notice or note is about: "introduction", "omitl", "centli" or "amatl".
+  // Which quest the open notice or note is about: "introduction", "omitl",
+  // "centli", "amatl" or "huitzilin".
   const [questId, setQuestId] = useState("introduction");
   const [dialogue, setDialogue] = useState(null);
   // A lesson opened from inside a quest, and the status line it opens with.
   const [noteFrom, setNoteFrom] = useState(null);
   const locale = useLinksLanguage();
-  const copy = getVillageCopy(locale.language);
+  const baseCopy = getVillageCopy(locale.language);
+  const descent = getVillageDescentCopy(locale.language);
+  // The levels of Mictlan have their own banners: their Nahuatl names, with
+  // subtitles in the support language.
+  const copy = useMemo(() => ({
+    ...baseCopy,
+    ascent: descent.ascent,
+    realms: {
+      ...baseCopy.realms,
+      ...Object.fromEntries(LEVELS.map((level) => [level.id, { name: level.name, subtitle: descent.realms[level.id] }])),
+    },
+  }), [baseCopy, descent]);
   const quest = getVillageIntroCopy(locale.language);
   const bone = getVillageBoneCopy(locale.language);
   const corn = getVillageCornCopy(locale.language);
   const note = getVillageNoteCopy(locale.language);
-  const guide = getVillageGuideCopy(locale.language);
+  const bird = getVillageBirdCopy(locale.language);
+  const guideBase = getVillageGuideCopy(locale.language);
+  const guide = useMemo(() => ({ ...guideBase, ...descent.guide }), [descent, guideBase]);
   // Lesson examples play through the same voice player as the quest lines.
   const listen = useMemo(() => ({ getPlayer: () => speech.current, voice, label: copy.listen }), [voice, copy.listen]);
   const identity = usePublicIdentity();
@@ -332,6 +424,51 @@ export default function NahuatlVillage() {
     if (next !== previous && furthestQuest(previous, next, NOTE_STAGES) === next) awardStep("amatl", next);
   }, [awardStep, restoreNote]);
 
+  const restoreBird = useCallback((next) => {
+    birdQuestRef.current = next;
+    setBirdQuest(next);
+    saveBirdQuest(next);
+  }, []);
+
+  const updateBirdQuest = useCallback((next) => {
+    const previous = birdQuestRef.current;
+    restoreBird(next);
+    const npub = accountRef.current?.npub;
+    if (npub) saveStoryProgress(npub, { birdQuest: next });
+    if (next !== previous && furthestQuest(previous, next, BIRD_STAGES) === next) awardStep("huitzilin", next);
+  }, [awardStep, restoreBird]);
+
+  const restoreLevels = useCallback((next) => {
+    levelsRef.current = next;
+    setLevels(next);
+    saveLevelStages(next);
+  }, []);
+
+  // A level only moves forward; its finished stage pays like a quest.
+  const updateLevel = useCallback((id, stage) => {
+    const previous = levelsRef.current[id] || "locked";
+    if (previous === stage || furthestQuest(previous, stage, LEVEL_STAGES) !== stage) return;
+    restoreLevels({ ...levelsRef.current, [id]: stage });
+    const npub = accountRef.current?.npub;
+    if (npub) saveStoryProgress(npub, { mictlan: { [id]: stage } });
+    awardStep(id, stage);
+  }, [awardStep, restoreLevels]);
+
+  const restoreEndingStage = useCallback((next) => {
+    endingRef.current = next;
+    setEnding(next);
+    saveEnding(next);
+  }, []);
+
+  const updateEnding = useCallback((next) => {
+    const previous = endingRef.current;
+    if (previous === next || furthestQuest(previous, next, ENDING_STAGES) !== next) return;
+    restoreEndingStage(next);
+    const npub = accountRef.current?.npub;
+    if (npub) saveStoryProgress(npub, { endingQuest: next });
+    awardStep("ending", next);
+  }, [awardStep, restoreEndingStage]);
+
   // TEMPORARY, for testing: every quest back to the start, here and on the
   // account (or the account's progress would come back on the next load).
   // XP and its receipts stay, so a replayed quest doesn't pay or send a sat
@@ -341,25 +478,75 @@ export default function NahuatlVillage() {
     restoreBone("locked");
     restoreCorn("locked");
     restoreNote("locked");
+    restoreBird("locked");
+    restoreLevels(Object.fromEntries(LEVELS.map((level) => [level.id, "locked"])));
+    restoreEndingStage("locked");
     earsRef.current = [];
     setEars([]);
     saveCornEars([]);
     const npub = accountRef.current?.npub;
     if (npub) {
-      saveStoryProgress(npub, { firstQuest: "locked", boneQuest: "locked", cornQuest: "locked", noteQuest: "locked" });
+      saveStoryProgress(npub, {
+        firstQuest: "locked", boneQuest: "locked", cornQuest: "locked", noteQuest: "locked", birdQuest: "locked",
+        mictlan: Object.fromEntries(LEVELS.map((level) => [level.id, "locked"])), endingQuest: "locked",
+      });
     }
     closePanel();
-  }, [closePanel, restoreBone, restoreCorn, restoreNote, restoreQuest]);
+  }, [closePanel, restoreBird, restoreBone, restoreCorn, restoreEndingStage, restoreLevels, restoreNote, restoreQuest]);
 
-  // TEMPORARY, for testing part 4 without replaying the game: only
-  // Huitzilin's note goes back to the start (here and on the account). Its
-  // XP receipt stays, so finishing it again doesn't pay or send a sat.
+  // TEMPORARY, for testing parts 4 and 5 without replaying the game: only
+  // Huitzilin's note and the hummingbird that follows it go back to the
+  // start (here and on the account). Their XP receipts stay, so finishing
+  // them again doesn't pay or send a sat.
   const resetNoteQuest = useCallback(() => {
     restoreNote("locked");
+    restoreBird("locked");
+    restoreLevels(Object.fromEntries(LEVELS.map((level) => [level.id, "locked"])));
+    restoreEndingStage("locked");
     const npub = accountRef.current?.npub;
-    if (npub) saveStoryProgress(npub, { noteQuest: "locked" });
+    if (npub) {
+      saveStoryProgress(npub, {
+        noteQuest: "locked", birdQuest: "locked", mictlan: Object.fromEntries(LEVELS.map((level) => [level.id, "locked"])), endingQuest: "locked",
+      });
+    }
     closePanel();
-  }, [closePanel, restoreNote]);
+  }, [closePanel, restoreBird, restoreEndingStage, restoreLevels, restoreNote]);
+
+  // TEMPORARY, for testing: the quest log's Skip finishes a quest and every
+  // unfinished one before it in the story (here and on the account). Its XP
+  // is settled as for a quest finished before joining: no sat, no flourish.
+  const skipQuest = useCallback((id) => {
+    const index = STORY_CHAIN.indexOf(id);
+    if (index < 0) return;
+    const finish = new Set(STORY_CHAIN.slice(0, index + 1));
+    const done = (key, current) => (finish.has(key) ? "learned" : current);
+    const fields = {
+      firstQuest: done("introduction", firstQuestRef.current),
+      boneQuest: done("omitl", boneQuestRef.current),
+      cornQuest: done("centli", cornQuestRef.current),
+      noteQuest: done("amatl", noteQuestRef.current),
+      birdQuest: done("huitzilin", birdQuestRef.current),
+      mictlan: Object.fromEntries(LEVELS.map((level) => [level.id, done(level.id, levelsRef.current[level.id] || "locked")])),
+      endingQuest: done("ending", endingRef.current),
+    };
+    // The last note home opens the crossing.
+    if (fields.mictlan.chicunamictlan === "learned" && fields.endingQuest === "locked") fields.endingQuest = "active";
+    restoreQuest(fields.firstQuest);
+    restoreBone(fields.boneQuest);
+    restoreCorn(fields.cornQuest);
+    restoreNote(fields.noteQuest);
+    restoreBird(fields.birdQuest);
+    restoreLevels(fields.mictlan);
+    restoreEndingStage(fields.endingQuest);
+    cue("select");
+    const npub = accountRef.current?.npub;
+    if (!npub) return;
+    saveStoryProgress(npub, fields);
+    const steps = Object.assign({}, ...[...finish].map((key) => questReward(key, "learned")));
+    settleVillageXp(npub, steps).then((total) => {
+      if (accountRef.current?.npub === npub) setXp(total);
+    }, (error) => console.warn("Could not settle NahuaStory XP", error));
+  }, [restoreBird, restoreBone, restoreCorn, restoreEndingStage, restoreLevels, restoreNote, restoreQuest]);
 
   // Catches this device up with the account: the furthest quest progress on
   // either side wins, and the XP bar and Bitcoin recipient are the account's.
@@ -380,6 +567,15 @@ export default function NahuatlVillage() {
     if (cornStage !== cornQuestRef.current) restoreCorn(cornStage);
     const noteStage = furthestQuest(noteQuestRef.current, saved.story?.noteQuest, NOTE_STAGES);
     if (noteStage !== noteQuestRef.current) restoreNote(noteStage);
+    const birdStage = furthestQuest(birdQuestRef.current, saved.story?.birdQuest, BIRD_STAGES);
+    if (birdStage !== birdQuestRef.current) restoreBird(birdStage);
+    const savedLevels = saved.story?.mictlan || {};
+    const levelStages = Object.fromEntries(LEVELS.map((level) => [
+      level.id, furthestQuest(levelsRef.current[level.id] || "locked", savedLevels[level.id], LEVEL_STAGES),
+    ]));
+    if (LEVELS.some((level) => levelStages[level.id] !== levelsRef.current[level.id])) restoreLevels(levelStages);
+    const endingStage = furthestQuest(endingRef.current, saved.story?.endingQuest, ENDING_STAGES);
+    if (endingStage !== endingRef.current) restoreEndingStage(endingStage);
     setXp(saved.xp);
     // Quests finished before joining (or before the game kept its own XP)
     // are paid now, without a sat or the +XP flourish.
@@ -389,6 +585,9 @@ export default function NahuatlVillage() {
       ...questReward("omitl", bones),
       ...questReward("centli", cornStage),
       ...questReward("amatl", noteStage),
+      ...questReward("huitzilin", birdStage),
+      ...Object.assign({}, ...LEVELS.map((level) => questReward(level.id, levelStages[level.id]))),
+      ...questReward("ending", endingStage),
     }).filter(([step]) => !receipts[step]));
     if (Object.keys(unpaid).length) {
       settleVillageXp(npub, unpaid).then((total) => {
@@ -398,8 +597,8 @@ export default function NahuatlVillage() {
     recipientRef.current = saved.identity;
     setRecipient(saved.identity);
     if (seenInDocument({ bitcoinIntro: saved.bitcoinIntro, nahuaStory: saved.story })) rememberBitcoinIntro(npub);
-    return { story: saved.story, progress, bones, cornStage, noteStage };
-  }, [restoreBone, restoreCorn, restoreNote, restoreQuest]);
+    return { story: saved.story, progress, bones, cornStage, noteStage, birdStage, levelStages, endingStage };
+  }, [restoreBird, restoreBone, restoreCorn, restoreEndingStage, restoreLevels, restoreNote, restoreQuest]);
 
   // Joining (or switching accounts) links this device to the account's user
   // document. Resolves to whether the account has been through NahuaStory's
@@ -415,11 +614,14 @@ export default function NahuatlVillage() {
     const synced = await syncAccount(npub);
     if (accountRef.current?.npub !== npub) return null;
     if (!synced) return false;
-    const { story, progress, bones, cornStage, noteStage } = synced;
+    const { story, progress, bones, cornStage, noteStage, birdStage, levelStages, endingStage } = synced;
     if (story?.keyPromptedAt && !accountRef.current.keyPrompted) {
       rememberAccount({ ...accountRef.current, keyPrompted: true });
     }
-    saveStoryProgress(npub, { firstQuest: progress, boneQuest: bones, cornQuest: cornStage, noteQuest: noteStage });
+    saveStoryProgress(npub, {
+      firstQuest: progress, boneQuest: bones, cornQuest: cornStage, noteQuest: noteStage, birdQuest: birdStage,
+      mictlan: levelStages, endingQuest: endingStage,
+    });
     return story?.onboarding?.completed === true;
   }, [rememberAccount, syncAccount]);
 
@@ -501,6 +703,7 @@ export default function NahuatlVillage() {
       onInteract: (event) => interactRef.current?.(event),
       targets: {
         npc: npcTarget.current, portal: portalTarget.current, door: doorTarget.current, bone: boneTarget.current,
+        descent: descentTarget.current, up: upTarget.current, down: downTarget.current,
       },
     });
     if (startsOnWelcome.current) scene.current.setPaused(true);
@@ -524,9 +727,39 @@ export default function NahuatlVillage() {
     });
   }, [cornQuest, ears]);
 
-  // Picking up an ear: count it, and once all are found, carry them to Abuelo.
+  // The hummingbird's quest stage decides where it leads (and whether the
+  // deeper portal is there).
+  useEffect(() => {
+    scene.current?.setHummingbird(birdQuest);
+  }, [birdQuest]);
+
+  // Act 2's progress decides where the deep portal leads, what's back up
+  // top, and whether the memory on the ninth level is there yet.
+  useEffect(() => {
+    scene.current?.setStory({ stages: levels, ending, answered });
+  }, [answered, ending, levels]);
+
+  // Once Huitzilin's note is done, the hummingbird comes off the shawl to
+  // the dog whenever he's in the village with nothing open.
+  const noteDone = noteQuest === "learned";
+  useEffect(() => {
+    if (!noteDone || birdQuest !== "locked" || place !== "village" || panel) return undefined;
+    const timer = window.setTimeout(() => scene.current?.summonHummingbird(), SUMMON_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [birdQuest, noteDone, panel, place]);
+
+  // Picking up an ear: count it, and once all are found, carry them to
+  // Abuelo. The hummingbird's news comes here too.
   useEffect(() => {
     interactRef.current = (event) => {
+      if (event.type === "guide") {
+        followHummingbird(event.id);
+        return;
+      }
+      if (event.type === "level" || event.type === "trial" || (event.type === "pickup" && event.id === "memory")) {
+        followDescent(event);
+        return;
+      }
       if (event.type !== "pickup" || event.id !== "centli" || cornQuestRef.current !== "active") return;
       const next = [...new Set([...earsRef.current, event.index])];
       earsRef.current = next;
@@ -573,8 +806,8 @@ export default function NahuatlVillage() {
 
   // The quest helper: what to do next, and an arrow pointing the way.
   const objective = useMemo(() => nextObjective({
-    intro: firstQuest, bone: boneQuest, corn: cornQuest, note: noteQuest, ears,
-  }), [boneQuest, cornQuest, ears, firstQuest, noteQuest]);
+    intro: firstQuest, bone: boneQuest, corn: cornQuest, note: noteQuest, bird: birdQuest, ears, levels, ending, answered,
+  }), [answered, birdQuest, boneQuest, cornQuest, ears, ending, firstQuest, levels, noteQuest]);
   useVillageGuide({ objective, panel, place, scene, copy, guide, bannerUp });
 
   // Music is on by default. Browsers hold it until the first tap or key,
@@ -643,13 +876,20 @@ export default function NahuatlVillage() {
     cue("open");
   }
 
-  function startDialogue(lines, finish) {
+  // `target: "bird"` turns the dog to the hummingbird; `onClose` replaces
+  // what closing the dialogue early does.
+  function startDialogue(lines, finish, { target, onClose } = {}) {
     speech.current?.unlock();
-    scene.current?.beginGreeting();
-    setDialogue({ lines, finish });
+    scene.current?.beginGreeting(target);
+    setDialogue({ lines, finish, close: onClose });
     setPanel("dialogue");
     cue("open");
   }
+
+  // The speaker's face follows the line playing (Huitzilin's, at the river).
+  const followLine = useCallback((line) => {
+    scene.current?.setNpcMood(line?.mood);
+  }, []);
 
   // Huitzilin's note, in Nahuatl. Opened beside Xochitl, it offers to
   // translate it for her.
@@ -682,6 +922,11 @@ export default function NahuatlVillage() {
   // note opens for the dog to translate. Until he has, talking to her opens
   // the note again.
   function talkToXochitl() {
+    const carried = carriedFor("xochitl");
+    if (carried) {
+      deliverNote(carried);
+      return;
+    }
     const noteReady = boneQuestRef.current === "learned" && cornQuestRef.current === "learned";
     if (firstQuest === "active") {
       setQuestId("introduction");
@@ -733,6 +978,11 @@ export default function NahuatlVillage() {
   // him corn and he thanks you, and says what he misses. Once it's done, the
   // lesson opens as a review of everything that was said.
   function talkToAbuelo() {
+    const carried = carriedFor("abuelo");
+    if (carried) {
+      deliverNote(carried);
+      return;
+    }
     const stage = cornQuestRef.current;
     if (stage === "active") {
       setQuestId("centli");
@@ -754,10 +1004,170 @@ export default function NahuatlVillage() {
     }
   }
 
+  // The hummingbird says "¡Xinechtoka!" (follow me), and the quest is on,
+  // however the line ends.
+  function startFollowing() {
+    if (birdQuestRef.current === "locked") updateBirdQuest("active");
+    scene.current?.endGreeting();
+    openQuest("huitzilin");
+  }
+
+  // What the hummingbird reports as it leads the way down.
+  function followHummingbird(id) {
+    const stage = birdQuestRef.current;
+    if (id === "arrived" && stage === "locked" && !panelRef.current) {
+      startDialogue(hummingbirdCall, startFollowing, { target: "bird", onClose: startFollowing });
+    } else if (id === "awake" && stage === "active") {
+      updateBirdQuest("awake");
+      cue("interact");
+    } else if (id === "open" && (stage === "active" || stage === "awake")) {
+      updateBirdQuest("open");
+      cue("open");
+    } else if (id === "through") {
+      cue("interact");
+    } else if (id === "her" && stage !== "learned" && !panelRef.current) {
+      talkToHuitzilin();
+    }
+  }
+
+  // Act 2: a level entered, its trial's news, her memory found.
+  function followDescent(event) {
+    const level = levelById[event.level];
+    if (!level) return;
+    if (event.type === "level") {
+      // The first time down to the next level, its trial is explained.
+      const next = currentLevel(levelsRef.current);
+      if (next.id === level.id && (levelsRef.current[level.id] || "locked") === "locked") {
+        updateLevel(level.id, "active");
+        const hint = descent.hints[hintKey(level.trial)];
+        if (hint) villageToast({ title: hint, status: "info", duration: 6000 });
+      }
+    } else if (event.type === "trial" && event.id === "hint") {
+      const hint = descent.hints[hintKey(level.trial)];
+      if (hint) villageToast({ title: hint, status: "info", duration: 5000 });
+    } else if (event.type === "trial" && event.id === "knock") {
+      cue("select");
+    } else if (event.type === "trial" && event.id === "word") {
+      cue("interact");
+      villageToast({
+        title: descent.hints.words.replace("{word}", event.word).replace("{n}", event.count).replace("{total}", event.total),
+        status: "success", duration: 2200,
+      });
+    } else if (event.type === "pickup") {
+      const stage = levelsRef.current[level.id] || "locked";
+      if (stage !== "locked" && stage !== "active") return;
+      updateLevel(level.id, "active");
+      updateLevel(level.id, "carrying");
+      cue("interact");
+      villageToast({ title: descent.found, description: descent.quests[level.id], status: "success", duration: 3200 });
+    }
+  }
+
+  // The level whose note is in the dog's mouth, if it's for `who`.
+  function carriedFor(who) {
+    return LEVELS.find((level) => levelsRef.current[level.id] === "carrying" && level.recipient === who) || null;
+  }
+
+  // Bringing a note home: the opener, then the note itself in Nahuatl.
+  function deliverNote(level) {
+    const lines = deliveryLines(level, descent, locale.language);
+    startDialogue(lines.slice(0, 1), () => {
+      scene.current?.endGreeting();
+      setDelivery(level.id);
+      scene.current?.setPaused(true);
+      setPanel("memoryLetter");
+      cue("open");
+    });
+  }
+
+  // Reading it: the dog translates, or Xochitl or Weyitatah read it
+  // themselves; they answer, and the note is home. Its lesson opens as a review.
+  function readNote() {
+    const level = levelById[delivery];
+    if (!level) return;
+    startDialogue(deliveryLines(level, descent, locale.language).slice(1), () => {
+      updateLevel(level.id, "learned");
+      if (level.id === "chicunamictlan") updateEnding("active");
+      scene.current?.endGreeting();
+      setDelivery(null);
+      openNote(level.id, { status: quest.completed });
+    });
+  }
+
+  // Mictecacihuatl asks who he is; once he has answered, she keeps his place.
+  function talkToMictecacihuatl() {
+    const stage = levelsRef.current.chicunamictlan;
+    if (answered || stage === "carrying" || stage === "learned") {
+      startDialogue(mictecacihuatlLines([[MICTECACIHUATL.place, descent.gloss.place]]), cancelGreeting);
+      return;
+    }
+    startDialogue(mictecacihuatlLines([[MICTECACIHUATL.ask, descent.gloss.ask]]), () => {
+      scene.current?.endGreeting();
+      setPanel("choice");
+    });
+  }
+
+  function answerMictecacihuatl(choice) {
+    if (choice !== MICTECACIHUATL.correct) {
+      startDialogue(mictecacihuatlLines([[MICTECACIHUATL.no, descent.gloss.no]]), () => {
+        scene.current?.endGreeting();
+        setPanel("choice");
+      });
+      return;
+    }
+    startDialogue([
+      dogSaysNahuatl("Notoka Itskwintsin.", undefined, "A small dog, standing tall, saying his name."),
+      ...mictecacihuatlLines([[MICTECACIHUATL.place, descent.gloss.place]]),
+    ], () => {
+      setAnswered(true);
+      scene.current?.endGreeting();
+      closePanel();
+    });
+  }
+
+  // The end: she can rest now. They say goodbye, and he swims out with her.
+  function crossWithHer() {
+    startDialogue(finaleLines(descent.gloss), () => {
+      scene.current?.endGreeting();
+      setPanel("finale");
+      scene.current?.playFinale(() => {
+        updateEnding("learned");
+        setPanel("ending");
+        cue("open");
+      });
+    });
+  }
+
+  function finishEnding() {
+    closePanel();
+    scene.current?.goTo("village", 560);
+  }
+
+  // Huitzilin can't believe it's him, asks what he's doing here, and is
+  // overjoyed. That finishes the quest, and its lesson opens as a review of
+  // what was said. After that she's simply glad to see him.
+  function talkToHuitzilin() {
+    if (endingRef.current === "active") {
+      crossWithHer();
+      return;
+    }
+    if (birdQuestRef.current === "learned") {
+      startDialogue(huitzilinRepeat, cancelGreeting);
+      return;
+    }
+    startDialogue(huitzilinReunion, () => {
+      updateBirdQuest("learned");
+      scene.current?.endGreeting();
+      openNote("huitzilin", { status: bird.completed });
+    });
+  }
+
   function talkToNpc() {
     if (panel) return;
     if (place === "mictlan") talkToXolotl();
     else if (place === "farm") talkToAbuelo();
+    else if (place === "apanohuayan") talkToHuitzilin();
+    else if (place === "chicunamictlan") talkToMictecacihuatl();
     else talkToXochitl();
   }
 
@@ -776,6 +1186,24 @@ export default function NahuatlVillage() {
     scene.current?.approach("door", () => {
       cue("interact");
       scene.current?.cross("door");
+    });
+  }
+
+  // The deep portals between Apanohuayan and the levels below.
+  function enterPassage(name) {
+    if (panel) return;
+    scene.current?.approach(name, () => {
+      cue("interact");
+      scene.current?.cross(name);
+    });
+  }
+
+  // The deeper portal, from Itzcuintlan down to Apanohuayan and back.
+  function enterDescent() {
+    if (panel) return;
+    scene.current?.approach("descent", () => {
+      cue("interact");
+      scene.current?.cross("descent");
     });
   }
 
@@ -817,14 +1245,21 @@ export default function NahuatlVillage() {
 
   const inMictlan = place === "mictlan";
   const onFarm = place === "farm";
-  const placeName = inMictlan ? copy.underworld : onFarm ? copy.farm : copy.village;
-  const zoneNames = inMictlan ? copy.mictlanZones : onFarm ? copy.farmZones : copy.zones;
-  const npcName = inMictlan ? xolotl.name : onFarm ? abuelo.name : xochitl.name;
-  const questCopy = { omitl: bone, centli: corn, amatl: note }[questId] || quest;
-  // A notice's Learn button; centli's lesson waits until it's done.
-  const learnFromNotice = questId === "centli" ? null : () => openNote(questId);
-  // The quest log: until the note is translated it's read; after, its lesson opens.
-  const noteDone = noteQuest === "learned";
+  const atCrossing = place === "apanohuayan";
+  const deepLevel = levelById[place];
+  const placeName = deepLevel ? `${deepLevel.name}, ${descent.realms[deepLevel.id]}`
+    : atCrossing ? copy.apanohuayan : inMictlan ? copy.underworld : onFarm ? copy.farm : copy.village;
+  const zoneNames = deepLevel ? [deepLevel.name, descent.realms[deepLevel.id]] : atCrossing
+    ? copy.apanohuayanZones
+    : inMictlan ? copy.mictlanZones : onFarm ? copy.farmZones : copy.zones;
+  const npcName = deepLevel ? "Mictecacihuatl"
+    : atCrossing ? huitzilin.name : inMictlan ? xolotl.name : onFarm ? abuelo.name : xochitl.name;
+  const questCopy = { omitl: bone, centli: corn, amatl: note, huitzilin: bird }[questId] || quest;
+  // A notice's Learn button; the corn and hummingbird lessons wait until
+  // their quests are done (they open as reviews).
+  const learnFromNotice = questId === "centli" || questId === "huitzilin" ? null : () => openNote(questId);
+  // The quest log: until the note is translated it's read; after, its lesson
+  // opens (noteDone, above).
 
   return (
     <main className="nahuatl-village" lang={locale.language} aria-label={placeName}>
@@ -841,6 +1276,12 @@ export default function NahuatlVillage() {
         onClick={enterDoor} />
       <button ref={boneTarget} hidden type="button" className="nahuatl-npc" aria-label={copy.bone}
         onClick={fetchBone} />
+      <button ref={descentTarget} hidden type="button" className="nahuatl-npc nahuatl-portal" aria-label={copy.descent}
+        onClick={enterDescent} />
+      <button ref={upTarget} hidden type="button" className="nahuatl-npc nahuatl-portal" aria-label={copy.ascent}
+        onClick={() => enterPassage("up")} />
+      <button ref={downTarget} hidden type="button" className="nahuatl-npc nahuatl-portal" aria-label={copy.descent}
+        onClick={() => enterPassage("down")} />
       <VillageXpBar xp={xp} gain={xpGain} copy={copy} />
       <VillageZoneBanner place={enteredPlace} blocked={COVERING_PANELS.has(panel)} copy={copy}
         onShowing={setBannerUp} />
@@ -860,14 +1301,21 @@ export default function NahuatlVillage() {
         </button>
       </nav>
       {panel === "codex" && (
-        <VillageCodex onClose={closePanel} onLearn={(id) => (id === "amatl" && !noteDone ? openLetter() : openNote(id))}
+        <VillageCodex onClose={closePanel}
+          onLearn={(id) => (id === "amatl" && !noteDone ? openLetter() : openNote(id))}
           copy={copy}
-          locale={locale} learnLabel={quest.learn}
+          locale={locale} learnLabel={quest.learn} onSkip={ON_LOCALHOST ? skipQuest : undefined}
+          onSkipAll={ON_LOCALHOST ? () => skipQuest(STORY_CHAIN.at(-1)) : undefined}
           quests={{
             introduction: { status: firstQuest, title: quest.quest },
             omitl: { status: boneQuest, title: bone.quest },
             centli: { status: cornQuest, title: corn.quest, review: true },
             amatl: { status: noteQuest, title: note.quest, action: noteDone ? undefined : note.learn },
+            huitzilin: { status: birdQuest, title: bird.quest, review: true },
+            ...Object.fromEntries(LEVELS.map((level) => [level.id, {
+              status: levels[level.id] || "locked", title: descent.quests[level.id], review: true,
+            }])),
+            ending: { status: ending, title: descent.quests.ending, lesson: false },
           }} />
       )}
       {panel === "settings" && (
@@ -882,7 +1330,8 @@ export default function NahuatlVillage() {
       )}
       {panel === "dialogue" && dialogue && (
         <VillageGreeting key={dialogue.lines.map((line) => line.text).join("|")} lines={dialogue.lines}
-          onClose={cancelGreeting} onFinish={dialogue.finish} locale={locale} voice={voice} player={speech.current} />
+          onClose={dialogue.close || cancelGreeting} onFinish={dialogue.finish} onLine={followLine} locale={locale}
+          voice={voice} player={speech.current} />
       )}
       {panel === "quest" && (
         <VillageQuestNotice quest={questCopy} next={copy.next} locale={locale} introduction={introduction}
@@ -895,6 +1344,23 @@ export default function NahuatlVillage() {
       )}
       {panel === "note" && questId === "amatl" && (
         <VillageLetterNote quest={note} copy={copy} locale={locale} status={noteFrom?.status} onClose={closePanel} />
+      )}
+      {panel === "note" && isLevel(questId) && (
+        <VillageMemoryNote levelId={questId} words={descent} quest={quest} copy={copy} locale={locale} status={noteFrom?.status}
+          onClose={closePanel} />
+      )}
+      {panel === "memoryLetter" && delivery && (
+        <VillageLetter label={descent.quests[delivery]} next={copy.next} dir={locale.pageDirection} onClose={closePanel}
+          lines={levelById[delivery].note}
+          action={{ label: levelById[delivery].recipient === "abuelo" ? descent.letter.give : descent.letter.read, onClick: readNote }} />
+      )}
+      {panel === "choice" && (
+        <VillageChoice title={descent.choice.title} question={MICTECACIHUATL.ask} answers={MICTECACIHUATL.answers}
+          dir={locale.pageDirection} onAnswer={answerMictecacihuatl} onClose={closePanel} />
+      )}
+      {panel === "ending" && <VillageEnding words={descent.end} dir={locale.pageDirection} onClose={finishEnding} />}
+      {panel === "note" && questId === "huitzilin" && (
+        <VillageBirdNote quest={bird} copy={copy} locale={locale} status={noteFrom?.status} onClose={closePanel} />
       )}
       {panel === "note" && questId === "omitl" && (
         <VillageBoneNote quest={bone} copy={copy} locale={locale} onClose={closePanel} />

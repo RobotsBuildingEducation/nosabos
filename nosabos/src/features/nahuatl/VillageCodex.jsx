@@ -13,18 +13,23 @@ function Glyph({ kind, locked }) {
 
 // An amate-paper scroll listing what the walk has taught so far.
 // `quests` maps an entry id to its status and title; carrying the bone counts
-// as in progress. A quest marked `review` only offers its lesson once learned;
-// `action` replaces the "Learn" label (the note is read, not learned).
-export default function VillageCodex({ onClose, onLearn, copy, locale, quests, learnLabel }) {
+// as in progress, and so does following the hummingbird (awake, open). A
+// quest marked `review` only offers its lesson once learned; `action`
+// replaces the "Learn" label (the note is read, not learned); one with
+// `lesson: false` has no lesson to open yet. `onSkip` (local testing only)
+// finishes a quest and the ones before it.
+export default function VillageCodex({ onClose, onLearn, onSkip, onSkipAll, copy, locale, quests, learnLabel }) {
   const entries = codexEntries.map((entry) => {
     const quest = quests[entry.id];
     const status = quest?.status || "locked";
     return {
-      ...entry, title: quest?.title, review: quest?.review, action: quest?.action,
-      status: status === "carrying" ? "active" : status,
+      ...entry, title: quest?.title, review: quest?.review, action: quest?.action, lesson: quest?.lesson,
+      status: ["carrying", "awake", "open"].includes(status) ? "active" : status,
+      skippable: Boolean(onSkip && quest && status !== "learned"),
     };
   });
   const learned = entries.filter((entry) => entry.status === "learned").length;
+  const unfinished = entries.some((entry) => entry.skippable);
 
   return (
     <VillageScroll label={copy.log} dir={locale.pageDirection} tone="gold" onClose={onClose}>
@@ -37,6 +42,14 @@ export default function VillageCodex({ onClose, onLearn, copy, locale, quests, l
             {entries.map((entry) => <i key={entry.id} className={`is-${entry.status}`} />)}
           </span>
         </p>
+        {/* TEMPORARY, for testing quests: remove before release. */}
+        {onSkipAll && unfinished && (
+          <button className="codex-text-action codex-skip codex-skip-all" type="button" onClick={() => {
+            if (window.confirm("Finish every quest? (Testing only.)")) onSkipAll();
+          }}>
+            Skip all quests (testing)
+          </button>
+        )}
         <ScrollClose label={locale.translations.close} onClose={onClose} />
       </header>
       <ol className="codex-list" tabIndex={0} aria-label={copy.log}>
@@ -51,12 +64,19 @@ export default function VillageCodex({ onClose, onLearn, copy, locale, quests, l
                 ) : (
                   <>
                     <strong className="codex-word">{entry.title}</strong>
-                    {(!entry.review || entry.status === "learned") && (
+                    {entry.lesson !== false && (!entry.review || entry.status === "learned") && (
                       <button className="codex-text-action" type="button" onClick={() => onLearn(entry.id)}>
                         {entry.action || learnLabel}
                       </button>
                     )}
                   </>
+                )}
+                {/* TEMPORARY, for testing quests: remove before release. */}
+                {entry.skippable && (
+                  <button className="codex-text-action codex-skip" type="button" title="Finish this quest and the ones before it (testing)"
+                    onClick={() => onSkip(entry.id)}>
+                    Skip (testing)
+                  </button>
                 )}
               </div>
               {entry.status === "active" && <span className="codex-tag">{copy.active}</span>}

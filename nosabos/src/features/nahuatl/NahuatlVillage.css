@@ -1,3 +1,8 @@
+/* Huitzilin's handwriting: Playwrite MX, the looped cursive Mexican schools
+   taught, the way a grandmother who learned there would write. Loaded only
+   with the village. */
+@import url("https://fonts.googleapis.com/css2?family=Playwrite+MX:wght@200..400&display=swap");
+
 .nahuatl-village {
   --village-hud-top: max(14px, env(safe-area-inset-top) + 8px);
   --village-hud-size: 52px;
@@ -628,7 +633,10 @@
 .village-panel.chakra-modal__content {
   width: min(450px, calc(100% - 44px));
   border: 0;
-  border-radius: 3px;
+  /* The app theme forces a big squircle on every Chakra modal (!important);
+     codex pages keep the near-square corners of the other village pages. */
+  border-radius: 3px !important;
+  corner-shape: round !important;
   color: var(--codex-ink);
   background: var(--codex-surface);
   box-shadow: var(--codex-leaves), 0 18px 40px #17101a99;
@@ -900,6 +908,13 @@
   font-weight: 700;
   color: var(--codex-red);
   cursor: pointer;
+}
+/* TEMPORARY: the local-only quest skip, quieter than Learn. */
+.codex-skip {
+  display: block;
+  font-size: 12px;
+  text-decoration-style: dashed;
+  color: #6e5b44;
 }
 
 /* The lesson keeps its colors across the word, the pieces and each spelling
@@ -1208,13 +1223,57 @@
 }
 .village-note-spellings {
   display: grid;
-  gap: 3px;
+  gap: 8px;
   padding-block-start: 10px;
   border-top: 1px solid var(--codex-trim);
   color: var(--codex-ink-soft);
   font-size: 13px;
 }
 .village-note-spellings h3 { font-weight: 700; }
+.village-spellings-groups {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.village-spellings-group {
+  padding: 7px 12px;
+  border-inline-start: 4px solid var(--codex-trim);
+  background: var(--codex-gesso-lit);
+}
+.village-spellings-group--classical { border-inline-start-color: var(--codex-ochre); }
+.village-spellings-group--modern { border-inline-start-color: var(--codex-blue); }
+.village-spellings-group--regional { border-inline-start-color: var(--codex-jade); }
+.village-spellings-group dt {
+  color: var(--codex-ink-soft);
+  font: 800 11px/1.2 "DM Sans", sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.village-spellings-group dd {
+  display: grid;
+  gap: 3px;
+  margin: 3px 0 0;
+}
+.village-spellings-forms {
+  margin: 0;
+  color: var(--codex-ink);
+  font: 700 clamp(14px, 3.2vw, 16px)/1.35 Georgia, serif;
+}
+.village-spellings-note {
+  margin: 0;
+  color: var(--codex-ink-soft);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.village-context-note {
+  margin: 2px 0 0;
+  padding: 8px 11px;
+  border-inline-start: 3px solid var(--codex-blue);
+  background: var(--codex-blue-wash);
+  color: var(--codex-ink);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
 /* On a narrow page the breakdown stacks its parts in rows, each with its
    label beside it, instead of squeezing three columns. */
 @container (max-width: 540px) {
@@ -2077,6 +2136,15 @@
   --zone-glow: #f49b2a78;
   --zone-veil: #0c0a1e66;
 }
+.village-zone-banner--apanohuayan {
+  --zone-title: #c8fff0;
+  --zone-subtitle: #e8f4f2;
+  --zone-accent: #3fe0b0;
+  --zone-diamond: #ffe08a;
+  --zone-ink: #06111f;
+  --zone-glow: #3fe0b070;
+  --zone-veil: #050b1866;
+}
 .village-zone-banner::before {
   content: "";
   position: absolute;
@@ -2257,7 +2325,7 @@
   gap: .45em;
   padding: 13% 11% 8%;
   color: #2a1a12;
-  font: 400 clamp(20px, 5.6vw, 29px)/1.22 "Patrick Hand", "Comic Neue", cursive;
+  font: 300 clamp(16px, 4.3vw, 22px)/1.5 "Playwrite MX", "Patrick Hand", cursive;
   text-align: left;
   mix-blend-mode: multiply;
 }
@@ -2269,13 +2337,26 @@
 }
 /* Below the fold: her "I love you" and the hummingbird. */
 .village-letter-ink p:last-of-type { margin-top: auto; }
+/* The letters from Mictlan run longer: smaller writing, closer lines. */
+.village-letter-ink--long {
+  gap: .3em;
+  padding: 11% 10% 6%;
+  font-size: clamp(12px, 3vw, 15.5px);
+  line-height: 1.55;
+}
 .nahuatl-village .village-letter-signature {
   align-self: flex-end;
   width: 72px;
   height: 72px;
   margin-top: -6px;
   image-rendering: pixelated;
-  animation: codex-fade .6s ease 4.2s both;
+  /* Signed once the last line is written. */
+  animation: codex-fade .6s ease calc(.8s + var(--lines, 3) * 1.1s) both;
+}
+.nahuatl-village .village-letter-ink--long .village-letter-signature {
+  width: 52px;
+  height: 52px;
+  margin-top: -2px;
 }
 .village-letter-close {
   margin: 0;
@@ -2304,12 +2385,12 @@
 .village-quote {
   margin: 2px 0 0;
   color: var(--codex-ink-soft);
-  font: 400 clamp(17px, 3.6vw, 21px)/1.2 "Patrick Hand", "Comic Neue", cursive;
+  font: 300 clamp(14px, 3vw, 17px)/1.5 "Playwrite MX", "Patrick Hand", cursive;
 }
 
 /* The note's own lines in the note lesson, in Huitzilin's hand. */
 .village-note-patterns--letter b {
-  font: 400 clamp(19px, 4.2vw, 24px)/1.2 "Patrick Hand", "Comic Neue", cursive;
+  font: 300 clamp(15px, 3.3vw, 19px)/1.5 "Playwrite MX", "Patrick Hand", cursive;
 }
 
 /* Two ways to say the note: what it means, and what it says word for word. */
@@ -2332,4 +2413,39 @@
 .village-note-translations dd {
   margin: 2px 0 0;
   font: 700 clamp(15px, 3.4vw, 18px)/1.3 Georgia, serif;
+}
+
+/* Act 2: meanings under Nahuatl lines, Mictecacihuatl's question, the end. */
+.village-gloss {
+  margin: 2px 0 0;
+  font-size: 0.86em;
+  opacity: 0.78;
+}
+.village-choices {
+  display: grid;
+  gap: 8px;
+  padding: 4px 0 2px;
+}
+.village-choice {
+  width: 100%;
+  text-transform: none;
+}
+.village-ending .village-ending-portraits {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin: 6px 0 10px;
+}
+.village-ending .village-ending-body {
+  text-align: center;
+  margin: 0 0 12px;
+}
+.village-zone-banner--deep {
+  --zone-title: #e8dcff;
+  --zone-subtitle: #f0ecf8;
+  --zone-accent: #b9a6ff;
+  --zone-diamond: #7ff5e0;
+  --zone-ink: #07050f;
+  --zone-glow: #9a7fe070;
+  --zone-veil: #05030c66;
 }

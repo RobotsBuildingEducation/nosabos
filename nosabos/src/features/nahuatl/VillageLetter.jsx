@@ -108,7 +108,8 @@ function Signature() {
 // Huitzilin's note to Xochitl, in Nahuatl: the lines ink in one at a time,
 // then the hummingbird she signs with. `action` ({ label, onClick })
 // replaces the plain Continue button.
-export default function VillageLetter({ label, next, dir, action, onClose }) {
+// `lines`: the note's Nahuatl (Huitzilin's first note by default).
+export default function VillageLetter({ label, next, dir, action, onClose, lines = huitzilinNote }) {
   const dialog = useRef(null);
 
   useLayoutEffect(() => {
@@ -130,8 +131,10 @@ export default function VillageLetter({ label, next, dir, action, onClose }) {
       }}>
       <figure className="village-letter-sheet">
         <Amate />
-        <div className="village-letter-ink" lang="nah" dir="ltr">
-          {huitzilinNote.map((line, i) => (
+        {/* A long letter is written smaller, to fit the sheet. */}
+        <div className={`village-letter-ink${lines.join("").length > 90 ? " village-letter-ink--long" : ""}`}
+          lang="nah" dir="ltr" style={{ "--lines": lines.length }}>
+          {lines.map((line, i) => (
             <p key={line} style={{ "--line": i }}>{line}</p>
           ))}
           <Signature />

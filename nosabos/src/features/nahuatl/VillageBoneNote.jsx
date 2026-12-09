@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { AlternateSpellings } from "./VillageLessonParts.jsx";
 import { QuestLines } from "./VillageSay.jsx";
 import { ThanksSlide } from "./VillageWordSlides.jsx";
 import { getVillageLinesCopy } from "./villageLinesCopy.js";
 import VillageLessonCarousel from "./VillageLessonCarousel.jsx";
+import { getLessonSpellings } from "./villageSpellings.js";
 import { xolotlGreeting, xolotlThanks } from "./villageVoice.js";
 
 // The lesson Xolotl's quest teaches: subject/verb/object building blocks,
@@ -255,46 +257,43 @@ export default function VillageBoneNote({ quest, copy, locale, onClose }) {
     {
       id: "check",
       content: (
-        <>
-          <section className="village-note-section">
-            <h3>{quest.checkTitle}</h3>
-            <p className="village-slide-lead">{quest.checkLead}</p>
-            <div className="village-note-check">
-              <p>{quest.checkPrompt}</p>
-              {!revealed ? (
-                <button
-                  type="button"
-                  className="codex-action"
-                  onClick={() => setRevealed(true)}
-                >
-                  {quest.revealAnswer}
-                </button>
-              ) : (
-                <div className="village-note-answer" aria-live="polite">
-                  <p className="village-note-word" lang="nah" dir="ltr">
-                    <span className="note-prefix">Ni</span><span className="note-object">k</span>
-                    <span className="note-stem">itta</span> <span className="note-object">kalli</span>
-                  </p>
-                  <div className="village-morphemes">
-                    <Chip className="note-prefix" word="ni‑" gloss={quest.I} />
-                    <span aria-hidden="true">+</span>
-                    <Chip className="note-object" word="‑k‑" gloss={quest.itShort} />
-                    <span aria-hidden="true">+</span>
-                    <Chip className="note-stem" word="‑itta" gloss={quest.see} />
-                    <span aria-hidden="true">·</span>
-                    <Chip className="note-object" word="kalli" gloss={quest.house} />
-                  </div>
+        <section className="village-note-section">
+          <h3>{quest.checkTitle}</h3>
+          <p className="village-slide-lead">{quest.checkLead}</p>
+          <div className="village-note-check">
+            <p>{quest.checkPrompt}</p>
+            {!revealed ? (
+              <button
+                type="button"
+                className="codex-action"
+                onClick={() => setRevealed(true)}
+              >
+                {quest.revealAnswer}
+              </button>
+            ) : (
+              <div className="village-note-answer" aria-live="polite">
+                <p className="village-note-word" lang="nah" dir="ltr">
+                  <span className="note-prefix">Ni</span><span className="note-object">k</span>
+                  <span className="note-stem">itta</span> <span className="note-object">kalli</span>
+                </p>
+                <div className="village-morphemes">
+                  <Chip className="note-prefix" word="ni‑" gloss={quest.I} />
+                  <span aria-hidden="true">+</span>
+                  <Chip className="note-object" word="‑k‑" gloss={quest.itShort} />
+                  <span aria-hidden="true">+</span>
+                  <Chip className="note-stem" word="‑itta" gloss={quest.see} />
+                  <span aria-hidden="true">·</span>
+                  <Chip className="note-object" word="kalli" gloss={quest.house} />
                 </div>
-              )}
-            </div>
-          </section>
-          <aside className="village-note-spellings">
-            <h3>{quest.alternateSpellings}</h3>
-            <p><bdi lang="nah" dir="ltr">nitlakua, nitlaqua</bdi></p>
-            <p><bdi lang="nah" dir="ltr">nikkua omitl, nicqua omitl</bdi></p>
-          </aside>
-        </>
+              </div>
+            )}
+          </div>
+        </section>
       ),
+    },
+    {
+      id: "spellings",
+      content: <AlternateSpellings {...getLessonSpellings("omitl", locale.language)} />,
     },
   ];
 

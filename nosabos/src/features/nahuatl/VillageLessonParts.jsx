@@ -52,3 +52,30 @@ export function Patterns({ rows, className = "" }) {
     </ul>
   );
 }
+
+// Categorized alternate spellings and regional/everyday variants, with context.
+// `groups`: [{ category: "classical" | "modern" | "regional", items: string[], note?: string }]
+export function AlternateSpellings({ title, categories, lead, groups, standalone = true }) {
+  const active = groups.filter((group) => group.items?.length);
+  const body = (
+    <>
+      <h3>{title}</h3>
+      {lead && <p className="village-slide-lead">{lead}</p>}
+      <dl className="village-spellings-groups">
+        {active.map((group) => (
+          <div key={group.category} className={`village-spellings-group village-spellings-group--${group.category}`}>
+            <dt>{categories?.[group.category] || group.category}</dt>
+            <dd>
+              <p className="village-spellings-forms">
+                <bdi lang="nah" dir="ltr">{group.items.join(" · ")}</bdi>
+              </p>
+              {group.note && <p className="village-spellings-note">{group.note}</p>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+  if (standalone) return <section className="village-note-section village-note-spellings--slide">{body}</section>;
+  return <aside className="village-note-spellings">{body}</aside>;
+}

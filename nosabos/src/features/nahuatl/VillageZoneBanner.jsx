@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isLevel } from "./mictlanLevels.js";
 
 const INITIAL_DELAY_MS = 280;
 // Lets the ripple portal open over the sky before the zone title fades in.
@@ -8,12 +9,15 @@ const BANNER_MS = 4700;
 function realmOf(place) {
   if (!place) return null;
   if (place === "mictlan") return "itzcuintlan";
+  if (place === "apanohuayan") return "apanohuayan";
+  if (isLevel(place)) return place;
   return "tlalticpac";
 }
 
 // Smooth, WoW-style zone title banner floating over the sky when entering a
 // new realm. Both the village (Xochitl) and the farm (Abuelo) belong to
-// Tlaltícpac; Mictlan (Xolotl) is Itzcuintlan.
+// Tlaltícpac; Mictlan (Xolotl) is Itzcuintlan; below it, where Huitzilin
+// waits, is Apanohuayan.
 // onShowing(true / false) says when the banner is on screen, so the quest
 // helper can wait for it.
 export default function VillageZoneBanner({ place, blocked, copy, onShowing }) {
@@ -54,7 +58,7 @@ export default function VillageZoneBanner({ place, blocked, copy, onShowing }) {
   return (
     <div
       key={banner.id}
-      className={`village-zone-banner village-zone-banner--${banner.realm}`}
+      className={`village-zone-banner village-zone-banner--${isLevel(banner.realm) ? "deep" : banner.realm}`}
       role="status"
       aria-live="polite"
       aria-atomic="true"

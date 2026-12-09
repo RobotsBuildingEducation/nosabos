@@ -137,9 +137,9 @@ export default function VillageSettings({
           )}
           {onResetNote && (
             <button type="button" className="village-action" onClick={() => {
-              if (window.confirm("Reset only Huitzilin's note quest? (Testing only.)")) onResetNote();
+              if (window.confirm("Reset Huitzilin's note and everything after it? (Testing only.)")) onResetNote();
             }}>
-              Reset Huitzilin’s note (testing)
+              Reset Huitzilin’s note and after (testing)
             </button>
           )}
         </ModalBody>

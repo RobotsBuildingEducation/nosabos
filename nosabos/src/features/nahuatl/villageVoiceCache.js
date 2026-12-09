@@ -6,13 +6,14 @@ const DIALOGUE_CACHE_PREFIX = "nahuatl-dialogue-v1-";
 const LOOKUP_TIMEOUT_MS = 3500;
 const MAX_CLIP_BYTES = 512 * 1024;
 
-export async function villageVoiceCacheUrl({ model, voice, language, personality, text, pronunciation, trim }) {
+export async function villageVoiceCacheUrl({ model, voice, language, personality, text, pronunciation, trim, take }) {
   if (!globalThis.crypto?.subtle) return "";
-  // Lines without a pronunciation guide or a trim keep the keys they were
-  // recorded under.
+  // Lines without a pronunciation guide, a trim or a take number keep the
+  // keys they were recorded under. A take number (2, 3, …) re-records one
+  // line whose recording came out wrong.
   const key = [
     model, voice, language, personality, text,
-    ...(pronunciation ? [pronunciation] : []), ...(trim ? [trim] : []),
+    ...(pronunciation ? [pronunciation] : []), ...(trim ? [trim] : []), ...(take ? [`take-${take}`] : []),
   ];
   const inputs = new TextEncoder().encode(JSON.stringify(key));
   const digest = await globalThis.crypto.subtle.digest("SHA-256", inputs);

@@ -1,6 +1,6 @@
 import { brush, line, oval, polygon, randomSeed, rect, surface } from "./pixelArt.js";
 import { glowSprite } from "./villageMagic.js";
-import { drawRipplePortal, portals } from "./villageQuestProps.js";
+import { descents, drawDeepPortal, drawRipplePortal, portals } from "./villageQuestProps.js";
 import { many } from "./villageDetail.js";
 
 // Mictlan, the place of the dead, under the village. It is night here, but a
@@ -425,6 +425,8 @@ export function createMictlanWorld() {
   reflectionStrip.height = 54;
   const reflected = reflectionStrip.getContext("2d");
   let last = 0;
+  // How far the deeper portal has arrived at the east end (0 to 1).
+  let descent = 0;
 
   function footstep(x, far, now) {
     prints.push({ x, y: far ? -1 : 0, born: now });
@@ -588,9 +590,17 @@ export function createMictlanWorld() {
     rect(ctx, "#fff3c4", bx + 2, by - 14, 1, 1);
     const portal = portals.mictlan;
     drawRipplePortal(ctx, portal.x, portal.y, t, clamp(1 - Math.abs(playerX - portal.x) / 60, 0, 1));
+    if (descent > 0) {
+      const deep = descents.mictlan;
+      drawDeepPortal(ctx, deep.x, deep.y, t, clamp(1 - Math.abs(playerX - deep.x) / 60, 0, 1), descent);
+    }
     ctx.restore();
     ctx.drawImage(reeds, -Math.round(camera * 1.15), 0);
   };
 
-  return { drawBehindDog, drawFront, drawWater, footstep };
+  const setDescent = (amount) => {
+    descent = clamp(amount, 0, 1);
+  };
+
+  return { drawBehindDog, drawFront, drawWater, footstep, setDescent };
 }
