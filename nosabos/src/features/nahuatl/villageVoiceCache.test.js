@@ -21,7 +21,9 @@ test("scripted dialogue cache keys follow the chosen voice, model, and exact pro
     voice: greeting[0].voice("female"),
   };
   assert.equal(input.text, "Piyali! Notoka Itskwintsin");
-  assert.equal(repeatGreeting[0].text, "Piyali, itskuintsin");
+  // The recording is keyed by what's said; the subtitle shows the standard spelling.
+  assert.equal(repeatGreeting[0].say || repeatGreeting[0].text, "Piyali, itskuintsin");
+  assert.equal(repeatGreeting[0].text, "Piyali, Itskwintsin");
   const url = await villageVoiceCacheUrl(input);
   assert.match(url, /\/audio\/nahuatl-dialogue-v1-[a-f0-9]{64}$/);
   assert.equal(await villageVoiceCacheUrl({ ...input }), url);

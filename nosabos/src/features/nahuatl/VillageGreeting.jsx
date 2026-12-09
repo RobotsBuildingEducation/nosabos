@@ -3,7 +3,12 @@ import VillageScroll from "./VillageScroll.jsx";
 import LoadingEllipsis from "../../components/LoadingEllipsis.jsx";
 import { paintCodexIcon } from "./villageIcons.js";
 
-const DIALOGUE_IDLE_MS = 15_000;
+// A line whose voice hasn't started after this long shows its subtitle
+// without it, and the dialogue carries on.
+const VOICE_WAIT_MS = 25_000;
+// Coming back to the page after being away longer than this closes the
+// dialogue. A dialogue that's playing never closes on its own.
+const AWAY_MS = 15_000;
 
 function SpeakerPortrait({ kind }) {
   const canvas = useRef(null);
@@ -19,7 +24,6 @@ export default function VillageGreeting({ lines, locale, voice, player, onFinish
   const [index, setIndex] = useState(0);
   const [visibleIndex, setVisibleIndex] = useState(-1);
   const activeTurn = useRef(null);
-  const idleDeadline = useRef(0);
   const line = lines[index];
   const lastLine = index === lines.length - 1;
 
@@ -28,39 +32,30 @@ export default function VillageGreeting({ lines, locale, voice, player, onFinish
     onClose();
   }, [onClose]);
 
-  const closeIfIdle = useCallback(() => {
-    if (Date.now() < idleDeadline.current) return false;
-    close();
-    return true;
-  }, [close]);
-
   useEffect(() => {
-    let timeout;
-
-    function recordActivity(event) {
-      if (event?.repeat || (event && closeIfIdle())) return;
-      idleDeadline.current = Date.now() + DIALOGUE_IDLE_MS;
-      window.clearTimeout(timeout);
-      timeout = window.setTimeout(close, DIALOGUE_IDLE_MS);
+    let hiddenAt = 0;
+    function visibility() {
+      if (document.hidden) {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (hiddenAt && Date.now() - hiddenAt > AWAY_MS) close();
+      hiddenAt = 0;
     }
-
-    recordActivity();
-    window.addEventListener("pointerdown", recordActivity);
-    window.addEventListener("keydown", recordActivity);
     window.addEventListener("pagehide", close);
-    document.addEventListener("visibilitychange", closeIfIdle);
+    document.addEventListener("visibilitychange", visibility);
     return () => {
-      window.clearTimeout(timeout);
-      window.removeEventListener("pointerdown", recordActivity);
-      window.removeEventListener("keydown", recordActivity);
       window.removeEventListener("pagehide", close);
-      document.removeEventListener("visibilitychange", closeIfIdle);
+      document.removeEventListener("visibilitychange", visibility);
     };
-  }, [close, closeIfIdle]);
+  }, [close]);
 
   useEffect(() => {
     const request = new AbortController();
     activeTurn.current = request;
+    // The voice can be given up on without ending the turn.
+    const speaking = new AbortController();
+    request.signal.addEventListener("abort", () => speaking.abort(), { once: true });
     let readingTimer;
     let finishReading;
     const readable = new Promise((resolve) => { finishReading = resolve; });
@@ -71,20 +66,27 @@ export default function VillageGreeting({ lines, locale, voice, player, onFinish
       readingTimer = window.setTimeout(finishReading, line.text.length > 20 ? 1700 : 1200);
     }
 
+    // The next line is fetched (or recorded) while this one plays.
+    if (!lastLine) player?.prepare?.(lines[index + 1], voice);
+    const voiceWait = window.setTimeout(() => {
+      if (readingTimer === undefined) speaking.abort();
+    }, VOICE_WAIT_MS);
+
     // Audio can arrive before the turn completes. Keep the subtitle visible
     // for at least the reading time, including when speech is unavailable.
-    const playback = Promise.resolve(player?.speak(line, voice, request.signal, reveal)).finally(reveal);
+    const playback = Promise.resolve(player?.speak(line, voice, speaking.signal, reveal)).finally(reveal);
     void Promise.allSettled([readable, playback]).then(() => {
-      if (request.signal.aborted || closeIfIdle()) return;
+      if (request.signal.aborted) return;
       if (lastLine) onFinish();
       else setIndex(index + 1);
     });
     return () => {
       request.abort();
       window.clearTimeout(readingTimer);
+      window.clearTimeout(voiceWait);
       finishReading();
     };
-  }, [closeIfIdle, index, lastLine, line, onFinish, player, voice]);
+  }, [index, lastLine, line, lines, onFinish, player, voice]);
 
   const visible = index === visibleIndex;
   return (

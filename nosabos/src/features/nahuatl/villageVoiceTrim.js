@@ -145,3 +145,21 @@ export function trimFinalVowel(samples, sampleRate) {
   }
   return out;
 }
+
+// Han characters and kana carry a syllable or more each; any other
+// character is about one sound.
+const DENSE_SCRIPT = /[぀-ヿ㐀-鿿]/u;
+const TAKE_BASE_SECONDS = 2.5;
+const TAKE_SECONDS_PER_SOUND = 0.12;
+
+/**
+ * Whether a recorded take runs far longer than its line could: the voice
+ * read its instructions aloud before the line (one take of a 26-character
+ * greeting ran 8.6 s; good takes of it ran 3.0 to 3.3 s). Good takes of
+ * every saved line sit well under 2.5 s + 0.12 s per sound.
+ */
+export function takeIsTooLong(seconds, text) {
+  let sounds = 0;
+  for (const char of String(text)) sounds += DENSE_SCRIPT.test(char) ? 1.8 : 1;
+  return seconds > TAKE_BASE_SECONDS + TAKE_SECONDS_PER_SOUND * sounds;
+}

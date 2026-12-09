@@ -2306,10 +2306,30 @@
   color: var(--codex-ink-soft);
   font: 400 clamp(17px, 3.6vw, 21px)/1.2 "Patrick Hand", "Comic Neue", cursive;
 }
-/* The dog's translation, penciled small under each of her lines. */
-.village-letter-gloss {
-  display: block;
-  margin-top: 2px;
-  color: #5a3d28;
-  font: 600 clamp(12px, 3.2vw, 15px)/1.3 "DM Sans", sans-serif;
+
+/* The note's own lines in the note lesson, in Huitzilin's hand. */
+.village-note-patterns--letter b {
+  font: 400 clamp(19px, 4.2vw, 24px)/1.2 "Patrick Hand", "Comic Neue", cursive;
+}
+
+/* Two ways to say the note: what it means, and what it says word for word. */
+.village-note-translations {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.village-note-translations div {
+  padding: 7px 12px;
+  border-inline-start: 4px solid var(--codex-trim);
+  background: var(--codex-gesso-lit);
+}
+.village-note-translations dt {
+  color: var(--codex-ink-soft);
+  font: 800 11px/1.2 "DM Sans", sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.village-note-translations dd {
+  margin: 2px 0 0;
+  font: 700 clamp(15px, 3.4vw, 18px)/1.3 Georgia, serif;
 }

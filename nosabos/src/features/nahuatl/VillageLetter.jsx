@@ -106,10 +106,9 @@ function Signature() {
 }
 
 // Huitzilin's note to Xochitl, in Nahuatl: the lines ink in one at a time,
-// then the hummingbird she signs with. Once the dog has translated it,
-// `glosses` (one per line, in the player's language) are penciled under the
-// lines. `action` ({ label, onClick }) replaces the plain Continue button.
-export default function VillageLetter({ label, next, dir, language, glosses, action, onClose }) {
+// then the hummingbird she signs with. `action` ({ label, onClick })
+// replaces the plain Continue button.
+export default function VillageLetter({ label, next, dir, action, onClose }) {
   const dialog = useRef(null);
 
   useLayoutEffect(() => {
@@ -133,10 +132,7 @@ export default function VillageLetter({ label, next, dir, language, glosses, act
         <Amate />
         <div className="village-letter-ink" lang="nah" dir="ltr">
           {huitzilinNote.map((line, i) => (
-            <p key={line} style={{ "--line": i }}>
-              {line}
-              {glosses?.[i] && <span className="village-letter-gloss" lang={language} dir="auto">{glosses[i]}</span>}
-            </p>
+            <p key={line} style={{ "--line": i }}>{line}</p>
           ))}
           <Signature />
         </div>

@@ -1,5 +1,5 @@
-import { Fragment } from "react";
 import { QuestLines } from "./VillageSay.jsx";
+import { Breakdown, Chip, Patterns } from "./VillageLessonParts.jsx";
 import { DogNameSlide, ThanksSlide } from "./VillageWordSlides.jsx";
 import { getVillageLinesCopy } from "./villageLinesCopy.js";
 import VillageLessonCarousel from "./VillageLessonCarousel.jsx";
@@ -9,62 +9,12 @@ const [HELLO, ASK, YES] = abueloGreeting;
 const [THANKS, MISSES] = abueloThanks;
 
 // Weyitatah's lesson follows his conversation, one idea per slide: the lines
-// themselves; Itskuintsin, from his greeting; ¿Tiapismiki? (ti‑ "you",
+// themselves; Itskwintsin, from his greeting; ¿Tiapismiki? (ti‑ "you",
 // apismiki "dying of hunger" and the softer mayana, one verb for three
 // people, a question with no question word); Kema and Amo; Tlasokamati; and, once the corn is delivered, his last line taken apart:
 // the whole sentence, nikilnamiki (remember, miss), and itlaxkal Huitzilin
 // (whose tortillas). Colors follow the other lessons: subject red, verb
-// green, the object pointer purple, nouns blue.
-function Chip({ className, word, gloss }) {
-  return (
-    <div className={`note-chip ${className}`}>
-      <b lang="nah" dir="ltr">{word}</b>
-      <span>{gloss}</span>
-    </div>
-  );
-}
-
-// Word, its pieces, and what it means. `chips` are [className, word, gloss].
-function Breakdown({ quest, word, chips, meaning, sentence = false }) {
-  return (
-    <dl className={`village-word-breakdown${sentence ? " village-word-breakdown--sentence" : ""}`}>
-      <div>
-        <dt>{quest.word}</dt>
-        <dd className="village-note-word" lang="nah" dir="ltr">{word}</dd>
-      </div>
-      <div>
-        <dt>{quest.morphemes}</dt>
-        <dd className="village-morphemes">
-          {chips.map(([className, chip, gloss], i) => (
-            <Fragment key={chip}>
-              {i > 0 && <span aria-hidden="true">+</span>}
-              <Chip className={className} word={chip} gloss={gloss} />
-            </Fragment>
-          ))}
-        </dd>
-      </div>
-      <div>
-        <dt>{quest.means}</dt>
-        <dd className="village-note-meaning">{meaning}</dd>
-      </div>
-    </dl>
-  );
-}
-
-// A list of Nahuatl phrases and what each means.
-function Patterns({ rows }) {
-  return (
-    <ul className="village-note-patterns">
-      {rows.map(([phrase, meaning]) => (
-        <li key={meaning}>
-          <b lang="nah" dir="ltr">{phrase}</b>
-          <span>{meaning}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
+// green, the object pointer purple, nouns blue (VillageLessonParts.jsx).
 const ni = <span className="note-prefix">Ni</span>;
 const ti = <span className="note-prefix">Ti</span>;
 const apismiki = <span className="note-stem">apismiki</span>;
@@ -88,7 +38,7 @@ export default function VillageCornNote({ quest, copy, locale, completed, status
     },
     {
       id: "name",
-      content: <DogNameSlide quest={quest} lines={lines} stem="itskuin" />,
+      content: <DogNameSlide quest={quest} lines={lines} />,
     },
     {
       id: "you",

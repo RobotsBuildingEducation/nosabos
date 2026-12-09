@@ -17,6 +17,7 @@ import { VillageIntroductionNote, VillageQuestNotice } from "./VillageIntroducti
 import VillageBoneNote from "./VillageBoneNote.jsx";
 import VillageCornNote from "./VillageCornNote.jsx";
 import VillageLetter from "./VillageLetter.jsx";
+import VillageLetterNote from "./VillageLetterNote.jsx";
 import { getVillageBoneCopy } from "./villageBoneCopy.js";
 import { getVillageCornCopy } from "./villageCornCopy.js";
 import { getVillageIntroCopy } from "./villageIntroCopy.js";
@@ -132,6 +133,35 @@ function PixelIcon({ paint }) {
     paint(canvas.current);
   }, [paint]);
   return <canvas ref={canvas} aria-hidden="true" />;
+}
+
+// The dog reads Huitzilin's note to Xochitl in her language, line by line,
+// and she thanks him.
+function noteTranslationLines(language) {
+  const note = getVillageNoteCopy(language);
+  return [
+    ...dogTranslationLines(note.translation, huitzilinNote, language),
+    ...xochitlThanksLines([note.thanks], language),
+  ];
+}
+
+// The conversation each next step leads to (by the quest helper's key), so
+// its lines can be got ready before the player gets there. The note's
+// translation follows straight after the note, so it's got ready with it.
+function linesAhead(key, language) {
+  switch (key) {
+    case "introduction:locked": return greeting;
+    case "omitl:locked": return xolotlGreeting;
+    case "omitl:active":
+    case "omitl:carrying": return xolotlThanks;
+    case "centli:locked": return abueloGreeting;
+    case "centli:active":
+    case "centli:carrying": return abueloThanks;
+    case "amatl:locked":
+      return [...xochitlNoteLines(getVillageNoteCopy(language).xochitl, language), ...noteTranslationLines(language)];
+    case "amatl:active": return noteTranslationLines(language);
+    default: return [];
+  }
 }
 
 // If the wallet panel can't load, the scene comes back instead of a dead end.
@@ -578,6 +608,15 @@ export default function NahuatlVillage() {
     };
   }, []);
 
+  // Record ahead: once a conversation is the next step, its lines get ready
+  // in the background (downloaded if saved, recorded if not), so they play
+  // at once when the player gets there.
+  const nextStep = objective?.key;
+  useEffect(() => {
+    if (!nextStep) return;
+    for (const line of linesAhead(nextStep, locale.language)) speech.current?.prepare(line, voice);
+  }, [locale.language, nextStep, voice]);
+
   function toggleMusic() {
     const next = !musicOn;
     setMusicOn(next);
@@ -616,23 +655,25 @@ export default function NahuatlVillage() {
   // translate it for her.
   function openLetter(translates = false) {
     setLetterTranslates(translates);
+    // While the note is read, the dog's first line gets ready.
+    if (translates) speech.current?.prepare(noteTranslation()[0], voice);
     scene.current?.setPaused(true);
     setPanel("letter");
     cue("open");
   }
 
   // The dog reads the note to Xochitl in her language, line by line, and she
-  // thanks him. That finishes the quest.
+  // thanks him. That finishes the quest, and the note's lesson opens as a
+  // review of what it said.
+  function noteTranslation() {
+    return noteTranslationLines(locale.language);
+  }
+
   function translateNote() {
-    const lines = [
-      ...dogTranslationLines(note.translation, huitzilinNote, locale.language),
-      ...xochitlThanksLines([note.thanks], locale.language),
-    ];
-    startDialogue(lines, () => {
+    startDialogue(noteTranslation(), () => {
       updateNoteQuest("learned");
       scene.current?.endGreeting();
-      setIntroduction(note.thanks);
-      openQuest("amatl");
+      openNote("amatl", { status: note.completed });
     });
   }
 
@@ -780,11 +821,10 @@ export default function NahuatlVillage() {
   const zoneNames = inMictlan ? copy.mictlanZones : onFarm ? copy.farmZones : copy.zones;
   const npcName = inMictlan ? xolotl.name : onFarm ? abuelo.name : xochitl.name;
   const questCopy = { omitl: bone, centli: corn, amatl: note }[questId] || quest;
-  // A notice's Learn button (the note is read instead); centli's lesson
-  // waits until it's done.
-  const learnFromNotice = questId === "centli"
-    ? null
-    : () => (questId === "amatl" ? openLetter() : openNote(questId));
+  // A notice's Learn button; centli's lesson waits until it's done.
+  const learnFromNotice = questId === "centli" ? null : () => openNote(questId);
+  // The quest log: until the note is translated it's read; after, its lesson opens.
+  const noteDone = noteQuest === "learned";
 
   return (
     <main className="nahuatl-village" lang={locale.language} aria-label={placeName}>
@@ -820,13 +860,14 @@ export default function NahuatlVillage() {
         </button>
       </nav>
       {panel === "codex" && (
-        <VillageCodex onClose={closePanel} onLearn={(id) => (id === "amatl" ? openLetter() : openNote(id))} copy={copy}
+        <VillageCodex onClose={closePanel} onLearn={(id) => (id === "amatl" && !noteDone ? openLetter() : openNote(id))}
+          copy={copy}
           locale={locale} learnLabel={quest.learn}
           quests={{
             introduction: { status: firstQuest, title: quest.quest },
             omitl: { status: boneQuest, title: bone.quest },
             centli: { status: cornQuest, title: corn.quest, review: true },
-            amatl: { status: noteQuest, title: note.quest, action: note.learn },
+            amatl: { status: noteQuest, title: note.quest, action: noteDone ? undefined : note.learn },
           }} />
       )}
       {panel === "settings" && (
@@ -845,13 +886,15 @@ export default function NahuatlVillage() {
       )}
       {panel === "quest" && (
         <VillageQuestNotice quest={questCopy} next={copy.next} locale={locale} introduction={introduction}
-          lineLang={questId === "amatl" ? locale.language : undefined} onLearn={learnFromNotice}
+          onLearn={learnFromNotice}
           onClose={introduction ? finishQuestNotice : closePanel} />
       )}
       {panel === "letter" && (
-        <VillageLetter label={note.quest} next={copy.next} dir={locale.pageDirection} language={locale.language}
-          glosses={noteQuest === "learned" ? note.translation : null} onClose={closePanel}
+        <VillageLetter label={note.quest} next={copy.next} dir={locale.pageDirection} onClose={closePanel}
           action={letterTranslates && noteQuest === "active" ? { label: note.translate, onClick: translateNote } : null} />
+      )}
+      {panel === "note" && questId === "amatl" && (
+        <VillageLetterNote quest={note} copy={copy} locale={locale} status={noteFrom?.status} onClose={closePanel} />
       )}
       {panel === "note" && questId === "omitl" && (
         <VillageBoneNote quest={bone} copy={copy} locale={locale} onClose={closePanel} />

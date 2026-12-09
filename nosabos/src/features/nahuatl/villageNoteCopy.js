@@ -1,4 +1,5 @@
 import { getVillageIntroCopy } from "./villageIntroCopy.js";
+import { letterLessonCopy } from "./villageLetterCopy.js";
 
 // Quest four: Huitzilin's note. Xochitl speaks the player's support language
 // (she's a heritage speaker who never practiced) and can't read the note,
@@ -19,7 +20,7 @@ const noteCopy = {
       "The best way to preserve is to grow.",
       "I love you, Xochi.",
     ],
-    thanks: "Thank you, Itskuintsin. You are truly a blessing in my life.",
+    thanks: "Thank you, Itskwintsin. You are truly a blessing in my life.",
   },
   es: {
     quest: "La nota de Huitzilin", learn: "Leer la nota",
@@ -33,7 +34,7 @@ const noteCopy = {
       "La mejor manera de preservar es crecer.",
       "Te quiero, Xochi.",
     ],
-    thanks: "Gracias, Itskuintsin. De verdad eres una bendición en mi vida.",
+    thanks: "Gracias, Itskwintsin. De verdad eres una bendición en mi vida.",
   },
   pt: {
     quest: "O bilhete de Huitzilin", learn: "Ler o bilhete",
@@ -47,7 +48,7 @@ const noteCopy = {
       "A melhor maneira de preservar é crescer.",
       "Eu te amo, Xochi.",
     ],
-    thanks: "Obrigada, Itskuintsin. Você é mesmo uma bênção na minha vida.",
+    thanks: "Obrigada, Itskwintsin. Você é mesmo uma bênção na minha vida.",
   },
   it: {
     quest: "Il biglietto di Huitzilin", learn: "Leggi il biglietto",
@@ -61,7 +62,7 @@ const noteCopy = {
       "Il modo migliore per preservare è crescere.",
       "Ti voglio bene, Xochi.",
     ],
-    thanks: "Grazie, Itskuintsin. Sei davvero una benedizione nella mia vita.",
+    thanks: "Grazie, Itskwintsin. Sei davvero una benedizione nella mia vita.",
   },
   fr: {
     quest: "Le mot de Huitzilin", learn: "Lire le mot",
@@ -75,7 +76,7 @@ const noteCopy = {
       "La meilleure façon de préserver, c’est de grandir.",
       "Je t’aime, Xochi.",
     ],
-    thanks: "Merci, Itskuintsin. Tu es vraiment une bénédiction dans ma vie.",
+    thanks: "Merci, Itskwintsin. Tu es vraiment une bénédiction dans ma vie.",
   },
   de: {
     quest: "Huitzilins Nachricht", learn: "Nachricht lesen",
@@ -89,7 +90,7 @@ const noteCopy = {
       "Am besten bewahrt man etwas, indem man wächst.",
       "Ich hab dich lieb, Xochi.",
     ],
-    thanks: "Danke, Itskuintsin. Du bist wirklich ein Segen in meinem Leben.",
+    thanks: "Danke, Itskwintsin. Du bist wirklich ein Segen in meinem Leben.",
   },
   ja: {
     quest: "Huitzilin の手紙", learn: "手紙を読む",
@@ -103,7 +104,7 @@ const noteCopy = {
       "守るためのいちばんの方法は、成長すること。",
       "愛しているよ、Xochi。",
     ],
-    thanks: "ありがとう、Itskuintsin。あなたは本当に、わたしの人生の恵みだよ。",
+    thanks: "ありがとう、Itskwintsin。あなたは本当に、わたしの人生の恵みだよ。",
   },
   hi: {
     quest: "Huitzilin की चिट्ठी", learn: "चिट्ठी पढ़ें",
@@ -117,7 +118,7 @@ const noteCopy = {
       "सहेजने का सबसे अच्छा तरीका है आगे बढ़ना।",
       "मैं तुमसे प्यार करती हूँ, Xochi।",
     ],
-    thanks: "धन्यवाद, Itskuintsin। तुम सच में मेरी ज़िंदगी में एक वरदान हो।",
+    thanks: "धन्यवाद, Itskwintsin। तुम सच में मेरी ज़िंदगी में एक वरदान हो।",
   },
   ar: {
     quest: "رسالة Huitzilin", learn: "اقرأ الرسالة",
@@ -131,7 +132,7 @@ const noteCopy = {
       "أفضل طريقة للحفاظ هي أن تكبري.",
       "أحبّكِ يا Xochi.",
     ],
-    thanks: "شكرًا يا Itskuintsin. أنت حقًّا نعمة في حياتي.",
+    thanks: "شكرًا يا Itskwintsin. أنت حقًّا نعمة في حياتي.",
   },
   zh: {
     quest: "Huitzilin 的字条", learn: "读字条",
@@ -145,23 +146,29 @@ const noteCopy = {
       "最好的守护方式，就是成长。",
       "我爱你，Xochi。",
     ],
-    thanks: "谢谢你，Itskuintsin。你真的是我生命中的福气。",
+    thanks: "谢谢你，Itskwintsin。你真的是我生命中的福气。",
   },
 };
 
 export function getVillageNoteCopy(language) {
-  const { started, completed } = getVillageIntroCopy(language);
-  return { started, completed, ...(noteCopy[language] || noteCopy.en) };
+  const { started, completed, word, morphemes, means, alternateSpellings } = getVillageIntroCopy(language);
+  return {
+    started, completed, word, morphemes, means, alternateSpellings,
+    ...(letterLessonCopy[language] || letterLessonCopy.en),
+    ...(noteCopy[language] || noteCopy.en),
+  };
 }
 
 // Huitzilin's note, in Nahuatl only; `translation` above is what it says.
-// Draft wording, pending a speaker check:
-//   Ma motlaokol mitsyolchikawa.         May your sorrow give you heart.
-//   Achi kuali tikpiyas tla timoskaltia. You'll keep it best if you grow.
-//   Nimitstlasohtla, Xochi.              I love you, Xochi.
-// It's signed with a hummingbird, her name written as a picture.
+// Wording from the user (2026-12-09), pending a speaker check:
+//   Ma motlaokol mitsyolewa;                  May your sorrow move (raise) your heart;
+//   okachi kwali tikpiyas intla timoskaltis.  you will keep it best if you grow.
+//   Nimitstlasotla, Xochi.                    I love you, Xochi.
+// Spelled the game's way: kw (as in nikkwa), and tlaso‑ as Weyitatah's
+// lesson teaches it in Tlasokamati. It's signed with a hummingbird, her
+// name written as a picture.
 export const huitzilinNote = [
-  "Ma motlaokol mitsyolchikawa.",
-  "Achi kuali tikpiyas tla timoskaltia.",
-  "Nimitstlasohtla, Xochi.",
+  "Ma motlaokol mitsyolewa;",
+  "okachi kwali tikpiyas intla timoskaltis.",
+  "Nimitstlasotla, Xochi.",
 ];

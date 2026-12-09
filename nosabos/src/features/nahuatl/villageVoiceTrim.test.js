@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyseSpeech, findFinalVowel, trimFinalVowel } from "./villageVoiceTrim.js";
+import { analyseSpeech, findFinalVowel, takeIsTooLong, trimFinalVowel } from "./villageVoiceTrim.js";
 
 const RATE = 24000;
 let seed = 7;
@@ -66,4 +66,26 @@ test("leaves alone a clip that doesn't end on a vowel after a hiss", () => {
   assert.equal(trimFinalVowel(join(vowel(0.4), silence(0.1)), RATE), null, "all voiced");
   assert.equal(trimFinalVowel(join(vowel(0.4), hiss(0.1), silence(0.1)), RATE), null, "ends on the hiss");
   assert.equal(trimFinalVowel(silence(0.5), RATE), null, "silent");
+});
+
+test("takes of every saved line pass the length check", () => {
+  // Durations measured from the saved recordings.
+  for (const [text, seconds] of [
+    ["Piyali! Notoka Itskwintsin", 3.26], ["Piyali! Notoka Itskwintsin", 2.95], ["Piyali!", 1.1],
+    ["Piyali, itskuintsin", 1.99], ["Nikkwa ómitla", 1.41], ["Tlasokamati!", 1.47], ["Piyali, Itskuintsin.", 2.6],
+    ["¿Tiapismiki?", 1.68], ["Kema, niapismiki.", 3.0], ["Tlasokamati, Itskuintsin.", 2.92],
+    ["Nikilnamiki itlaxkal Huitzilin.", 3.99],
+  ]) assert.equal(takeIsTooLong(seconds, text), false, text);
+});
+
+test("a take that read its instructions aloud is too long", () => {
+  // The greeting take that spoke its direction before the line.
+  assert.equal(takeIsTooLong(8.58, "Piyali! Notoka Itskuintsin"), true);
+});
+
+test("Japanese and Chinese lines get time for their syllables", () => {
+  const japanese = "Itskuintzin… おばあちゃんの Huitzilin が、わたしに手紙を残してくれたの。";
+  assert.equal(takeIsTooLong(7, japanese), false);
+  assert.equal(takeIsTooLong(20, japanese), true);
+  assert.equal(takeIsTooLong(4, "我爱你，Shochi。"), false);
 });

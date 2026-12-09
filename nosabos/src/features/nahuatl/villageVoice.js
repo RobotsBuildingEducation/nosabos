@@ -6,7 +6,7 @@ import { encodeTTSWav } from "../../utils/ttsCacheAudio.js";
 import {
   playVillageVoiceClip, readVillageVoiceClip, storeVillageVoiceClip, villageVoiceCacheUrl,
 } from "./villageVoiceCache.js";
-import { trimFinalVowel } from "./villageVoiceTrim.js";
+import { takeIsTooLong, trimFinalVowel } from "./villageVoiceTrim.js";
 
 const VOICE_KEY = "nahuatl-village:voice";
 // Part of each clip's cache key: changing it re-records every line.
@@ -60,10 +60,15 @@ const xochitlLine = {
   style: "A happy, welcoming girl greeting a friend.",
 };
 
+// Lines show the standard spelling (Itskwintsin); `say` is what the voice
+// reads, spelled the way it pronounces right (Itskuintsin). A clip is cached
+// under what's said, so recordings made from the old on-screen spelling keep
+// playing.
 export const greeting = [
   {
     speaker: "Itskwintsin",
     portrait: "itskwintsin",
+    // No `say`: this line's original recording is the approved one.
     text: "Piyali! Notoka Itskwintsin",
     voice: (choice) => dogVoices[choice],
     style: "A friendly, curious dog introducing himself.",
@@ -72,7 +77,7 @@ export const greeting = [
 ];
 
 export const repeatGreeting = [
-  { ...xochitlLine, text: "Piyali, itskuintsin" },
+  { ...xochitlLine, text: "Piyali, Itskwintsin", say: "Piyali, itskuintsin" },
 ];
 
 // What the voice is told to speak, per support language.
@@ -204,7 +209,8 @@ const ABUELO_STYLE = "An old Nahua farmer at dawn in his cornfield: warm, slow, 
 export const abueloGreeting = [
   {
     ...abueloSpeaker,
-    text: "Piyali, Itskuintsin.",
+    text: "Piyali, Itskwintsin.",
+    say: "Piyali, Itskuintsin.",
     style: `${ABUELO_STYLE} Glad to see an old friend.`,
   },
   {
@@ -228,7 +234,8 @@ export const abueloGreeting = [
 export const abueloThanks = [
   {
     ...abueloSpeaker,
-    text: "Tlasokamati, Itskuintsin.",
+    text: "Tlasokamati, Itskwintsin.",
+    say: "Tlasokamati, Itskuintsin.",
     direction: LINE_ONLY_DIRECTION,
     pronunciation: `${TL_SOUND} "Tlasokamati" starts with that airy tl: tla-so-ka-MA-ti.`,
     style: `${ABUELO_STYLE} Grateful.`,
@@ -258,9 +265,54 @@ async function trimRecording(blob) {
   return encodeTTSWav(trimmed);
 }
 
+// A recording's length in seconds, or null if it can't be read.
+async function clipSeconds(blob) {
+  const Offline = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
+  if (!Offline) return null;
+  const decoded = await new Offline(1, 1, 24000).decodeAudioData(await blob.arrayBuffer()).catch(() => null);
+  return decoded ? decoded.duration : null;
+}
+
+// At most this many lines are recorded at once; the rest wait their turn.
+const MAX_RECORDINGS = 3;
+
+// Waits for promise, unless signal aborts first.
+function untilAborted(promise, signal) {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
 export function createVillageVoice() {
   let context;
+  // Clips in memory, by cache URL.
   const clips = new Map();
+  // Lines being fetched or recorded, by cache URL: a line got ready ahead of
+  // time and then spoken is only ever recorded once.
+  const loads = new Map();
+  // A recording carries on after the line that asked for it has moved on or
+  // closed (the take is kept for next time); it stops when the village does.
+  const lifetime = new AbortController();
+  // Lines asked for before the first tap or key, when there's no audio
+  // context to record with yet. They're got ready once there is.
+  const waiting = new Map();
+  // Recording slots: a finished recording hands its slot to the next in line.
+  let recording = 0;
+  const queue = [];
+
+  async function takeSlot() {
+    if (recording < MAX_RECORDINGS) recording += 1;
+    else await new Promise((resolve) => queue.push(resolve));
+  }
+
+  function freeSlot() {
+    const next = queue.shift();
+    if (next) next();
+    else recording -= 1;
+  }
 
   function upload(url, entry) {
     if (!entry.needsUpload || entry.uploading) return;
@@ -272,90 +324,109 @@ export function createVillageVoice() {
     });
   }
 
+  function optionsFor(line, voice) {
+    return {
+      text: line.say || line.text,
+      voice: line.voice(voice),
+      personality: `${line.style} ${line.direction || NAHUATL_DIRECTION}`,
+      language: line.language || "Nahuatl",
+      model: "gemini-4-live",
+      ...(line.pronunciation ? { pronunciation: line.pronunciation } : {}),
+    };
+  }
+
+  // A line with no recording yet is recorded silently and checked before
+  // anyone hears it. A take far longer than its line is the voice reading its
+  // instructions aloud first (it happened), so it's thrown away and the line
+  // recorded once more. A line to trim is cut to end on its tl; a take that
+  // can't be cut plays as it is, once, and isn't kept. Resolves to
+  // { blob, keep }, or null when no take was good.
+  async function record(line, options) {
+    await takeSlot();
+    try {
+      return await recordTakes(line, options);
+    } finally {
+      freeSlot();
+    }
+  }
+
+  async function recordTakes(line, options) {
+    const { createGeminiLiveVoicePreviewPlayer } = await import("../../utils/geminiLiveBridge.js");
+    const signal = lifetime.signal;
+    let uncut = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      signal.throwIfAborted();
+      const player = await createGeminiLiveVoicePreviewPlayer({
+        ...options, playbackContext: context, captureAudio: true, muted: true, signal,
+      });
+      const recorded = await player.finalize;
+      const seconds = recorded && await clipSeconds(recorded);
+      if (!seconds || takeIsTooLong(seconds, options.text)) continue;
+      if (!line.trim) return { blob: recorded, keep: true };
+      uncut ||= recorded;
+      const trimmed = await trimRecording(recorded);
+      if (trimmed) return { blob: trimmed, keep: true };
+    }
+    return uncut ? { blob: uncut, keep: false } : null;
+  }
+
+  // The line's clip: from memory, the shared cache, or a new recording, which
+  // is kept and stored when it's good. Resolves to a Blob, or null.
+  async function load(line, voice) {
+    const options = optionsFor(line, voice);
+    const url = await villageVoiceCacheUrl({ ...options, trim: line.trim }).catch(() => "");
+    if (url && clips.has(url)) return clips.get(url).blob;
+    if (url && loads.has(url)) return loads.get(url);
+    const job = (async () => {
+      const saved = url ? await readVillageVoiceClip(url, lifetime.signal) : null;
+      if (saved) {
+        clips.set(url, { blob: saved });
+        return saved;
+      }
+      const take = await record(line, options);
+      if (take?.keep && url) {
+        const entry = { blob: take.blob, needsUpload: true };
+        clips.set(url, entry);
+        upload(url, entry);
+      }
+      return take?.blob ?? null;
+    })().catch(() => null).finally(() => {
+      if (loads.get(url) === job) loads.delete(url);
+    });
+    if (url) loads.set(url, job);
+    return job;
+  }
+
   return {
     unlock() {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       context ||= new AudioCtx();
       if (context.state === "suspended") void context.resume().catch(() => {});
+      const ready = [...waiting.values()];
+      waiting.clear();
+      for (const [line, voice] of ready) void load(line, voice);
     },
     async speak(line, voice, signal, onSpeechReady) {
       if (!context) return;
       if (context.state === "suspended") await context.resume();
       if (context.state !== "running") return;
-      const options = {
-        text: line.say || line.text,
-        voice: line.voice(voice),
-        personality: `${line.style} ${line.direction || NAHUATL_DIRECTION}`,
-        language: line.language || "Nahuatl",
-        model: "gemini-4-live",
-        ...(line.pronunciation ? { pronunciation: line.pronunciation } : {}),
-      };
-      const url = await villageVoiceCacheUrl({ ...options, trim: line.trim }).catch(() => "");
+      const blob = await untilAborted(load(line, voice), signal);
+      if (!blob) return;
+      const buffer = await context.decodeAudioData(await blob.arrayBuffer()).catch(() => null);
       signal.throwIfAborted();
-
-      const localClip = clips.get(url);
-      const blob = localClip?.blob ?? await readVillageVoiceClip(url, signal);
-      if (blob) {
-        const buffer = await context.decodeAudioData(await blob.arrayBuffer()).catch(() => null);
-        signal.throwIfAborted();
-        if (buffer) {
-          const entry = localClip || { blob };
-          clips.set(url, entry);
-          upload(url, entry);
-          await playVillageVoiceClip(context, buffer, signal, onSpeechReady);
-          return;
-        }
-      }
-
-      const { createGeminiLiveVoicePreviewPlayer } = await import("../../utils/geminiLiveBridge.js");
-      signal.throwIfAborted();
-
-      // A line to trim is recorded silently, cut, then played. A take that
-      // can't be cut is tried once more; failing that it plays as it is,
-      // and isn't kept.
-      if (line.trim) {
-        let recorded = null;
-        let trimmed = null;
-        for (let attempt = 0; attempt < 2 && !trimmed; attempt++) {
-          const player = await createGeminiLiveVoicePreviewPlayer({
-            ...options, playbackContext: context, captureAudio: true, muted: true, signal,
-          });
-          recorded = await player.finalize;
-          signal.throwIfAborted();
-          trimmed = recorded && await trimRecording(recorded);
-          signal.throwIfAborted();
-        }
-        const clip = trimmed || recorded;
-        const buffer = clip && await context.decodeAudioData(await clip.arrayBuffer()).catch(() => null);
-        signal.throwIfAborted();
-        if (!buffer) return;
-        if (trimmed && url) {
-          const entry = { blob: trimmed, needsUpload: true };
-          clips.set(url, entry);
-          upload(url, entry);
-        }
-        await playVillageVoiceClip(context, buffer, signal, onSpeechReady);
-        return;
-      }
-
-      const player = await createGeminiLiveVoicePreviewPlayer({
-        ...options,
-        playbackContext: context,
-        captureAudio: Boolean(url),
-        signal,
-      });
-      await player.ready;
-      signal.throwIfAborted();
-      onSpeechReady();
-      const recorded = await player.finalize;
-      if (recorded && !signal.aborted) {
-        const entry = { blob: recorded, needsUpload: true };
-        clips.set(url, entry);
-        upload(url, entry);
-      }
+      if (buffer) await playVillageVoiceClip(context, buffer, signal, onSpeechReady);
+    },
+    // Gets a line ready before it's spoken (fetched, or recorded silently), so
+    // it plays at once when its turn comes. Before the first tap or key it
+    // waits for one.
+    prepare(line, voice) {
+      if (!line) return;
+      if (context) void load(line, voice);
+      else waiting.set(`${voice}|${line.speaker}|${line.language || ""}|${line.say || line.text}`, [line, voice]);
     },
     destroy() {
+      lifetime.abort();
       void context?.close().catch(() => {});
     },
   };

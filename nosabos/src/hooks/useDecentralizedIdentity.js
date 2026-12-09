@@ -40,10 +40,16 @@ function loadNdkRuntime() {
   return ndkRuntimePromise;
 }
 
+// Without a limit, NDK waits for EVERY relay to connect, so one relay that
+// never answers (relay.primal.net, 2026-12-09) left every post, including
+// saving a profile name, waiting forever. After this long it goes ahead with
+// the relays that answered; the others keep connecting in the background.
+const NDK_CONNECT_TIMEOUT_MS = 3000;
+
 const ensureNdkConnected = async () => {
   const runtime = await loadNdkRuntime();
   if (!ndkConnectPromise) {
-    ndkConnectPromise = runtime.ndk.connect().catch((err) => {
+    ndkConnectPromise = runtime.ndk.connect(NDK_CONNECT_TIMEOUT_MS).catch((err) => {
       ndkConnectPromise = null;
       throw err;
     });

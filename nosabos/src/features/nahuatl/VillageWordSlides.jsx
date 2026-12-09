@@ -12,8 +12,7 @@ function Chip({ className, word, gloss }) {
 }
 
 // The dog's name: itskwin(tli), "dog", loses its ‑tli the way tokatl lost
-// its ending, and takes ‑tsin, "dear, little". Abuelo spells it with ‑kui‑
-// (stem "itskuin").
+// its ending, and takes ‑tsin, "dear, little".
 export function DogNameSlide({ quest, lines, stem = "itskwin" }) {
   const capital = (word) => word[0].toUpperCase() + word.slice(1);
   const name = `${capital(stem)}tsin`;
