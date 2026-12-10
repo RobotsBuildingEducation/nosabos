@@ -4,6 +4,7 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { CloseIcon } from "@chakra-ui/icons";
 import {
@@ -24,12 +25,18 @@ import {
 } from "@chakra-ui/react";
 
 import { BitcoinWalletSection } from "./IdentityDrawer";
+import BitcoinIntroCarousel from "./BitcoinIntroCarousel";
+import { markBitcoinIntroSeen, useBitcoinIntroSeen } from "../utils/bitcoinIntro";
 import RandomCharacter from "./RandomCharacter";
 import { BITCOIN_RECIPIENTS } from "../constants/bitcoinRecipients";
 import { useNostrWalletStore } from "../hooks/useNostrWalletStore";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound, submitActionSound } from "../constants/sounds";
-import { translations } from "../utils/translation";
+import {
+  getTranslationRevision,
+  subscribeTranslations,
+  translations,
+} from "../utils/translation";
 import { getGermanCopy } from "../utils/germanCopy";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
@@ -93,14 +100,30 @@ export default function BitcoinSupportModal({
   identity = "",
   onSelectIdentity,
   isIdentitySaving = false,
+  // Whether the user document says the account has seen the Bitcoin intro.
+  introSeen = false,
 }) {
   const lang = normalizeSupportLanguage(userLanguage, DEFAULT_SUPPORT_LANGUAGE);
   const isRtl = getLanguageDirection(lang) === "rtl";
-  const ui = useMemo(() => translations[lang] ?? translations.en, [lang]);
+  // Re-read after a lazily loaded locale arrives (language switch).
+  const translationRevision = useSyncExternalStore(
+    subscribeTranslations,
+    getTranslationRevision,
+  );
+  const ui = useMemo(
+    () => translations[lang] ?? translations.en,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lang, translationRevision],
+  );
   const [selectedIdentity, setSelectedIdentity] = useState(identity || "");
   const shellRef = useRef(null);
   const cashuWallet = useNostrWalletStore((s) => s.cashuWallet);
   const playSound = useSoundSettings((s) => s.playSound);
+  // The five-step Bitcoin intro comes first, once per account.
+  const [npub] = useState(() =>
+    typeof window === "undefined" ? "" : localStorage.getItem("local_npub") || "",
+  );
+  const showIntro = !useBitcoinIntroSeen(npub, introSeen);
 
   useEffect(() => {
     setSelectedIdentity(identity || "");
@@ -569,6 +592,13 @@ export default function BitcoinSupportModal({
             },
           }}
         >
+          {showIntro ? (
+            <BitcoinIntroCarousel
+              language={lang}
+              visualStyle="paper"
+              onFinish={() => markBitcoinIntroSeen(npub, "piyali")}
+            />
+          ) : (
           <VStack align="stretch" spacing={4} width="100%">
             <BitcoinWalletSection
               userLanguage={lang}
@@ -576,7 +606,6 @@ export default function BitcoinSupportModal({
               onSelectIdentity={onSelectIdentity}
               isIdentitySaving={isIdentitySaving}
               showSectionTitle={false}
-              showScholarshipNote={false}
               containerProps={{
                 bg: "transparent",
                 rounded: "xl",
@@ -678,6 +707,7 @@ export default function BitcoinSupportModal({
               )}
             </Box>
           </VStack>
+          )}
         </Box>
 
         <Box

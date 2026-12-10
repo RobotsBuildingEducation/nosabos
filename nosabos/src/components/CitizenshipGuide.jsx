@@ -6,9 +6,13 @@ import React, {
   useState,
 } from "react";
 import ReactMarkdown from "react-markdown";
-import PrivacyPolicyFooter, { PrivacyPolicyModal } from "./PrivacyPolicy";
+import { PrivacyPolicyModal } from "./PrivacyPolicy";
+import GlobalVoiceControlBar from "./GlobalVoiceControlBar";
+import { useHandsFreeVoiceAdapter } from "../hooks/useHandsFreeVoiceStore";
+import { resolveVoiceChoiceIndex } from "../utils/handsFreeVoice";
 import remarkGfm from "remark-gfm";
-import { FaAddressCard, FaInstagram } from "react-icons/fa";
+import { FaAddressCard } from "react-icons/fa";
+import FeedbackContactModal from "./FeedbackContactModal";
 import { HiOutlineDocumentCheck } from "react-icons/hi2";
 
 import {
@@ -171,7 +175,6 @@ const APP_BORDER_STRONG = "var(--app-border-strong)";
 const APP_TEXT_PRIMARY = "var(--app-text-primary)";
 const APP_TEXT_MUTED = "var(--app-text-muted)";
 const APP_SHADOW = "var(--app-shadow-soft)";
-const SHEILFER_INSTAGRAM_URL = "https://www.instagram.com/sheilfer";
 const CITIZENSHIP_SQUIRCLE_STYLE = {
   cornerShape: APP_SQUIRCLE_SHAPE,
 };
@@ -9053,62 +9056,52 @@ const CITIZENSHIP_FEEDBACK_COPY = {
   en: {
     button: "Report issue or feedback",
     title: "Thank you for using this tool",
-    body: "Thank you for taking the time to use this citizenship tool. If you found an issue or have feedback, contact Sheilfer on Instagram and share what you found.",
-    cta: "Contact Sheilfer",
+    body: "Thank you for taking the time to use this citizenship tool. If you found an issue or have feedback, message Sheilfer on Instagram or by email and share what you found.",
   },
   es: {
     button: "Reportar un problema o comentario",
     title: "Gracias por usar esta herramienta",
-    body: "Gracias por dedicar tiempo a usar esta herramienta de ciudadanía. Si encontraste un problema o tienes algún comentario, contacta a Sheilfer en Instagram y comparte lo que encontraste.",
-    cta: "Contactar a Sheilfer",
+    body: "Gracias por dedicar tiempo a usar esta herramienta de ciudadanía. Si encontraste un problema o tienes algún comentario, escríbele a Sheilfer por Instagram o por correo y comparte lo que encontraste.",
   },
   pt: {
     button: "Relatar um problema ou comentário",
     title: "Obrigado por usar esta ferramenta",
-    body: "Obrigado por dedicar seu tempo a esta ferramenta de cidadania. Se você encontrou um problema ou tem algum comentário, entre em contato com Sheilfer no Instagram e compartilhe o que encontrou.",
-    cta: "Contatar Sheilfer",
+    body: "Obrigado por dedicar seu tempo a esta ferramenta de cidadania. Se você encontrou um problema ou tem algum comentário, mande uma mensagem para Sheilfer no Instagram ou por e-mail e compartilhe o que encontrou.",
   },
   it: {
     button: "Segnala un problema o invia un commento",
     title: "Grazie per aver usato questo strumento",
-    body: "Grazie per il tempo dedicato a questo strumento per la cittadinanza. Se hai trovato un problema o vuoi lasciare un commento, contatta Sheilfer su Instagram e racconta ciò che hai riscontrato.",
-    cta: "Contatta Sheilfer",
+    body: "Grazie per il tempo dedicato a questo strumento per la cittadinanza. Se hai trovato un problema o vuoi lasciare un commento, scrivi a Sheilfer su Instagram o via email e racconta ciò che hai riscontrato.",
   },
   fr: {
     button: "Signaler un problème ou donner votre avis",
     title: "Merci d’avoir utilisé cet outil",
-    body: "Merci d’avoir pris le temps d’utiliser cet outil de citoyenneté. Si vous avez trouvé un problème ou souhaitez donner votre avis, contactez Sheilfer sur Instagram et partagez ce que vous avez constaté.",
-    cta: "Contacter Sheilfer",
+    body: "Merci d’avoir pris le temps d’utiliser cet outil de citoyenneté. Si vous avez trouvé un problème ou souhaitez donner votre avis, écrivez à Sheilfer sur Instagram ou par e-mail et partagez ce que vous avez constaté.",
   },
   ja: {
     button: "問題やフィードバックを報告",
     title: "このツールをご利用いただきありがとうございます",
-    body: "国籍手続きツールをご利用いただきありがとうございます。問題を見つけた場合やご意見がある場合は、InstagramでSheilferに連絡し、見つけた内容をお知らせください。",
-    cta: "Sheilferに連絡",
+    body: "国籍手続きツールをご利用いただきありがとうございます。問題を見つけた場合やご意見がある場合は、InstagramまたはメールでSheilferに連絡し、見つけた内容をお知らせください。",
   },
   hi: {
     button: "समस्या या प्रतिक्रिया रिपोर्ट करें",
     title: "इस टूल का उपयोग करने के लिए धन्यवाद",
-    body: "इस नागरिकता टूल का उपयोग करने के लिए समय निकालने हेतु धन्यवाद। यदि आपको कोई समस्या मिली या आपके पास प्रतिक्रिया है, तो Instagram पर Sheilfer से संपर्क करें और जो मिला उसे साझा करें।",
-    cta: "Sheilfer से संपर्क करें",
+    body: "इस नागरिकता टूल का उपयोग करने के लिए समय निकालने हेतु धन्यवाद। यदि आपको कोई समस्या मिली या आपके पास प्रतिक्रिया है, तो Instagram या ईमेल पर Sheilfer को संदेश भेजें और जो मिला उसे साझा करें।",
   },
   ar: {
     button: "الإبلاغ عن مشكلة أو إرسال ملاحظات",
     title: "شكرا لاستخدامك هذه الأداة",
-    body: "شكرا لتخصيص وقتك لاستخدام أداة الجنسية هذه. إذا وجدت مشكلة أو كانت لديك ملاحظات، فتواصل مع Sheilfer على Instagram وشاركه ما وجدته.",
-    cta: "تواصل مع Sheilfer",
+    body: "شكرا لتخصيص وقتك لاستخدام أداة الجنسية هذه. إذا وجدت مشكلة أو كانت لديك ملاحظات، فراسل Sheilfer على Instagram أو عبر البريد الإلكتروني وشاركه ما وجدته.",
   },
   zh: {
     button: "报告问题或提供反馈",
     title: "感谢你使用此工具",
-    body: "感谢你花时间使用这款国籍工具。如果你发现问题或有任何反馈，请通过 Instagram 联系 Sheilfer，并分享你的发现。",
-    cta: "联系 Sheilfer",
+    body: "感谢你花时间使用这款国籍工具。如果你发现问题或有任何反馈，请通过 Instagram 或邮件联系 Sheilfer，并分享你的发现。",
   },
   de: {
     button: "Problem oder Feedback melden",
     title: "Danke, dass du dieses Tool nutzt",
-    body: "Danke, dass du dir Zeit für dieses Staatsangehörigkeits-Tool genommen hast. Wenn du ein Problem gefunden hast oder Feedback geben möchtest, kontaktiere Sheilfer auf Instagram und teile deine Beobachtung.",
-    cta: "Sheilfer kontaktieren",
+    body: "Danke, dass du dir Zeit für dieses Staatsangehörigkeits-Tool genommen hast. Wenn du ein Problem gefunden hast oder Feedback geben möchtest, schreib Sheilfer auf Instagram oder per E-Mail und teile deine Beobachtung.",
   },
 };
 
@@ -12949,6 +12942,135 @@ export default function CitizenshipGuide() {
     linksPageTranslations[pageLanguage] || linksPageTranslations.en;
   const feedbackCopy = getCitizenshipFeedbackCopy(pageLanguage);
 
+  const citizenshipOptions = Array.isArray(localizedCurrentQuestion?.options)
+    ? localizedCurrentQuestion.options
+    : [];
+  const citizenshipStage = showIntro
+    ? "intro"
+    : showPrimer
+      ? "primer"
+      : showCheckpoint
+        ? "checkpoint"
+        : showResults
+          ? "results"
+          : "question";
+
+  const pendingVoiceAdvanceIdRef = useRef(null);
+  const goNextVoiceRef = useRef(goNext);
+  goNextVoiceRef.current = goNext;
+
+  useEffect(() => {
+    if (
+      pendingVoiceAdvanceIdRef.current &&
+      pendingVoiceAdvanceIdRef.current === currentQuestion?.id &&
+      canContinue &&
+      citizenshipStage === "question"
+    ) {
+      pendingVoiceAdvanceIdRef.current = null;
+      const timer = window.setTimeout(() => {
+        goNextVoiceRef.current?.();
+      }, 120);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [answers, canContinue, citizenshipStage, currentQuestion?.id]);
+
+  useHandsFreeVoiceAdapter({
+    id: "citizenship-guide",
+    courseKind: "citizenship",
+    priority: 45,
+    itemKey: `citizenship:${citizenshipStage}:${currentQuestion?.id || ""}`,
+    hostingStyle:
+      citizenshipStage === "intro"
+        ? "Welcome the learner to the Citizenship Guide in 1 short sentence and ask if they are ready to start the guided questionnaire (call next_item when confirmed)."
+        : citizenshipStage === "primer"
+          ? "Briefly explain this quick overview screen and ask if they are ready to start the questions (call next_item when confirmed)."
+          : citizenshipStage === "checkpoint"
+            ? "Let the learner know they finished the core eligibility questions and ask if they want to view their personalized results (call next_item) or answer optional checklist questions."
+            : citizenshipStage === "results"
+              ? "Summarize the learner's citizenship assessment status briefly and invite any follow-up questions."
+              : "Read the citizenship questionnaire question and options conversationally (map any bilingual/paraphrased answer to choiceIndex or answer in submit_answer). Once answered, smoothly advance to the next question!",
+    snapshot: {
+      stage: citizenshipStage,
+      section: localizedCurrentQuestion?.section || "",
+      question:
+        localizedCurrentQuestion?.prompt ||
+        localizedCurrentQuestion?.title ||
+        "",
+      helper: localizedCurrentQuestion?.helper || "",
+      options: citizenshipOptions.map((opt, index) => ({
+        index,
+        label: opt.label || String(opt.value || ""),
+        value: opt.value,
+      })),
+      optional: Boolean(currentQuestion?.optional),
+      assessmentStatus: assessment?.status || "",
+      completionPercent,
+    },
+    allowedTools: [
+      ...(citizenshipStage === "question" ? ["submit_answer"] : []),
+      "next_item",
+      ...(citizenshipStage === "question" && currentQuestion?.optional
+        ? ["skip_item"]
+        : []),
+      "pause_or_end_voice_mode",
+    ],
+    handlers: {
+      submitAnswer: async (payload = {}) => {
+        if (citizenshipStage !== "question" || !currentQuestion) {
+          return { ok: false, error: "Not currently on a question." };
+        }
+        if (citizenshipOptions.length > 0) {
+          const idx = resolveVoiceChoiceIndex(
+            payload,
+            citizenshipOptions.map((o) => o.label || String(o.value || "")),
+          );
+          if (idx === -1) {
+            return {
+              ok: false,
+              error: "Could not match that to one of the choices. Ask the learner to clarify.",
+            };
+          }
+          const chosen = citizenshipOptions[idx];
+          pendingVoiceAdvanceIdRef.current = currentQuestion.id;
+          setAnswer(currentQuestion.id, chosen.value);
+          return { ok: true, selected: chosen.label || chosen.value };
+        }
+        const spoken = String(payload.answer || "").trim();
+        if (!spoken) return { ok: false, error: "No answer provided." };
+        pendingVoiceAdvanceIdRef.current = currentQuestion.id;
+        setAnswer(currentQuestion.id, spoken);
+        return { ok: true, answer: spoken };
+      },
+      nextItem: async () => {
+        if (showIntro) {
+          await goToPrimer();
+          return { ok: true };
+        }
+        if (showPrimer) {
+          await startQuestions();
+          return { ok: true };
+        }
+        if (showCheckpoint) {
+          viewFinalResults();
+          return { ok: true };
+        }
+        if (canContinue) {
+          goNext();
+          return { ok: true };
+        }
+        return { ok: false, error: "This question needs an answer before continuing." };
+      },
+      skipItem: () => {
+        if (currentQuestion?.optional) {
+          goNext();
+          return { ok: true };
+        }
+        return { ok: false, error: "This question is required and cannot be skipped." };
+      },
+    },
+  });
+
   return (
     <Box
       minH="100vh"
@@ -12956,6 +13078,12 @@ export default function CitizenshipGuide() {
       color="var(--app-text-primary)"
       dir={pageDirection}
     >
+      <GlobalVoiceControlBar
+        appLanguage={pageLanguage}
+        focusFlowBarVisible={false}
+        showQuickStart={false}
+        showActiveBar={true}
+      />
       <Box
         borderBottom="1px solid"
         borderColor="var(--app-border)"
@@ -13534,68 +13662,15 @@ export default function CitizenshipGuide() {
           ) : null}
         </Stack>
       </Container>
-      <PrivacyPolicyFooter language={pageLanguage} isLightTheme={isLightTheme} />
-      <Modal
+      <FeedbackContactModal
         isOpen={isFeedbackOpen}
         onClose={() => setIsFeedbackOpen(false)}
-        isCentered
-        motionPreset="none"
-      >
-        <ModalOverlay
-          motionProps={nativeOverlayMotionProps}
-          bg="var(--app-overlay)"
-        />
-        <ModalContent
-          style={CITIZENSHIP_SQUIRCLE_STYLE}
-          motionProps={nativeModalMotionProps}
-          bg="var(--app-surface)"
-          color="var(--app-text-primary)"
-          border="4px solid"
-          borderColor="#c13584"
-          mx={4}
-        >
-          <ModalHeader textAlign="center">
-            <Text>{feedbackCopy.title}</Text>
-          </ModalHeader>
-          <ModalCloseButton />
-          <ModalBody pb={2}>
-            <Text color="var(--app-text-secondary)">
-              {feedbackCopy.body}
-            </Text>
-          </ModalBody>
-          <ModalFooter justifyContent="center">
-            <Button
-              {...CITIZENSHIP_CONTROL_SQUIRCLE_PROPS}
-              as="a"
-              href={SHEILFER_INSTAGRAM_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              w={{ base: "100%", sm: "auto" }}
-              minH="52px"
-              px={7}
-              leftIcon={<Icon as={FaInstagram} boxSize="20px" />}
-              bg="linear-gradient(135deg, #833ab4, #c13584, #f77737)"
-              color="white"
-              boxShadow="0px 4px 0px #7a245d"
-              transform="translateY(0)"
-              onClick={playSelectSound}
-              _hover={{
-                bg: "linear-gradient(135deg, #6f2f9b, #ad2f76, #df6329)",
-                color: "white",
-                boxShadow: "0px 4px 0px #7a245d",
-              }}
-              _active={{
-                bg: "linear-gradient(135deg, #5d2783, #922864, #c65323)",
-                color: "white",
-                boxShadow: "none",
-                transform: "translateY(4px)",
-              }}
-            >
-              {feedbackCopy.cta}
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
+        language={pageLanguage}
+        title={feedbackCopy.title}
+        body={feedbackCopy.body}
+        emailSubject="Citizenship tool feedback"
+        onSelectSound={playSelectSound}
+      />
       <Modal
         isOpen={isResetConfirmOpen}
         onClose={() => setIsResetConfirmOpen(false)}

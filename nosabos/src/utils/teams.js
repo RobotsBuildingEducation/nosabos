@@ -30,6 +30,8 @@ import {
 } from "./learningTeams";
 import { reconcileUserTeams } from "./reconcileTeams.js";
 
+export const MAX_TEAM_MEMBERS = 100;
+
 export const getUserData = async (npub) => {
   if (!npub) return null;
   const ref = doc(database, "users", npub);
@@ -43,6 +45,9 @@ export const createTeam = async (creatorNpub, teamName, creatorName = "", member
   }
   const members = [...new Set(memberNpubs.map((npub) => String(npub || "").trim()).filter(Boolean))];
   if (!members.length) throw new Error("Add at least one teammate before creating");
+  if (members.length > MAX_TEAM_MEMBERS) {
+    throw new Error(`Teams can have at most ${MAX_TEAM_MEMBERS} teammates`);
+  }
   members.forEach(pubkeyFromNpub);
 
   const teamId = newTeamId();
@@ -121,6 +126,10 @@ export const addMembersToTeam = async (creatorNpub, team, memberNpubs, creatorNa
     : [creatorNpub, ...(cachedTeam?.members || []).map((member) => member.npub)]);
   if (invitees.some((npub) => existing.has(npub))) {
     throw new Error("One or more teammates are already on this team");
+  }
+  // `existing` includes the creator; allow up to MAX_TEAM_MEMBERS teammates.
+  if (existing.size - 1 + invitees.length > MAX_TEAM_MEMBERS) {
+    throw new Error(`Teams can have at most ${MAX_TEAM_MEMBERS} teammates`);
   }
 
   if (isNostrTeam) {
@@ -491,17 +500,7 @@ export const subscribeToTeamUpdates = (
   });
 };
 
-export const subscribeToTeamInvites = (userNpub, callback) => {
-  if (!userNpub) return () => {};
-  const invitesRef = collection(database, "users", userNpub, "teamInvites");
-  return onSnapshot(invitesRef, (snapshot) => {
-    const invites = snapshot.docs.map((docSnap) => ({
-      id: docSnap.id,
-      ...docSnap.data(),
-    }));
-    callback(invites);
-  });
-};
+export { subscribeToTeamInvites } from "./teamInvites";
 
 export const checkUserExists = async (npub) => {
   if (!npub) return false;

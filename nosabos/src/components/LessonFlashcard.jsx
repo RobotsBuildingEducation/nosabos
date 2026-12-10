@@ -1,10 +1,13 @@
 import { getSpeechPracticeErrorFeedback } from "../utils/speechPracticeFeedback.js";
+import { getReportedMicIssue } from "../utils/micAccess";
 import ActivityActionRow from "./ActivityActionRow";
+import { noteHandsFreeHandAction } from "../hooks/useHandsFreeVoiceStore";
 // components/LessonFlashcard.jsx
 // Inline flashcard question UI for Vocabulary/Grammar modules.
 // AI-generates a card from the lesson context. Collected cards form a
 // unit-scoped deck the learner can review (reviewing does NOT count for progress).
-import React, { useEffect, useState, useRef } from "react";
+import { createLessonSubmission } from "../utils/lessonSubmission.js";
+import React, { useEffect, useImperativeHandle, useState, useRef } from "react";
 import {
   Box,
   VStack,
@@ -590,6 +593,7 @@ export function buildLessonFlashcardPrompt({
 // --------------- main component ---------------
 
 export default function LessonFlashcard({
+  ref,
   // card data (AI-generated)
   concept = "",
   answer = "",
@@ -599,7 +603,8 @@ export default function LessonFlashcard({
   supportLang = "en",
   cefrLevel = "A1",
   // callbacks
-  onCorrect, // (xp) => void — called when user answers correctly
+  xpAwarded = 0,
+  onCorrect, // Returns the confirmed XP for a correct answer.
   onIncorrect, // ({ concept, userAnswer, correctAnswer }) => void
   onCollect, // (card) => void — add to unit deck
   onNext, // () => void — proceed to next question
@@ -613,12 +618,12 @@ export default function LessonFlashcard({
   // pause
   pauseMs = 2000,
 }) {
+  const [submitOnce] = useState(createLessonSubmission);
   const [textAnswer, setTextAnswer] = useState("");
   const [showKeyboard, setShowKeyboard] = useState(false);
   const [showResult, setShowResult] = useState(false);
   const [isCorrect, setIsCorrect] = useState(false);
   const [recognizedText, setRecognizedText] = useState("");
-  const [xpAwarded, setXpAwarded] = useState(0);
   const [isGrading, setIsGrading] = useState(false);
   const [isFlipped, setIsFlipped] = useState(false);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -683,7 +688,9 @@ export default function LessonFlashcard({
     timeoutMs: pauseMs,
   });
 
-  const checkAnswerWithAI = async (userAns) => {
+  const checkAnswerWithAI = (answer) => submitOnce(gradeAnswer, answer);
+
+  const gradeAnswer = async (userAns) => {
     setIsGrading(true);
     try {
       const response = await callResponses({
@@ -705,8 +712,7 @@ export default function LessonFlashcard({
         if (xpPart >= 4 && xpPart <= 7) xp = xpPart;
       }
       setIsCorrect(isYes);
-      setXpAwarded(xp);
-      if (isYes) await onCorrect?.(xp);
+      const reward = isYes ? await onCorrect?.(xp) : null;
       setShowResult(true);
 
       if (isYes) {
@@ -722,13 +728,36 @@ export default function LessonFlashcard({
           correctAnswer: answer,
         });
       }
+      return { ok: true, correct: isYes, xpEarned: 0, ...reward };
     } catch (error) {
       console.error("AI grading error:", error);
       toast({ title: t("grading_error"), status: "error", duration: 3000 });
+      return { ok: false, error: t("grading_error") };
     } finally {
       setIsGrading(false);
     }
   };
+
+  useImperativeHandle(ref, () => ({
+    submit(rawAnswer) {
+      const spoken = String(rawAnswer || "").trim();
+      if (!spoken || loading) return { ok: false, error: "A spoken answer and a ready card are required." };
+      return submitOnce(async () => {
+        setTextAnswer(spoken);
+        setExplanationText("");
+        return gradeAnswer(spoken);
+      });
+    },
+    reveal() {
+      setIsFlipped(true);
+      return { ok: true, answer };
+    },
+    next() {
+      if (isGrading) return { ok: false, error: "The answer is still being graded." };
+      handleNextQuestion();
+      return { ok: true };
+    },
+  }));
 
   const handleTextSubmit = () => {
     if (textAnswer.trim()) {
@@ -753,7 +782,6 @@ export default function LessonFlashcard({
     setRecognizedText("");
     setShowResult(false);
     setIsCorrect(false);
-    setXpAwarded(0);
     explanationStreamingRef.current = false;
     setExplanationText("");
     setIsLoadingExplanation(false);
@@ -773,13 +801,13 @@ export default function LessonFlashcard({
     setShowResult(false);
     setRecognizedText("");
     setIsCorrect(false);
-    setXpAwarded(0);
     setExplanationText("");
     playSound(submitActionSound);
     try {
       await startRecording();
     } catch (err) {
       const code = err?.code;
+      if (getReportedMicIssue(err)) return; // mic-help modal is showing
       if (code === "no-speech-recognition" || code === "mic-denied") {
         toast({
           title: t("microphone_unavailable"),
@@ -856,6 +884,17 @@ export default function LessonFlashcard({
   const handleNextQuestion = () => {
     stopAllTTSPlayback();
     onNext?.();
+  };
+
+  // On-screen buttons only: voice mode hears that the learner's hand moved
+  // on (the voice path goes through the ref's next()).
+  const handleAdvanceTap = () => {
+    noteHandsFreeHandAction("Next");
+    handleAdvance();
+  };
+  const handleNextQuestionTap = () => {
+    noteHandsFreeHandAction("Next question");
+    handleNextQuestion();
   };
 
   const handleCollect = () => {
@@ -1374,7 +1413,7 @@ Provide a brief response in ${LANG_NAME(supportLang)} with two parts:
               {onSkip && (
                 <Button
                   variant="ghost"
-                  onClick={handleAdvance}
+                  onClick={handleAdvanceTap}
                   color={APP_TEXT_PRIMARY}
                   _hover={{ bg: APP_SURFACE_MUTED }}
                   px={{ base: 4, md: 6 }}
@@ -1398,7 +1437,7 @@ Provide a brief response in ${LANG_NAME(supportLang)} with two parts:
               {onSkip && (
                 <Button
                   variant="ghost"
-                  onClick={handleAdvance}
+                  onClick={handleAdvanceTap}
                   color={APP_TEXT_PRIMARY}
                   _hover={{ bg: APP_SURFACE_MUTED }}
                   px={{ base: 4, md: 6 }}
@@ -1418,7 +1457,7 @@ Provide a brief response in ${LANG_NAME(supportLang)} with two parts:
             loading={isGrading}
             xp={xpAwarded}
             showNext={isCorrect}
-            onNext={handleNextQuestion}
+            onNext={handleNextQuestionTap}
             nextLabel={t("next")}
             t={(k) => (k === "flashcard_explain_answer" ? t("explain") : t(k)) || k}
             userLanguage={userLanguage}

@@ -10,6 +10,7 @@ import React, { useLayoutEffect, useRef, useState } from "react";
 import { Box, Button, Text } from "@chakra-ui/react";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { submitActionSound } from "../constants/sounds";
+import { PLATE_CONTINUE_COPY, plateUiCopy } from "../utils/dailyPlateCopy";
 
 // Tiny deterministic PRNG (Lehmer) so each message gets a stable hand-drawn
 // wobble instead of re-jittering every render.
@@ -89,10 +90,15 @@ export default function CompanionQuestBubble({
   maxWidth = 220,
   fontSize = "xs",
   onDismiss,
+  lang = "en",
+  dismissLabel,
 }) {
   const contentRef = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const playSound = useSoundSettings((s) => s.playSound);
+  const hasDismiss = typeof onDismiss === "function";
+  const continueLabel =
+    dismissLabel || plateUiCopy(lang, PLATE_CONTINUE_COPY);
 
   useLayoutEffect(() => {
     const el = contentRef.current;
@@ -103,7 +109,7 @@ export default function CompanionQuestBubble({
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [text]);
+  }, [text, continueLabel, hasDismiss]);
 
   if (!text) return null;
 
@@ -161,7 +167,7 @@ export default function CompanionQuestBubble({
         >
           {text}
         </Text>
-        {onDismiss && (
+        {hasDismiss && (
           <Button
             mt={3}
             size="sm"
@@ -181,7 +187,7 @@ export default function CompanionQuestBubble({
               onDismiss();
             }}
           >
-            Continue
+            {continueLabel}
           </Button>
         )}
       </Box>

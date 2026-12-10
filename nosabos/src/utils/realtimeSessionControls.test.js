@@ -7,6 +7,7 @@ import {
   canEnableRealtimeInput, snapshotRealtimeMessages,
   buildRealtimeResumeContext, closeRealtimeTransport, captureRealtimeSpeech, resumeRealtimeSpeech,
 } from './realtimeSessionControls.js';
+import { buildVoiceAppLineResponse, buildVoicePanelQuestionResponse, detectNativeVoiceEscapeIntent, detectVoiceActivityIntent, detectVoicePanelIntent, isConversationNavigation, resolveSurfacePanelDestination, resolveVoiceDestination } from './handsFreeVoice.js';
 
 // Execute the actual component handlers with fake media/provider transports.
 // This covers the callbacks that previously overrode the user's mute state.
@@ -64,14 +65,102 @@ function environment() {
     queueTutorConversationDraftSave: noop, flushTutorConversationDraftSave: noop,
     normalizeTutorConversationDraftMessages: messages => snapshotRealtimeMessages(messages), sanitizeTutorAssistantText: text => text,
     restoreTutorLessonAfterRepair: noop, start: options => { calls.push(options); },
+    // Voice-Only Mode is inactive in these surface tests; the hands-free
+    // conductor must never change classic mute/pause/resume semantics.
+    useHandsFreeVoiceStore: { getState: () => ({ active: false, yieldToNativeVoiceSurface: async () => {}, resumeFromNativeVoiceSurface: noop, clearVoicePanelChoice: noop }) },
+    isHandsFreeBargeInActive: () => false, getHandsFreeYieldHandlers: () => ({}),
+    logVoiceRoute: noop, traceVoiceRoute: noop,
   };
-  for (const name of ['tutorKickoffSentRef','tutorWelcomePendingReplyRef','tutorSessionReadyRef','pendingUserAudioCommitRef','tutorClosingActRecoveryInFlightRef','pendingTutorRepairRestoreRef','manualResponseRequestedRef','audioGraphReadyRef']) deps[name] = ref(false);
-  for (const name of ['analyserRef','floatBufRef','micAnalyserRef','micFloatBufRef','captureOutRef','tutorAnalyserRef','tutorFloatBufRef','currentSpeechTurnRef','tutorClosingActRecoveryTurnRef']) deps[name] = ref(null);
+  for (const name of ['tutorLessonsPickerOpenRef','tutorKickoffSentRef','tutorWelcomePendingReplyRef','tutorSessionReadyRef','pendingUserAudioCommitRef','tutorClosingActRecoveryInFlightRef','pendingTutorRepairRestoreRef','manualResponseRequestedRef','audioGraphReadyRef']) deps[name] = ref(false);
+  for (const name of ['analyserRef','floatBufRef','micAnalyserRef','micFloatBufRef','captureOutRef','tutorAnalyserRef','tutorFloatBufRef','currentSpeechTurnRef','tutorClosingActRecoveryTurnRef','voicePanelQuestionRidRef','tutorLessonsVoiceRef']) deps[name] = ref(null);
   for (const name of ['tutorWelcomeRidSetRef','replayRidSetRef','ignoredRidSetRef','tutorClosingActCheckedKeysRef']) deps[name] = ref(new Set());
   for (const name of ['recMapRef','recChunksRef','recTailRef','respToMsg']) deps[name] = ref(new Map());
   deps.guardrailItemIdsRef = ref([]); deps.pendingGuardrailTextRef = ref(''); deps.isIdleRef = ref(false); deps.idleWaitersRef = ref([]);
   return { deps, events, gates, state, calls, track, sender, stream, channel, connection };
 }
+
+for (const [name, surface] of [['Tutor', 'tutor'], ['Conversations', 'conversations'], ['RealTimeTest', 'realtime_chat']]) {
+  test(`${name}: in Voice-Only Mode the guide decides first and only practice reaches the partner`, async () => {
+    const env = environment();
+    const asked = [];
+    let claims = 0;
+    env.channel.claimLearnerTurn = () => { claims += 1; };
+    const decisions = {
+      'pause this conversation': { ok: true, line: '' },
+      'let me see the lessons': { question: 'Tutor lessons or the main Lessons skill tree?' },
+      'mute': { ok: true, line: 'Microphone muted.' },
+      'go to flashcards': { leftSurface: true },
+    };
+    const voice = {
+      active: true,
+      async decideLiveUtterance(activeSurface, text) {
+        assert.equal(activeSurface, surface);
+        asked.push(text);
+        return decisions[text] || { practice: true };
+      },
+    };
+    Object.assign(env.deps, {
+      useHandsFreeVoiceStore: { getState: () => voice }, targetLangRef: ref('es'), supportLangRef: ref('en'),
+      buildVoiceAppLineResponse, buildVoicePanelQuestionResponse,
+      setAssistantInputLocked: noop, resumeListeningWithAutoStop: noop, resumeConversationListening: noop, scheduleAutoStop: noop,
+      requestHandsFreeChatReply: () => assert.fail('The guide handled it: no partner reply'),
+      requestConversationResponse: () => assert.fail('The guide handled it: no partner reply'),
+      pushMessage: () => assert.fail('A command never becomes a practice answer'),
+    });
+    const names = name === 'Tutor' ? ['sendTutorAppLine', 'applyTutorVoiceDecision', 'handleRealtimeEvent'] : ['handleRealtimeEvent'];
+    const api = handlers(name, names, env.deps);
+    const say = transcript => api.handleRealtimeEvent({ data: JSON.stringify({ type: 'conversation.item.input_audio_transcription.completed', transcript }) });
+
+    await say('pause this conversation');
+    assert.equal(env.events.filter(event => event.type === 'response.create').length, 0, 'nothing to say');
+    await say('let me see the lessons');
+    assert.equal(env.events.at(-1).response.metadata.kind, 'voice_panel_clarification');
+    assert.match(env.events.at(-1).response.instructions, /Tutor lessons or the main Lessons/);
+    await say('mute');
+    assert.match(env.events.at(-1).response.instructions, /Microphone muted/);
+    const sent = env.events.length;
+    await say('go to flashcards');
+    assert.equal(env.events.length, sent, 'the call ended: nothing is said through it');
+    assert.deepEqual(asked, ['pause this conversation', 'let me see the lessons', 'mute', 'go to flashcards']);
+    if (name === 'Tutor') assert.ok(claims >= 4, 'the model never answers a handled utterance');
+  });
+}
+
+test('SkillTree: repeated start commands launch the open lesson preview only once', async () => {
+  const starts = [];
+  let finishStart;
+  const pendingStart = new Promise(resolve => { finishStart = resolve; });
+  const lesson = { id: 'selected-lesson' };
+  const api = handlers('SkillTree', ['startSelectedLesson'], {
+    isOpen: true,
+    isTransitioningToLesson: false,
+    lesson,
+    unit: { id: 'selected-unit' },
+    startingLessonRef: ref(null),
+    handleStartStandardLesson: () => { starts.push(lesson); return pendingStart; },
+    handleStartGame: () => assert.fail('This preview is for a standard lesson'),
+  });
+
+  const started = api.startSelectedLesson();
+  assert.equal(await api.startSelectedLesson(), false);
+  assert.deepEqual(starts, [lesson]);
+  finishStart(true);
+  assert.equal(await started, true);
+});
+
+test('RealTimeTest: reopening the microphone still waits for a hands-free transcript', () => {
+  const env = environment();
+  let handsFree = true;
+  env.deps.isHandsFreeBargeInActive = () => handsFree;
+  env.deps.assistantInputLockedRef.current = false;
+  const api = handlers('RealTimeTest', ['buildTurnDetectionConfig', 'setLocalMicEnabled', 'enableVAD'], env.deps);
+
+  api.enableVAD();
+  assert.equal(env.events.at(-1).session.turn_detection.create_response, false);
+  handsFree = false;
+  api.enableVAD();
+  assert.equal(env.events.at(-1).session.turn_detection.create_response, true);
+});
 
 for (const surface of ['Tutor','ProficiencyTest','RealTimeTest','Conversations']) {
   test(`${surface}: reply completion cannot reopen muted microphone or VAD`, async () => {
@@ -198,6 +287,8 @@ function prepareStart(env, surface, { provider = 'gemini', fail = false } = {}) 
     setAssessmentSummary: noop, setAssessmentScores: value => resetCalls.push(['scores',value]),
     assessmentDoneRef: ref(false), speechTurnsRef: ref([{ text: 'Me llamo Ana', durationMs: 500 }]), streamFlushTimerRef: ref(null),
     navigator: { mediaDevices: { getUserMedia: async () => env.stream } }, RTCPeerConnection: PeerConnection,
+    requestMicrophone: async () => env.stream, getReportedMicIssue: () => null,
+    getMicAccessInlineText: () => null, uiLang: 'en',
     MediaStream: class { addTrack() {} },
     appCheckFetch: async () => ({ ok: true, text: async () => 'answer' }), REALTIME_URL: 'fake',
     buildLanguageInstructions: () => 'lesson instructions', buildProficiencyInstructions: () => 'assessment instructions',
@@ -213,7 +304,7 @@ function prepareStart(env, surface, { provider = 'gemini', fail = false } = {}) 
     normalizePracticeLanguage: value => value, normalizeSupportLanguage: value => value,
     supportLangRef: ref('en'), targetLang: 'es', supportLang: 'en',
     resolveTutorRealtimeProvider: () => provider, resolveTutorRealtimeModel: () => 'fake-model',
-    normalizeOpenAITutorVoice: value => value, normalizeGeminiLiveVoice: value => value,
+    normalizeOpenAITutorVoice: value => value, normalizeGeminiLiveVoice: value => value, resolveGeminiLiveSessionVoices: ({ classicVoice }) => ({ voice: classicVoice, classicVoice }), voiceByLangRef: { current: null },
     buildOpenAIResponseInstructionsPrefix: () => 'lesson instructions', buildTutorResponseInstructionsSuffix: () => '',
     TUTOR_TOOL_GRADING_ENABLED: false, useSoundSettings: { getState: () => ({ tutorVolume: 1 }) },
     createOpenAIRealtimeBridge: async options => { connectionOptions.push(options); if (fail) throw new Error('fake connection failure'); return bridge; },
@@ -315,7 +406,8 @@ test('RealTimeTest: a late starter-audio ended callback cannot unmute the learne
   assert.equal(env.track.enabled, false);
 });
 
-function bridgeClass(filename, name, deps) {
+function bridgeClass(filename, name, overrides) {
+  const deps = { SESSION_RESPONSE_LIMIT: 4, ...overrides };
   const source = fs.readFileSync(new URL(filename, import.meta.url), 'utf8');
   const ast = parse(source, { sourceType: 'module' });
   const declaration = ast.program.body.find(node => node.type === 'ClassDeclaration' && node.id.name === name);

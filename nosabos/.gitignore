@@ -75,4 +75,8 @@ node_modules/
 .dataconnect
 
 dist
+dev-dist
 stats.html
+
+# Generated social-media carousels/images (large binaries; kept locally, not in git)
+output/nahuatl-*/

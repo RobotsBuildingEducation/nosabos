@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import {
   Box,
   Button,
@@ -14,6 +14,8 @@ import GmailIcon from "./GmailIcon";
 import { LuArrowUpRight, LuPencilLine } from "react-icons/lu";
 import { keyframes } from "@emotion/react";
 import RandomCharacter from "./RandomCharacter";
+
+const NahuaStoryArt = lazy(() => import("./NahuaStoryArt.jsx"));
 
 const toolbarEntrance = keyframes`
   0% { opacity: 0; transform: translate3d(54px, -54px, 0) scale(0.72) rotate(7deg); }
@@ -624,11 +626,14 @@ function MangaCover({
   const paper = isLightTheme ? "#fffcf4" : "#0c0c0f";
   const panel = isLightTheme ? "#f3efe5" : "#151519";
   const muted = isLightTheme ? "#71717a" : "#a1a1aa";
-  const focusAreas = heroCopy.focusAreas || [
-    "LANGUAGE TUTOR",
-    "CODING\nTUTOR",
-    "DUAL CITIZENSHIP PLANNER",
-    "INVESTING & BUSINESS",
+  const focusAreas = [
+    heroCopy.nahuaStoryFocus || "NAHUATL\nSTORY GAME",
+    ...(heroCopy.focusAreas || [
+      "LANGUAGE TUTOR",
+      "CODING\nTUTOR",
+      "DUAL CITIZENSHIP PLANNER",
+      "INVESTING & BUSINESS",
+    ]),
   ];
 
   return (
@@ -1202,9 +1207,41 @@ const CHAPTERS = [
   },
 ];
 
+// NahuaStory's chapter opens the stories: the game itself is its artwork.
+const NAHUASTORY_CHAPTER = {
+  number: "01",
+  title: "THE FIRST STORY",
+  verb: "PLAY",
+  sfx: "ワン!",
+  emotion: "shockwave",
+};
+
+function nahuaStoryLink(heroCopy) {
+  const free = (heroCopy.nahuaStoryFree || "Free").toLocaleLowerCase();
+  return {
+    title: `NahuaStory (${free})`,
+    description: heroCopy.nahuaStoryDescription,
+    analyticsName: "nahuastory",
+    onLaunch: () => window.location.assign("/nahuatl"),
+    visual: (
+      <Suspense fallback={null}>
+        <NahuaStoryArt />
+      </Suspense>
+    ),
+    fullBleedVisual: true,
+    launchAppText: heroCopy.nahuaStoryPlay || "Play",
+    accent: "#7a4f93",
+    accentSoft: "rgba(122, 79, 147, 0.2)",
+    shadowAccent: "#4a2d5e",
+    labelAccent: "#4a2d5e",
+    buttonTextShadow: "0px 1px 2px rgba(7, 16, 29, 0.55)",
+  };
+}
+
 function MangaChapter({
   link,
   index,
+  chapter: chapterData,
   chapterVerb,
   productLabel,
   isLightTheme,
@@ -1221,9 +1258,10 @@ function MangaChapter({
   const titleSurface = "#f5f0e8";
   const titleText = "#0c0c0f";
   const reverse = index % 2 === 1;
-  const chapter = CHAPTERS[index];
+  const chapter = chapterData || CHAPTERS[index];
+  // "(100% free)" / "(free)" drops to its own line under the name.
   const citizenshipTitleParts =
-    link.analyticsName === "citizenship"
+    link.analyticsName === "citizenship" || link.analyticsName === "nahuastory"
       ? link.title.match(/^(.*?)(\s*[(（][^()（）]+[)）])$/u)
       : null;
   const stackedBrandTitle =
@@ -1413,6 +1451,7 @@ function MangaChapter({
                 bottom={{ base: "14px", md: "20px" }}
                 right={{ base: "10px", md: "18px" }}
                 zIndex={0}
+                zIndex={link.fullBleedVisual ? 2 : 0}
                 pointerEvents="none"
                 userSelect="none"
                 aria-hidden="true"
@@ -1441,28 +1480,35 @@ function MangaChapter({
                 </Text>
               </Box>
 
-              <Box
-                position="relative"
-                zIndex={1}
-                transform={{
-                  base:
-                    link.analyticsName === "patreon"
-                      ? "scale(0.7)"
-                      : "scale(1.06)",
-                  md: isOrbArtwork ? "scale(2.5)" : "scale(2.8)",
-                  lg: isOrbArtwork ? "scale(3.5)" : "scale(2.8)",
-                }}
-                sx={{
-                  "@media screen and (min-width: 400px) and (max-width: 767px)": {
-                    transform:
+              {link.fullBleedVisual ? (
+                // Under the screentone and corner brackets, over the panel.
+                <Box position="absolute" inset={0} zIndex={-1}>
+                  {link.visual}
+                </Box>
+              ) : (
+                <Box
+                  position="relative"
+                  zIndex={1}
+                  transform={{
+                    base:
                       link.analyticsName === "patreon"
-                        ? "scale(0.9)"
-                        : "scale(1.3)",
-                  },
-                }}
-              >
-                {link.visual}
-              </Box>
+                        ? "scale(0.7)"
+                        : "scale(1.06)",
+                    md: isOrbArtwork ? "scale(2.5)" : "scale(2.8)",
+                    lg: isOrbArtwork ? "scale(3.5)" : "scale(2.8)",
+                  }}
+                  sx={{
+                    "@media screen and (min-width: 400px) and (max-width: 767px)": {
+                      transform:
+                        link.analyticsName === "patreon"
+                          ? "scale(0.9)"
+                          : "scale(1.3)",
+                    },
+                  }}
+                >
+                  {link.visual}
+                </Box>
+              )}
             </Box>
           </Box>
 
@@ -1559,6 +1605,7 @@ function MangaChapter({
               lineHeight={{ base: "1.38", md: "1.7" }}
               color={muted}
               textAlign={pageDirection === "rtl" ? "right" : "left"}
+              whiteSpace="pre-line"
               mb={{ base: 3, md: 6 }}
               sx={{
                 "@media screen and (min-width: 400px) and (max-width: 767px)": {
@@ -1633,14 +1680,20 @@ function MangaStories({
   const ink = isLightTheme ? "#17171a" : "#f5f0e8";
   const paper = isLightTheme ? "#fffcf4" : "#0c0c0f";
 
+  const chapters = [
+    { link: nahuaStoryLink(heroCopy), chapter: NAHUASTORY_CHAPTER, verb: heroCopy.nahuaStoryVerb },
+    ...links.map((link, index) => ({ link, chapter: CHAPTERS[index], verb: heroCopy.chapterVerbs?.[index] })),
+  ];
+
   return (
     <Box id="projects" scrollMarginTop="0" bg={paper} color={ink}>
-      {links.map((link, index) => (
+      {chapters.map(({ link, chapter, verb }, index) => (
         <MangaChapter
           key={link.title}
           link={link}
           index={index}
-          chapterVerb={heroCopy.chapterVerbs?.[index]}
+          chapter={chapter}
+          chapterVerb={verb}
           productLabel={heroCopy.productLabel}
           isLightTheme={isLightTheme}
           pageDirection={pageDirection}

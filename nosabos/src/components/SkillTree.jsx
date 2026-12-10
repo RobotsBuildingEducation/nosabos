@@ -1,4 +1,7 @@
 import useUserStore from "../hooks/useUserStore";
+import { useHandsFreeActivityControl, useHandsFreeVoiceAdapter } from "../hooks/useHandsFreeVoiceStore";
+import { resolveVoiceChoiceIndex } from "../utils/handsFreeVoice";
+import { resolveLessonMapVoiceSelection } from "../utils/lessonMapVoice.js";
 import { prepareSkillTreeLesson, preparationContext } from "../features/lessonPreparation/runtime";
 import { lessonPreparationScope } from "../features/lessonPreparation/session";
 import useGoalFocusStore from "../hooks/useGoalFocusStore";
@@ -31,6 +34,7 @@ import {
   ModalBody,
   ModalCloseButton,
   Flex,
+  Center,
   useBreakpointValue,
   Accordion,
   AccordionItem,
@@ -244,20 +248,17 @@ import {
 } from "../constants/languages";
 import { FiTarget } from "react-icons/fi";
 import { WaveBar } from "./WaveBar";
-import Conversations from "./Conversations";
 import {
   getAllLessonProgress,
   getAllFlashcardProgress,
 } from "../utils/cefrProgress";
 import { getLessonProgressPercent } from "../utils/lessonProgress";
-import { createUnitRenderProgressSelector } from "../utils/skillTreeRenderProgress";
-import FlashcardSkillTree from "./FlashcardSkillTree";
-import { CEFR_LEVELS } from "../data/flashcards/common";
+import { getSkillTreeLessonStatus, createUnitRenderProgressSelector } from "../utils/skillTreeRenderProgress";
+import { CEFR_LEVELS } from "../data/flashcards/constants";
 import { isContentUnlockedByPlacement } from "../utils/proficiencyPlacement.js";
 import { MdOutlineDescription } from "react-icons/md";
 import { FaMicrophone } from "react-icons/fa";
 import { TbLanguage } from "react-icons/tb";
-import Tutor from "./Tutor";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useModalStore from "../hooks/useModalStore";
 import { selectSound } from "../constants/sounds";
@@ -277,11 +278,24 @@ import {
   nativeModalMotionProps,
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
+import FeatureErrorBoundary from "./FeatureErrorBoundary.jsx";
+import LoadingEllipsis from "./LoadingEllipsis.jsx";
 
 const LoadingMiniGame = lazy(() => import("./LoadingMiniGame"));
+const Conversations = lazy(() => import("./Conversations"));
+const FlashcardSkillTree = lazy(() => import("./FlashcardSkillTree"));
+const Tutor = lazy(() => import("./Tutor"));
 const KeepAliveConversations = memo(Conversations);
 const KeepAliveFlashcardSkillTree = memo(FlashcardSkillTree);
 const KeepAliveTutor = memo(Tutor);
+
+function SkillTreeModeFallback() {
+  return (
+    <Center minH="260px" py={12}>
+      <LoadingEllipsis />
+    </Center>
+  );
+}
 const LESSON_OBJECTIVES_LABELS = {
   en: "Lesson objectives",
   es: "Objetivos de la lección",
@@ -1384,6 +1398,7 @@ const UnitSection = React.memo(function UnitSection({
 
   return (
     <Box
+      id={`skill-tree-unit-${unit.id}`}
       ref={unitRootRef}
       mb={-8}
       position="relative"
@@ -1537,41 +1552,11 @@ const UnitSection = React.memo(function UnitSection({
         <Box position="relative" py={4} minH="200px">
           {unit.lessons.map((lesson, lessonIndex) => {
             const lessonProgress = lessonProgressById[lesson.id];
-            let status = SKILL_STATUS.LOCKED;
-
-            const isTestUnlocked = isMasterUnlockActive();
-
-            // Determine lesson status
-            if (lessonProgress?.status === SKILL_STATUS.COMPLETED) {
-              status = SKILL_STATUS.COMPLETED;
-            } else if (lessonProgress?.status === SKILL_STATUS.IN_PROGRESS) {
-              status = SKILL_STATUS.IN_PROGRESS;
-            } else {
-              // Sequential unlock logic: check if previous lesson is completed
-              let isPreviousLessonCompleted = false;
-
-              if (lessonIndex === 0) {
-                // First lesson of the unit
-                if (index === 0) {
-                  // First lesson of first unit - only available if tutorial is complete
-                  isPreviousLessonCompleted = isTutorialComplete;
-                } else {
-                  // First lesson of subsequent units follows the previous
-                  // unit's final completion without receiving its full map.
-                  isPreviousLessonCompleted =
-                    previousUnitLastLessonStatus === SKILL_STATUS.COMPLETED;
-                }
-              } else {
-                // Not the first lesson - check if previous lesson in same unit is completed
-                isPreviousLessonCompleted =
-                  lessonProgressById[unit.lessons[lessonIndex - 1].id]
-                    ?.status === SKILL_STATUS.COMPLETED;
-              }
-
-              if (isTestUnlocked || isPlacementUnlocked || isPreviousLessonCompleted) {
-                status = SKILL_STATUS.AVAILABLE;
-              }
-            }
+            const status = getSkillTreeLessonStatus({
+              unit, unitIndex: index, lessonIndex, lessonProgressById,
+              previousUnitLastLessonStatus, isTutorialComplete, isPlacementUnlocked,
+              isTestUnlocked: isMasterUnlockActive(),
+            });
 
             // Create zigzag pattern - alternating positions
             const isEven = lessonIndex % 2 === 0;
@@ -1788,6 +1773,7 @@ export function LessonDetailModal({
   const modalContentRef = useRef(null);
   const generationTokenRef = useRef(0);
   const preparationRef = useRef(null);
+  const startingLessonRef = useRef(null);
   const preparationUser = useUserStore((state) => state.user);
   const prepareContext = preparationContext({ lesson: lesson && unit
     ? { ...lesson, gameReviewContext: buildGameReviewContext({ lesson, unit, targetLang }) } : lesson, account: activeNpub, targetLang, supportLang, user: preparationUser });
@@ -1858,30 +1844,13 @@ export function LessonDetailModal({
 
   const handleCancelGameLoading = useCallback(() => {
     generationTokenRef.current += 1;
+    startingLessonRef.current = null;
     setGameLoading(false);
     setLoadingMsgIdx(0);
     onClose();
   }, [onClose]);
 
-  if (!isOpen || !lesson || !unit) return null;
-
-  const lessonTitle = getUIDisplayText(lesson.title);
-  const unitTitle = getUIDisplayText(unit.title);
-  const lessonDescription = getUIDisplayText(lesson.description);
-  const lessonAgendaItems = isTutorStarterLesson(lesson)
-    ? getTutorStarterPreviewAgendaItems({
-        targetLang,
-        supportLang: resolvedSupportLang,
-      })
-    : getLessonAgenda(lesson, { unit, targetLang });
-  const reviewContext = buildGameReviewContext({ lesson, unit, targetLang });
-  const lessonWithReviewContext = reviewContext
-    ? { ...lesson, gameReviewContext: reviewContext }
-    : lesson;
-
   const handleStartStandardLesson = async () => {
-    if (lessonLoading || gameLoading) return;
-
     setLessonLoading(true);
 
     try {
@@ -1889,15 +1858,15 @@ export function LessonDetailModal({
       if (!didStartLesson) {
         setLessonLoading(false);
       }
+      return didStartLesson;
     } catch (error) {
       console.error("Failed to start lesson from modal:", error);
       setLessonLoading(false);
+      return false;
     }
   };
 
   const handleStartGame = async () => {
-    if (gameLoading || lessonLoading) return;
-
     // Prepare authored Game Reviews behind the existing companion mini-map
     // transition. Only content is prepared here; the original RPG renderer
     // still owns the actual game screen.
@@ -1931,13 +1900,14 @@ export function LessonDetailModal({
         );
         if (requestToken !== generationTokenRef.current) return;
         if (!didStartLesson) setGameLoading(false);
+        return didStartLesson;
       } catch (error) {
         console.error("Failed to start episode game:", error);
         if (requestToken === generationTokenRef.current) {
           setGameLoading(false);
         }
       }
-      return;
+      return false;
     }
 
     captureModalSize();
@@ -1967,6 +1937,7 @@ export function LessonDetailModal({
       if (!didStartLesson) {
         setGameLoading(false);
       }
+      return didStartLesson;
     } catch (e) {
       if (requestToken !== generationTokenRef.current) return;
       console.error("Failed to generate game scenario:", e);
@@ -1978,6 +1949,7 @@ export function LessonDetailModal({
         if (!didStartLesson) {
           setGameLoading(false);
         }
+        return didStartLesson;
       } catch (startError) {
         if (requestToken !== generationTokenRef.current) return;
         console.error(
@@ -1985,9 +1957,42 @@ export function LessonDetailModal({
           startError,
         );
         setGameLoading(false);
+        return false;
       }
     }
   };
+
+  async function startSelectedLesson() {
+    if (!isOpen || !lesson || !unit || startingLessonRef.current || isTransitioningToLesson) return false;
+    const attempt = {};
+    startingLessonRef.current = attempt;
+    try {
+      return await (lesson.isGame ? handleStartGame() : handleStartStandardLesson());
+    } finally {
+      if (startingLessonRef.current === attempt) startingLessonRef.current = null;
+    }
+  }
+
+  useHandsFreeActivityControl(isOpen && lesson && unit ? "lesson_detail" : "", async (action) => {
+    if (action !== "start") return { ok: false, message: "Start the selected lesson first." };
+    const started = await startSelectedLesson();
+    return started
+      ? { ok: true, handingOff: true, instruction: "The selected lesson is opening." }
+      : { ok: false, message: "The selected lesson could not start." };
+  });
+
+  if (!isOpen || !lesson || !unit) return null;
+
+  const lessonTitle = getUIDisplayText(lesson.title);
+  const unitTitle = getUIDisplayText(unit.title);
+  const lessonDescription = getUIDisplayText(lesson.description);
+  const lessonAgendaItems = isTutorStarterLesson(lesson)
+    ? getTutorStarterPreviewAgendaItems({ targetLang, supportLang: resolvedSupportLang })
+    : getLessonAgenda(lesson, { unit, targetLang });
+  const reviewContext = buildGameReviewContext({ lesson, unit, targetLang });
+  const lessonWithReviewContext = reviewContext
+    ? { ...lesson, gameReviewContext: reviewContext }
+    : lesson;
 
   return (
     <Modal
@@ -2139,18 +2144,16 @@ export function LessonDetailModal({
                 <Button
                   size="sm"
                   variant="ghost"
-                  color={isLightTheme ? "gray.100" : "whiteAlpha.900"}
+                  color="#FFFFFF"
                   onClick={handleCancelGameLoading}
                   flexShrink={0}
                   _hover={{
-                    bg: isLightTheme
-                      ? "var(--app-glass-bg-soft)"
-                      : "whiteAlpha.200",
+                    bg: "rgba(255, 255, 255, 0.16)",
+                    color: "#FFFFFF",
                   }}
                   _active={{
-                    bg: isLightTheme
-                      ? "var(--app-surface-muted)"
-                      : "whiteAlpha.300",
+                    bg: "rgba(255, 255, 255, 0.24)",
+                    color: "#FFFFFF",
                   }}
                 >
                   {t("common_cancel")}
@@ -2556,13 +2559,7 @@ export function LessonDetailModal({
                 <Button
                   size="lg"
                   h="60px"
-                  onClick={() => {
-                    if (lesson.isGame) {
-                      handleStartGame();
-                    } else {
-                      handleStartStandardLesson();
-                    }
-                  }}
+                  onClick={startSelectedLesson}
                   isLoading={lessonLoading}
                   loadingText={t("skill_tree_starting_lesson")}
                   bgGradient={`linear(135deg, ${unit.color}, ${unit.color}dd)`}
@@ -2596,6 +2593,7 @@ export function LessonDetailModal({
  * Main SkillTree Component
  */
 export default function SkillTree({
+  autoStartConversations = true,
   targetLang = "es",
   level = "A1",
   supportLang = "en",
@@ -2641,6 +2639,7 @@ export default function SkillTree({
   initialUnits = null,
   initialUnitsKey = "",
   introTutorialLevel = null,
+  plateSessionActive = false,
 }) {
   // Lesson-detail modal state lives in useModalStore so clicking a lesson
   // node does NOT re-render this 3,000-line SkillTree component before the
@@ -2974,6 +2973,138 @@ export default function SkillTree({
     scrollToLatestUnlocked,
   ]);
 
+  const voiceUnitRef = useRef("");
+  useEffect(() => {
+    voiceUnitRef.current = "";
+  }, [effectiveActiveLevel, pathMode, targetLang]);
+  const voiceUnits = useMemo(() => {
+    const labels = (value) => [
+      getUIDisplayText(value), getDisplayText(value, supportLang),
+      ...(typeof value === "object" && value ? Object.values(value) : []),
+    ].filter((text) => typeof text === "string" && text);
+    const isTestUnlocked = isMasterUnlockActive();
+    return visibleUnits.map((unit, unitIndex) => ({
+      id: unit.id,
+      title: getUIDisplayText(unit.title),
+      titles: labels(unit.title),
+      lessons: unit.lessons.map((lesson, lessonIndex) => ({
+        lesson,
+        unit,
+        title: getUIDisplayText(lesson.title),
+        titles: labels(lesson.title),
+        status: getSkillTreeLessonStatus({
+          unit, unitIndex, lessonIndex, ...unitRenderProgress[unitIndex], isTutorialComplete,
+          isPlacementUnlocked: isContentUnlockedByPlacement(placementLevel, unit.cefrLevel || effectiveActiveLevel),
+          isTestUnlocked,
+        }),
+      })),
+    }));
+  }, [effectiveActiveLevel, isTutorialComplete, placementLevel, supportLang, unitRenderProgress, visibleUnits]);
+  const voiceVisibleLessons = useMemo(
+    () => voiceUnits.flatMap((unit) => unit.lessons),
+    [voiceUnits],
+  );
+  const latestUnlockedEntry =
+    voiceVisibleLessons.find((entry) => entry.lesson.id === latestUnlockedLessonId) ||
+    voiceVisibleLessons.find((entry) => entry.status === SKILL_STATUS.AVAILABLE || entry.status === SKILL_STATUS.IN_PROGRESS) ||
+    voiceVisibleLessons.find((entry) => entry.status === SKILL_STATUS.COMPLETED);
+
+  // Same gate as the map's own spinner: the voice describes the lesson map
+  // only once the learner could see it (level units + progress loaded), so
+  // the "next lesson" it names is never a pre-progress placeholder.
+  const isVoiceMapReady =
+    renderLoadedUnitsKey === requestedUnitsKey && isLessonProgressReady;
+
+  useHandsFreeVoiceAdapter(
+    pathMode === "path" && voiceVisibleLessons.length > 0
+      ? {
+          id: "skill-tree-map",
+          courseKind: "learn",
+          priority: 20,
+          ready: isVoiceMapReady,
+          itemKey: `skill-tree:${effectiveActiveLevel}:${latestUnlockedEntry?.lesson?.id || ""}`,
+          hostingStyle:
+            "You are on the Skill Tree lesson map! Briefly tell the learner their current level and next unlocked lesson title, and ask if they want to start it (call next_item or start_daily_focus), pick another lesson by name (call submit_answer), or navigate somewhere else (navigate_app).",
+          snapshot: {
+            level: effectiveActiveLevel,
+            nextUnlockedLesson: latestUnlockedEntry?.title || "",
+            availableLessons: voiceVisibleLessons.slice(0, 8).map((e, index) => ({
+              index,
+              title: e.title,
+            })),
+          },
+          allowedTools: [
+            "start_daily_focus",
+            "submit_answer",
+            "next_item",
+            "navigate_app",
+            "get_progress_summary",
+            "pause_or_end_voice_mode",
+          ],
+          handlers: {
+            voiceCommand: async (transcript, claimTurn) => {
+              const selection = resolveLessonMapVoiceSelection(transcript, {
+                units: voiceUnits, selectedUnitId: voiceUnitRef.current, supportLang: getAppLanguage(),
+              });
+              if (!selection) return null;
+              claimTurn?.();
+              if (selection.action === "clarify") {
+                const line = {
+                  duplicate_unit: "More than one unit matches. Ask for the unit number.",
+                  duplicate_lesson: "More than one lesson matches. Ask for the unit name or number.",
+                  unknown_unit: "That unit was not found at the current level. Ask which unit they mean.",
+                  unknown_lesson: "That lesson was not found. Ask for the lesson name or number.",
+                }[selection.reason];
+                return { ok: false, line };
+              }
+              if (selection.action === "unit") {
+                voiceUnitRef.current = selection.unit.id;
+                document.getElementById(`skill-tree-unit-${selection.unit.id}`)?.scrollIntoView({ block: "start" });
+                return { ok: true, line: `Showing ${selection.unit.title}. Ask which lesson they want.` };
+              }
+              const { lesson, unit, title, status } = selection.lesson;
+              if (status === SKILL_STATUS.LOCKED) {
+                return { ok: false, line: `"${title}" is locked. Ask which available lesson they want.` };
+              }
+              if (selection.action === "start") {
+                const started = await handleStartLesson(lesson);
+                return started
+                  ? { ok: true, handingOff: true, line: `Starting "${title}".` }
+                  : { ok: false, line: `"${title}" couldn't start.` };
+              }
+              handleLessonClick(lesson, unit, status);
+              return { ok: true, line: `Previewing "${title}". Say start to begin.` };
+            },
+            startFlow: async () => {
+              if (latestUnlockedEntry?.lesson) {
+                await handleStartLesson(latestUnlockedEntry.lesson);
+                return { ok: true, started: latestUnlockedEntry.title };
+              }
+              return { ok: false, error: "No unlocked lesson found." };
+            },
+            nextItem: async () => {
+              if (latestUnlockedEntry?.lesson) {
+                await handleStartLesson(latestUnlockedEntry.lesson);
+                return { ok: true, started: latestUnlockedEntry.title };
+              }
+              return { ok: false, error: "No unlocked lesson found." };
+            },
+            submitAnswer: async (payload = {}) => {
+              const titles = voiceVisibleLessons.map((e) => e.title);
+              const idx = resolveVoiceChoiceIndex(payload, titles);
+              const chosen = idx !== -1 ? voiceVisibleLessons[idx] : null;
+              if (!chosen) return { ok: false, error: "Could not find that lesson. Ask for its name or number." };
+              if (chosen.status === SKILL_STATUS.LOCKED) return { ok: false, error: `"${chosen.title}" is locked.` };
+              const started = await handleStartLesson(chosen.lesson);
+              return started
+                ? { ok: true, started: chosen.title }
+                : { ok: false, error: `"${chosen.title}" couldn't start.` };
+            },
+          },
+        }
+      : null,
+  );
+
   const pathModeContent = useMemo(() => {
     const isLevelReady =
       renderLoadedUnitsKey === requestedUnitsKey && isLessonProgressReady;
@@ -3144,6 +3275,20 @@ export default function SkillTree({
             <Box
               display={isModeVisible("path") ? "block" : "none"}
               aria-hidden={!isModeVisible("path")}
+              sx={
+                isModeVisible("path")
+                  ? {
+                      animation: "focusStageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+                      "@keyframes focusStageEnter": {
+                        from: { opacity: 0, transform: "translateY(8px)" },
+                        to: { opacity: 1, transform: "translateY(0)" },
+                      },
+                      "@media (prefers-reduced-motion: reduce)": {
+                        animation: "none",
+                      },
+                    }
+                  : undefined
+              }
             >
               {pathModeContent}
             </Box>
@@ -3152,20 +3297,39 @@ export default function SkillTree({
               <Box
                 display={isModeVisible("flashcards") ? "block" : "none"}
                 aria-hidden={!isModeVisible("flashcards")}
+                sx={
+                  isModeVisible("flashcards")
+                    ? {
+                        animation: "focusStageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+                        "@keyframes focusStageEnter": {
+                          from: { opacity: 0, transform: "translateY(8px)" },
+                          to: { opacity: 1, transform: "translateY(0)" },
+                        },
+                        "@media (prefers-reduced-motion: reduce)": {
+                          animation: "none",
+                        },
+                      }
+                    : undefined
+                }
               >
-                <KeepAliveFlashcardSkillTree key={goalSessionKey}
-                  userProgress={userProgress}
-                  dailyPlateSnapshot={dailyPlateSnapshot}
-                  onStartFlashcard={handleFlashcardComplete}
-                  onRandomPractice={handleRandomPractice}
-                  targetLang={targetLang}
-                  supportLang={supportLang}
-                  activeCEFRLevel={effectiveActiveLevel}
-                  placementLevel={placementLevel}
-                  pauseMs={pauseMs}
-                  isActive={isModeVisible("flashcards")}
-                  isProgressReady={isFlashcardProgressReady}
-                />
+                <FeatureErrorBoundary>
+                  <Suspense fallback={<SkillTreeModeFallback />}>
+                    <KeepAliveFlashcardSkillTree key={goalSessionKey}
+                      userProgress={userProgress}
+                      dailyPlateSnapshot={dailyPlateSnapshot}
+                      plateSessionActive={plateSessionActive}
+                      onStartFlashcard={handleFlashcardComplete}
+                      onRandomPractice={handleRandomPractice}
+                      targetLang={targetLang}
+                      supportLang={supportLang}
+                      activeCEFRLevel={effectiveActiveLevel}
+                      placementLevel={placementLevel}
+                      pauseMs={pauseMs}
+                      isActive={isModeVisible("flashcards")}
+                      isProgressReady={isFlashcardProgressReady}
+                    />
+                  </Suspense>
+                </FeatureErrorBoundary>
               </Box>
             ) : null}
 
@@ -3173,19 +3337,38 @@ export default function SkillTree({
               <Box
                 display={isModeVisible("conversations") ? "block" : "none"}
                 aria-hidden={!isModeVisible("conversations")}
+                sx={
+                  isModeVisible("conversations")
+                    ? {
+                        animation: "focusStageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+                        "@keyframes focusStageEnter": {
+                          from: { opacity: 0, transform: "translateY(8px)" },
+                          to: { opacity: 1, transform: "translateY(0)" },
+                        },
+                        "@media (prefers-reduced-motion: reduce)": {
+                          animation: "none",
+                        },
+                      }
+                    : undefined
+                }
               >
-                <KeepAliveConversations key="conversations"
-                  activeNpub={activeNpub}
-                  targetLang={targetLang}
-                  supportLang={supportLang}
-                  pauseMs={pauseMs}
-                  maxProficiencyLevel={maxProficiencyLevel}
-                  isActive={isModeVisible("conversations")}
-                  bottomActionBarMinimized={bottomActionBarMinimized}
-                  onConnectionStatusChange={
-                    handleConversationsConnectionStatusChange
-                  }
-                />
+                <FeatureErrorBoundary>
+                  <Suspense fallback={<SkillTreeModeFallback />}>
+                    <KeepAliveConversations key="conversations"
+                      autoStartOnEntry={autoStartConversations}
+                      activeNpub={activeNpub}
+                      targetLang={targetLang}
+                      supportLang={supportLang}
+                      pauseMs={pauseMs}
+                      maxProficiencyLevel={maxProficiencyLevel}
+                      isActive={isModeVisible("conversations")}
+                      bottomActionBarMinimized={bottomActionBarMinimized}
+                      onConnectionStatusChange={
+                        handleConversationsConnectionStatusChange
+                      }
+                    />
+                  </Suspense>
+                </FeatureErrorBoundary>
               </Box>
             ) : null}
 
@@ -3193,19 +3376,38 @@ export default function SkillTree({
               <Box
                 display={isModeVisible("tutor") ? "block" : "none"}
                 aria-hidden={!isModeVisible("tutor")}
+                sx={
+                  isModeVisible("tutor")
+                    ? {
+                        animation: "focusStageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+                        "@keyframes focusStageEnter": {
+                          from: { opacity: 0, transform: "translateY(8px)" },
+                          to: { opacity: 1, transform: "translateY(0)" },
+                        },
+                        "@media (prefers-reduced-motion: reduce)": {
+                          animation: "none",
+                        },
+                      }
+                    : undefined
+                }
               >
-                <KeepAliveTutor key={goalSessionKey}
-                  activeNpub={activeNpub}
-                  targetLang={targetLang}
-                  supportLang={supportLang}
-                  pauseMs={pauseMs}
-                  maxProficiencyLevel={maxProficiencyLevel}
-                  onFirstLessonComplete={onTutorFirstLessonComplete}
-                  onDailyGoalCelebration={onTutorDailyGoalCelebration}
-                  isActive={isModeVisible("tutor")}
-                  bottomActionBarMinimized={bottomActionBarMinimized}
-                  onConnectionStatusChange={handleTutorConnectionStatusChange}
-                />
+                <FeatureErrorBoundary>
+                  <Suspense fallback={<SkillTreeModeFallback />}>
+                    <KeepAliveTutor key={goalSessionKey}
+                      activeNpub={activeNpub}
+                      targetLang={targetLang}
+                      supportLang={supportLang}
+                      pauseMs={pauseMs}
+                      maxProficiencyLevel={maxProficiencyLevel}
+                      onFirstLessonComplete={onTutorFirstLessonComplete}
+                      onDailyGoalCelebration={onTutorDailyGoalCelebration}
+                      isActive={isModeVisible("tutor")}
+                      plateSessionActive={plateSessionActive}
+                      bottomActionBarMinimized={bottomActionBarMinimized}
+                      onConnectionStatusChange={handleTutorConnectionStatusChange}
+                    />
+                  </Suspense>
+                </FeatureErrorBoundary>
               </Box>
             ) : null}
           </>
@@ -3213,46 +3415,61 @@ export default function SkillTree({
           <>
             {isModeVisible("path") && pathModeContent}
             {isModeVisible("flashcards") && (
-              <KeepAliveFlashcardSkillTree key={goalSessionKey}
-                userProgress={userProgress}
-                dailyPlateSnapshot={dailyPlateSnapshot}
-                onStartFlashcard={handleFlashcardComplete}
-                onRandomPractice={handleRandomPractice}
-                targetLang={targetLang}
-                supportLang={supportLang}
-                activeCEFRLevel={effectiveActiveLevel}
-                pauseMs={pauseMs}
-                isActive
-                isProgressReady={isFlashcardProgressReady}
-              />
+              <FeatureErrorBoundary>
+                <Suspense fallback={<SkillTreeModeFallback />}>
+                  <KeepAliveFlashcardSkillTree key={goalSessionKey}
+                    userProgress={userProgress}
+                    dailyPlateSnapshot={dailyPlateSnapshot}
+                    plateSessionActive={plateSessionActive}
+                    onStartFlashcard={handleFlashcardComplete}
+                    onRandomPractice={handleRandomPractice}
+                    targetLang={targetLang}
+                    supportLang={supportLang}
+                    activeCEFRLevel={effectiveActiveLevel}
+                    pauseMs={pauseMs}
+                    isActive
+                    isProgressReady={isFlashcardProgressReady}
+                  />
+                </Suspense>
+              </FeatureErrorBoundary>
             )}
             {isModeVisible("conversations") && (
-              <KeepAliveConversations key="conversations"
-                activeNpub={activeNpub}
-                targetLang={targetLang}
-                supportLang={supportLang}
-                pauseMs={pauseMs}
-                maxProficiencyLevel={maxProficiencyLevel}
-                isActive
-                bottomActionBarMinimized={bottomActionBarMinimized}
-                onConnectionStatusChange={
-                  handleConversationsConnectionStatusChange
-                }
-              />
+              <FeatureErrorBoundary>
+                <Suspense fallback={<SkillTreeModeFallback />}>
+                  <KeepAliveConversations key="conversations"
+                    autoStartOnEntry={autoStartConversations}
+                    activeNpub={activeNpub}
+                    targetLang={targetLang}
+                    supportLang={supportLang}
+                    pauseMs={pauseMs}
+                    maxProficiencyLevel={maxProficiencyLevel}
+                    isActive
+                    bottomActionBarMinimized={bottomActionBarMinimized}
+                    onConnectionStatusChange={
+                      handleConversationsConnectionStatusChange
+                    }
+                  />
+                </Suspense>
+              </FeatureErrorBoundary>
             )}
             {isModeVisible("tutor") && (
-              <KeepAliveTutor key={goalSessionKey}
-                activeNpub={activeNpub}
-                targetLang={targetLang}
-                supportLang={supportLang}
-                pauseMs={pauseMs}
-                maxProficiencyLevel={maxProficiencyLevel}
-                onFirstLessonComplete={onTutorFirstLessonComplete}
-                onDailyGoalCelebration={onTutorDailyGoalCelebration}
-                isActive
-                bottomActionBarMinimized={bottomActionBarMinimized}
-                onConnectionStatusChange={handleTutorConnectionStatusChange}
-              />
+              <FeatureErrorBoundary>
+                <Suspense fallback={<SkillTreeModeFallback />}>
+                  <KeepAliveTutor key={goalSessionKey}
+                    activeNpub={activeNpub}
+                    targetLang={targetLang}
+                    supportLang={supportLang}
+                    pauseMs={pauseMs}
+                    maxProficiencyLevel={maxProficiencyLevel}
+                    onFirstLessonComplete={onTutorFirstLessonComplete}
+                    onDailyGoalCelebration={onTutorDailyGoalCelebration}
+                    isActive
+                    plateSessionActive={plateSessionActive}
+                    bottomActionBarMinimized={bottomActionBarMinimized}
+                    onConnectionStatusChange={handleTutorConnectionStatusChange}
+                  />
+                </Suspense>
+              </FeatureErrorBoundary>
             )}
           </>
         )}

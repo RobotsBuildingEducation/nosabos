@@ -1,3 +1,22 @@
+import { SKILL_STATUS } from "../data/skillTree/index.js";
+
+export function getSkillTreeLessonStatus({
+  unit, unitIndex, lessonIndex, lessonProgressById = {}, previousUnitLastLessonStatus,
+  isTutorialComplete, isPlacementUnlocked, isTestUnlocked,
+}) {
+  const lesson = unit.lessons[lessonIndex];
+  const status = lessonProgressById[lesson.id]?.status;
+  if (status === SKILL_STATUS.COMPLETED || status === SKILL_STATUS.IN_PROGRESS) return status;
+  if (isTestUnlocked || isPlacementUnlocked) return SKILL_STATUS.AVAILABLE;
+
+  const previousComplete = lessonIndex > 0
+    ? lessonProgressById[unit.lessons[lessonIndex - 1].id]?.status === SKILL_STATUS.COMPLETED
+    : unitIndex === 0
+      ? isTutorialComplete
+      : previousUnitLastLessonStatus === SKILL_STATUS.COMPLETED;
+  return previousComplete ? SKILL_STATUS.AVAILABLE : SKILL_STATUS.LOCKED;
+}
+
 function getRenderableProgressSignature(progress) {
   return `${progress?.status || ""}:${Math.max(
     0,

@@ -638,12 +638,16 @@ export default function DailyGoalModal({
         borderColor={isLightTheme ? APP_BORDER : "gray.700"}
         rounded="2xl"
         shadow={isLightTheme ? APP_SHADOW : "xl"}
+        display="flex"
+        flexDirection="column"
         overflow="hidden"
-        maxH={{ base: "92vh", lg: "calc(100dvh - 32px)" }}
+        my={3}
+        maxH="calc(100dvh - 24px)"
       >
         {/* Header */}
         <Box
           className="app-modal-header"
+          flexShrink={0}
           bg={
             isLightTheme
               ? "linear-gradient(135deg, #43a19d 0%, #378b86 100%)"
@@ -670,9 +674,10 @@ export default function DailyGoalModal({
         {/* Body */}
         <ModalBody
           px={{ base: 4, md: 6 }}
-          py={{ base: 5, lg: 2 }}
-          overflowY={{ base: "auto", lg: "visible" }}
-          maxH={{ base: "72vh", lg: "none" }}
+          py={{ base: 4, lg: 3 }}
+          flex="1"
+          minH={0}
+          overflowY="auto"
         >
           <VStack align="stretch" spacing={{ base: 5, lg: 3 }}>
               <DailyGoalPetPanel
@@ -681,6 +686,8 @@ export default function DailyGoalModal({
                 petName={petName}
                 petType={petType}
                 companionLevel={companionLevel}
+                dailyXp={currentDailyXp}
+                dailyGoalXp={Math.max(1, Number(currentGoalXp) || parsed || 100)}
                 onCustomizePet={onCustomizePet}
                 lastOutcome={petLastOutcome}
                 lastDelta={petLastDelta}
@@ -796,8 +803,9 @@ export default function DailyGoalModal({
         </ModalBody>
         {/* Footer */}
         <ModalFooter
+          flexShrink={0}
           px={{ base: 4, md: 6 }}
-          py={{ base: 4, lg: 2 }}
+          py={{ base: 3.5, lg: 3 }}
           borderTop="1px solid"
           borderColor={isLightTheme ? APP_BORDER : "gray.800"}
         >
