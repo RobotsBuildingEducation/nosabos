@@ -172,6 +172,10 @@ export function drawRestored(ctx, place, set, t, xochitlX = 596) {
 export function drawBundle(ctx, x, y, left) {
   if (left <= 0.01) return;
   const s = 0.4 + left * 0.6;
+  if (ctx.canvas.smooth) {
+    smoothBundle(ctx, x, y, s, left);
+    return;
+  }
   ctx.save();
   ctx.translate(Math.round(x), Math.round(y));
   ctx.scale(s, s);
@@ -181,6 +185,80 @@ export function drawBundle(ctx, x, y, left) {
   polygon(ctx, "#3a4f86", [-2, -10, 0, -14, 2, -10]);
   ctx.fillStyle = "#e8dcc0";
   for (let i = 0; i < Math.ceil(left * 4); i++) ctx.fillRect(-4 + i * 2.5, -11 - (i % 2), 2, 3);
+  ctx.restore();
+}
+
+// The same bundle, painted smooth: an indigo cloth tied at the top, the
+// notes tucked into its fold.
+function smoothBundle(ctx, x, y, s, left) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  ctx.fillStyle = "rgba(0,0,0,0.3)";
+  ctx.beginPath();
+  ctx.ellipse(0.5, 0.2, 8, 1.4, 0, 0, tau);
+  ctx.fill();
+  const notes = Math.ceil(left * 4);
+  for (let i = 0; i < notes; i++) {
+    ctx.save();
+    ctx.translate(-3.8 + i * 2.5, -9.5 - (i % 2) * 0.8);
+    ctx.rotate((i - 1.5) * 0.18);
+    ctx.fillStyle = "#efe4c8";
+    ctx.beginPath();
+    ctx.roundRect(-1, -2, 2.1, 4.2, 0.4);
+    ctx.fill();
+    ctx.fillStyle = "rgba(120,96,64,0.45)";
+    ctx.fillRect(-0.55, -1, 1.2, 0.25);
+    ctx.fillRect(-0.55, -0.2, 1, 0.25);
+    ctx.restore();
+  }
+  const cloth = ctx.createLinearGradient(-7, -10, 6, 0);
+  cloth.addColorStop(0, "#5a72b0");
+  cloth.addColorStop(0.45, "#3a4f86");
+  cloth.addColorStop(1, "#202c52");
+  ctx.fillStyle = cloth;
+  ctx.beginPath();
+  ctx.moveTo(-7, 0);
+  ctx.bezierCurveTo(-8.2, -4, -6.5, -8.4, -2.2, -8.8);
+  ctx.quadraticCurveTo(0, -7.6, 2.2, -8.8);
+  ctx.bezierCurveTo(6.5, -8.4, 8.2, -4, 7, 0);
+  ctx.closePath();
+  ctx.fill();
+  // The folds of the cloth, and its embroidered hem.
+  ctx.strokeStyle = "rgba(18,26,52,0.5)";
+  ctx.lineWidth = 0.4;
+  ctx.beginPath();
+  ctx.moveTo(-3.6, -7.6);
+  ctx.quadraticCurveTo(-4.6, -3.8, -3, -0.3);
+  ctx.moveTo(2.6, -7.8);
+  ctx.quadraticCurveTo(4.2, -4, 3.2, -0.3);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(201,214,240,0.75)";
+  ctx.lineWidth = 0.5;
+  ctx.beginPath();
+  ctx.moveTo(-6.6, -1.6);
+  ctx.quadraticCurveTo(0, -0.4, 6.6, -1.6);
+  ctx.stroke();
+  for (let i = -5; i <= 5; i += 2.5) {
+    ctx.fillStyle = i % 5 ? "#e2603a" : "#f2b84a";
+    ctx.beginPath();
+    ctx.arc(i, -1.05 + Math.abs(i) * 0.05, 0.35, 0, tau);
+    ctx.fill();
+  }
+  // The knot and its two ears.
+  ctx.fillStyle = "#2c3d6c";
+  ctx.beginPath();
+  ctx.ellipse(0, -9, 1.6, 1.1, 0, 0, tau);
+  ctx.fill();
+  ctx.fillStyle = "#4a62a0";
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(side * 0.8, -9.4);
+    ctx.quadraticCurveTo(side * 3.4, -12.4, side * 2.8, -13.2);
+    ctx.quadraticCurveTo(side * 1.4, -11.6, side * 0.2, -9.8);
+    ctx.closePath();
+    ctx.fill();
+  }
   ctx.restore();
 }
 

@@ -1,3 +1,4 @@
+import { snap } from "./smoothArt.js";
 import { blit } from "./pixelArt.js";
 // The jaguars of Teyollocualoyan, "where the hearts are eaten": drawn
 // like the dog, smooth shapes on a small rig at native game pixels, facing
@@ -85,7 +86,7 @@ export function drawJaguar(ctx, x, y, facing, t, pose = {}, glow = null) {
   const lash = Math.sin(t * (2 + crouch * 7) + seed * 3) * (0.8 + crouch * 3.4) * (1 - leapAmount);
 
   ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
+  ctx.translate(snap(ctx, x), snap(ctx, y));
   ctx.scale(facing, 1);
   if (dangle < 0.5 && leapAmount < 0.5) {
     ctx.fillStyle = "#03080566";

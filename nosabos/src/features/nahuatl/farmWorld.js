@@ -1,23 +1,26 @@
-import { createTufts, fineGrain } from "./sceneGround.js";
-import { band, blit, brush, line, oval, polygon, randomSeed, rect, surface } from "./pixelArt.js";
+import { bakeSmooth, band, blit, brush, oval, randomSeed, rect, surface } from "./pixelArt.js";
 import { corn } from "./villagePlanting.js";
 import { home } from "./villageHomes.js";
 import { glowSprite } from "./villageMagic.js";
 import { many } from "./villageDetail.js";
-import { createDaylightClock, daylightLayers, drawDaylit, graded, lookTint } from "./villageDaylight.js";
+import { createDaylightClock, gradedLayer, lookTint } from "./villageDaylight.js";
 import { doors } from "./villageQuestProps.js";
 import { abuelo } from "./abuelo.js";
 import { createQuetzalcoatl } from "./quetzalcoatl.js";
-import { edgeLight, lay, poolSprite, shadowLayer } from "./sceneLight.js";
+import { lay, poolSprite, shadowLayer } from "./sceneLight.js";
+import { avocadoTree, beanVine, maguey, nopal, organPipe, quiote, squash } from "./farmPlanting.js";
 import {
-  avocadoTree, beanVine, cosmos, maguey, nopal, organPipe, quiote, squash, stoneWall,
-} from "./farmPlanting.js";
+  blade, blob, cosmosFlower, createSmoothTufts, curveThrough, disc, glow, hgrad, leaf, makeNoise, mix, rgba, roundQuad, snap,
+  tau, vgrad,
+} from "./smoothArt.js";
 
 // Abuelo's farm, west of the village through the lone door. It keeps the
 // player's time of day the way the village does; it was painted at dawn (the
 // morning star still up, green hills rolling away, mist in the furrows) and
-// the other looks are tinted from that. Quetzalcoatl crosses the sky. From the door going west: a maguey path,
-// his milpa, then the avocado trees around his house at the far end.
+// the other looks are tinted from that. Quetzalcoatl crosses the sky. From the
+// door going west: a maguey path, his milpa, then the avocado trees around his
+// house at the far end. Painted smooth at the screen's resolution; the plants
+// keep their painters (farmPlanting.js), baked fine with `bakeSmooth`.
 export const farm = {
   width: 1000,
   height: 360,
@@ -25,6 +28,7 @@ export const farm = {
   start: 96,
   hotspots: [],
   zones: [{ end: 300 }, { end: 700 }, { end: 1000 }],
+  smooth: true,
 };
 
 const W = farm.width;
@@ -38,6 +42,9 @@ const STAR = { x: 152, y: 62 };
 const SUN = { x: 112, y: 206 };
 const QUIOTE_X = 797;
 const TREES = [44, 266];
+// The finest the sky (soft) and the land are baked.
+const SKY_RES = 2.5;
+const LAND_RES = 3;
 const frac = (v) => v - Math.floor(v);
 // A value for the look on screen, eased between the two looks it fades across.
 const mixOf = (look, values) => values[look.from] + (values[look.to] - values[look.from]) * look.mix;
@@ -85,8 +92,6 @@ const LAND_GRADES = {
   day: [["multiply", "#f6f1e8"], ["screen", "#fffaf0", 0.16]],
   dusk: [["multiply", "#f4c9c1"]],
 };
-const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
-const ease = (u) => u * u * (3 - 2 * u);
 
 /* ----------------------------------------------------------------- sky -- */
 
@@ -174,72 +179,109 @@ function paintSky(ctx, sky) {
   }
 }
 
+
 /* ------------------------------------------------------- rolling hills -- */
 
 // Far hills: big, soft, rounded and green, one band behind another, lit
-// from the sunrise side, with trees in clumps and hedges along the contours.
+// from the sunrise side, with hedgerows along the contours and trees in
+// clumps.
 const FAR_BANDS = [
-  { base: 182, amp: 34, period: 96, seed: 0.6, body: "#a9c4a2", lit: "#c7ddb9", shade: "#94b28f", tree: "#7f9f7c", trees: 70 },
-  { base: 200, amp: 24, period: 68, seed: 2.4, body: "#8db884", lit: "#add19d", shade: "#77a170", tree: "#5f8a5c", trees: 110 },
+  { base: 182, amp: 34, period: 96, seed: 0.6, body: "#a9c4a2", lit: "#d2e6c2", shade: "#8eac89", tree: "#7f9f7c", trees: 70 },
+  { base: 200, amp: 24, period: 68, seed: 2.4, body: "#8db884", lit: "#b8dba6", shade: "#719b6b", tree: "#5f8a5c", trees: 110 },
 ];
 
 function paintFarHills(ctx) {
   const rand = randomSeed(30121);
-  for (const band of FAR_BANDS) {
-    const { base, amp, period, seed } = band;
+  for (const hill of FAR_BANDS) {
+    const { base, amp, period, seed } = hill;
     const top = (x) =>
       base - amp * (0.55 + 0.45 * Math.sin(x / period + seed)) - amp * 0.3 * Math.sin(x / (period * 0.43) + seed * 1.7) ** 2;
-    const points = [0, H];
-    for (let x = 0; x <= W; x += 4) points.push(x, top(x));
-    points.push(W, H);
-    polygon(ctx, band.body, points);
-    // Slopes that face the sunrise (to the left) catch the light.
-    for (let x = 0; x <= W; x += 2) {
-      const y = top(x),
-        slope = top(x + 3) - top(x - 3);
-      if (slope < -0.4) rect(ctx, band.lit, x, y, 2, 3 + Math.min(6, -slope * 2));
-      else if (slope > 0.4) rect(ctx, band.shade, x, y + 1, 2, 2 + Math.min(8, slope * 3));
+    const outline = new Path2D();
+    outline.moveTo(-2, H);
+    for (let x = -2; x <= W + 2; x += 2) outline.lineTo(x, top(x));
+    outline.lineTo(W + 2, H);
+    outline.closePath();
+    ctx.fillStyle = vgrad(ctx, base - amp * 1.3, 250, [[0, hill.body], [1, mix(hill.body, "#6f9a68", 0.35)]]);
+    ctx.fill(outline);
+    ctx.save();
+    ctx.clip(outline);
+    // Slopes that face the sunrise (to the left) catch the light; the
+    // others fall into soft shade.
+    ctx.lineCap = "round";
+    for (let x = 0; x <= W; x += 3) {
+      const slope = top(x + 3) - top(x - 3);
+      if (Math.abs(slope) < 0.3) continue;
+      ctx.strokeStyle = rgba(slope < 0 ? hill.lit : hill.shade, Math.min(0.55, Math.abs(slope) * 0.12));
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(x - 1.5, top(x - 1.5) + 3);
+      ctx.lineTo(x + 1.5, top(x + 1.5) + 3);
+      ctx.stroke();
     }
+    // Hedgerows following the contours, broken here and there: soft lines
+    // of shrubs with a little lumpiness along their tops.
     for (let k = 0; k < 3; k++) {
       const drop = 7 + k * 8;
-      for (let x = rand(0, 40); x < W; x += rand(2, 4)) {
-        if (Math.sin(x / 37 + k * 2 + seed) < 0.1) continue;
-        rect(ctx, band.tree, x, top(x) + drop + Math.sin(x / 23 + k) * 2, 1, 1);
+      const at = (x) => top(x) + drop + Math.sin(x / 23 + k) * 2;
+      let run = null;
+      for (let x = 0; x <= W + 3; x += 3) {
+        const on = Math.sin(x / 37 + k * 2 + seed) >= 0.1 && x <= W;
+        if (on && !run) run = [x];
+        if (on) run.push(x);
+        if ((!on || x > W) && run && run.length > 2) {
+          ctx.strokeStyle = rgba(hill.tree, 0.75);
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          run.slice(1).forEach((rx, n) => (n ? ctx.lineTo(rx, at(rx)) : ctx.moveTo(rx, at(rx))));
+          ctx.stroke();
+          for (const rx of run.slice(1)) if (rand() < 0.45) disc(ctx, rgba(hill.tree, 0.8), rx + rand(-1, 1), at(rx) - 0.5, rand(0.8, 1.4), rand(0.6, 1));
+        }
+        if (!on) run = null;
       }
     }
-    for (let i = 0; i < band.trees; i++) {
-      const x = rand(0, W),
-        y = top(x) + rand(3, 26);
-      oval(ctx, band.tree, x, y, rand(1.5, 3), rand(1.2, 2.2));
-      rect(ctx, band.lit, x - 1, y - 1, 1, 1);
+    // Trees in small clumps, darker than the grass, lit faintly on the east.
+    for (let i = 0; i < hill.trees; i++) {
+      const x = rand(0, W), y = top(x) + rand(3, 26), r = rand(1.4, 2.6);
+      disc(ctx, mix(hill.tree, "#3f5f3e", 0.25), x, y, r, r * 0.8);
+      disc(ctx, mix(hill.tree, "#3f5f3e", 0.25), x + r * 0.9, y + 0.3, r * 0.7, r * 0.6);
+      disc(ctx, rgba(hill.lit, 0.3), x - r * 0.35, y - r * 0.3, r * 0.4, r * 0.28);
     }
+    ctx.restore();
   }
   // Morning haze lies in the hollows.
   ctx.globalCompositeOperation = "source-atop";
-  const haze = ctx.createLinearGradient(0, 150, 0, 236);
-  haze.addColorStop(0, "rgba(255,236,214,0)");
-  haze.addColorStop(1, "rgba(255,236,214,0.55)");
-  ctx.fillStyle = haze;
+  ctx.fillStyle = vgrad(ctx, 150, 236, [[0, "rgba(255,236,214,0)"], [1, "rgba(255,236,214,0.55)"]]);
   ctx.fillRect(0, 140, W, 100);
   ctx.globalCompositeOperation = "source-over";
 }
 
 /* ---------------------------------------------------------------- hills -- */
 
-function ridgeLine(ctx, color, base, amp, period, seed, bottom = H) {
-  const points = [0, bottom];
-  for (let x = 0; x <= W; x += 8) {
-    points.push(x, base + Math.sin(x / period + seed) * amp + Math.sin(x / (period * 0.37) + seed * 2) * amp * 0.35);
+function ridge(ctx, color, base, amp, period, seed) {
+  const pts = [];
+  for (let x = -8; x <= W + 8; x += 8) {
+    pts.push([x, base + Math.sin(x / period + seed) * amp + Math.sin(x / (period * 0.37) + seed * 2) * amp * 0.35]);
   }
-  points.push(W, bottom);
-  polygon(ctx, color, points);
+  ctx.beginPath();
+  ctx.moveTo(-8, H);
+  ctx.lineTo(...pts[0]);
+  curveThrough(ctx, pts, { move: false });
+  ctx.lineTo(W + 8, H);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = rgba("#d6eabc", 0.35);
+  ctx.lineWidth = 0.6;
+  ctx.beginPath();
+  curveThrough(ctx, pts);
+  ctx.stroke();
 }
 
 function paintHills(ctx) {
   const rand = randomSeed(30133);
-  ridgeLine(ctx, "#86b07a", 204, 8, 62, 1.3);
-  ridgeLine(ctx, "#79a56e", 210, 7, 48, 4.1);
-  ridgeLine(ctx, "#6f9c66", 215, 6, 84, 2.2);
+  ridge(ctx, "#86b07a", 204, 8, 62, 1.3);
+  ridge(ctx, "#79a56e", 210, 7, 48, 4.1);
+  ridge(ctx, "#6f9c66", 215, 6, 84, 2.2);
   // A patchwork of fields, lit from the east, with hedges between them.
   const fields = ["#bca66b", "#a2b273", "#c8a47c", "#8ea56b", "#adba80", "#d1b27f"];
   for (let row = 0; row < 5; row++) {
@@ -247,34 +289,56 @@ function paintHills(ctx) {
     for (let x = rand(-20, 0); x < W; ) {
       const w = rand(18, 44);
       const color = fields[Math.floor(rand(0, fields.length))];
-      polygon(ctx, color, [x, y + 5, x + 2, y, x + w + 2, y, x + w, y + 5]);
-      line(ctx, "#6f7d5e", x + w, y, x + w - 1, y + 5);
-      if (rand() < 0.3) {
-        for (let k = 3; k < w - 3; k += 3) rect(ctx, "#6f9a95", x + k, y + 2, 1, 1);
+      ctx.beginPath();
+      roundQuad(ctx, [[x + 2, y], [x + w + 2, y], [x + w, y + 5.2], [x, y + 5.2]], 1);
+      ctx.fillStyle = vgrad(ctx, y, y + 5.2, [[0, mix(color, "#fff2d0", 0.2)], [1, color]]);
+      ctx.fill();
+      // Crop rows run along some fields.
+      if (rand() < 0.5) {
+        ctx.strokeStyle = rgba(mix(color, "#4f6650", 0.5), 0.35);
+        ctx.lineWidth = 0.3;
+        for (let k = 1; k < 4; k++) {
+          ctx.beginPath();
+          ctx.moveTo(x + 1 + k * 0.3, y + k * 1.3);
+          ctx.lineTo(x + w + 1, y + k * 1.3);
+          ctx.stroke();
+        }
       }
-      if (rand() < 0.35) oval(ctx, "#4f6650", x + w, y, 2, 1.5);
+      for (let k = 0; k < 5; k++) disc(ctx, "#5c7552", x + w + rand(-0.6, 0.6), y + k * 1.1, 0.8, 0.7);
+      if (rand() < 0.35) disc(ctx, "#4f6650", x + w, y, 2, 1.5);
       x += w;
     }
-    line(ctx, "#7c8a64", 0, y, W, y);
+    for (let x = 0; x < W; x += 1.8) disc(ctx, rgba("#6c7f58", 0.8), x, y + Math.sin(x / 9 + row) * 0.25, 0.9, 0.6);
   }
   // A village far off: white walls, red roofs, a church with a dome.
   for (let i = 0; i < 14; i++) {
-    const hx = 600 + rand(-34, 34),
-      hy = 220 + rand(-2, 3);
-    rect(ctx, "#f3e6d4", hx, hy, 4, 3);
-    rect(ctx, "#b85c45", hx, hy - 1, 4, 1);
+    const hx = 600 + rand(-34, 34), hy = 220 + rand(-2, 3);
+    ctx.fillStyle = "#f3e6d4";
+    ctx.fillRect(hx, hy, 4, 3);
+    ctx.fillStyle = "#b85c45";
+    ctx.beginPath();
+    ctx.moveTo(hx - 0.4, hy + 0.2);
+    ctx.lineTo(hx + 2, hy - 1.2);
+    ctx.lineTo(hx + 4.4, hy + 0.2);
+    ctx.closePath();
+    ctx.fill();
   }
-  rect(ctx, "#f6eadb", 598, 213, 7, 7);
-  oval(ctx, "#f6eadb", 601, 213, 3, 2);
-  rect(ctx, "#f6eadb", 606, 208, 3, 12);
-  rect(ctx, "#d9c2a8", 606, 207, 3, 1);
-  rect(ctx, "#8a6a58", 607, 211, 1, 2);
+  ctx.fillStyle = "#f6eadb";
+  ctx.fillRect(598, 213, 7, 7);
+  ctx.beginPath();
+  ctx.arc(601.5, 213, 3, Math.PI, 0);
+  ctx.fill();
+  ctx.fillRect(606, 208, 3, 12);
+  ctx.beginPath();
+  ctx.moveTo(605.6, 208);
+  ctx.lineTo(607.5, 205.6);
+  ctx.lineTo(609.4, 208);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#8a6a58";
+  ctx.fillRect(607, 210.6, 1, 2);
   // Mist settles in the low ground.
-  const mist = ctx.createLinearGradient(0, 214, 0, 252);
-  mist.addColorStop(0, "rgba(255,246,236,0)");
-  mist.addColorStop(0.55, "rgba(255,246,236,0.55)");
-  mist.addColorStop(1, "rgba(255,246,236,0.15)");
-  ctx.fillStyle = mist;
+  ctx.fillStyle = vgrad(ctx, 214, 252, [[0, "rgba(255,246,236,0)"], [0.55, "rgba(255,246,236,0.55)"], [1, "rgba(255,246,236,0.15)"]]);
   ctx.fillRect(0, 214, W, 40);
 }
 
@@ -284,119 +348,183 @@ function paintHills(ctx) {
 function paintDoor(ctx, rand) {
   const { x: dx, base } = doors.farm;
   const top = base - 32;
-  const dusk = ctx.createLinearGradient(0, top, 0, base);
-  dusk.addColorStop(0, "#6b5f93");
-  dusk.addColorStop(0.55, "#e29a95");
-  dusk.addColorStop(1, "#f7bb84");
-  ctx.fillStyle = dusk;
+  ctx.fillStyle = vgrad(ctx, top, base, [[0, "#6b5f93"], [0.55, "#e29a95"], [1, "#f7bb84"]]);
   ctx.fillRect(dx - 7, top, 14, 32);
-  for (let i = 0; i < 22; i++) rect(ctx, i % 3 ? "#9a6896" : "#db8fae", dx - 7 + rand(0, 8), top + rand(0, 10), 2, 1);
-  rect(ctx, "#7b575c", dx + 2, top + 9, 3, 5);
-  rect(ctx, "#ffc46f", dx + 2, top + 10, 3, 3);
-  polygon(ctx, "#8a6f7a", [dx - 7, base - 8, dx + 7, base - 10, dx + 7, base, dx - 7, base]);
-  polygon(ctx, "#c59878", [dx - 3, base, dx + 3, base, dx + 1, base - 9, dx, base - 9]);
-  rect(ctx, "#4e3238", dx - 9, top - 1, 3, 33);
-  rect(ctx, "#4e3238", dx + 7, top - 1, 3, 33);
-  rect(ctx, "#7d5552", dx - 8, top - 1, 1, 33);
-  rect(ctx, "#4e3238", dx - 11, top - 5, 23, 4);
-  rect(ctx, "#a7735f", dx - 11, top - 5, 23, 1);
+  for (let i = 0; i < 22; i++) leaf(ctx, i % 3 ? "#9a6896" : "#db8fae", dx - 7 + rand(0, 8), top + rand(0, 10), 1.8, 0.7, rand(0, tau));
+  ctx.beginPath();
+  roundQuad(ctx, [[dx + 1.8, top + 9], [dx + 5.2, top + 9], [dx + 5.2, top + 14], [dx + 1.8, top + 14]], 1);
+  ctx.fillStyle = "#ffc46f";
+  ctx.fill();
+  glow(ctx, dx + 3.5, top + 11.5, 4, "#ffd890", 0.6);
+  ctx.fillStyle = "#8a6f7a";
+  ctx.beginPath();
+  ctx.moveTo(dx - 7, base - 8);
+  ctx.quadraticCurveTo(dx, base - 10.5, dx + 7, base - 10);
+  ctx.lineTo(dx + 7, base);
+  ctx.lineTo(dx - 7, base);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#c59878";
+  ctx.beginPath();
+  ctx.moveTo(dx - 3, base);
+  ctx.quadraticCurveTo(dx, base - 4, dx + 0.4, base - 9);
+  ctx.quadraticCurveTo(dx + 1, base - 4, dx + 3, base);
+  ctx.closePath();
+  ctx.fill();
+  // The painted frame, a fringe of paper flags on the lintel.
+  ctx.fillStyle = hgrad(ctx, dx - 9, dx - 6, [[0, "#4e3238"], [0.5, "#7d5552"], [1, "#4e3238"]]);
+  ctx.fillRect(dx - 9, top - 1, 3, 33);
+  ctx.fillStyle = hgrad(ctx, dx + 7, dx + 10, [[0, "#4e3238"], [0.5, "#6a4648"], [1, "#3e262c"]]);
+  ctx.fillRect(dx + 7, top - 1, 3, 33);
+  ctx.beginPath();
+  roundQuad(ctx, [[dx - 11, top - 5], [dx + 12, top - 5], [dx + 12, top - 1], [dx - 11, top - 1]], 0.8);
+  ctx.fillStyle = vgrad(ctx, top - 5, top - 1, [[0, "#a7735f"], [0.3, "#5e3c42"], [1, "#4e3238"]]);
+  ctx.fill();
   for (let i = 0; i < 10; i++) {
-    rect(ctx, ["#e4a05f", "#d37d88", "#62a7a1", "#b097b6"][i % 4], dx - 10 + i * 2.2, top - 1, 2, 3);
+    ctx.fillStyle = ["#e4a05f", "#d37d88", "#62a7a1", "#b097b6"][i % 4];
+    ctx.beginPath();
+    ctx.moveTo(dx - 10 + i * 2.2, top - 1);
+    ctx.lineTo(dx - 8 + i * 2.2, top - 1);
+    ctx.lineTo(dx - 8 + i * 2.2, top + 1.6);
+    ctx.lineTo(dx - 9 + i * 2.2, top + 2.2);
+    ctx.lineTo(dx - 10 + i * 2.2, top + 1.6);
+    ctx.closePath();
+    ctx.fill();
   }
   // From this side the open leaf stands to the left.
-  polygon(ctx, "#24555d", [dx - 10, top, dx - 19, top - 4, dx - 19, base + 3, dx - 10, base]);
-  polygon(ctx, "#2f7077", [dx - 12, top + 2, dx - 17, top, dx - 17, top + 13, dx - 12, top + 14]);
-  polygon(ctx, "#2f7077", [dx - 12, top + 17, dx - 17, top + 16, dx - 17, base, dx - 12, base - 1]);
-  line(ctx, "#62aaa3", dx - 19, top - 4, dx - 19, base + 2);
-  rect(ctx, "#e7bc62", dx - 18, top + 15, 2, 2);
+  ctx.fillStyle = "#24555d";
+  ctx.beginPath();
+  ctx.moveTo(dx - 10, top);
+  ctx.lineTo(dx - 19, top - 4);
+  ctx.lineTo(dx - 19, base + 3);
+  ctx.lineTo(dx - 10, base);
+  ctx.closePath();
+  ctx.fill();
+  for (const [y0, y1] of [[top + 1.6, top + 13.6], [top + 16.6, base - 1]]) {
+    ctx.beginPath();
+    roundQuad(ctx, [[dx - 12, y0 + 0.4], [dx - 17, y0 - 1.4], [dx - 17, y1 - 0.6], [dx - 12, y1]], 0.6);
+    ctx.fillStyle = "#2f7077";
+    ctx.fill();
+  }
+  ctx.strokeStyle = "#62aaa3";
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  ctx.moveTo(dx - 18.6, top - 3.6);
+  ctx.lineTo(dx - 18.6, base + 2.6);
+  ctx.stroke();
+  disc(ctx, "#e7bc62", dx - 17, top + 16, 0.9);
   // Marigold petals came through with whoever walked it last.
-  for (let i = 0; i < 34; i++) {
-    rect(ctx, i % 2 ? "#f6a343" : "#ffce66", dx + rand(-20, 24), base + rand(-1, 7), rand(1, 3), 1);
+  for (let i = 0; i < 34; i++) leaf(ctx, i % 2 ? "#f6a343" : "#ffce66", dx + rand(-20, 24), base + rand(-1, 7), rand(1.2, 2), 0.6, rand(0, tau));
+}
+
+// A dry-stone wall of dark volcanic rock, the kind that edges every terrace.
+function stoneWall(ctx, start, end, top, height, rand) {
+  ctx.fillStyle = "#3a3340";
+  ctx.fillRect(start, top, end - start, height);
+  for (let row = 0; row < Math.ceil(height / 5); row++) {
+    for (let x = start - rand(0, 6); x < end; ) {
+      const w = rand(6, 12), h = rand(4, 6), y = top + row * 5 + rand(-0.6, 0.6);
+      const tone = ["#5d5463", "#675d6b", "#544b59", "#6f6470"][Math.floor(rand(0, 4))];
+      ctx.beginPath();
+      roundQuad(ctx, [[x, y + 0.3], [x + w, y], [x + w - 0.4, y + h - 0.6], [x + 0.4, y + h - 0.6]], 1.6);
+      ctx.fillStyle = vgrad(ctx, y, y + h, [[0, mix(tone, "#c8bcc4", 0.35)], [0.4, tone], [1, mix(tone, "#2a242e", 0.35)]]);
+      ctx.fill();
+      for (let k = 0; k < 3; k++) disc(ctx, rgba("#2a242e", 0.4), x + rand(1, w - 1), y + rand(1, h - 1.5), rand(0.2, 0.45));
+      if (rand() < 0.15) blob(ctx, rgba("#7d8a5c", 0.85), [[x + 2, y + 0.4], [x + 4.5, y - 0.2], [x + 6, y + 0.6], [x + 3, y + 1.2]]);
+      x += w + rand(0.5, 1.5);
+    }
   }
 }
 
 function paintGround(ctx, rand) {
-  // Plowed earth behind the path, in long furrows.
-  rect(ctx, "#6e5246", 0, 236, W, 30);
+  const noise = makeNoise(30149);
+  // Plowed earth behind the path, in long soft furrows.
+  ctx.fillStyle = vgrad(ctx, 236, 266, [[0, "#6a4f44"], [1, "#765749"]]);
+  ctx.fillRect(0, 236, W, 30);
+  ctx.lineCap = "round";
   for (let y = 238; y < 264; y += 3) {
-    for (let x = 0; x < W; x += 6) {
-      const wave = Math.round(Math.sin(x / 40 + y) * 0.6);
-      rect(ctx, "#7f5f4f", x, y + wave, 6, 1);
-      if (rand() < 0.2) rect(ctx, "#9a7360", x + rand(0, 5), y + wave - 1, rand(1, 3), 1);
-      rect(ctx, "#5c443b", x, y + 2 + wave, 6, 1);
+    const wave = (x) => y + Math.sin(x / 40 + y) * 0.6 + noise(x / 30 + y) * 0.3;
+    for (const [dy, color, width] of [[0, "#86655343", 1.4], [0, "#8a6a56", 0.9], [2, "#55403688", 1]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += 10) {
+        if (x === 0) ctx.moveTo(x, wave(x) + dy);
+        else ctx.lineTo(x, wave(x) + dy);
+      }
+      ctx.stroke();
     }
   }
+  for (let i = 0; i < 260; i++) disc(ctx, rgba("#a07a64", 0.6), rand(0, W), rand(237, 264), rand(0.3, 0.8), rand(0.2, 0.4));
   // The path: soft dawn-lit earth, two ruts, a grassy hump between them.
-  rect(ctx, "#c99a72", 0, 263, W, 36);
-  const glow = ctx.createLinearGradient(0, 263, 0, 299);
-  glow.addColorStop(0, "#d9ad84");
-  glow.addColorStop(1, "#b98a66");
-  ctx.fillStyle = glow;
+  ctx.fillStyle = vgrad(ctx, 263, 299, [[0, "#d9ad84"], [1, "#b98a66"]]);
   ctx.fillRect(0, 263, W, 36);
+  for (let i = 0; i < 70; i++) {
+    const x = rand(0, W);
+    glow(ctx, x, rand(266, 296), rand(10, 30), i % 2 ? "#f0cfa4" : "#a98262", 0.28, rand(1.5, 3));
+  }
   for (const y of [276, 291]) {
-    for (let x = 0; x < W; x += 2) {
-      const wobble = Math.round(Math.sin(x / 31 + y) * 0.8);
-      rect(ctx, "#a47b5c", x, y + wobble, 2, 2);
-      rect(ctx, "#e8c59b", x, y + wobble - 1, 2, 1);
+    for (const [dy, color, width] of [[-0.6, rgba("#ecc9a0", 0.8), 1.1], [0.4, rgba("#a47b5c", 0.85), 1.6]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      for (let x = 0; x <= W; x += 6) {
+        const py = y + dy + Math.sin(x / 31 + y) * 0.8;
+        if (x === 0) ctx.moveTo(x, py);
+        else ctx.lineTo(x, py);
+      }
+      ctx.stroke();
     }
   }
-  fineGrain(ctx, 30147, { x1: W, y0: 263, y1: 299, light: "#f2dcc0", dark: "#8a6448", count: 3300 });
-  for (let i = 0; i < 900; i++) {
-    const x = rand(0, W),
-      y = rand(264, 298);
-    rect(ctx, ["#a9805f", "#e2bd92", "#b88e6a", "#ecc9a0"][i % 4], x, y, rand() < 0.2 ? 2 : 1, 1);
+  for (let i = 0; i < 700; i++) {
+    disc(ctx, rgba(["#a9805f", "#e2bd92", "#b88e6a", "#ecc9a0"][i % 4], 0.7), rand(0, W), rand(264, 298), rand(0.25, 0.6), rand(0.2, 0.4));
   }
   for (let i = 0; i < 260; i++) {
-    const x = rand(0, W),
-      y = rand(281, 287);
-    line(ctx, i % 2 ? "#8fa86a" : "#a6b878", x, y, x + rand(-2, 2), y - rand(1, 4));
-  }
-  for (let i = 0; i < 90; i++) {
-    brush(ctx, "#f3d3a48c", rand(0, W), rand(266, 296), rand(6, 18), rand(-1, 1), rand(1, 2.5), 0.5);
+    const x = rand(0, W), y = rand(281, 287);
+    blade(ctx, i % 2 ? "#8fa86a" : "#a6b878", x, y, x + rand(-2, 2), y - rand(1.5, 4.5), rand(0.6, 1), rand(-0.6, 0.6));
   }
   // Grass along both edges of the path.
+  const greens = ["#627957", "#7d9a62", "#94ad6c", "#b3b97a"];
   for (let i = 0; i < 1100; i++) {
-    const x = rand(0, W);
-    const y = i % 2 ? rand(260, 266) : rand(295, 301);
-    const shade = ["#627957", "#7d9a62", "#94ad6c", "#b3b97a"][i % 4];
-    line(ctx, shade, x, y, x + rand(-2, 2), y - rand(2, 5));
+    const x = rand(0, W), y = i % 2 ? rand(260, 266) : rand(295, 301);
+    blade(ctx, greens[i % 4], x, y, x + rand(-2, 2), y - rand(2, 5.5), rand(0.6, 1.1), rand(-0.6, 0.6));
   }
   // Pebbles on the path, each with its lit top and its shadow.
   const detail = randomSeed(30151);
   for (let i = 0; i < 70; i++) {
-    const x = detail(0, W);
-    const y = detail(266, 297);
-    const r = detail(0.8, 2);
-    oval(ctx, "#9a7458", x + 1, y + 1, r, r * 0.6);
-    oval(ctx, i % 3 ? "#c4a48a" : "#b0a296", x, y, r, r * 0.6);
-    rect(ctx, "#f2dcc0", x - r * 0.4, y - r * 0.5, 1, 1);
+    const x = detail(0, W), y = detail(266, 297), r = detail(0.8, 2);
+    disc(ctx, rgba("#9a7458", 0.8), x + 0.6, y + 0.6, r, r * 0.6);
+    disc(ctx, i % 3 ? "#c4a48a" : "#b0a296", x, y, r, r * 0.6);
+    disc(ctx, rgba("#f2dcc0", 0.8), x - r * 0.3, y - r * 0.25, r * 0.4, r * 0.22);
   }
   // Weyitatah's huarache prints, from his door out to the milpa.
   for (let x = 150, k = 0; x < 566; x += detail(9, 12), k++) {
-    const y = 272 + (k % 2 ? 2 : 0) + Math.round(Math.sin(x / 70) * 1.5);
-    ctx.globalAlpha = 0.55;
-    oval(ctx, "#a47b5c", x, y, 2, 1);
-    rect(ctx, "#8a6448", x + 1, y, 1, 1);
-    ctx.globalAlpha = 1;
+    const y = 272 + (k % 2 ? 2 : 0) + Math.sin(x / 70) * 1.5;
+    disc(ctx, rgba("#a47b5c", 0.55), x, y, 2, 0.9);
+    disc(ctx, rgba("#8a6448", 0.5), x + 1, y, 0.7, 0.45);
   }
   // Husks and leaves blown out of the milpa onto the path.
   for (let i = 0; i < 40; i++) {
-    const x = detail(300, 700);
-    const y = detail(266, 292);
-    line(ctx, i % 2 ? "#e3cf9a" : "#c9b07a", x, y, x + detail(2, 5), y + detail(-1, 1));
+    leaf(ctx, i % 2 ? "#e3cf9a" : "#c9b07a", detail(300, 700), detail(266, 292), detail(2.5, 5), detail(0.5, 0.9), detail(-0.4, 0.4));
   }
   // A dry-stone wall drops to a lower field still in shadow.
   stoneWall(ctx, 0, W, 300, 17, rand);
-  rect(ctx, "#57403a", 0, 317, W, H - 317);
+  ctx.fillStyle = vgrad(ctx, 317, H, [[0, "#4f3a34"], [1, "#5c4339"]]);
+  ctx.fillRect(0, 317, W, H - 317);
   for (let y = 319; y < H; y += 3) {
-    for (let x = 0; x < W; x += 7) {
-      rect(ctx, (y / 3) % 2 ? "#64493f" : "#4c3832", x, y + Math.round(Math.sin(x / 30 + y) * 0.7), 7, 1);
+    ctx.strokeStyle = (y / 3) % 2 ? rgba("#6a4e43", 0.8) : rgba("#45332e", 0.8);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 10) {
+      const py = y + Math.sin(x / 30 + y) * 0.7;
+      if (x === 0) ctx.moveTo(x, py);
+      else ctx.lineTo(x, py);
     }
+    ctx.stroke();
   }
   for (let i = 0; i < 120; i++) {
-    const x = rand(0, W),
-      y = rand(320, 358);
-    line(ctx, "#5f7550", x, y, x + rand(-1, 1), y - rand(1, 3));
+    const x = rand(0, W), y = rand(320, 358);
+    blade(ctx, "#5f7550", x, y, x + rand(-1, 1), y - rand(1, 3), 0.7, rand(-0.4, 0.4));
   }
   paintLowerField(ctx, randomSeed(30157));
 }
@@ -405,69 +533,84 @@ function paintGround(ctx, rand) {
 // water along the field with the dawn sky in it, rows of young beans and
 // chiles coming up, and stones the plow turned out.
 function paintLowerField(ctx, rand) {
-  for (let y = 317; y < 323; y++) {
-    const u = (y - 317) / 6;
-    for (let x = 0; x < W; x++) {
-      if (((x + y) & 1) === 0 || u < 0.4) {
-        ctx.globalAlpha = 0.45 * (1 - u);
-        rect(ctx, "#2e211e", x, y, 1, 1);
-      }
+  ctx.fillStyle = vgrad(ctx, 317, 324, [[0, "rgba(30,22,20,0.5)"], [1, "rgba(30,22,20,0)"]]);
+  ctx.fillRect(0, 317, W, 7);
+  const ditch = (x) => 331 + Math.sin(x / 90) * 2 + Math.sin(x / 23) * 0.6;
+  const strip = (dy, h, fill) => {
+    ctx.beginPath();
+    for (let x = -2; x <= W + 2; x += 4) {
+      if (x === -2) ctx.moveTo(x, ditch(x) + dy);
+      else ctx.lineTo(x, ditch(x) + dy);
     }
-  }
-  ctx.globalAlpha = 1;
-  const ditch = (x) => 331 + Math.round(Math.sin(x / 90) * 2 + Math.sin(x / 23) * 0.6);
-  for (let x = 0; x < W; x++) {
-    const y = ditch(x);
-    // The far bank, lit; the water with the sky in it, warm on top and
-    // cool below; the near bank in shadow.
-    rect(ctx, "#7f5f4f", x, y - 3, 1, 1);
-    rect(ctx, "#3e2c27", x, y - 2, 1, 1);
-    rect(ctx, "#5a6e72", x, y - 1, 1, 1);
-    rect(ctx, x % 37 < 30 ? "#e6b28a" : "#f6d6b0", x, y, 1, 1);
-    rect(ctx, x % 29 < 20 ? "#d9b8a0" : "#c8c0b0", x, y + 1, 1, 1);
-    rect(ctx, x % 53 < 40 ? "#a8c2c0" : "#8dbfc3", x, y + 2, 1, 1);
-    rect(ctx, "#6f9097", x, y + 3, 1, 1);
-    rect(ctx, "#2e211e", x, y + 4, 1, 1);
-    rect(ctx, "#4c3832", x, y + 5, 1, 1);
-  }
+    for (let x = W + 2; x >= -2; x -= 4) ctx.lineTo(x, ditch(x) + dy + h);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+  };
+  strip(-3.2, 1.4, "#80604f");
+  strip(-2, 1.4, "#3e2c27");
+  strip(-0.8, 4.4, vgrad(ctx, 329, 335, [[0, "#e6b28a"], [0.35, "#d9c0a8"], [0.7, "#a8c2c0"], [1, "#6f9097"]]));
+  strip(3.6, 1.6, "#2e211e");
+  ctx.globalCompositeOperation = "lighter";
   for (let i = 0; i < 90; i++) {
     const x = rand(0, W);
-    rect(ctx, i % 3 ? "#fff4de" : "#ffffff", x, ditch(x) + (i % 3), rand(2, 6), 1);
+    ctx.strokeStyle = rgba(i % 3 ? "#fff4de" : "#ffffff", 0.35);
+    ctx.lineWidth = 0.4;
+    ctx.beginPath();
+    ctx.moveTo(x, ditch(x) + (i % 3));
+    ctx.lineTo(x + rand(2, 6), ditch(x) + (i % 3));
+    ctx.stroke();
   }
+  ctx.globalCompositeOperation = "source-over";
   // Tufts along the far bank, and a wooden sluice gate or two.
   for (let x = 0; x < W; x += rand(3, 9)) {
-    line(ctx, x % 2 ? "#6f8a58" : "#8fa86a", x, ditch(x) - 3, x + rand(-1, 1), ditch(x) - 3 - rand(2, 5));
+    blade(ctx, x % 2 ? "#6f8a58" : "#8fa86a", x, ditch(x) - 3, x + rand(-1, 1), ditch(x) - 3 - rand(2, 5), 0.8, rand(-0.5, 0.5));
   }
   for (const gx of [212, 488, 770]) {
     const y = ditch(gx);
-    rect(ctx, "#4a3428", gx - 4, y - 6, 2, 11);
-    rect(ctx, "#4a3428", gx + 3, y - 6, 2, 11);
-    rect(ctx, "#8a6448", gx - 3, y - 4, 7, 4);
-    rect(ctx, "#a87c58", gx - 3, y - 4, 7, 1);
-    rect(ctx, "#fff4de", gx + 6, y + 1, 3, 1);
+    for (const px of [gx - 4, gx + 3]) {
+      ctx.beginPath();
+      roundQuad(ctx, [[px, y - 6], [px + 2, y - 6], [px + 2, y + 5], [px, y + 5]], 0.5);
+      ctx.fillStyle = hgrad(ctx, px, px + 2, [[0, "#6a4c3a"], [1, "#3e2c22"]]);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    roundQuad(ctx, [[gx - 3, y - 4], [gx + 4, y - 4], [gx + 4, y], [gx - 3, y]], 0.5);
+    ctx.fillStyle = vgrad(ctx, y - 4, y, [[0, "#b08460"], [0.3, "#8a6448"], [1, "#6a4c38"]]);
+    ctx.fill();
+    ctx.strokeStyle = rgba("#fff4de", 0.7);
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(gx + 6, y + 1.2);
+    ctx.lineTo(gx + 9, y + 1.2);
+    ctx.stroke();
   }
   for (let x = rand(0, 12); x < W; x += rand(10, 22)) {
-    const side = rand() < 0.5 ? -3 : 4;
-    oval(ctx, "#7a6a62", x, ditch(x) + side, rand(1.5, 3), 1.2);
-    rect(ctx, "#a8968a", x - 1, ditch(x) + side - 1, 1, 1);
+    const side = rand() < 0.5 ? -3 : 4, r = rand(1.5, 3);
+    disc(ctx, "#7a6a62", x, ditch(x) + side, r, 1.2);
+    disc(ctx, rgba("#b8a89a", 0.8), x - r * 0.3, ditch(x) + side - 0.4, r * 0.4, 0.4);
   }
   // Seedlings in rows, each a stem and a pair of leaves.
   for (const [y, gap] of [[341, 7], [349, 8], [357, 9]]) {
     for (let x = rand(0, gap); x < W; x += gap + rand(-1, 2)) {
       if (rand() < 0.12) continue;
       const kind = rand();
-      rect(ctx, "#4a5e3c", x, y - 2, 1, 2);
-      rect(ctx, kind < 0.6 ? "#7fa45c" : "#6e9a52", x - 2, y - 3, 2, 1);
-      rect(ctx, kind < 0.6 ? "#9cc06e" : "#86b060", x + 1, y - 4, 2, 1);
-      if (kind > 0.85) rect(ctx, "#d0402e", x + 1, y - 2, 1, 1);
+      ctx.strokeStyle = "#4a5e3c";
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y - 2.4);
+      ctx.stroke();
+      leaf(ctx, kind < 0.6 ? "#7fa45c" : "#6e9a52", x, y - 2.2, 2.4, 0.8, Math.PI + 0.5);
+      leaf(ctx, kind < 0.6 ? "#9cc06e" : "#86b060", x, y - 2.6, 2.6, 0.8, -0.5);
+      if (kind > 0.85) disc(ctx, "#d0402e", x + 1.2, y - 1.4, 0.45, 0.8);
     }
   }
   for (let i = 0; i < 30; i++) {
-    const x = rand(0, W);
-    const y = rand(324, 360);
-    oval(ctx, "#4a3832", x + 1, y + 1, 2, 1);
-    oval(ctx, "#8a7a70", x, y, 2, 1);
-    rect(ctx, "#b8a89a", x - 1, y - 1, 1, 1);
+    const x = rand(0, W), y = rand(324, 360);
+    disc(ctx, rgba("#4a3832", 0.8), x + 0.6, y + 0.6, 2, 1);
+    disc(ctx, "#8a7a70", x, y, 2, 1);
+    disc(ctx, rgba("#b8a89a", 0.8), x - 0.6, y - 0.4, 0.8, 0.4);
   }
 }
 
@@ -482,12 +625,8 @@ function paintPlantings(ctx, rand) {
   nopal(ctx, 236, 264, 15, rand);
   // Abuelo's milpa: corn in three rows, beans up the stalks, squash below.
   // The back rows stand in a little of the morning haze.
-  for (const [y, low, high, haze] of [
-    [240, 46, 60, 0.2],
-    [250, 50, 64, 0.1],
-    [262, 44, 58, 0],
-  ]) {
-    const rowLayer = surface(W, H, (layer) => {
+  for (const [y, low, high, haze] of [[240, 46, 60, 0.2], [250, 50, 64, 0.1], [262, 44, 58, 0]]) {
+    const rowLayer = band(W, 150, 272, (layer) => {
       for (let x = 304 + rand(0, 6); x < 700; x += rand(7, 11)) {
         const h = rand(low, high);
         corn(layer, x, y, h, rand);
@@ -515,10 +654,11 @@ function paintPlantings(ctx, rand) {
   nopal(ctx, 748, 262, 18, rand);
   nopal(ctx, 708, 250, 13, rand);
   // Cosmos along the edge of the path, thickest by the door and the house.
+  const petals = ["#e88ab0", "#f4b8cc", "#c8508a", "#ffffff"];
   for (let i = 0; i < 110; i++) {
     const x = i < 40 ? rand(700, W) : i < 70 ? rand(300, 700) : rand(0, 300);
     if (Math.abs(x - abuelo.x) < 40) continue;
-    cosmos(ctx, x, rand(262, 266), rand(5, 12), rand);
+    cosmosFlower(ctx, x, rand(262, 266), rand(5, 12), petals[i % 4], rand(-2, 2));
   }
   return blossoms;
 }
@@ -534,20 +674,23 @@ function paintLane(ctx) {
 // stands in his milpa rather than on the path.
 function paintAbueloRow(ctx) {
   const rand = randomSeed(30161);
-  for (let i = 0; i < 9; i++) {
-    const lx = 6 + i * 5 + rand(-2, 2),
-      ly = 22 + rand(-2, 2);
-    oval(ctx, "#2f5a3a", lx, ly + 1, 4, 3);
-    oval(ctx, i % 2 ? "#5a9150" : "#4f8649", lx, ly, 3.5, 2.6);
-    line(ctx, "#8fbf78", lx - 2, ly - 1, lx + 1, ly);
-  }
-  rect(ctx, "#f2b632", 15, 17, 3, 2);
-  rect(ctx, "#ffd968", 16, 16, 1, 1);
   for (let i = 0; i < 16; i++) {
-    const x = rand(2, 50),
-      y = rand(22, 27);
-    line(ctx, i % 2 ? "#6f9a58" : "#8fb06a", x, y, x + rand(-2, 2), y - rand(3, 7));
+    const x = rand(2, 50), y = rand(22, 27);
+    blade(ctx, i % 2 ? "#6f9a58" : "#8fb06a", x, y, x + rand(-2, 2), y - rand(3, 7), 0.9, rand(-0.6, 0.6));
   }
+  for (let i = 0; i < 9; i++) {
+    const lx = 6 + i * 5 + rand(-2, 2), ly = 22 + rand(-2, 2);
+    disc(ctx, "#2f5a3a", lx, ly + 1, 4, 3);
+    disc(ctx, i % 2 ? "#5a9150" : "#4f8649", lx, ly, 3.5, 2.6);
+    ctx.strokeStyle = rgba("#a9d48c", 0.7);
+    ctx.lineWidth = 0.35;
+    ctx.beginPath();
+    ctx.moveTo(lx - 2, ly - 0.6);
+    ctx.quadraticCurveTo(lx - 0.4, ly - 1, lx + 1.2, ly - 0.2);
+    ctx.stroke();
+  }
+  for (let k = 0; k < 5; k++) leaf(ctx, k % 2 ? "#f2b632" : "#ffcf4a", 16.5, 17.5, 2.4, 1, -Math.PI / 2 + (k - 2) * 0.6);
+  disc(ctx, "#ffe58a", 16.5, 17.4, 0.6);
 }
 
 /* ----------------------------------------------------------- foreground -- */
@@ -557,42 +700,31 @@ function paintNear(ctx) {
   // Maguey tips and nopal pads rise out of the lower field.
   for (const x of [40, 270, 520, 760, 1010, 1250]) {
     for (let i = -3; i <= 3; i++) {
-      const tipX = x + i * 9 + rand(-3, 3),
-        tipY = 318 + Math.abs(i) * 6 + rand(-4, 4);
-      polygon(ctx, "#233d3c", [x + i * 3 - 4, H + 4, tipX, tipY, x + i * 3 + 4, H + 4]);
-      line(ctx, "#5f8a84", tipX, tipY, x + i * 3 - 2, H);
-      rect(ctx, "#1a2526", tipX, tipY - 1, 1, 2);
+      const tipX = x + i * 9 + rand(-3, 3), tipY = 318 + Math.abs(i) * 6 + rand(-4, 4);
+      blade(ctx, "#233d3c", x + i * 3, H + 4, tipX, tipY, 8, rand(-2, 2));
+      blade(ctx, rgba("#6f9a92", 0.55), x + i * 3 - 1, H + 4, tipX, tipY + 1, 1.4, rand(-1, 1));
+      disc(ctx, "#1a2526", tipX, tipY - 0.4, 0.5, 1);
     }
   }
   for (const x of [150, 640, 900, 1160]) {
-    oval(ctx, "#203a31", x, 346, 9, 13);
-    oval(ctx, "#2f5444", x - 1, 345, 7, 11);
-    oval(ctx, "#203a31", x + 11, 333, 6, 9);
-    oval(ctx, "#3b6650", x + 10, 332, 4, 7);
-    rect(ctx, "#8c3048", x + 13, 323, 2, 3);
+    for (const [px, py, rx, ry, tone] of [[x, 346, 9, 13, "#2f5444"], [x + 11, 333, 6, 9, "#3b6650"]]) {
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx, ry, 0, 0, tau);
+      ctx.fillStyle = hgrad(ctx, px - rx, px + rx, [[0, mix(tone, "#9cc49a", 0.3)], [0.5, tone], [1, "#203a31"]]);
+      ctx.fill();
+      for (let k = 0; k < 7; k++) disc(ctx, rgba("#e6e0bc", 0.7), px + rand(-rx * 0.6, rx * 0.6), py + rand(-ry * 0.6, ry * 0.6), 0.3);
+    }
+    disc(ctx, "#8c3048", x + 14, 324.5, 1.4, 1.8);
+    disc(ctx, rgba("#d86888", 0.7), x + 13.6, 324, 0.5, 0.7);
   }
   for (let i = 0; i < 420; i++) {
-    const x = rand(0, NEAR_WIDTH),
-      y = rand(338, 364),
-      h = rand(4, 16);
-    line(ctx, i % 3 ? "#2c4632" : "#3d5c3c", x, y, x + rand(-4, 4), y - h);
+    const x = rand(0, NEAR_WIDTH), y = rand(338, 364), h = rand(4, 16);
+    blade(ctx, i % 3 ? "#2c4632" : "#3d5c3c", x, y, x + rand(-4, 4), y - h, rand(0.8, 1.4), rand(-1, 1));
   }
-  for (let i = 0; i < 46; i++) {
-    const x = rand(0, NEAR_WIDTH),
-      y = rand(342, 360);
-    cosmos(ctx, x, y, rand(10, 22), rand);
-  }
+  const petals = ["#e88ab0", "#f4b8cc", "#c8508a", "#ffffff"];
+  for (let i = 0; i < 46; i++) cosmosFlower(ctx, rand(0, NEAR_WIDTH), rand(342, 360), rand(10, 22), petals[i % 4], rand(-3, 3));
 }
 
-// How each look lights the edges of things against the sky: a low sun
-// rims them from the east (left) at dawn and dusk, the high sun from above
-// by day, the moon faintly from above at night.
-const RIMS = {
-  dawn: { dx: -1, dy: -1, color: "#ffe2b0", depth: 2, strength: 0.7 },
-  day: { dx: 0, dy: -1, color: "#fffbea", depth: 1, strength: 0.4 },
-  dusk: { dx: -1, dy: -1, color: "#ffb88a", depth: 2, strength: 0.7 },
-  night: { dx: 0, dy: -1, color: "#b8c4ff", depth: 1, strength: 0.35 },
-};
 // What stands on the ground and throws a shadow: [x, base, height, width].
 const CASTERS = [
   [44, 262, 70, 30], [266, 262, 60, 26], [149, 262, 88, 90], [100, 248, 60, 18], [220, 248, 56, 18],
@@ -602,40 +734,50 @@ const CASTERS = [
   [QUIOTE_X, 250, 128, 5], [708, 252, 18, 14], [748, 264, 22, 16], [986, 264, 22, 16], [236, 266, 20, 16],
 ];
 
-// The nearest layer, at 1.35× the camera: long corn leaves arching up
-// from the bottom edge, a maguey's tips, and cosmos on tall stems, framing
-// the picture.
+
+// The nearest layer, at 1.35× the camera and baked soft as if out of focus:
+// long corn leaves arching up from the bottom edge and cosmos on tall stems,
+// framing the picture.
 const FRONT_W = 1500;
 function paintFrontFrame(ctx) {
   const rand = randomSeed(30181);
   for (const x of [20, 360, 700, 1060, 1400]) {
     // Corn leaves: long blades that arch over and droop, a pale midrib.
     for (let i = 0; i < 5; i++) {
-      const bx = x + rand(-30, 30);
-      const dir = i % 2 ? 1 : -1;
-      const reach = rand(30, 60);
-      const rise = rand(30, 56);
-      let px = bx;
-      let py = H + 2;
+      const bx = x + rand(-30, 30), dir = i % 2 ? 1 : -1;
+      const reach = rand(30, 60), rise = rand(30, 56);
+      const at = (u) => [bx + dir * reach * u, H + 2 - rise * Math.sin(u * Math.PI * 0.8) + u * u * 14];
+      const top = [], bottom = [];
       for (let k = 0; k <= 24; k++) {
-        const u = k / 24;
-        const nx = bx + dir * reach * u;
-        const ny = H + 2 - rise * Math.sin(u * Math.PI * 0.8) + u * u * 14;
-        const w = 3.2 * (1 - u) + 0.6;
-        polygon(ctx, i % 2 ? "#1e3a26" : "#24442c", [px, py - w, nx, ny - w, nx, ny + w, px, py + w]);
-        line(ctx, "#4a7a4e", px, py, nx, ny);
-        px = nx;
-        py = ny;
+        const u = k / 24, [px, py] = at(u), w = 3.2 * (1 - u) + 0.4;
+        top.push([px, py - w]);
+        bottom.push([px, py + w]);
       }
+      ctx.beginPath();
+      ctx.moveTo(...top[0]);
+      for (const p of top) ctx.lineTo(...p);
+      for (const p of bottom.reverse()) ctx.lineTo(...p);
+      ctx.closePath();
+      ctx.fillStyle = i % 2 ? "#1e3a26" : "#24442c";
+      ctx.fill();
+      ctx.strokeStyle = "#4a7a4e";
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      for (let k = 0; k <= 24; k++) {
+        const [px, py] = at(k / 24);
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
     }
-    // Cosmos on tall stems.
+    const petals = ["#e88ab0", "#f4b8cc", "#c8508a", "#ffffff"];
     for (let i = 0; i < 4; i++) {
       const fx = x + rand(-40, 40);
-      const top = H - rand(34, 60);
-      line(ctx, "#2a4a2e", fx, H, fx + rand(-3, 3), top);
-      const color = ["#e88ab0", "#f4b8cc", "#c8508a", "#ffffff"][i % 4];
-      for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) oval(ctx, color, fx + dx, top + dy, 1.6, 1.6);
-      rect(ctx, "#f2c14e", fx, top, 1, 1);
+      ctx.save();
+      ctx.translate(fx, H);
+      ctx.scale(1.8, 1.8);
+      cosmosFlower(ctx, 0, 0, rand(19, 33), petals[i % 4], rand(-2, 2));
+      ctx.restore();
     }
   }
 }
@@ -643,75 +785,94 @@ function paintFrontFrame(ctx) {
 /* -------------------------------------------------------------- animals -- */
 
 function hummingbird(ctx, x, y, dir, t, i) {
-  const beat = Math.sin(t * 70 + i * 3) > 0;
-  rect(ctx, "#cfeee6", x - 1, y - (beat ? 2 : 1), 3, 1);
-  rect(ctx, "#2f8f6f", x - 1, y, 3, 2);
-  rect(ctx, "#79e2b4", x - 1, y, 2, 1);
-  rect(ctx, "#c8325a", x + dir, y + 1, 1, 1);
-  rect(ctx, "#1f5a48", x - dir * 2, y + 1, 1, 2);
-  line(ctx, "#2a2020", x + dir * 2, y, x + dir * 4, y + 1);
+  const beat = Math.sin(t * 70 + i * 3);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(dir, 1);
+  ctx.fillStyle = rgba("#dff4ee", 0.55);
+  ctx.beginPath();
+  ctx.ellipse(-0.6, -1.2, 2.6, 0.9 + beat * 0.6, -0.5 - beat * 0.4, 0, tau);
+  ctx.fill();
+  disc(ctx, "#1f5a48", -2.8, 1.2, 1.4, 0.5, 0.4);
+  disc(ctx, "#2f8f6f", 0, 0.6, 2, 1.2, -0.15);
+  disc(ctx, "#79e2b4", 0.2, 0.1, 1.2, 0.6, -0.15);
+  disc(ctx, "#c8325a", 1.3, 1.1, 0.7, 0.5);
+  disc(ctx, "#2f8f6f", 1.6, -0.2, 0.9);
+  disc(ctx, "#111", 1.9, -0.4, 0.22);
+  ctx.strokeStyle = "#2a2020";
+  ctx.lineWidth = 0.3;
+  ctx.beginPath();
+  ctx.moveTo(2.4, -0.1);
+  ctx.lineTo(4.6, 0.6);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function monarch(ctx, x, y, t, i) {
-  const open = Math.cos(t * 9 + i * 1.7) > 0;
-  rect(ctx, "#2b1d1a", x, y - 1, 1, 3);
-  if (open) {
-    rect(ctx, "#2b1d1a", x - 4, y - 3, 4, 3);
-    rect(ctx, "#2b1d1a", x + 1, y - 3, 4, 3);
-    rect(ctx, "#ec8a2b", x - 3, y - 2, 3, 2);
-    rect(ctx, "#f6a83c", x + 1, y - 2, 3, 2);
-    rect(ctx, "#c9601c", x - 2, y, 2, 1);
-    rect(ctx, "#c9601c", x + 1, y, 2, 1);
-    rect(ctx, "#fff3e0", x - 4, y - 3, 1, 1);
-    rect(ctx, "#fff3e0", x + 4, y - 3, 1, 1);
-  } else {
-    rect(ctx, "#ec8a2b", x - 1, y - 3, 1, 3);
-    rect(ctx, "#f6a83c", x + 1, y - 3, 1, 3);
+  const open = 0.2 + 0.8 * Math.abs(Math.cos(t * 9 + i * 1.7));
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(side * open, 1);
+    for (const [cx, cy, rx, ry, a] of [[2.2, -1.6, 2.4, 1.8, -0.4], [1.6, 0.6, 1.6, 1.2, 0.4]]) {
+      disc(ctx, "#2b1d1a", cx, cy, rx, ry, a);
+      disc(ctx, cy < 0 ? "#f08c2c" : "#d9701e", cx - 0.1, cy, rx * 0.72, ry * 0.66, a);
+    }
+    disc(ctx, "#fff3e0", 3.8, -2.2, 0.3);
+    disc(ctx, "#fff3e0", 2.6, 1.3, 0.25);
+    ctx.restore();
   }
+  disc(ctx, "#2b1d1a", x, y, 0.4, 1.5);
 }
 
 /* ---------------------------------------------------------------- world -- */
 
 export function createFarmWorld() {
-  // The farm keeps the player's time of day, like the village: each layer
-  // has a tinted copy per look, and only the looks on screen stay cached.
+  // The farm keeps the player's time of day, like the village: the sky is
+  // painted for each look, and the land is regraded as the look changes.
   const timeOfDay = createDaylightClock();
   let look = timeOfDay();
   let blossoms = [];
-  // Layers are kept only for the rows that can ever show.
-  const plainLane = band(W, 96, H, (ctx) => {
-    blossoms = paintLane(ctx);
-  });
-  const sky = daylightLayers((phase) => band(W, 0, 240, (ctx) => paintSky(ctx, SKIES[phase])));
-  const plainPeaks = band(W, 100, 245, paintFarHills);
-  const peaks = daylightLayers((phase) => graded(plainPeaks, PEAK_GRADES[phase]));
-  const tinted = (plain) => daylightLayers((phase) => graded(plain, LAND_GRADES[phase]));
-  const hillsPlain = band(W, 120, 256, paintHills);
-  const hills = tinted(hillsPlain);
-  const lane = tinted(plainLane);
-  const row = tinted(surface(52, 30, paintAbueloRow));
-  const near = tinted(band(NEAR_WIDTH, 300, H, paintNear));
-  const front = tinted(band(FRONT_W, 290, H, paintFrontFrame));
+  let res = 0;
+  let layers = null;
+  const skies = new Map();
+  // The layers are painted at the screen's detail the first time they are
+  // drawn, and again only if the screen gets finer.
+  function ensure(ctx) {
+    const want = Math.max(2, Math.min(ctx.canvas.res || 2, LAND_RES));
+    if (layers && want <= res + 0.25) return;
+    res = want;
+    skies.clear();
+    bakeSmooth(res, () => {
+      layers = {
+        lane: gradedLayer(band(W, 96, H, (c) => {
+          blossoms = paintLane(c);
+        }), LAND_GRADES),
+        peaks: gradedLayer(band(W, 100, 245, paintFarHills), PEAK_GRADES),
+        hills: gradedLayer(band(W, 120, 256, paintHills), LAND_GRADES),
+        row: gradedLayer(surface(52, 30, paintAbueloRow), LAND_GRADES),
+        near: gradedLayer(band(NEAR_WIDTH, 300, H, paintNear), LAND_GRADES),
+        front: gradedLayer(band(FRONT_W, 288, H, paintFrontFrame, Math.max(1, res * 0.45)), LAND_GRADES),
+      };
+    });
+  }
+  const skyFor = (phase) => {
+    if (!skies.has(phase)) {
+      skies.set(phase, bakeSmooth(Math.min(res, SKY_RES), () => band(W, 0, 240, (c) => paintSky(c, SKIES[phase]))));
+    }
+    return skies.get(phase);
+  };
   // Grass at the path's front edge, in front of the dog, parting as he goes.
-  const tufts = createTufts(W, 30191, {
-    colors: ["#627957", "#7d9a62", "#94ad6c", "#b3b97a"], flowers: ["#e88ab0", "#f4b8cc", "#ffffff"], y: 299, spread: 2,
+  const tufts = createSmoothTufts(W, 30191, {
+    colors: ["#627957", "#7d9a62", "#94ad6c", "#b3b97a"], flowers: ["#e88ab0", "#f4b8cc", "#ffffff"], y: 299, count: 170,
   });
-  // Rims on everything against the sky, baked from each look's own colors.
-  const rimmed = (plain, grades, from, to, soften = 1, depth = null) => daylightLayers((phase) =>
-    edgeLight(graded(plain, grades[phase]), {
-      ...RIMS[phase], strength: RIMS[phase].strength * soften, depth: depth ?? RIMS[phase].depth, from, to,
-    }));
-  const laneRim = rimmed(plainLane, LAND_GRADES, 40, 262, 0.55, 1);
-  const hillRim = rimmed(hillsPlain, LAND_GRADES, 150, 236, 0.7);
-  const peakRim = rimmed(plainPeaks, PEAK_GRADES, 120, 236, 0.5);
   // Long shadows when the sun is low, short ones by day, none at night.
   const shadows = {
     dawn: shadowLayer(W, H, CASTERS, { lean: 0.95, drop: 0.17, color: "rgba(70,40,60,0.32)" }),
     dusk: shadowLayer(W, H, CASTERS, { lean: 1.05, drop: 0.18, color: "rgba(60,30,50,0.34)" }),
     day: shadowLayer(W, H, CASTERS, { lean: 0.16, drop: 0.1, color: "rgba(40,40,60,0.22)" }),
   };
-  // A soft glow of the low sun lying across the hills (no hard beams: on a
-  // narrow screen their straight edges read as triangles).
+  // A soft glow of the low sun lying across the hills.
   const sunGlow = {
     dawn: poolSprite(150, 44, "255,224,176", 0.5),
     dusk: poolSprite(150, 44, "255,186,140", 0.5),
@@ -729,7 +890,7 @@ export function createFarmWorld() {
   function stamp(ctx, sprite, x, y, alpha) {
     if (alpha <= 0.01) return;
     ctx.globalAlpha = Math.min(1, alpha);
-    blit(ctx, sprite, Math.round(x - sprite.w / 2), Math.round(y - sprite.h / 2));
+    ctx.drawImage(sprite, x - sprite.w / 2, y - sprite.h / 2, sprite.w, sprite.h);
     ctx.globalAlpha = 1;
   }
 
@@ -739,9 +900,9 @@ export function createFarmWorld() {
     for (let i = 0; i < many(count); i++) {
       const x = frac(i * 0.618) * (W + 120) - 60 + Math.sin(t * 0.07 + i) * 18;
       const y = top + (i % 4) * ((bottom - top) / 4);
-      const part = clamp((Math.abs(x - playerX) - 14) / 60, 0, 1);
+      const part = Math.min(1, Math.max(0, (Math.abs(x - playerX) - 14) / 60));
       ctx.globalAlpha = alpha * part * (0.65 + 0.35 * Math.sin(t * 0.3 + i));
-      ctx.drawImage(mist, Math.round(x - 32), Math.round(y - 6), 64, 12);
+      ctx.drawImage(mist, x - 32, y - 6, 64, 12);
     }
     ctx.globalAlpha = 1;
   }
@@ -749,13 +910,14 @@ export function createFarmWorld() {
   // Two hummingbirds work the quiote, darting from cluster to cluster.
   function drawHummingbirds(ctx, t) {
     if (!blossoms.length) return;
+    const ease = (u) => u * u * (3 - 2 * u);
     for (let i = 0; i < 2; i++) {
       const clock = t / 2.3 + i * 0.5;
       const step = Math.floor(clock);
       const pick = (n) => blossoms[Math.floor(frac(Math.sin(n * 12.9898 + i * 78.233) * 43758.5453) * blossoms.length)];
       const [fx, fy] = pick(step - 1);
       const [tx, ty] = pick(step);
-      const u = ease(clamp(frac(clock) / 0.3, 0, 1));
+      const u = ease(Math.min(1, Math.max(0, frac(clock) / 0.3)));
       const side = tx > QUIOTE_X ? 1 : -1;
       const x = fx + (tx - fx) * u + side * 4 + Math.sin(t * 7 + i) * 0.8;
       const y = fy + (ty - fy) * u - Math.sin(u * Math.PI) * 6 + Math.sin(t * 5 + i * 2) * 1;
@@ -770,24 +932,35 @@ export function createFarmWorld() {
 
   const drawBehindDog = (ctx, camera, t, playerX, facing, visit, clock = t) => {
     look = timeOfDay();
-    const skyShift = -Math.round(camera * SKY);
-    drawDaylit(ctx, sky, look, skyShift, 0);
+    ensure(ctx);
+    for (const phase of skies.keys()) if (phase !== look.from && phase !== look.to) skies.delete(phase);
+    const skyShift = -snap(ctx, camera * SKY);
+    blit(ctx, skyFor(look.from), skyShift, 0);
+    if (look.mix > 0) {
+      ctx.globalAlpha = look.mix;
+      blit(ctx, skyFor(look.to), skyShift, 0);
+      ctx.globalAlpha = 1;
+    }
     // The morning star (the evening star at dusk) is bright, and close.
     const star = mixOf(look, { night: 0.5, dawn: 1, day: 0, dusk: 1 });
     if (star > 0.02) {
-      stamp(ctx, starGlow, STAR.x + skyShift, STAR.y, star * (0.75 + Math.sin(t * 1.3) * 0.2));
-      ctx.globalAlpha = Math.min(1, star * 1.4);
-      rect(ctx, "#e8fbff", STAR.x + skyShift - 2, STAR.y, 5, 1);
-      rect(ctx, "#e8fbff", STAR.x + skyShift, STAR.y - 2, 1, 5);
-      rect(ctx, "#ffffff", STAR.x + skyShift, STAR.y, 1, 1);
-      ctx.globalAlpha = 1;
+      const sx = STAR.x + skyShift;
+      stamp(ctx, starGlow, sx, STAR.y, star * (0.75 + Math.sin(t * 1.3) * 0.2));
+      ctx.strokeStyle = rgba("#e8fbff", Math.min(1, star * 1.2));
+      ctx.lineWidth = 0.35;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(sx - 3, STAR.y);
+      ctx.lineTo(sx + 3, STAR.y);
+      ctx.moveTo(sx, STAR.y - 3);
+      ctx.lineTo(sx, STAR.y + 3);
+      ctx.stroke();
+      disc(ctx, rgba("#ffffff", Math.min(1, star * 1.4)), sx, STAR.y, 0.7);
     }
-    const peakShift = -Math.round(camera * PEAKS);
-    drawDaylit(ctx, peaks, look, peakShift, 0);
-    drawDaylit(ctx, peakRim, look, peakShift, 0);
+    const peakShift = -snap(ctx, camera * PEAKS);
+    blit(ctx, layers.peaks(look), peakShift, 0);
     serpent(ctx, camera, t, mixOf(look, { night: 1, dawn: 0.7, day: 0.45, dusk: 0.85 }));
-    drawDaylit(ctx, hills, look, -Math.round(camera * HILLS), 0);
-    drawDaylit(ctx, hillRim, look, -Math.round(camera * HILLS), 0);
+    blit(ctx, layers.hills(look), -snap(ctx, camera * HILLS), 0);
     // The low sun's glow spreads along the hills, behind the corn.
     for (const phase of ["dawn", "day", "dusk"]) {
       const weight = (look.from === phase ? 1 - look.mix : 0) + (look.to === phase ? look.mix : 0);
@@ -798,8 +971,7 @@ export function createFarmWorld() {
     }
     ctx.save();
     ctx.translate(-camera, 0);
-    drawDaylit(ctx, lane, look, 0, 0);
-    drawDaylit(ctx, laneRim, look, 0, 0);
+    blit(ctx, layers.lane(look), 0, 0);
     for (const phase of ["dawn", "day", "dusk"]) {
       const weight = (look.from === phase ? 1 - look.mix : 0) + (look.to === phase ? look.mix : 0);
       lay(ctx, shadows[phase], 0, 0, weight);
@@ -809,10 +981,8 @@ export function createFarmWorld() {
     stamp(ctx, doorGlow, dx, base - 14, 0.6 + Math.sin(t * 1.1) * 0.15);
     for (let i = 0; i < 6; i++) {
       const p = frac(t * 0.12 + i / 6);
-      ctx.globalAlpha = Math.sin(p * Math.PI) * 0.8;
-      rect(ctx, i % 2 ? "#ffcf9a" : "#f3a7c0", dx + (i - 2.5) * 3 + p * 14 + Math.sin(t + i) * 2, base - 6 - p * 24, 1, 1);
+      disc(ctx, rgba(i % 2 ? "#ffcf9a" : "#f3a7c0", Math.sin(p * Math.PI) * 0.8), dx + (i - 2.5) * 3 + p * 14 + Math.sin(t + i) * 2, base - 6 - p * 24, 0.5);
     }
-    ctx.globalAlpha = 1;
     drawMist(ctx, t, playerX, 244, 262, 22, 0.55);
     // Dew lifts off the corn leaves and keeps going up.
     for (let i = 0; i < many(34); i++) {
@@ -821,17 +991,14 @@ export function createFarmWorld() {
       const y = 246 - (i % 3) * 7 - p * 150;
       const fade = Math.sin(p * Math.PI);
       if (i % 4 === 0) stamp(ctx, dew, x, y, fade * 0.7);
-      ctx.globalAlpha = fade * 0.9;
-      rect(ctx, i % 3 ? "#effcff" : "#fff2c9", x, y, 1, 1);
+      disc(ctx, rgba(i % 3 ? "#effcff" : "#fff2c9", fade * 0.9), x, y, 0.45);
     }
     // Pollen drifts off the tassels while it's light.
     const pollen = mixOf(look, { night: 0, dawn: 1, day: 1, dusk: 0.5 });
     for (let i = 0; i < many(18) && pollen > 0.02; i++) {
       const p = frac(t * 0.04 + i * 0.29);
-      ctx.globalAlpha = Math.sin(p * Math.PI) * 0.8 * pollen;
-      rect(ctx, "#ffd76a", 304 + frac(i * 0.381) * 396 + p * 40, 190 + Math.sin(p * 6 + i) * 4 + p * 30, 1, 1);
+      disc(ctx, rgba("#ffd76a", Math.sin(p * Math.PI) * 0.8 * pollen), 304 + frac(i * 0.381) * 396 + p * 40, 190 + Math.sin(p * 6 + i) * 4 + p * 30, 0.4);
     }
-    ctx.globalAlpha = 1;
     drawHummingbirds(ctx, t);
     // Monarchs sleep in the avocado trees and wake one at a time.
     for (let i = 0; i < many(7); i++) {
@@ -843,22 +1010,20 @@ export function createFarmWorld() {
     for (const print of prints) {
       const age = clock - print.born;
       if (age > 6) continue;
-      ctx.globalAlpha = 1 - age / 6;
-      rect(ctx, "#97704f", print.x - 1, farm.ground + print.y, 2, 1);
-      ctx.globalAlpha = 1;
+      disc(ctx, rgba("#97704f", 1 - age / 6), print.x, farm.ground + print.y + 0.5, 1.1, 0.5);
     }
     ctx.restore();
   };
 
   // Drawn after Abuelo and before the dog.
   const drawNear = (ctx, camera) => {
-    drawDaylit(ctx, row, look, Math.round(abuelo.x - 26 - camera), farm.ground + abuelo.lift - 24);
+    blit(ctx, layers.row(look), snap(ctx, abuelo.x - 26 - camera), farm.ground + abuelo.lift - 24);
   };
 
   // A few monarchs take up with the dog and stay with him.
   const drawFront = (ctx, camera, t, playerX, facing) => {
     tufts(ctx, camera, t, playerX, lookTint(look, LAND_GRADES));
-    const dt = clamp(t - last, 0, 0.05);
+    const dt = Math.min(0.05, Math.max(0, t - last));
     last = t;
     ctx.save();
     ctx.translate(-camera, 0);
@@ -881,8 +1046,8 @@ export function createFarmWorld() {
     ctx.translate(-camera, 0);
     drawMist(ctx, t, playerX, 322, 350, 18, 0.45);
     ctx.restore();
-    drawDaylit(ctx, near, look, -Math.round(camera * NEAR), 0);
-    drawDaylit(ctx, front, look, -Math.round(camera * 1.35), 0);
+    blit(ctx, layers.near(look), -snap(ctx, camera * NEAR), 0);
+    blit(ctx, layers.front(look), -snap(ctx, camera * 1.35), 0);
   };
 
   return {

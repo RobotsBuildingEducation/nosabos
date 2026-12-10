@@ -1,3 +1,4 @@
+import { snap } from "./smoothArt.js";
 import { blit } from "./pixelArt.js";
 import { glowSprite } from "./villageMagic.js";
 
@@ -48,7 +49,7 @@ export function drawMictecacihuatl(ctx, x, y, facing, time, greeting) {
   const breath = Math.sin(t * 1.2) * 0.4;
   const open = greeting ? 1 : 0.35 + Math.sin(t * 0.6) * 0.1;
   ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
+  ctx.translate(snap(ctx, x), snap(ctx, y));
   ctx.globalAlpha = 0.8 + Math.sin(t * 0.9) * 0.15;
   blit(ctx, aura, -30, -62);
   ctx.globalAlpha = 1;

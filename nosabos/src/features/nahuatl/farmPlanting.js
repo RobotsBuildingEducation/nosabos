@@ -241,6 +241,21 @@ export function squash(ctx, x, y, spread, rand) {
   }
   for (let i = 0; i < 2; i++) {
     const fx = x + rand(-spread * 0.7, spread * 0.7);
+    if (ctx.canvas.smooth) {
+      // A five-pointed squash blossom.
+      ctx.fillStyle = "#f2b632";
+      for (let k = 0; k < 5; k++) {
+        const a = -Math.PI / 2 + (k * Math.PI * 2) / 5;
+        ctx.beginPath();
+        ctx.ellipse(fx + 0.5 + Math.cos(a) * 1.1, y - 5 + Math.sin(a) * 0.9, 1.1, 0.6, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "#ffe58a";
+      ctx.beginPath();
+      ctx.arc(fx + 0.5, y - 5, 0.55, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
     rect(ctx, "#f2b632", fx - 1, y - 5, 3, 2);
     rect(ctx, "#ffd968", fx, y - 6, 1, 1);
   }

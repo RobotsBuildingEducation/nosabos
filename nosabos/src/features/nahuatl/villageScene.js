@@ -42,6 +42,9 @@ for (const level of LEVELS) {
   };
 }
 const HEIGHT = 360;
+// A smooth place (`layout.smooth`) is drawn at the screen's own resolution,
+// up to this many screen pixels per game pixel.
+const MAX_RES = 4;
 const WALK = 52; // relaxed walk (Shift, or a short drag)
 const RUN = 118; // full trot
 const EDGE = 29;
@@ -148,13 +151,8 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
   const RIM_W = 140;
   const RIM_H = 100;
   const rimLayer = document.createElement("canvas");
-  rimLayer.width = RIM_W * RES;
-  rimLayer.height = RIM_H * RES;
   const rimCtx = rimLayer.getContext("2d");
-  rimCtx.imageSmoothingEnabled = false;
   const rimTint = document.createElement("canvas");
-  rimTint.width = RIM_W * RES;
-  rimTint.height = RIM_H * RES;
   const tintCtx = rimTint.getContext("2d");
   function drawDog(sx, ground, pose) {
     const rim = world?.rimLight;
@@ -162,11 +160,20 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       dog(ctx, sx, ground, facing, pose);
       return;
     }
+    // The rim layers follow the canvas's resolution.
+    const res = canvas.res;
+    if (rimLayer.width !== RIM_W * res) {
+      rimLayer.width = rimTint.width = RIM_W * res;
+      rimLayer.height = rimTint.height = RIM_H * res;
+      rimCtx.imageSmoothingEnabled = canvas.smooth;
+    }
+    rimLayer.res = res;
+    rimLayer.smooth = canvas.smooth;
     const ox = Math.round(sx) - RIM_W / 2;
     const oy = Math.round(ground) - (RIM_H - 12);
     rimCtx.setTransform(1, 0, 0, 1, 0, 0);
     rimCtx.clearRect(0, 0, rimLayer.width, rimLayer.height);
-    rimCtx.setTransform(RES, 0, 0, RES, 0, 0);
+    rimCtx.setTransform(res, 0, 0, res, 0, 0);
     dog(rimCtx, RIM_W / 2 + (sx - Math.round(sx)), RIM_H - 12 + (ground - Math.round(ground)), facing, pose);
     tintCtx.globalCompositeOperation = "copy";
     tintCtx.drawImage(rimLayer, 0, 0);
@@ -174,8 +181,8 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     tintCtx.fillStyle = rim;
     tintCtx.fillRect(0, 0, rimTint.width, rimTint.height);
     tintCtx.globalCompositeOperation = "source-over";
-    // The rim is one fine pixel wide.
-    const edge = 1 / RES;
+    // The rim is one fine pixel wide (a little wider on a smooth canvas).
+    const edge = canvas.smooth ? 0.35 : 1 / RES;
     ctx.globalAlpha = 0.5;
     ctx.drawImage(rimTint, ox - edge, oy, RIM_W, RIM_H);
     ctx.drawImage(rimTint, ox + edge, oy, RIM_W, RIM_H);
@@ -237,6 +244,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
   // Act 2: each level's stage, the ending's, and what they bring back up top.
   let levelStages = {};
   let endingStage = "locked";
+  let levelAnswered = false;
   let restored = new Set();
   let trial = null;
   let pickedUp = false;
@@ -288,6 +296,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     const level = levelById[id];
     trial = level ? createTrial(level) : null;
     if (trial && levelStages[level.id] === "learned") trial = null;
+    if (trial && levelAnswered && level.trial.kind === "answer") trial.setAnswered();
     pickedUp = false;
     knock = null;
     world.setTrial?.(trial ? trial.view() : null);
@@ -309,6 +318,8 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     camera = cameraTarget();
     lastLocation = undefined;
     shownTargets.clear();
+    // Between a pixel place and a smooth one, the canvas changes resolution.
+    if (Boolean(layout.smooth) !== Boolean(canvas.smooth)) fit();
     guide.enter(id, birdStage, via, x, layout.ground);
     onPlace?.(id);
   }
@@ -424,7 +435,8 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
 
   function paint() {
     const lift = top();
-    const left = Math.round(camera);
+    // A smooth canvas scrolls by its own fine pixels, not whole game pixels.
+    const left = canvas.smooth ? Math.round(camera * canvas.res) / canvas.res : Math.round(camera);
     const time = reducedMotion.matches ? 0 : elapsed;
     const noteCarried = LEVELS.some((level) => levelStages[level.id] === "carrying");
     const carry = noteCarried ? "note"
@@ -433,8 +445,8 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     world.setBirdAway?.(shawlIsEmpty(birdStage, guide));
     // A world can jolt the whole picture (the clashing mountains do).
     const [quakeX, quakeY] = (!reducedMotion.matches && world.quake?.(elapsed)) || [0, 0];
-    // Everything is drawn in game pixels onto a canvas RES times finer.
-    ctx.setTransform(RES, 0, 0, RES, 0, 0);
+    // Everything is drawn in game pixels onto a canvas `res` times finer.
+    ctx.setTransform(canvas.res, 0, 0, canvas.res, 0, 0);
     ctx.save();
     if (quakeX || quakeY) {
       ctx.fillStyle = "#000";
@@ -519,17 +531,31 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     }
   }
 
-  function resize() {
+  // Sizes the canvas for the place: the view in game pixels, the canvas
+  // itself RES times finer on the pixel grid, or as fine as the screen in a
+  // smooth place.
+  function fit() {
     const { width, height } = canvas.getBoundingClientRect();
-    if (!width || !height) return;
+    if (!width || !height) return false;
     const scale = Math.max(height / HEIGHT, width / 700);
-    // The view's size in game pixels; the canvas itself is RES times finer.
+    const smooth = Boolean(layout?.smooth);
+    // A device that struggles (see measuredPaint) gets a coarser canvas.
+    const cap = sceneDetail() >= 1 ? MAX_RES : sceneDetail() > 0.4 ? 3 : 2.5;
+    const res = smooth ? clamp(Math.ceil(scale * (window.devicePixelRatio || 1) * 2) / 2, RES, cap) : RES;
     canvas.w = Math.max(1, Math.round(width / scale));
     canvas.h = Math.max(1, Math.round(height / scale));
-    canvas.res = RES;
-    canvas.width = canvas.w * RES;
-    canvas.height = canvas.h * RES;
-    ctx.imageSmoothingEnabled = false;
+    canvas.res = res;
+    canvas.smooth = smooth;
+    canvas.width = Math.round(canvas.w * res);
+    canvas.height = Math.round(canvas.h * res);
+    canvas.classList.toggle("is-smooth", smooth);
+    ctx.imageSmoothingEnabled = smooth;
+    ctx.imageSmoothingQuality = "high";
+    return true;
+  }
+
+  function resize() {
+    if (!fit()) return;
     shownTargets.clear();
     camera = cameraTarget();
     paint();
@@ -582,6 +608,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       setSceneDetail(sceneDetail() > 0.5 ? 0.5 : 0.3);
       paintedFrames = 0;
       paintCost = 0;
+      if (canvas.smooth) fit();
     }
   }
 
@@ -916,6 +943,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       const was = levelStages;
       levelStages = { ...stages };
       endingStage = ending;
+      levelAnswered = Boolean(answered);
       restored = restoredSet(levelStages, endingStage);
       const level = levelHere();
       if (level) {
@@ -941,11 +969,20 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       moving = true;
       wake();
     },
-    // Straight to a place (after the end card).
+    // Straight to a place (after the end card, or testing teleport).
     goTo(id, at) {
       if (!PLACES[id]) return;
       finale = null;
+      crossing = null;
+      autopilot = null;
+      greeting = false;
+      greetingNpc = false;
+      npcExpression = null;
+      clearInput();
       enter(id, { x: at ?? PLACES[id].layout.start, facing: 1 });
+      save();
+      paint();
+      moving = true;
       wake();
     },
     // Calls the stitched hummingbird off the shawl to the dog. The page hears

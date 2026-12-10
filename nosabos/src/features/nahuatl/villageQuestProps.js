@@ -182,6 +182,25 @@ let boneGlow = null;
 
 // An ellipse traced in single pixels, so the rings stay on the game grid.
 function ring(ctx, x, y, rx, ry, colors) {
+  if (ctx.canvas.smooth) {
+    // A smooth ring, its colors alternating along it.
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.ellipse(x + 0.5, y + 0.5, Math.max(0.1, rx), Math.max(0.1, ry), 0, 0, tau);
+    ctx.strokeStyle = colors[0];
+    ctx.stroke();
+    if (colors.length > 1) {
+      ctx.setLineDash([1.6, 1.6 * (colors.length - 1)]);
+      for (let i = 1; i < colors.length; i++) {
+        ctx.lineDashOffset = -1.6 * i;
+        ctx.strokeStyle = colors[i];
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.lineDashOffset = 0;
+    }
+    return;
+  }
   const steps = Math.max(12, Math.ceil(rx * 2.4));
   for (let i = 0; i < steps; i++) {
     const a = (i / steps) * Math.PI * 2;
@@ -275,6 +294,10 @@ export function drawDeepPortal(ctx, x, y, t, near = 0, open = 1) {
   }
   const s = ease(clamp((open - 0.45) / 0.55, 0, 1));
   if (s <= 0) return;
+  if (ctx.canvas.smooth) {
+    smoothDeepPortal(ctx, x, y, t, near, s);
+    return;
+  }
   const breathe = 0.7 + Math.sin(t * 1.5) * 0.15 + near * 0.25;
   ctx.globalAlpha = Math.min(1, breathe * s);
   blit(ctx, deepGlow, Math.round(x - 32), Math.round(y - 32));
@@ -318,6 +341,98 @@ export function drawDeepPortal(ctx, x, y, t, near = 0, open = 1) {
     const p = frac(t * 0.22 + i * 0.23);
     ctx.globalAlpha = Math.sin(p * Math.PI) * 0.9 * s;
     rect(ctx, i % 2 ? "#7ff5e0" : "#e8fff8", x - 5 + i * 2.5 + Math.sin(t + i) * 2, y - 3 - p * 30, 1, 1);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// The deep portal for the smooth places: the same parts, painted with soft
+// light and smooth rings instead of single pixels.
+function smoothDeepPortal(ctx, x, y, t, near, s) {
+  const breathe = 0.7 + Math.sin(t * 1.5) * 0.15 + near * 0.25;
+  ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = Math.min(1, breathe * s);
+  ctx.drawImage(deepGlow, x - 32, y - 32, 64, 64);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  const ellipse = (rx, ry) => {
+    ctx.beginPath();
+    ctx.ellipse(x, y, Math.max(0.1, rx), Math.max(0.1, ry), 0, 0, tau);
+  };
+  // Rings drawn inward, unlike the ripple's, which spread out.
+  ctx.lineWidth = 0.55;
+  for (let k = 0; k < 4; k++) {
+    const age = frac(t * 0.38 + k / 4);
+    const rx = (34 - age * 22) * s;
+    ctx.strokeStyle = k % 2 ? `rgba(127,245,224,${age * 0.7 * s})` : `rgba(200,255,240,${age * 0.6 * s})`;
+    ellipse(rx, rx * 0.28);
+    ctx.stroke();
+  }
+  // The opening: the dark of deeper water, with lights far down in it.
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1, 0.31);
+  const deep = ctx.createRadialGradient(0, 0, 0, 0, 0, 14 * s);
+  deep.addColorStop(0, "#020a10");
+  deep.addColorStop(0.7, "#05161e");
+  deep.addColorStop(1, "#0f4a4c");
+  ctx.fillStyle = deep;
+  ctx.beginPath();
+  ctx.arc(0, 0, 14 * s, 0, tau);
+  ctx.fill();
+  ctx.restore();
+  for (let i = 0; i < 6; i++) {
+    const a = Math.sin(t * 2.6 + i * 1.9);
+    if (a < -0.1) continue;
+    ctx.fillStyle = i % 2 ? `rgba(127,245,224,${0.4 + a * 0.5})` : `rgba(255,224,138,${0.4 + a * 0.5})`;
+    ctx.beginPath();
+    ctx.arc(x - 8 * s + ((i * 29) % 17) * s, y - 1 + ((i * 7) % 3) * 0.7, 0.4, 0, tau);
+    ctx.fill();
+  }
+  // Three arms of light turning inward.
+  ctx.lineCap = "round";
+  for (let arm = 0; arm < 3; arm++) {
+    for (let i = 0; i < 8; i++) {
+      const a0 = -t * 1.9 + arm * (tau / 3) + i * 0.42, a1 = a0 + 0.42;
+      const r0 = (3 + i * 1.5) * s, r1 = (3 + (i + 1) * 1.5) * s;
+      ctx.strokeStyle = i < 3 ? "#e8fff8" : i < 6 ? "#7ff5e0" : "#3fe0b0";
+      ctx.globalAlpha = (1 - i / 9) * 0.9;
+      ctx.lineWidth = 0.75 - i * 0.06;
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(a0) * r0, y + Math.sin(a0) * r0 * 0.3);
+      ctx.lineTo(x + Math.cos(a1) * r1, y + Math.sin(a1) * r1 * 0.3);
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+  // The rim, gold where the light falls on it and jade in the shadow.
+  const rim = ctx.createLinearGradient(x - 14 * s, y, x + 14 * s, y);
+  rim.addColorStop(0, "#3fe0b0");
+  rim.addColorStop(0.35, "#ffe4a0");
+  rim.addColorStop(0.65, "#f6c66b");
+  rim.addColorStop(1, "#1fa58a");
+  ctx.strokeStyle = rim;
+  ctx.lineWidth = 0.7;
+  ellipse(14 * s, 4.4 * s);
+  ctx.stroke();
+  // Marigold petals drawn round and down into it.
+  for (let i = 0; i < 6; i++) {
+    const p = frac(t * 0.24 + i / 6);
+    const a = -t * 1.4 - i * 1.05 - p * 5;
+    const r = 24 * (1 - p) * s;
+    ctx.globalAlpha = Math.min(1, p * 4) * (1 - p * 0.4);
+    ctx.fillStyle = i % 2 ? "#f49b2a" : "#ffcc4d";
+    ctx.beginPath();
+    ctx.ellipse(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.3, 1.1, 0.5, a + Math.PI / 2, 0, tau);
+    ctx.fill();
+  }
+  // Turquoise motes rise out of it.
+  for (let i = 0; i < 5; i++) {
+    const p = frac(t * 0.22 + i * 0.23);
+    ctx.globalAlpha = Math.sin(p * Math.PI) * 0.9 * s;
+    ctx.fillStyle = i % 2 ? "#7ff5e0" : "#e8fff8";
+    ctx.beginPath();
+    ctx.arc(x - 5 + i * 2.5 + Math.sin(t + i) * 2, y - 3 - p * 30, 0.45, 0, tau);
+    ctx.fill();
   }
   ctx.globalAlpha = 1;
 }

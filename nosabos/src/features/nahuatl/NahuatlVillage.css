@@ -23,6 +23,10 @@
   height: 100%;
   image-rendering: pixelated;
 }
+/* The smooth places are drawn at the screen's resolution: scale them softly. */
+.nahuatl-village canvas.is-smooth {
+  image-rendering: auto;
+}
 .nahuatl-village::after {
   content: "";
   pointer-events: none;
@@ -811,6 +815,39 @@
 .village-feedback-actions .village-action:is(:link, :visited, :hover) { color: var(--codex-gesso-lit); }
 .village-feedback-actions .codex-action--quiet:is(:link, :visited, :hover) { color: var(--codex-ink); }
 .village-feedback-actions svg { flex: none; width: 17px; height: 17px; }
+/* TEMPORARY: the local-only map teleporter in Settings. */
+.village-teleport-list {
+  display: grid;
+  gap: 8px;
+  margin-block: 4px 14px;
+}
+.village-teleport-map {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 3px;
+  color: var(--codex-ink);
+  background: var(--codex-gesso-lit);
+  box-shadow: 2px 2px 0 var(--codex-ink);
+  font: 700 14px/1.2 "DM Sans", sans-serif;
+  text-align: start;
+  cursor: pointer;
+}
+.village-teleport-map:hover { background: #f3d99a; }
+.village-teleport-map:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--codex-ink); }
+.village-teleport-map.is-current {
+  background: #f3d99a;
+  box-shadow: inset 0 0 0 2px var(--codex-ochre), 2px 2px 0 var(--codex-ink);
+}
+.village-teleport-map strong { font: 700 15px/1.2 Georgia, serif; }
+.village-teleport-map span {
+  color: var(--codex-ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+}
 /* Buttons are blocks of pigment with a carbon outline. */
 .village-action,
 .codex-action {

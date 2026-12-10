@@ -83,9 +83,9 @@ const COVERING_PANELS = new Set([
   "transactions",
 ]);
 const XP_GAIN_MS = 2000;
-// TEMPORARY: the quest resets in Settings and the quest log's Skip are only
-// offered on a dev server (from any address, a phone on the network too) or
-// on localhost.
+// TEMPORARY: the testing controls in Settings (quest resets and map
+// teleport) and the quest log's Skip are only offered on a dev server (from
+// any address, a phone on the network too) or on localhost.
 const ON_LOCALHOST = import.meta.env.DEV || (typeof window !== "undefined"
   && ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname));
 // The quests in story order, for the quest log's Skip (testing only).
@@ -511,6 +511,12 @@ export default function NahuatlVillage() {
     }
     closePanel();
   }, [closePanel, restoreBird, restoreEndingStage, restoreLevels, restoreNote]);
+
+  // TEMPORARY, for testing: jump straight to any map from Settings.
+  const teleportTo = useCallback((id) => {
+    scene.current?.goTo(id);
+    closePanel();
+  }, [closePanel]);
 
   // TEMPORARY, for testing: the quest log's Skip finishes a quest and every
   // unfinished one before it in the story (here and on the account). Its XP
@@ -1037,7 +1043,8 @@ export default function NahuatlVillage() {
     if (event.type === "level") {
       // The first time down to the next level, its trial is explained.
       const next = currentLevel(levelsRef.current);
-      if (next.id === level.id && (levelsRef.current[level.id] || "locked") === "locked") {
+      if (birdQuestRef.current === "learned" && next.id === level.id
+        && (levelsRef.current[level.id] || "locked") === "locked") {
         updateLevel(level.id, "active");
         const hint = descent.hints[hintKey(level.trial)];
         if (hint) villageToast({ title: hint, status: "info", duration: 6000 });
@@ -1320,7 +1327,9 @@ export default function NahuatlVillage() {
       )}
       {panel === "settings" && (
         <VillageSettings onClose={closePanel} locale={locale} copy={copy} profile={profile} voice={voice}
-          music={musicOn} onMusic={toggleMusic} onResetQuests={ON_LOCALHOST ? resetQuests : undefined}
+          music={musicOn} onMusic={toggleMusic} place={place}
+          onTeleport={ON_LOCALHOST ? teleportTo : undefined}
+          onResetQuests={ON_LOCALHOST ? resetQuests : undefined}
           onResetNote={ON_LOCALHOST ? resetNoteQuest : undefined}
           onVoice={(choice) => {
             setVoice(choice);

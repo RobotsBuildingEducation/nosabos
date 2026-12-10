@@ -203,3 +203,61 @@ export function drawDaylit(ctx, layers, look, x, y) {
   blit(ctx, next, x, y);
   ctx.globalAlpha = alpha;
 }
+
+// For the smooth places, whose layers are too large to keep a copy per look:
+// one grade blended between the two looks on screen (the multiply tints
+// mixed, the screen's strength faded), as a single list of steps.
+export function blendedGrade(look, grades) {
+  const parts = (steps) => {
+    const out = { multiply: "#ffffff", screen: "#000000", alpha: 0 };
+    for (const [mode, color, alpha = 1] of steps || []) {
+      if (mode === "multiply") out.multiply = color;
+      if (mode === "screen") Object.assign(out, { screen: color, alpha });
+    }
+    return out;
+  };
+  const a = parts(grades[look.from]);
+  const b = parts(grades[look.to]);
+  const mix = (c0, c1) => toHex(toRgb(c0).map((v, i) => v + (toRgb(c1)[i] - v) * look.mix));
+  const steps = [];
+  const multiply = mix(a.multiply, b.multiply);
+  if (multiply !== "#ffffff") steps.push(["multiply", multiply]);
+  const alpha = a.alpha + (b.alpha - a.alpha) * look.mix;
+  if (alpha > 0.005) steps.push(["screen", a.alpha && b.alpha ? mix(a.screen, b.screen) : (b.alpha ? b.screen : a.screen), alpha]);
+  return steps;
+}
+
+// A layer through the look on screen, regraded only when the look has
+// moved on (in 2% steps of a crossfade); one copy is kept and reused.
+export function gradedLayer(source, grades) {
+  let key = null;
+  let copy = null;
+  return (look) => {
+    const next = `${look.from}|${look.to}|${Math.round(look.mix * 50)}`;
+    if (next === key) return copy;
+    key = next;
+    const steps = blendedGrade(look, grades);
+    if (!steps.length) return (copy = source);
+    if (!copy || copy === source) {
+      copy = document.createElement("canvas");
+      copy.width = source.width;
+      copy.height = source.height;
+      Object.assign(copy, { w: source.w, h: source.h, res: source.res, top: source.top, smooth: source.smooth });
+    }
+    const ctx = copy.getContext("2d");
+    ctx.globalCompositeOperation = "copy";
+    ctx.globalAlpha = 1;
+    ctx.drawImage(source, 0, 0);
+    for (const [mode, color, alpha = 1] of steps) {
+      ctx.globalCompositeOperation = mode;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, copy.width, copy.height);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.drawImage(source, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+    return copy;
+  };
+}

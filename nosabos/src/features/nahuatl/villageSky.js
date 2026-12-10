@@ -28,7 +28,7 @@ export const VILLAGE_RIMS = {
   night: { dx: 0, dy: -1, color: "#c4ccff", depth: 1, strength: 0.35 },
 };
 
-const DUSK_CLOUD = {
+export const DUSK_CLOUD = {
   lobes: ["#bd8aa9", "#e9b2ac", "#ffd8ae"],
   belly: ["#f2b4a3", "#facaac", "#ffe4bc"],
   flecks: ["#f2c7b4", "#ffdfbc"],
@@ -117,7 +117,7 @@ function ridge(ctx, points, shadow, light, rock, rand) {
 // strokes and clouds keep their places. Dusk is the original painting.
 // Only x 0–576 of this layer ever shows (it moves at 0.16 of the camera),
 // so the suns sit inside that, clear of the jacaranda: dawn's low over the islet.
-const SKY_LOOKS = {
+export const SKY_LOOKS = {
   dusk: {
     gradient: ["#213579", "#5963a6", "#c28faf", "#ffb499", "#ffd99f"],
     stars: 1, moon: 1, gouache: ["#f5c0bb12", "#686a9d18"], cloud: DUSK_CLOUD,

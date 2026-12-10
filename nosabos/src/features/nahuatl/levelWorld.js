@@ -1,5 +1,5 @@
-import { createTufts } from "./sceneGround.js";
-import { band, blit, line, oval, polygon, randomSeed, rect, reflect, surface, viewH, viewW } from "./pixelArt.js";
+import { bakeSmooth, band, blit, line, oval, polygon, randomSeed, rect, surface, viewH, viewW } from "./pixelArt.js";
+import { createSmoothTufts, flame as smoothFlame, glow, leaf, mix, reflectSmooth, rgba, snap, vgrad } from "./smoothArt.js";
 import { glowSprite } from "./villageMagic.js";
 import { drawDeepPortal } from "./villageQuestProps.js";
 import { many } from "./villageDetail.js";
@@ -26,6 +26,8 @@ const tau = 2 * Math.PI;
 const frac = (v) => v - Math.floor(v);
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+// The finest the levels' layers are baked (screen pixels per game pixel).
+const LEVEL_RES = 3;
 
 // Tepeme Monamictlan: two mountains far behind the road, as big as the ones
 // over Itzcuintlan, that slam together along one jagged seam. They sit at
@@ -91,10 +93,37 @@ function mountainSprite(side) {
     const toPass = (x, y) => clamp(1 - Math.abs(x - (foot + seamX(clamp(y, SEAM_TOP, MOUNT_BASE)))) / 150, 0, 1);
     const top = side < 0 ? SEAM_TOP : RIGHT_TOP;
     const dither = (x, y, f) => f * 16 > BAYER[(y & 3) * 4 + (Math.round(x) & 3)] + 0.5;
+    if (ctx.canvas.smooth) {
+      // Smooth: the stone lightens toward the pass, and the pass's light
+      // lies on the faces toward it, strongest low down, as gradients.
+      const warmAt = (u) => {
+        const v = clamp(u, 0, 1) * PASS_WARM.length;
+        if (v < 1) return rgba(PASS_WARM[0], v);
+        const k = Math.min(PASS_WARM.length - 2, Math.floor(v - 1));
+        return mix(PASS_WARM[k], PASS_WARM[k + 1], clamp(v - 1 - k, 0, 1));
+      };
+      for (let y = 0; y < MOUNT_BASE; y += 2) {
+        const seamAt = foot + seamX(clamp(y, top, MOUNT_BASE));
+        const span = width + 20, far = seamAt + side * span;
+        const tone = ctx.createLinearGradient(seamAt, 0, far, 0);
+        tone.addColorStop(0, STONE[3]);
+        tone.addColorStop(90 / span, STONE[2]);
+        tone.addColorStop(200 / span, STONE[1]);
+        tone.addColorStop(1, STONE[1]);
+        ctx.fillStyle = tone;
+        ctx.fillRect(Math.min(seamAt, far), y, span, 2.1);
+        const low = 0.12 + 0.88 * (y / MOUNT_BASE) ** 1.5;
+        const end = seamAt + side * 84;
+        const warm = ctx.createLinearGradient(seamAt, 0, end, 0);
+        for (let k = 0; k <= 8; k++) warm.addColorStop(k / 8, warmAt((1 - k / 8) ** 1.6 * low));
+        ctx.fillStyle = warm;
+        ctx.fillRect(Math.min(seamAt, end), y, 84, 2.1);
+      }
+    }
     // Broad tone: lighter toward the pass, darker out on the far slope,
     // stepping in dithered bands.
     const BANDS = [[0, 3], [90, 2], [200, 1]];
-    for (let y = 0; y < MOUNT_BASE; y++) {
+    for (let y = 0; y < MOUNT_BASE && !ctx.canvas.smooth; y++) {
       const seamAt = foot + seamX(clamp(y, top, MOUNT_BASE));
       for (let d = 0; d < width + 20; d += 1) {
         const x = seamAt + side * (d + 1);
@@ -110,7 +139,7 @@ function mountainSprite(side) {
     }
     // The light through the pass, in dithered bands on the faces toward it,
     // strongest low down where the sun is, fading up the mountain.
-    for (let y = 0; y < MOUNT_BASE; y++) {
+    for (let y = 0; y < MOUNT_BASE && !ctx.canvas.smooth; y++) {
       const seamAt = foot + seamX(clamp(y, top, MOUNT_BASE));
       const low = 0.12 + 0.88 * (y / MOUNT_BASE) ** 1.5;
       for (let d = 0; d < 84; d++) {
@@ -148,7 +177,7 @@ function mountainSprite(side) {
         if (lit > 0.2 || i % 2) {
           line(ctx, lit > 0.5 ? "#c87060" : lit > 0.3 ? "#7a4256" : STONE[3], pts[i - 1][0] - side, pts[i - 1][1], pts[i][0] - side, pts[i][1]);
         }
-        if (i % 3 === 0) rect(ctx, STONE[0], pts[i][0] + side * 2, pts[i][1], side * rand(2, 6), 1);
+        if (i % 3 === 0) line(ctx, STONE[0], pts[i][0] + side * 2, pts[i][1], pts[i][0] + side * (2 + rand(2, 6)), pts[i][1] + 0.3, 0.6);
       }
     }
     // Scree streaks running down the slopes.
@@ -171,7 +200,7 @@ function mountainSprite(side) {
       const r = rand(1.5, 4);
       oval(ctx, STONE[0], x, y + 1, r + 1, r * 0.6);
       oval(ctx, STONE[3], x, y, r, r * 0.6);
-      rect(ctx, toPass(x, y) > 0.6 ? "#c87060" : "#5a3a66", x - r * 0.3, y - r * 0.5, Math.max(1, r * 0.6), 1);
+      oval(ctx, toPass(x, y) > 0.6 ? "#c87060" : "#5a3a66", x - r * 0.3, y - r * 0.45, r * 0.4, r * 0.18);
     }
     ctx.restore();
     // Moonlight along the summit ridge, two pixels deep.
@@ -179,41 +208,117 @@ function mountainSprite(side) {
       line(ctx, "#8a6a9a", ...ridge[i - 1], ...ridge[i]);
       line(ctx, "#4a3058", ridge[i - 1][0], ridge[i - 1][1] + 1, ridge[i][0], ridge[i][1] + 1);
     }
-    // The rim of the face toward the pass burns in its light.
-    for (const [x, y] of seam) {
-      ctx.globalAlpha = y < 150 ? 1 : 1 - (y - 150) / 160;
-      rect(ctx, y < 120 ? "#ffd0a0" : "#f0a070", x + (side < 0 ? -1 : 0), y, 1, 2);
+    // The rim of the face toward the pass burns in its light, fading down.
+    const rim = ctx.createLinearGradient(0, seam[0][1], 0, MOUNT_BASE);
+    rim.addColorStop(0, "#ffd8b0");
+    rim.addColorStop(0.4, "#f0a070");
+    rim.addColorStop(1, "rgba(240,160,112,0)");
+    for (const [width, alpha] of [[4, 0.25], [0.9, 1]]) {
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = rim;
+      ctx.lineWidth = width;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      seam.forEach(([x, y], k) => (k ? ctx.lineTo(x + (side < 0 ? -0.5 : 0.5), y) : ctx.moveTo(x + (side < 0 ? -0.5 : 0.5), y)));
+      ctx.stroke();
     }
     ctx.globalAlpha = 1;
     const [sx, sy] = side < 0 ? ridge[13] : ridge[2];
-    rect(ctx, "#ffe8d0", sx, sy + 1, 2, 1);
+    glow(ctx, sx + 1, sy + 1.4, 3, "#ffe8d0", 0.8);
   });
 }
 
 function arrow(ctx, x, y, dir) {
-  line(ctx, "#5a3a24", x, y, x - dir * 12, y);
-  rect(ctx, "#0c0a14", x, y - 1, 2 * dir, 3);
-  rect(ctx, "#e8dcc4", x - dir * 13, y - 1, 2, 1);
-  rect(ctx, "#b23a2e", x - dir * 13, y + 1, 2, 1);
+  // A reed shaft, an obsidian head, fletching of white and red feathers.
+  ctx.strokeStyle = "#6a4428";
+  ctx.lineWidth = 0.6;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(x, y + 0.5);
+  ctx.lineTo(x - dir * 12, y + 0.5);
+  ctx.stroke();
+  ctx.fillStyle = "#0c0a14";
+  ctx.beginPath();
+  ctx.moveTo(x + dir * 2.8, y + 0.5);
+  ctx.lineTo(x - dir * 0.4, y - 0.9);
+  ctx.lineTo(x - dir * 0.4, y + 1.9);
+  ctx.closePath();
+  ctx.fill();
+  for (const [dy, color] of [[-1, "#e8dcc4"], [2, "#b23a2e"]]) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(x - dir * 9.5, y + 0.5);
+    ctx.quadraticCurveTo(x - dir * 11.5, y + 0.5 + dy * 0.5, x - dir * 13.6, y + 0.5 + dy * 0.9);
+    ctx.lineTo(x - dir * 12.4, y + 0.5);
+    ctx.closePath();
+    ctx.fill();
+  }
 }
 
 // Icons for the words the wind carries in the fifth level: the crops of the milpa.
 function cropIcon(ctx, item, x, y) {
   if (item === "corn") {
-    oval(ctx, "#f2c14e", x, y, 2, 4);
-    rect(ctx, "#ffe08a", x - 1, y - 3, 1, 1);
-    polygon(ctx, "#8f9a5a", [x - 2, y + 4, x - 5, y - 1, x, y + 2]);
+    leaf(ctx, "#8f9a5a", x - 1, y + 4, 6, 1.4, -Math.PI * 0.62);
+    ctx.fillStyle = vgrad(ctx, y - 4, y + 4, [[0, "#ffe08a"], [1, "#e0a030"]]);
+    ctx.beginPath();
+    ctx.ellipse(x, y, 2, 4, 0, 0, tau);
+    ctx.fill();
+    ctx.fillStyle = "rgba(160,110,30,0.45)";
+    for (let k = -2; k <= 2; k++) for (const dx of [-0.7, 0.7]) {
+      ctx.beginPath();
+      ctx.arc(x + dx, y + k * 1.3, 0.35, 0, tau);
+      ctx.fill();
+    }
   } else if (item === "bean") {
-    oval(ctx, "#6a2a3a", x - 2, y, 2, 1.5);
-    oval(ctx, "#8a3a4a", x + 2, y + 1, 2, 1.5);
-    line(ctx, "#5f8f4a", x - 4, y - 3, x + 4, y - 3);
+    ctx.strokeStyle = "#5f8f4a";
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(x - 4, y - 3);
+    ctx.quadraticCurveTo(x, y - 4.4, x + 4, y - 3);
+    ctx.stroke();
+    for (const [bx, by] of [[x - 2, y], [x + 2, y + 1]]) {
+      ctx.fillStyle = "#7a2e40";
+      ctx.beginPath();
+      ctx.ellipse(bx, by, 2, 1.5, 0.3, 0, tau);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,200,210,0.45)";
+      ctx.beginPath();
+      ctx.ellipse(bx - 0.6, by - 0.5, 0.7, 0.35, 0.3, 0, tau);
+      ctx.fill();
+    }
   } else if (item === "squash") {
-    oval(ctx, "#e08a2a", x, y + 1, 4, 3);
-    rect(ctx, "#f4b44a", x - 1, y - 1, 2, 3);
-    rect(ctx, "#5f8f4a", x, y - 4, 1, 2);
+    ctx.fillStyle = vgrad(ctx, y - 2, y + 4, [[0, "#f6b44a"], [1, "#c86a1a"]]);
+    ctx.beginPath();
+    ctx.ellipse(x, y + 1, 4, 3, 0, 0, tau);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(140,70,20,0.5)";
+    ctx.lineWidth = 0.35;
+    for (const dx of [-1.6, 0, 1.6]) {
+      ctx.beginPath();
+      ctx.ellipse(x + dx * 0.4, y + 1, Math.abs(dx) + 0.6, 2.8, 0, -Math.PI / 2, Math.PI / 2, dx < 0);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "#5f8f4a";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 1.6);
+    ctx.quadraticCurveTo(x + 0.4, y - 3, x + 1.2, y - 3.8);
+    ctx.stroke();
   } else {
-    polygon(ctx, "#d02a2a", [x - 1, y - 4, x + 2, y - 3, x + 1, y + 4, x - 1, y + 1]);
-    rect(ctx, "#5f8f4a", x - 1, y - 5, 2, 1);
+    ctx.fillStyle = vgrad(ctx, y - 4, y + 4, [[0, "#ff4a3a"], [1, "#b01818"]]);
+    ctx.beginPath();
+    ctx.moveTo(x - 1.2, y - 3.6);
+    ctx.quadraticCurveTo(x + 2.4, y - 3.2, x + 1.2, y + 1);
+    ctx.quadraticCurveTo(x + 0.4, y + 3.6, x - 1, y + 4.4);
+    ctx.quadraticCurveTo(x - 0.2, y + 1.4, x - 1.4, y - 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#5f8f4a";
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(x - 1, y - 3.6);
+    ctx.quadraticCurveTo(x - 0.6, y - 5, x + 0.6, y - 5.4);
+    ctx.stroke();
   }
 }
 
@@ -225,12 +330,16 @@ function vistaSprite() {
   return surface(VISTA_W, MOUNT_BASE, (ctx) => {
     const rand = randomSeed(52061);
     const cx = VISTA_W / 2;
-    // The glow around the sun, in soft steps.
-    for (const [r, alpha] of [[90, 0.1], [64, 0.12], [44, 0.16]]) {
-      ctx.globalAlpha = alpha;
-      oval(ctx, "#f0a070", cx, 222, r, r * 0.8);
+    // The glow around the sun, in soft steps (one soft glow, smooth).
+    if (ctx.canvas.smooth) {
+      glow(ctx, cx, 222, 96, "#f0a070", 0.55, 77);
+    } else {
+      for (const [r, alpha] of [[90, 0.1], [64, 0.12], [44, 0.16]]) {
+        ctx.globalAlpha = alpha;
+        oval(ctx, "#f0a070", cx, 222, r, r * 0.8);
+      }
+      ctx.globalAlpha = 1;
     }
-    ctx.globalAlpha = 1;
     for (const [r, color] of [[17, "#e8865a"], [14, "#f6aa6e"], [11, "#ffc890"], [7, "#ffe2b8"]]) oval(ctx, color, cx, 220, r, r);
     const layers = [
       { base: 230, amp: 12, body: "#7a3e56", rim: "#ffc890" },
@@ -280,88 +389,192 @@ function shaftSprite() {
 // A soul hanging from the long line by two pins, a cut-paper hem, its face
 // turned to the road, rippling in the wind that blows the crops along.
 function hangingSoul(ctx, x, top, t, i) {
-  const lilac = i % 3 === 0;
-  ctx.globalAlpha = 0.72;
-  for (let r = 0; r < 11; r++) {
-    const sway = Math.round(Math.sin(t * 2.6 + i * 1.3 - r * 0.35) * r * 0.22 + r * 0.12);
-    const width = r > 8 ? 7 - (r - 8) : 7;
-    rect(ctx, lilac ? "#d9c6ff" : "#e8f2f0", x - 3 + sway + (7 - width) / 2, top + r, width, 1);
-    if (r === 10) {
-      for (let k = 0; k < 7; k += 2) rect(ctx, lilac ? "#d9c6ff" : "#e8f2f0", x - 3 + sway + k, top + r + 1, 1, 1);
-    }
+  const color = i % 3 === 0 ? "#d9c6ff" : "#e8f2f0";
+  const sway = (r) => Math.sin(t * 2.6 + i * 1.3 - r * 0.35) * r * 0.22 + r * 0.12;
+  const narrow = (r) => (r > 8 ? (r - 8) * 0.5 : 0);
+  const cloth = new Path2D();
+  cloth.moveTo(x - 3.4 + sway(0), top);
+  for (let r = 1; r <= 10; r++) cloth.lineTo(x - 3.4 + sway(r) + narrow(r), top + r);
+  for (let k = 0; k < 4; k++) {
+    const hx = x - 3.4 + sway(10) + narrow(10) + k * 1.7;
+    cloth.quadraticCurveTo(hx + 0.85, top + 12, hx + 1.7, top + 10);
   }
-  ctx.globalAlpha = 0.85;
-  const face = Math.round(Math.sin(t * 2.6 + i * 1.3 - 1.4) * 0.9 + 0.5);
-  rect(ctx, "#3a2a3a", x - 2 + face, top + 4, 1, 2);
-  rect(ctx, "#3a2a3a", x + 1 + face, top + 4, 1, 2);
-  rect(ctx, "#3a2a3a", x + face, top + 7, 1, 1);
-  ctx.globalAlpha = 1;
-  rect(ctx, "#6a5040", x - 3, top - 1, 1, 2);
-  rect(ctx, "#6a5040", x + 3, top - 1, 1, 2);
+  for (let r = 10; r >= 0; r--) cloth.lineTo(x + 3.4 + sway(r) - narrow(r), top + r);
+  cloth.closePath();
+  const fill = ctx.createLinearGradient(0, top, 0, top + 12);
+  fill.addColorStop(0, `${color}d0`);
+  fill.addColorStop(1, `${color}80`);
+  ctx.fillStyle = fill;
+  ctx.fill(cloth);
+  // Its face, turned to the road.
+  const face = Math.sin(t * 2.6 + i * 1.3 - 1.4) * 0.9 + 0.5 + sway(5);
+  ctx.fillStyle = "rgba(58,42,58,0.85)";
+  for (const dx of [-1.4, 1.4]) {
+    ctx.beginPath();
+    ctx.ellipse(x + dx + face, top + 4.8, 0.55, 0.95, 0, 0, tau);
+    ctx.fill();
+  }
+  ctx.beginPath();
+  ctx.ellipse(x + face, top + 7.4, 0.5, 0.6, 0, 0, tau);
+  ctx.fill();
+  // The two pins.
+  ctx.fillStyle = "#6a5040";
+  for (const dx of [-3, 3]) {
+    ctx.beginPath();
+    ctx.ellipse(x + dx, top - 0.2, 0.5, 1, 0, 0, tau);
+    ctx.fill();
+  }
 }
 
 // A far archer of the dead on a mesa top: a skull, a dark body and a bow
 // that comes up at the drum and looses with the volley.
 function archer(ctx, x, y, dir, phase, amount, warn, t, i) {
-  const draw = phase === "danger" ? 1 : phase === "warn" ? Math.min(1, warn * 1.6) : 0;
-  const bob = phase === "calm" ? Math.round(Math.sin(t * 1.4 + i)) * 0 : 0;
-  rect(ctx, "#1a0605", x - 1, y - 6 + bob, 2, 5);
-  rect(ctx, "#1a0605", x - 1, y - 1, 1, 1);
-  rect(ctx, "#1a0605", x + 1, y - 1, 1, 1);
-  rect(ctx, "#d8c8a8", x - 1, y - 8 + bob, 2, 2);
-  if (draw > 0.2) {
-    const bx = x + dir * 2;
-    const by = y - 5 - Math.round(draw * 2);
-    line(ctx, "#1a0605", x, y - 5, bx, by);
-    line(ctx, "#3a1a10", bx, by - 3, bx + dir, by);
-    line(ctx, "#3a1a10", bx + dir, by, bx, by + 3);
-    if (phase === "danger" && amount > 0.5 && (Math.floor(t * 6) + i) % 4 === 0) rect(ctx, "#ffd58a", bx + dir * 2, by, 1, 1);
+  const pull = phase === "danger" ? 1 : phase === "warn" ? Math.min(1, warn * 1.6) : 0;
+  ctx.fillStyle = "#1a0605";
+  ctx.beginPath();
+  ctx.moveTo(x - 1.1, y - 6);
+  ctx.quadraticCurveTo(x, y - 6.8, x + 1.1, y - 6);
+  ctx.lineTo(x + 0.9, y - 1.6);
+  ctx.lineTo(x - 0.9, y - 1.6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "#1a0605";
+  ctx.lineWidth = 0.6;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(x - 0.5, y - 1.8);
+  ctx.lineTo(x - 0.9, y);
+  ctx.moveTo(x + 0.5, y - 1.8);
+  ctx.lineTo(x + 0.9, y);
+  ctx.stroke();
+  ctx.fillStyle = "#d8c8a8";
+  ctx.beginPath();
+  ctx.arc(x, y - 7.6, 1.1, 0, tau);
+  ctx.fill();
+  const bx = x + dir * 2.2, by = y - 5 - pull * 2;
+  ctx.strokeStyle = "#3a1a10";
+  ctx.lineWidth = 0.5;
+  ctx.beginPath();
+  if (pull > 0.2) {
+    ctx.moveTo(x, y - 5);
+    ctx.lineTo(bx, by);
+    ctx.moveTo(bx, by - 3);
+    ctx.quadraticCurveTo(bx + dir * 1.6, by, bx, by + 3);
   } else {
-    line(ctx, "#3a1a10", x + dir, y - 5, x + dir * 2, y - 1);
+    ctx.moveTo(x + dir * 0.8, y - 5.4);
+    ctx.quadraticCurveTo(x + dir * 2.2, y - 3.4, x + dir * 1.6, y - 1.2);
+  }
+  ctx.stroke();
+  if (phase === "danger" && amount > 0.5 && (Math.floor(t * 6) + i) % 4 === 0) {
+    ctx.fillStyle = "rgba(255,213,138,0.9)";
+    ctx.beginPath();
+    ctx.arc(bx + dir * 2, by, 0.6, 0, tau);
+    ctx.fill();
   }
 }
 
 // The drummer of the dead behind his teponaztli, beating the warning.
 function drummer(ctx, x, t, beating) {
   const base = 252;
-  const sway = Math.round(Math.sin(t * 1.2));
-  // Body: ribs, spine and a red loincloth.
-  rect(ctx, "#2a120c", x - 1, base - 16, 3, 10);
-  for (let k = 0; k < 3; k++) rect(ctx, "#e8dcc4", x - 2, base - 15 + k * 2, 5, 1);
-  rect(ctx, "#e8dcc4", x, base - 16, 1, 9);
-  rect(ctx, "#b23a2e", x - 2, base - 7, 5, 3);
+  const sway = Math.sin(t * 1.2) * 0.8;
+  // Body: a dark torso with its ribs and spine showing, a red loincloth.
+  ctx.fillStyle = "#2a120c";
+  ctx.beginPath();
+  ctx.moveTo(x - 1.6, base - 16);
+  ctx.quadraticCurveTo(x + 0.5, base - 17, x + 2.4, base - 16);
+  ctx.lineTo(x + 1.8, base - 6.5);
+  ctx.lineTo(x - 1.2, base - 6.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "#e8dcc4";
+  ctx.lineCap = "round";
+  ctx.lineWidth = 0.55;
+  for (let k = 0; k < 3; k++) {
+    ctx.beginPath();
+    ctx.moveTo(x - 1.6, base - 14.6 + k * 2);
+    ctx.quadraticCurveTo(x + 0.5, base - 13.6 + k * 2, x + 2.6, base - 14.6 + k * 2);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(x + 0.5, base - 16);
+  ctx.lineTo(x + 0.5, base - 7.4);
+  ctx.stroke();
+  ctx.fillStyle = "#b23a2e";
+  ctx.beginPath();
+  ctx.moveTo(x - 2, base - 7);
+  ctx.lineTo(x + 3, base - 7);
+  ctx.lineTo(x + 1.8, base - 3.6);
+  ctx.lineTo(x - 0.8, base - 3.6);
+  ctx.closePath();
+  ctx.fill();
   // Skull with a red band and a single feather.
-  rect(ctx, "#f1e8d6", x - 2 + sway, base - 22, 5, 5);
-  rect(ctx, "#1a0805", x - 1 + sway, base - 20, 1, 1);
-  rect(ctx, "#1a0805", x + 1 + sway, base - 20, 1, 1);
-  rect(ctx, "#b23a2e", x - 2 + sway, base - 22, 5, 1);
-  line(ctx, "#3ba39a", x + 2 + sway, base - 22, x + 4 + sway, base - 27);
+  ctx.fillStyle = "#f1e8d6";
+  ctx.beginPath();
+  ctx.ellipse(x + 0.5 + sway, base - 19.6, 2.6, 2.5, 0, 0, tau);
+  ctx.fill();
+  ctx.fillStyle = "#1a0805";
+  for (const dx of [-0.6, 1.6]) {
+    ctx.beginPath();
+    ctx.ellipse(x + dx + sway, base - 19.4, 0.55, 0.7, 0, 0, tau);
+    ctx.fill();
+  }
+  ctx.strokeStyle = "#b23a2e";
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.arc(x + 0.5 + sway, base - 19.6, 2.5, Math.PI * 1.1, Math.PI * 1.9);
+  ctx.stroke();
+  leaf(ctx, "#3ba39a", x + 2.6 + sway, base - 21.6, 5, 0.9, -Math.PI / 2 + 0.5);
   // Arms with mallets: up and down in turn while he beats.
   for (const side of [-1, 1]) {
     const hit = beating ? Math.max(0, Math.sin(t * 18 + (side > 0 ? Math.PI : 0))) : 0.2;
-    const hx = x + side * 5;
-    const hy = base - 6 - Math.round(hit * 6);
-    line(ctx, "#e8dcc4", x + side, base - 14, hx, hy);
-    line(ctx, "#5a2a18", hx, hy, hx + side, hy - 3);
-    rect(ctx, "#e8dcc4", hx + side - 1, hy - 4, 2, 2);
-    if (beating && hit < 0.15) {
-      // The strike shakes the drum.
-      rect(ctx, "#ffd58a", hx - 1, base - 1, 3, 1);
-    }
+    const hx = x + 0.5 + side * 5, hy = base - 6 - hit * 6;
+    ctx.strokeStyle = "#e8dcc4";
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(x + 0.5 + side, base - 14);
+    ctx.quadraticCurveTo(x + 0.5 + side * 4, base - 12, hx, hy);
+    ctx.stroke();
+    ctx.strokeStyle = "#5a2a18";
+    ctx.beginPath();
+    ctx.moveTo(hx, hy);
+    ctx.lineTo(hx + side, hy - 3);
+    ctx.stroke();
+    ctx.fillStyle = "#e8dcc4";
+    ctx.beginPath();
+    ctx.arc(hx + side, hy - 3.4, 1, 0, tau);
+    ctx.fill();
+    if (beating && hit < 0.15) glow(ctx, hx, base - 0.6, 3, "#ffd58a", 0.8, 1.2);
   }
 }
 
 export function createLevelWorld(level) {
   const id = level.id;
   const p = LEVEL_PALETTES[id];
-  const sky = surface(W, H, (ctx) => paintSky(ctx, id, p));
-  const far = surface(W, H, (ctx) => paintFar(ctx, id, p));
-  const lane = surface(W, H, (ctx) => paintLane(ctx, level, p));
-  const reeds = band(900, 312, H, (ctx) => paintReeds(ctx, p));
-  const front = band(FRONT_W, 280, H, (ctx) => paintFront(ctx, id));
+  // The level's layers are painted smooth at the screen's detail the first
+  // time they are drawn (the old pixel painters, baked fine with
+  // `bakeSmooth`), and again only if the screen gets finer.
+  let sky, far, lane, reeds, front;
+  let baked = 0;
+  function ensure(ctx) {
+    const res = clamp(Math.min(ctx.canvas.res || 2, LEVEL_RES), 2, LEVEL_RES);
+    if (sky && res <= baked + 0.25) return;
+    baked = res;
+    bakeSmooth(res, () => {
+      sky = band(W, 0, 262, (c) => paintSky(c, id, p), Math.min(res, 2.5));
+      far = surface(W, H, (c) => paintFar(c, id, p));
+      lane = surface(W, H, (c) => paintLane(c, level, p));
+      reeds = band(900, 312, H, (c) => paintReeds(c, p));
+      front = band(FRONT_W, 280, H, (c) => paintFront(c, id), Math.max(1, res * 0.5));
+      if (id === "tepeme") {
+        mountains = [mountainSprite(-1), mountainSprite(1)];
+        vista = vistaSprite();
+        shaft = shaftSprite();
+      }
+    });
+  }
   const flame = glowSprite(6, "255,190,90", 0.6);
   // Grass at the road's front edge, in front of the dog, parting as he goes.
-  const tufts = createTufts(W, 5150 + id.length, {
+  const tufts = createSmoothTufts(W, 5150 + id.length, {
     colors: [p.meadow[1], shade(p.meadow[1], p.hi, 0.3), shade(p.meadow[1], p.hi, 0.5), shade(p.meadow[1], p.hi, 0.7)],
     flowers: { itzehecayan: ["#ffffff", "#c8d4de"], iztepetl: ["#b9a6ff", "#ffffff"], teocoyocualoyan: ["#e8559a", "#f2c14e"] }[id]
       ?? ["#f49b2a", "#ffcc4d"],
@@ -451,10 +664,10 @@ export function createLevelWorld(level) {
   let view = null;
   // The clash: the two mountains, how far apart they show, and what flies
   // when they meet (sparks on the seam, rocks onto the road, a wall of dust).
-  const mountains = id === "tepeme" ? [mountainSprite(-1), mountainSprite(1)] : null;
+  let mountains = null;
   const passGlow = id === "tepeme" ? glowSprite(46, "246,170,110", 0.5) : null;
-  const vista = id === "tepeme" ? vistaSprite() : null;
-  const shaft = id === "tepeme" ? shaftSprite() : null;
+  let vista = null;
+  let shaft = null;
   let passShown = { gx: 0, half: 0 };
   let shownHalf = OPEN;
   let lastDraw = null;
@@ -498,11 +711,10 @@ export function createLevelWorld(level) {
       const u = frac(t * 0.1 + i / count);
       const px = x + Math.sin(t * 0.7 + i * 2.1) * 2 * u + u * drift;
       const py = y - u * rise;
-      ctx.globalAlpha = Math.sin(u * Math.PI) * 0.45;
-      oval(ctx, smokeTint[0], px, py, size * (0.5 + u), size * (0.4 + u * 0.6));
-      oval(ctx, smokeTint[1], px - 1, py - size * 0.3, size * (0.3 + u * 0.5), Math.max(1, size * 0.3 * (0.4 + u)));
+      const alpha = Math.sin(u * Math.PI) * 0.45;
+      glow(ctx, px, py, size * (1 + u * 1.6), smokeTint[0], alpha, size * (0.8 + u));
+      glow(ctx, px - 1, py - size * 0.3, size * (0.6 + u), smokeTint[1], alpha * 0.8, size * (0.5 + u * 0.6));
     }
-    ctx.globalAlpha = 1;
   }
 
   // Things that move in the far layer, at its parallax.
@@ -514,14 +726,12 @@ export function createLevelWorld(level) {
       const glint = frac(t * 0.08);
       if (glint < 0.25) {
         const u = glint / 0.25;
-        ctx.globalAlpha = Math.sin(u * Math.PI);
-        line(ctx, "#ffffff", 202 + farShift + u * 22, 86 + u * 18, 202 + farShift + u * 22 - 3, 86 + u * 18 + 4);
-        ctx.globalAlpha = 1;
+        glow(ctx, 202 + farShift + u * 22 - 1.5, 86 + u * 18 + 2, 4, "#ffffff", Math.sin(u * Math.PI) * 0.8, 2);
       }
     } else if (id === "paniecatacoyan") {
       for (let i = 0; i < many(soulSpots.length); i++) {
         const x = soulSpots[i];
-        hangingSoul(ctx, x + farShift, Math.round(flagLineY(x)) + 1, t, i);
+        hangingSoul(ctx, x + farShift, flagLineY(x) + 1, t, i);
       }
     } else if (id === "timiminaloyan") {
       const live = view && now - view.clock < 0.25;
@@ -536,20 +746,28 @@ export function createLevelWorld(level) {
     } else if (id === "chicunamictlan") {
       for (const [bx, by] of TEMPLE.braziers) {
         stamp(ctx, flame, bx + farShift, by - 2, 0.55 + Math.sin(t * 7 + bx) * 0.2);
-        rect(ctx, Math.sin(t * 11 + bx) > 0 ? "#fff0c4" : "#ffcc4d", bx + farShift - 1, by - 3, 2, 1);
+        smoothFlame(ctx, bx + farShift, by - 1, 2.6 + Math.sin(t * 11 + bx) * 0.5, 0.9);
       }
       // The spiral's light lies on the lake in a broken path.
       for (let y = TEMPLE.foot + 2; y < TEMPLE.foot + 24; y += 2) {
         const w = 2 + ((y - TEMPLE.foot) / 22) * 8 + Math.sin(t * 2 + y) * 2;
         ctx.globalAlpha = 0.5 - (y - TEMPLE.foot) / 60;
-        rect(ctx, y % 4 ? "#fff6d8" : "#7ff5e0", 210 + farShift - w / 2 + Math.sin(t * 1.3 + y * 0.7) * 2, y, w, 1);
+        const lx = 210 + farShift - w / 2 + Math.sin(t * 1.3 + y * 0.7) * 2;
+        ctx.strokeStyle = y % 4 ? "#fff6d8" : "#7ff5e0";
+        ctx.lineWidth = 0.7;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(lx, y + 0.5);
+        ctx.lineTo(lx + w, y + 0.5);
+        ctx.stroke();
       }
       ctx.globalAlpha = 1;
       // The dead walking the causeway out to the temple.
       for (let i = 0; i < 5; i++) {
         const u = frac(t * 0.015 + i / 5);
         ctx.globalAlpha = Math.sin(u * Math.PI) * 0.9;
-        rect(ctx, "#d4fff6", 122 + u * 66 + farShift, TEMPLE.foot + 10, 1, 2);
+        glow(ctx, 122.5 + u * 66 + farShift, TEMPLE.foot + 10.5, 2.4, "#d4fff6", 0.5);
+        oval(ctx, "#e8fffa", 122.2 + u * 66 + farShift, TEMPLE.foot + 10.6, 0.5, 1);
       }
       ctx.globalAlpha = 1;
     }
@@ -565,30 +783,51 @@ export function createLevelWorld(level) {
       const ax = CRADLE.x - 4;
       const ay = CRADLE.y - 6;
       const swing = Math.sin(t * 0.9) * 0.1;
-      const cx = Math.round(ax + Math.sin(swing) * 30);
-      const cy = Math.round(ay + Math.cos(swing) * 30);
-      line(ctx, "#5a5866", ax, ay, cx - 7, cy - 2);
-      line(ctx, "#5a5866", ax, ay, cx + 7, cy - 2);
-      for (let k = -8; k <= 8; k++) {
-        const depth = Math.round(5 * (1 - (k / 8) ** 2));
-        rect(ctx, k % 3 === 0 ? "#8a9ab0" : "#5a6a8a", cx + k, cy - 2, 1, depth + 1);
+      const cx = ax + Math.sin(swing) * 30;
+      const cy = ay + Math.cos(swing) * 30;
+      ctx.strokeStyle = "#5a5866";
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(cx - 7, cy - 2);
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(cx + 7, cy - 2);
+      ctx.stroke();
+      const sling = new Path2D();
+      sling.moveTo(cx - 9, cy - 2);
+      sling.quadraticCurveTo(cx, cy + 9, cx + 9, cy - 2);
+      sling.quadraticCurveTo(cx, cy, cx - 9, cy - 2);
+      ctx.fillStyle = vgrad(ctx, cy - 2, cy + 4, [[0, "#8a9ab0"], [1, "#4a5a7a"]]);
+      ctx.fill(sling);
+      ctx.save();
+      ctx.clip(sling);
+      ctx.strokeStyle = "rgba(200,210,226,0.45)";
+      ctx.lineWidth = 0.4;
+      for (let k = -6; k <= 6; k += 3) {
+        ctx.beginPath();
+        ctx.moveTo(cx + k, cy - 2);
+        ctx.lineTo(cx + k * 0.8, cy + 5);
+        ctx.stroke();
       }
-      rect(ctx, "#a8b4c8", cx - 8, cy - 2, 17, 1);
-      for (const end of [-9, 9]) {
-        for (let k = 0; k < 3; k++) rect(ctx, "#5a6a8a", cx + end + (end < 0 ? -k : k) * 0.5, cy - 1 + k, 1, 1);
-      }
+      ctx.restore();
+      ctx.strokeStyle = "#a8b4c8";
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.moveTo(cx - 9, cy - 2);
+      ctx.quadraticCurveTo(cx, cy, cx + 9, cy - 2);
+      ctx.stroke();
+      for (const end of [-1, 1]) leaf(ctx, "#5a6a8a", cx + end * 9, cy - 1.6, 3.4, 0.8, Math.PI / 2 - end * 0.5);
       // A candle someone left burning beneath it.
       const kx = CRADLE.x + 12;
-      rect(ctx, "#8a6a4a", kx - 2, 266, 5, 2);
-      rect(ctx, "#f4ead8", kx - 1, 259, 3, 7);
-      rect(ctx, "#c9bca2", kx + 1, 259, 1, 7);
-      rect(ctx, Math.sin(t * 9) > 0 ? "#fff0c4" : "#ffcc4d", kx, 256, 1, 3);
+      oval(ctx, "#8a6a4a", kx + 0.5, 267, 2.6, 0.9);
+      ctx.fillStyle = vgrad(ctx, 259, 266, [[0, "#f4ead8"], [1, "#c9bca2"]]);
+      ctx.fillRect(kx - 1, 259, 3, 7);
+      smoothFlame(ctx, kx + 0.5, 259.2, 3 + Math.sin(t * 9) * 0.4, 0.9);
     } else if (id === "chicunamictlan") {
       for (const [cx, base, h] of CANDLES) {
         const flicker = 0.6 + 0.4 * Math.sin(t * 9 + cx * 1.7);
         stamp(ctx, flame, cx, base - h - 2, flicker * 0.55);
-        rect(ctx, "#ffcc4d", cx - 1, base - h - 3, 1, 2);
-        if (flicker > 0.75) rect(ctx, "#fff0c4", cx - 1, base - h - 4, 1, 1);
+        smoothFlame(ctx, cx, base - h - 0.6, 2 + flicker * 1.2, 0.7);
       }
       for (const [i, [x, y]] of RESTING.entries()) {
         const pulse = 0.5 + 0.5 * Math.sin(t * 0.8 + i * 2.1);
@@ -605,8 +844,8 @@ export function createLevelWorld(level) {
       for (let k = 0; k < 7; k++) {
         const a = Math.PI + (k / 6) * Math.PI + Math.sin(k * 3.1) * 0.2;
         const length = (5 + (k % 3) * 4) * grow;
-        line(ctx, k % 2 ? "#b9a6ff" : "#e6dcff", crackX, 287, crackX + Math.cos(a) * length * 1.6, 287 + Math.sin(a) * length * 0.5);
-        rect(ctx, "#ffffff", crackX + Math.cos(a) * length * 1.6, 287 + Math.sin(a) * length * 0.5, 1, 1);
+        line(ctx, k % 2 ? "#b9a6ff" : "#e6dcff", crackX, 287, crackX + Math.cos(a) * length * 1.6, 287 + Math.sin(a) * length * 0.5, 0.6);
+        glow(ctx, crackX + Math.cos(a) * length * 1.6, 287 + Math.sin(a) * length * 0.5, 2, "#ffffff", 0.7);
       }
       ctx.globalAlpha = 1;
     }
@@ -717,7 +956,16 @@ export function createLevelWorld(level) {
     const age = now - impactAt;
     if (age >= 0 && age < 0.32) {
       ctx.globalAlpha = 1 - age / 0.32;
-      for (let y = RIGHT_TOP; y < 250; y += 2) rect(ctx, y % 6 ? "#fff6dc" : "#ffcc4d", gx + seamX(y) - 1, y, 3, 2);
+      const seam = [];
+      for (let y = RIGHT_TOP; y < 250; y += 2) seam.push([gx + seamX(y), y]);
+      for (const [width, color] of [[7, "rgba(255,204,77,0.35)"], [2.2, "#fff6dc"]]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        seam.forEach(([sx, sy], k) => (k ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy)));
+        ctx.stroke();
+      }
       ctx.globalAlpha = 1;
       for (let y = RIGHT_TOP + 10; y < 250; y += 48) stamp(ctx, ember, gx + seamX(y), y, 1 - age / 0.32);
     }
@@ -725,7 +973,14 @@ export function createLevelWorld(level) {
       const t = now - spark.born;
       if (t < 0 || t > spark.life) continue;
       ctx.globalAlpha = 1 - t / spark.life;
-      rect(ctx, spark.color, gx + spark.x + spark.vx * t, spark.y + spark.vy * t + 170 * t * t, 1, 1);
+      const sx = gx + spark.x + spark.vx * t, sy = spark.y + spark.vy * t + 170 * t * t;
+      ctx.strokeStyle = spark.color;
+      ctx.lineWidth = 0.6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx - spark.vx * 0.02, sy - (spark.vy + 340 * t) * 0.02);
+      ctx.stroke();
     }
     ctx.globalAlpha = 1;
   }
@@ -745,7 +1000,7 @@ export function createLevelWorld(level) {
       ctx.globalAlpha = clamp((2.4 - t) / 0.6, 0, 1);
       oval(ctx, p.gap, x, y + 1, size + 0.5, size * 0.6);
       oval(ctx, p.stones[rock.tone], x, y, size, size * 0.7);
-      rect(ctx, p.hi, x - size * 0.5, y - size * 0.5, Math.max(1, size * 0.6), 1);
+      oval(ctx, p.hi, x - size * 0.35, y - size * 0.4, size * 0.35, size * 0.18);
     }
     ctx.globalAlpha = 1;
   }
@@ -867,29 +1122,42 @@ export function createLevelWorld(level) {
     lastBeat = now;
     heartPhase += dt * (1 + heart * 3.2);
     const beat = Math.exp(-frac(heartPhase) * 9);
-    const hx = Math.round(playerX - 4),
-      hy = Math.round(GROUND - 50 - beat * 1.5);
     const red = Math.round(196 + heart * 59),
       green = Math.round(96 - heart * 70),
       blue = Math.round(122 - heart * 80);
-    ctx.globalAlpha = heartShown;
+    const x = playerX, y = GROUND - 46 - beat * 1.5;
+    const heartPath = (s) => {
+      const path = new Path2D();
+      path.moveTo(x, y + 3.6 * s);
+      path.bezierCurveTo(x - 1.6 * s, y + 2.2 * s, x - 4.6 * s, y + 0.4 * s, x - 4.6 * s, y - 1.6 * s);
+      path.bezierCurveTo(x - 4.6 * s, y - 3.8 * s, x - 1.4 * s, y - 4.4 * s, x, y - 2.2 * s);
+      path.bezierCurveTo(x + 1.4 * s, y - 4.4 * s, x + 4.6 * s, y - 3.8 * s, x + 4.6 * s, y - 1.6 * s);
+      path.bezierCurveTo(x + 4.6 * s, y + 0.4 * s, x + 1.6 * s, y + 2.2 * s, x, y + 3.6 * s);
+      return path;
+    };
+    const color = `rgb(${red},${green},${blue})`;
     if (beat > 0.25) {
       ctx.globalAlpha = heartShown * beat * 0.5;
-      for (const [r, row] of HEART.entries()) {
-        for (let c = 0; c < row.length; c++) if (row[c] === "X") rect(ctx, `rgb(${red},${green},${blue})`, hx - 1 + c * 1.25, hy - 1 + r * 1.25, 1, 1);
-      }
-      ctx.globalAlpha = heartShown;
+      ctx.fillStyle = color;
+      ctx.fill(heartPath(1.25));
     }
-    for (const [r, row] of HEART.entries()) {
-      for (let c = 0; c < row.length; c++) if (row[c] === "X") rect(ctx, `rgb(${red},${green},${blue})`, hx + c, hy + r, 1, 1);
-    }
-    rect(ctx, "#ffd6de", hx + 2, hy + 1, 1, 1);
+    ctx.globalAlpha = heartShown;
+    const fill = ctx.createRadialGradient(x - 1.6, y - 2.2, 0.3, x, y, 5);
+    fill.addColorStop(0, `rgb(${Math.min(255, red + 40)},${green + 60},${blue + 60})`);
+    fill.addColorStop(1, color);
+    ctx.fillStyle = fill;
+    ctx.fill(heartPath(1));
+    ctx.fillStyle = "rgba(255,214,222,0.9)";
+    ctx.beginPath();
+    ctx.ellipse(x - 2.4, y - 2, 0.8, 0.5, -0.6, 0, tau);
+    ctx.fill();
     ctx.globalAlpha = 1;
   }
 
   const drawBehindDog = (ctx, camera, t, playerX, facing, visit, clock = t) => {
+    ensure(ctx);
     now = clock;
-    blit(ctx, sky, -Math.round(camera * 0.1), 0);
+    blit(ctx, sky, -snap(ctx, camera * 0.1), 0);
     if (sunGlow) {
       // The sun's light spread through the air, behind the far shapes.
       const [sprite, sx, sy, w, h] = sunGlow;
@@ -899,7 +1167,7 @@ export function createLevelWorld(level) {
       // The meeting of the rivers glows.
       stamp(ctx, ember, 210 - camera * 0.1, 96, 0.5 + Math.sin(t) * 0.2);
     }
-    const farShift = -Math.round(camera * 0.25);
+    const farShift = -snap(ctx, camera * 0.25);
     blit(ctx, far, farShift, 0);
     if (stalk) drawJungleLife(ctx, farShift);
     drawFarLife(ctx, farShift, t);
@@ -977,11 +1245,14 @@ export function createLevelWorld(level) {
       for (const [i, vx] of [40, 170, 300, 430, 560, 700, 820].entries()) {
         const x = vx - camera * 1.2;
         const length = 40 + (i * 23) % 50;
-        for (let k = 0; k < length; k++) {
-          const sway = Math.sin(now * 0.6 + i + k / 14) * (k / length) * 3;
-          rect(ctx, "#020805", x + Math.sin(k / 8 + i) * 2 + sway, k, 2, 1);
-          if (k % 9 === 4) oval(ctx, "#041208", x + sway + (k % 18 ? 3 : -3), k, 3, 1.5);
-        }
+        const at = (k) => x + Math.sin(k / 8 + i) * 2 + Math.sin(now * 0.6 + i + k / 14) * (k / length) * 3;
+        ctx.strokeStyle = "#020805";
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        for (let k = 0; k <= length; k += 2) (k ? ctx.lineTo(at(k), k) : ctx.moveTo(at(k), k));
+        ctx.stroke();
+        for (let k = 4; k < length; k += 9) leaf(ctx, "#041208", at(k), k, 4.5, 1.6, k % 18 ? 0.5 : Math.PI - 0.5);
       }
       ctx.save();
       ctx.translate(-camera, 0);
@@ -1026,7 +1297,7 @@ export function createLevelWorld(level) {
         const y = 150 + ((i * 53) % 140);
         ctx.globalAlpha = Math.sin(u * Math.PI) * (0.3 + strength * 0.6);
         if (i % 4 === 0) polygon(ctx, "#0c0a14", [x, y, x + 3, y - 2, x + 4, y + 1]);
-        else rect(ctx, "#ffffff", x, y, 6 + strength * 14, 1);
+        else line(ctx, "#ffffff", x, y, x + 6 + strength * 14, y + 0.4, 0.6);
       }
       ctx.globalAlpha = 1;
     } else if (id === "timiminaloyan") {
@@ -1075,18 +1346,46 @@ export function createLevelWorld(level) {
       fogCtx.globalAlpha = 1;
       fogCtx.globalCompositeOperation = "destination-out";
       const radius = 38 + warmth * 70 + Math.sin(t * 1.3) * 3;
-      const hole = fogCtx.createRadialGradient(cx, cy, 0, cx, cy, radius);
-      hole.addColorStop(0, "rgba(0,0,0,0.95)");
-      hole.addColorStop(0.6, "rgba(0,0,0,0.6)");
-      hole.addColorStop(1, "rgba(0,0,0,0)");
-      fogCtx.fillStyle = hole;
-      fogCtx.fillRect(0, 0, vw, vh);
+      if (screen.smooth) {
+        // A soft, wide clearing that thins gradually into the fog.
+        fogCtx.save();
+        fogCtx.translate(cx, cy);
+        fogCtx.scale(1.35, 1);
+        const hole = fogCtx.createRadialGradient(0, 0, 0, 0, 0, radius * 1.15);
+        hole.addColorStop(0, "rgba(0,0,0,0.95)");
+        hole.addColorStop(0.35, "rgba(0,0,0,0.82)");
+        hole.addColorStop(0.7, "rgba(0,0,0,0.35)");
+        hole.addColorStop(1, "rgba(0,0,0,0)");
+        fogCtx.fillStyle = hole;
+        fogCtx.fillRect(-radius * 1.2, -radius * 1.2, radius * 2.4, radius * 2.4);
+        fogCtx.restore();
+      } else {
+        const hole = fogCtx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+        hole.addColorStop(0, "rgba(0,0,0,0.95)");
+        hole.addColorStop(0.6, "rgba(0,0,0,0.6)");
+        hole.addColorStop(1, "rgba(0,0,0,0)");
+        fogCtx.fillStyle = hole;
+        fogCtx.fillRect(0, 0, vw, vh);
+      }
       // Wisps drifting through.
       fogCtx.globalCompositeOperation = "source-over";
       for (let i = 0; i < 10; i++) {
+        const wx = frac(t * 0.01 + i * 0.13) * vw * 1.4 - 40, wy = (i * 37) % vh;
+        if (screen.smooth) {
+          fogCtx.save();
+          fogCtx.translate(wx + 30, wy + 1.5);
+          fogCtx.scale(1, 0.12);
+          const wisp = fogCtx.createRadialGradient(0, 0, 0, 0, 0, 34);
+          wisp.addColorStop(0, "rgba(200,198,212,0.22)");
+          wisp.addColorStop(1, "rgba(200,198,212,0)");
+          fogCtx.fillStyle = wisp;
+          fogCtx.fillRect(-34, -34, 68, 68);
+          fogCtx.restore();
+          continue;
+        }
         fogCtx.globalAlpha = 0.12;
         fogCtx.fillStyle = "#b8b6c4";
-        fogCtx.fillRect(frac(t * 0.01 + i * 0.13) * vw * 1.4 - 40, (i * 37) % vh, 60, 3);
+        fogCtx.fillRect(wx, wy, 60, 3);
       }
       fogCtx.globalAlpha = 1;
       ctx.save();
@@ -1101,7 +1400,7 @@ export function createLevelWorld(level) {
   };
 
   const drawWater = (ctx, camera, t, top, playerX = 0) => {
-    reflect(ctx, reflectionStrip, t, top, { speed: 1.4, alpha: 0.24 });
+    reflectSmooth(ctx, reflectionStrip, t, top, { speed: 1.4, alpha: 0.28 });
     ctx.save();
     ctx.translate(-camera, 0);
     for (let i = 0; i < 6; i++) {
@@ -1110,8 +1409,8 @@ export function createLevelWorld(level) {
     }
     drawDeepPortal(ctx, UP_PORTAL.x, UP_PORTAL.y, t, clamp(1 - Math.abs(playerX - UP_PORTAL.x) / 60, 0, 1), 1);
     ctx.restore();
-    blit(ctx, reeds, -Math.round(camera * 1.15), 0);
-    blit(ctx, front, -Math.round(camera * 1.35), 0);
+    blit(ctx, reeds, -snap(ctx, camera * 1.15), 0);
+    blit(ctx, front, -snap(ctx, camera * 1.35), 0);
   };
 
   return {

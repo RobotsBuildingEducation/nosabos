@@ -31,6 +31,10 @@ function stamp(ctx, sprite, x, y, alpha) {
 let hotspotGlow = null;
 export function drawHotspot(ctx, x, y, t, alpha) {
   hotspotGlow ||= glowSprite(10, "255,226,150", 0.8);
+  if (ctx.canvas.smooth) {
+    smoothHotspot(ctx, x, y + Math.sin(t * 3) * 1.5 - (1 - alpha) * 4, alpha);
+    return;
+  }
   const cx = Math.round(x),
     cy = Math.round(y + Math.sin(t * 3) * 1.5 - (1 - alpha) * 4);
   stamp(ctx, hotspotGlow, cx + 0.5, cy + 0.5, alpha * 0.8);
@@ -39,6 +43,39 @@ export function drawHotspot(ctx, x, y, t, alpha) {
   for (let r = -3; r <= 3; r++) rect(ctx, "#ffe2a0", cx - (3 - Math.abs(r)), cy + r, 2 * (3 - Math.abs(r)) + 1, 1);
   rect(ctx, "#fff8e2", cx - 1, cy - 2, 1, 2);
   rect(ctx, "#e9a85a", cx + 1, cy + 1, 1, 1);
+  ctx.globalAlpha = 1;
+}
+
+// The same diamond for the smooth places: a rounded gem of light.
+function smoothHotspot(ctx, x, y, alpha) {
+  ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = alpha * 0.8;
+  ctx.drawImage(hotspotGlow, x - 10, y - 10, 20, 20);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = alpha;
+  const gem = (r) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    ctx.quadraticCurveTo(x + r * 0.12, y - r * 0.12, x + r, y);
+    ctx.quadraticCurveTo(x + r * 0.12, y + r * 0.12, x, y + r);
+    ctx.quadraticCurveTo(x - r * 0.12, y + r * 0.12, x - r, y);
+    ctx.quadraticCurveTo(x - r * 0.12, y - r * 0.12, x, y - r);
+    ctx.closePath();
+  };
+  gem(4.6);
+  ctx.fillStyle = "rgba(59,42,58,0.85)";
+  ctx.fill();
+  gem(3.7);
+  const fill = ctx.createLinearGradient(x - 3, y - 3.5, x + 3, y + 3.5);
+  fill.addColorStop(0, "#fff6d8");
+  fill.addColorStop(0.5, "#ffe2a0");
+  fill.addColorStop(1, "#e9a85a");
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,248,0.85)";
+  ctx.beginPath();
+  ctx.ellipse(x - 1, y - 1.3, 0.6, 1.2, -0.6, 0, Math.PI * 2);
+  ctx.fill();
   ctx.globalAlpha = 1;
 }
 
@@ -124,10 +161,11 @@ export function paintYoungMoon(ctx) {
 }
 
 // Cuauhtli, the eagle of the founding story, still circles the valley with
-// the turquoise serpent in its talons. Gilded feather edges and jade coverts
-// come from the codices; the golden head and hooked beak keep it an eagle.
+// the turquoise serpent in its talons. Drawn as a real golden eagle: dark
+// brown plumage, a golden nape, a proportionate hooked bill with a yellow
+// cere, feathered legs, long fingered primaries and a banded tail.
 // Built at twice the size it flies at, like the sky fish.
-const quill = "#22170f";
+const plumageEdge = "rgba(22,13,7,0.55)";
 
 function taper(ctx, points, widths, colors) {
   for (let i = 0; i < points.length - 1; i++) {
@@ -151,138 +189,309 @@ function taper(ctx, points, widths, colors) {
   }
 }
 
+// A filled shape with a fine dark edge.
 function carved(ctx, fill, draw) {
   ctx.beginPath();
   draw();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = quill;
-  ctx.stroke();
   ctx.fillStyle = fill;
   ctx.fill();
+  ctx.lineWidth = 0.6;
+  ctx.strokeStyle = plumageEdge;
+  ctx.stroke();
+}
+
+function shaded(ctx, path, gradient) {
+  ctx.fillStyle = gradient;
+  ctx.fill(path);
+  ctx.lineWidth = 0.6;
+  ctx.strokeStyle = plumageEdge;
+  ctx.stroke(path);
+}
+
+// One long flight feather from its base to a rounded tip.
+function flightFeather(ctx, bx, by, tx, ty, w, color) {
+  const dx = tx - bx, dy = ty - by, l = Math.hypot(dx, dy) || 1;
+  const nx = -dy / l, ny = dx / l, ux = dx / l, uy = dy / l;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(bx + nx * w * 0.5, by + ny * w * 0.5);
+  ctx.quadraticCurveTo(bx + dx * 0.6 + nx * w * 0.62, by + dy * 0.6 + ny * w * 0.62, tx + nx * w * 0.3, ty + ny * w * 0.3);
+  ctx.quadraticCurveTo(tx + ux * w * 0.55, ty + uy * w * 0.55, tx - nx * w * 0.3, ty - ny * w * 0.3);
+  ctx.quadraticCurveTo(bx + dx * 0.6 - nx * w * 0.45, by + dy * 0.6 - ny * w * 0.45, bx - nx * w * 0.5, by - ny * w * 0.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = plumageEdge;
+  ctx.lineWidth = 0.4;
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(150,120,90,0.4)";
+  ctx.lineWidth = 0.25;
+  ctx.beginPath();
+  ctx.moveTo(bx, by);
+  ctx.lineTo(tx - ux * 0.8, ty - uy * 0.8);
+  ctx.stroke();
 }
 
 function eagleBody() {
   return surface(84, 38, (ctx) => {
-    // A white, fanned tail barred with gold: the clearest eagle mark at a distance.
-    // Notched feather ends along the fan, a dark terminal band, white above it.
-    carved(ctx, "#ebe0c8", () => {
-      ctx.moveTo(25, 14.8);
-      ctx.lineTo(7, 11);
-      ctx.lineTo(5, 12.5);
-      ctx.lineTo(6, 14.5);
-      ctx.lineTo(4.5, 16.5);
-      ctx.lineTo(5.5, 18.5);
-      ctx.lineTo(4.5, 20.5);
-      ctx.lineTo(7, 22.5);
-      ctx.lineTo(25, 20.2);
-      ctx.closePath();
-    });
-    polygon(ctx, "#3e2618", [5, 12.4, 9.5, 11.6, 9.5, 21.9, 5, 21.8, 4.6, 20.4, 5.6, 18.5, 4.6, 16.5, 6, 14.5]);
-    for (const y of [13.6, 16.2, 18.8]) line(ctx, "#c9b48c", 22, 15.2 + (y - 13.6) * 0.45, 10, y);
-    line(ctx, "#ffd77a", 5.5, 13, 5, 21);
-    // Feathered legs reaching down, yellow feet closed on the serpent.
-    carved(ctx, "#7a4b2c", () => ctx.ellipse(37, 24, 6, 4.6, 0.25, 0, tau));
-    carved(ctx, "#f2c040", () => {
-      ctx.moveTo(37, 27);
-      ctx.lineTo(43, 29);
-      ctx.lineTo(44, 31.5);
-      ctx.lineTo(38, 31);
-      ctx.closePath();
-    });
-    for (const x of [39, 41.5, 44]) rect(ctx, quill, x, 31, 1, 1.6);
-    carved(ctx, "#6b4127", () => ctx.ellipse(42, 18, 18.5, 7.4, -0.05, 0, tau));
-    ctx.fillStyle = "#8a5631";
-    ctx.beginPath();
-    ctx.ellipse(43, 14.6, 14.5, 3.3, -0.05, 0, tau);
-    ctx.fill();
-    ctx.fillStyle = "#4f2e1c";
-    ctx.beginPath();
-    ctx.ellipse(42, 22.5, 13, 2.6, -0.05, 0, tau);
-    ctx.fill();
-    // Scalloped feather tips, gilded.
-    for (let i = 0; i < 10; i++) {
-      rect(ctx, i % 2 ? "#e0a54e" : "#c98a3e", 29 + i * 2.8, 13.6 + (i % 2), 2, 1);
-      if (i % 3 === 0) rect(ctx, "#b77a3a", 31 + i * 2.8, 19 + (i % 2), 2, 1);
+    // The tail: a fan of broad feathers, dark brown with faint grey bars and
+    // a darker band at the end.
+    const tail = new Path2D();
+    tail.moveTo(26, 15.4);
+    tail.lineTo(8.5, 11.4);
+    tail.quadraticCurveTo(4.8, 17, 8, 23);
+    tail.lineTo(26, 20.2);
+    tail.closePath();
+    const tailFill = ctx.createLinearGradient(6, 0, 26, 0);
+    tailFill.addColorStop(0, "#2a1a10");
+    tailFill.addColorStop(0.25, "#4a3222");
+    tailFill.addColorStop(1, "#3c2718");
+    shaded(ctx, tail, tailFill);
+    ctx.save();
+    ctx.clip(tail);
+    ctx.lineWidth = 0.8;
+    for (let k = 0; k < 4; k++) {
+      ctx.strokeStyle = "rgba(168,150,128,0.22)";
+      ctx.beginPath();
+      ctx.moveTo(11 + k * 3.4, 11.4 + k * 0.8);
+      ctx.quadraticCurveTo(8.6 + k * 3.4, 17.2, 11.4 + k * 3.4, 22.8 - k * 0.6);
+      ctx.stroke();
     }
-    // Golden head, fierce brow, glowing eye and a big hooked yellow beak.
-    carved(ctx, "#b07a3e", () => ctx.ellipse(57, 14.5, 6, 6, 0, 0, tau));
-    carved(ctx, "#e6b45e", () => ctx.ellipse(64, 12.5, 8.2, 6.8, -0.08, 0, tau));
-    ctx.fillStyle = "#f6d68c";
-    ctx.beginPath();
-    ctx.ellipse(63, 9.6, 5.5, 2.4, -0.1, 0, tau);
-    ctx.fill();
-    for (const [x0, y0, x1, y1] of [[58, 8.5, 54, 14], [60, 7.6, 56, 15], [57, 11, 53, 16]]) {
-      line(ctx, "#c98a3e", x0, y0, x1, y1);
+    ctx.strokeStyle = "rgba(14,8,4,0.45)";
+    ctx.lineWidth = 0.3;
+    for (const [ex, ey] of [[7.4, 13.2], [6.2, 15.6], [5.9, 18], [6.4, 20.4]]) {
+      ctx.beginPath();
+      ctx.moveTo(25, 17.6);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
     }
-    polygon(ctx, "#4f2e1c", [61.5, 9.4, 69.5, 9.2, 68.6, 11, 62, 10.8]);
-    rect(ctx, "#ffd24a", 64.5, 11, 2.6, 2.2);
-    rect(ctx, "#1b130e", 65.8, 11.2, 1.1, 1.8);
-    rect(ctx, "#fffbe8", 64.8, 11.1, 0.8, 0.8);
-    rect(ctx, "#f2c040", 69.2, 10.4, 2.4, 4.2);
-    carved(ctx, "#f6c64a", () => {
-      ctx.moveTo(70.6, 9.8);
-      ctx.lineTo(76.5, 10.6);
-      ctx.quadraticCurveTo(80.5, 12.6, 78.6, 18.4);
-      ctx.lineTo(76.2, 15.6);
-      ctx.lineTo(70.8, 15.3);
+    ctx.restore();
+    // Feathered legs and yellow feet, closed on the serpent.
+    const legs = new Path2D();
+    legs.ellipse(37.6, 24, 5.4, 3.9, 0.35, 0, tau);
+    const legFill = ctx.createLinearGradient(34, 20, 40, 28);
+    legFill.addColorStop(0, "#8a6040");
+    legFill.addColorStop(1, "#5a3b22");
+    shaded(ctx, legs, legFill);
+    ctx.strokeStyle = "rgba(40,24,12,0.5)";
+    ctx.lineWidth = 0.3;
+    for (let i = 0; i < 6; i++) {
+      ctx.beginPath();
+      ctx.moveTo(34 + i * 1.2, 22 + i * 0.4);
+      ctx.lineTo(35 + i * 1.2, 25.5 + i * 0.4);
+      ctx.stroke();
+    }
+    carved(ctx, "#e6b13a", () => {
+      ctx.moveTo(38.6, 26.6);
+      ctx.quadraticCurveTo(41.6, 27.4, 43.4, 29.2);
+      ctx.quadraticCurveTo(43.6, 31, 41.8, 31.2);
+      ctx.lineTo(38.8, 30.2);
       ctx.closePath();
     });
-    line(ctx, "#fff0b8", 71.5, 10.8, 76.5, 11.4);
-    polygon(ctx, "#8a6224", [77.2, 14.6, 78.6, 18.4, 76.4, 15.8]);
-    line(ctx, "#7a5420", 71, 14.6, 76, 14.8);
+    ctx.strokeStyle = "#1d1612";
+    ctx.lineWidth = 0.55;
+    ctx.lineCap = "round";
+    for (const x of [39.6, 41.4, 43.2]) {
+      ctx.beginPath();
+      ctx.moveTo(x, 30.4);
+      ctx.quadraticCurveTo(x + 0.7, 31.6, x + 0.1, 32.5);
+      ctx.stroke();
+    }
+    // The body: a long tapered torso, dark on the back, warmer underneath,
+    // its feathers overlapping in rows.
+    const body = new Path2D();
+    body.moveTo(24, 15.3);
+    body.bezierCurveTo(32, 10.6, 45, 9.4, 55.5, 10.6);
+    body.lineTo(57.6, 16.4);
+    body.bezierCurveTo(50, 23.4, 36, 24.6, 24, 20.4);
+    body.closePath();
+    const bodyFill = ctx.createLinearGradient(0, 9, 0, 25);
+    bodyFill.addColorStop(0, "#35200f");
+    bodyFill.addColorStop(0.5, "#4c301c");
+    bodyFill.addColorStop(1, "#6b4527");
+    shaded(ctx, body, bodyFill);
+    ctx.save();
+    ctx.clip(body);
+    ctx.lineWidth = 0.35;
+    for (let row = 0; row < 4; row++) {
+      for (let i = 0; i < 9; i++) {
+        const x = 28 + i * 3.2 + (row % 2) * 1.6, y = 12.4 + row * 2.6;
+        ctx.strokeStyle = row < 2 ? "rgba(196,146,84,0.26)" : "rgba(30,18,10,0.35)";
+        ctx.beginPath();
+        ctx.arc(x, y, 1.5, 0.1 * Math.PI, 0.9 * Math.PI);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    // The head: a golden crown and nape over a darker face and throat,
+    // a heavy brow over the eye.
+    const head = new Path2D();
+    head.moveTo(54, 11.4);
+    head.bezierCurveTo(56, 8.8, 60.5, 8.1, 64, 8.7);
+    head.bezierCurveTo(66.2, 9.2, 67.2, 10.5, 67.1, 12.1);
+    head.lineTo(66.8, 14.3);
+    head.bezierCurveTo(64.4, 16.1, 60.5, 16.6, 57.6, 16.3);
+    head.bezierCurveTo(55.6, 15.8, 54, 14, 54, 11.2);
+    const headFill = ctx.createLinearGradient(56, 7, 64, 17);
+    headFill.addColorStop(0, "#d9a24c");
+    headFill.addColorStop(0.45, "#a8722f");
+    headFill.addColorStop(1, "#4e321d");
+    shaded(ctx, head, headFill);
+    ctx.save();
+    ctx.clip(head);
+    ctx.lineWidth = 0.3;
+    for (let i = 0; i < 9; i++) {
+      const x = 55 + i * 1.1;
+      ctx.strokeStyle = i % 2 ? "rgba(246,208,130,0.4)" : "rgba(110,66,26,0.45)";
+      ctx.beginPath();
+      ctx.moveTo(x + 1.6, 8.4 + Math.abs(i - 4) * 0.2);
+      ctx.quadraticCurveTo(x, 11, x - 1.2, 14.2);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.strokeStyle = "#24160c";
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(61.2, 10.3);
+    ctx.quadraticCurveTo(63.6, 9.6, 66.2, 10.4);
+    ctx.stroke();
+    ctx.fillStyle = "#c08328";
+    ctx.beginPath();
+    ctx.arc(63.5, 11.3, 0.95, 0, tau);
+    ctx.fill();
+    ctx.fillStyle = "#120c08";
+    ctx.beginPath();
+    ctx.arc(63.7, 11.3, 0.5, 0, tau);
+    ctx.fill();
+    ctx.fillStyle = "#fff8e8";
+    ctx.beginPath();
+    ctx.arc(63.3, 11, 0.22, 0, tau);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(36,22,12,0.7)";
+    ctx.lineWidth = 0.35;
+    ctx.beginPath();
+    ctx.moveTo(64.6, 12.8);
+    ctx.lineTo(68.6, 13.2);
+    ctx.stroke();
+    // The bill: a yellow cere at its base, dark horn hooking down at the tip.
+    carved(ctx, "#e7b53c", () => {
+      ctx.moveTo(66.6, 9.9);
+      ctx.lineTo(68.7, 10.1);
+      ctx.lineTo(68.9, 12.9);
+      ctx.lineTo(66.8, 13.1);
+      ctx.closePath();
+    });
+    ctx.fillStyle = "#4a3418";
+    ctx.beginPath();
+    ctx.ellipse(67.9, 11.2, 0.45, 0.28, 0, 0, tau);
+    ctx.fill();
+    const bill = new Path2D();
+    bill.moveTo(68.5, 10.05);
+    bill.bezierCurveTo(70.7, 9.85, 72.4, 10.8, 72.9, 12.7);
+    bill.quadraticCurveTo(73.1, 14.4, 72.1, 15.3);
+    bill.quadraticCurveTo(72.2, 13.9, 71, 13.4);
+    bill.lineTo(68.6, 13.1);
+    bill.closePath();
+    const billFill = ctx.createLinearGradient(68.5, 0, 73, 0);
+    billFill.addColorStop(0, "#7a777c");
+    billFill.addColorStop(1, "#2c282c");
+    shaded(ctx, bill, billFill);
+    carved(ctx, "#47434a", () => {
+      ctx.moveTo(68.6, 13.1);
+      ctx.lineTo(71.1, 13.45);
+      ctx.lineTo(70.5, 14.25);
+      ctx.lineTo(68.7, 13.95);
+      ctx.closePath();
+    });
+    ctx.strokeStyle = "rgba(255,255,255,0.28)";
+    ctx.lineWidth = 0.3;
+    ctx.beginPath();
+    ctx.moveTo(68.9, 10.4);
+    ctx.quadraticCurveTo(71.2, 10.4, 72.4, 12);
+    ctx.stroke();
   });
 }
 
 function eagleWing(far) {
-  const [flight, secondary, covert, jade, jadeLit, gold] = far
-    ? ["#2c1a10", "#38221a", "#5a3822", "#2a7f76", "#3a958a", "#a5803f"]
-    : ["#3e2618", "#55331f", "#8a5631", "#3fb8a8", "#86e6d6", "#ffd77a"];
+  const c = far
+    ? { cov: "#3e2919", covLit: "#5c3f26", sec: "#24170e", prim: "#1a1009", bar: "rgba(150,130,110,0.12)" }
+    : { cov: "#6e4a2c", covLit: "#a87a48", sec: "#36231a", prim: "#22160d", bar: "rgba(176,156,130,0.2)" };
   return surface(66, 48, (ctx) => {
-    // Four broad primaries past the wrist, each tipped in gold.
-    const wrist = [42, 15];
-    const tips = [[32, 1.5], [24, 3], [17, 7], [11, 12.5]];
-    for (const tip of tips) taper(ctx, [wrist, tip], [6.4, 3.8], [quill]);
-    for (const tip of tips) taper(ctx, [wrist, tip], [4.8, 2.4], [flight]);
-    for (const [x, y] of tips) rect(ctx, gold, x - 1, y - 1, 2, 2);
-    carved(ctx, secondary, () => {
-      ctx.moveTo(57, 47);
-      ctx.quadraticCurveTo(55, 27, 44, 13);
-      ctx.lineTo(36, 10);
-      ctx.lineTo(12, 17);
-      ctx.quadraticCurveTo(13, 23, 18, 23);
-      ctx.quadraticCurveTo(20, 29, 25, 29);
-      ctx.quadraticCurveTo(28, 35, 33, 34);
-      ctx.quadraticCurveTo(37, 40, 42, 39);
-      ctx.quadraticCurveTo(47, 45, 51, 44);
-      ctx.closePath();
-    });
-    // Gilded trailing edge, one scallop per feather.
-    for (const [x, y] of [[16, 22], [22, 28], [29, 33], [36, 38], [44, 42], [50, 44]]) {
-      rect(ctx, gold, x, y, 3, 1);
+    // Six long primaries splayed from the wrist like fingers, with sky
+    // showing between them.
+    const tips = [[34, 1], [27, 2.2], [20.5, 4.8], [15, 8.6], [10.8, 12.8], [9, 16.8]];
+    for (const [k, [tx, ty]] of tips.entries()) {
+      flightFeather(ctx, 43 - k * 1.4, 14.6 + k * 0.9, tx, ty, 3.6 - k * 0.1, k % 2 ? c.prim : c.sec);
     }
+    // The secondaries: a broad trailing panel, its edge scalloped one
+    // feather at a time, with faint bars across it.
+    const secondaries = new Path2D();
+    secondaries.moveTo(57, 47);
+    secondaries.quadraticCurveTo(55, 27, 44, 13.5);
+    secondaries.lineTo(36, 11.5);
+    secondaries.lineTo(14, 18);
+    secondaries.quadraticCurveTo(14.5, 23, 19, 23.2);
+    secondaries.quadraticCurveTo(21, 28.8, 25.6, 29);
+    secondaries.quadraticCurveTo(28.4, 34.6, 33.2, 34);
+    secondaries.quadraticCurveTo(37.2, 39.6, 42, 39);
+    secondaries.quadraticCurveTo(46.8, 44.6, 51, 44);
+    secondaries.closePath();
+    ctx.fillStyle = c.sec;
+    ctx.fill(secondaries);
+    ctx.save();
+    ctx.clip(secondaries);
+    ctx.lineWidth = 0.9;
+    ctx.strokeStyle = c.bar;
+    for (let k = 0; k < 4; k++) {
+      ctx.beginPath();
+      ctx.moveTo(16 + k * 2, 20 - k * 1.4);
+      ctx.quadraticCurveTo(32 + k * 1.5, 30 - k * 2, 51 - k * 1.2, 41 - k * 2.4);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(10,6,3,0.45)";
+    ctx.lineWidth = 0.35;
     for (let i = 0; i < 6; i++) {
       const x = 41 - i * 5;
-      line(ctx, quill, x, 16 + i * 0.6, x - 3, 28 + i * 2 - Math.max(0, i - 3) * 3);
+      ctx.beginPath();
+      ctx.moveTo(x, 16 + i * 0.6);
+      ctx.lineTo(x - 3, 28 + i * 2 - Math.max(0, i - 3) * 3);
+      ctx.stroke();
     }
-    // Jade band, then chestnut coverts along the leading edge.
-    ctx.fillStyle = jade;
+    ctx.restore();
+    ctx.strokeStyle = plumageEdge;
+    ctx.lineWidth = 0.5;
+    ctx.stroke(secondaries);
+    // Coverts along the leading edge, paler and tawny, in overlapping rows.
+    const coverts = new Path2D();
+    coverts.moveTo(56, 46);
+    coverts.quadraticCurveTo(54, 28, 44, 14.5);
+    coverts.lineTo(33, 11.8);
+    coverts.quadraticCurveTo(40, 27, 47.5, 44.5);
+    coverts.closePath();
+    const covFill = ctx.createLinearGradient(54, 30, 42, 26);
+    covFill.addColorStop(0, c.covLit);
+    covFill.addColorStop(1, c.cov);
+    ctx.fillStyle = covFill;
+    ctx.fill(coverts);
+    ctx.save();
+    ctx.clip(coverts);
+    ctx.lineWidth = 0.3;
+    for (let row = 0; row < 3; row++) {
+      for (let i = 0; i < 8; i++) {
+        const u = i / 7;
+        const x = 36 + u * 14 + row * 2.4, y = 14 + u * 28 - row * 0.6;
+        ctx.strokeStyle = row === 0 ? "rgba(236,196,140,0.35)" : "rgba(40,24,12,0.35)";
+        ctx.beginPath();
+        ctx.arc(x, y, 1.6, 0.4 * Math.PI, 1.2 * Math.PI);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    ctx.strokeStyle = far ? "rgba(255,220,170,0.15)" : "rgba(255,224,170,0.4)";
+    ctx.lineWidth = 0.6;
     ctx.beginPath();
-    ctx.moveTo(56, 46);
-    ctx.quadraticCurveTo(54, 28, 44, 14.5);
-    ctx.lineTo(34, 12);
-    ctx.quadraticCurveTo(41, 30, 47, 44);
-    ctx.closePath();
-    ctx.fill();
-    for (let i = 0; i < 5; i++) rect(ctx, jadeLit, 45 - i * 2.2, 40 - i * 5.5, 2, 1);
-    ctx.fillStyle = covert;
-    ctx.beginPath();
-    ctx.moveTo(56, 46);
-    ctx.quadraticCurveTo(54, 28, 44, 14.5);
-    ctx.lineTo(39, 13.5);
-    ctx.quadraticCurveTo(46, 30, 51, 45);
-    ctx.closePath();
-    ctx.fill();
-    line(ctx, gold, 55, 42, 45, 16);
+    ctx.moveTo(55.6, 45);
+    ctx.quadraticCurveTo(53.8, 28, 44, 15);
+    ctx.stroke();
   });
 }
 
@@ -312,7 +521,7 @@ export function createEagle() {
   const body = eagleBody();
   const wing = eagleWing(false);
   const farWing = eagleWing(true);
-  const aura = glowSprite(34, "255,210,130", 0.5);
+  const aura = glowSprite(34, "255,210,130", 0.3);
   const spread = (ctx, sprite, x, y, open) => {
     ctx.save();
     ctx.translate(x, y);
@@ -479,6 +688,21 @@ export function paintVillageMarvels(ctx) {
   for (let i = 0; i < 60; i++) {
     const x = rand(20, 330),
       y = rand(262, 296);
+    if (ctx.canvas.smooth) {
+      // Four soft petals rather than a cross of pixels.
+      ctx.fillStyle = "#f6cd3f";
+      for (let k = 0; k < 4; k++) {
+        const a = i + (k * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.ellipse(x + 0.5 + Math.cos(a) * 0.9, y + 0.5 + Math.sin(a) * 0.55, 0.75, 0.45, a, 0, tau);
+        ctx.fill();
+      }
+      ctx.fillStyle = "#fff4b0";
+      ctx.beginPath();
+      ctx.arc(x + 0.5, y + 0.5, 0.4, 0, tau);
+      ctx.fill();
+      continue;
+    }
     rect(ctx, "#f6cd3f", x - 1, y, 3, 1);
     rect(ctx, "#f6cd3f", x, y - 1, 1, 3);
     rect(ctx, "#fff4b0", x, y);
@@ -564,6 +788,22 @@ export function createVillageMarvels() {
       const y = -24 + p * (land + 24);
       const x = x0 + Math.sin(t * 1.4 + i * 1.9) * 3 + p * 7;
       ctx.globalAlpha = p > 0.95 ? (1 - p) / 0.05 : Math.min(1, p * 12);
+      if (ctx.canvas.smooth) {
+        // A four-petalled flower, tumbling.
+        const turn = t * 2 + i, flat = 0.45 + 0.55 * Math.abs(Math.sin(t * 2.3 + i));
+        ctx.fillStyle = "#f6cd3f";
+        for (let k = 0; k < 4; k++) {
+          const a = turn + (k * Math.PI) / 2;
+          ctx.beginPath();
+          ctx.ellipse(x + Math.cos(a) * 0.9, y + Math.sin(a) * 0.9 * flat, 0.75, 0.55 * flat, a, 0, tau);
+          ctx.fill();
+        }
+        ctx.fillStyle = "#fff4b0";
+        ctx.beginPath();
+        ctx.arc(x, y, 0.45, 0, tau);
+        ctx.fill();
+        continue;
+      }
       if (Math.sin(t * 4 + i) > 0) {
         rect(ctx, "#f6cd3f", x - 1, y, 3, 1);
         rect(ctx, "#f6cd3f", x, y - 1, 1, 3);
@@ -586,6 +826,20 @@ export function createVillageMarvels() {
       const flicker = 0.85 + Math.sin(t * 7 + i * 3) * 0.15;
       stamp(ctx, warm, x + 1, y + 2, alpha * 0.55 * flicker);
       ctx.globalAlpha = alpha;
+      if (ctx.canvas.smooth) {
+        // A small paper lantern, shrinking with distance.
+        const s = 1 - p * 0.6;
+        const g = ctx.createRadialGradient(x + 1.5, y + 2, 0.2, x + 1.5, y + 2, 2.4 * s);
+        g.addColorStop(0, "#fff3c4");
+        g.addColorStop(0.6, "#ffcf7a");
+        g.addColorStop(1, "#e8884a");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(x + 1.5, y + 2, 1.7 * s, 2.1 * s, 0, 0, tau);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        continue;
+      }
       if (p < 0.5) {
         rect(ctx, "#e8884a", x, y, 3, 1);
         rect(ctx, "#ffcf7a", x, y + 1, 3, 3);
@@ -647,6 +901,32 @@ export function createVillageMarvels() {
       const beat = Math.cos(t * 13 + i * 2) > 0.1 ? 3 : 1;
       const x = fly.x,
         y = fly.y;
+      if (ctx.canvas.smooth) {
+        const open = 0.25 + 0.75 * Math.abs(Math.cos(t * 13 + i * 2));
+        for (const side of [-1, 1]) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.scale(side * open, 1);
+          ctx.fillStyle = "#f2b134";
+          ctx.beginPath();
+          ctx.ellipse(1.7, -1.3, 1.9, 1.5, -0.4, 0, tau);
+          ctx.fill();
+          ctx.fillStyle = "#ffd84a";
+          ctx.beginPath();
+          ctx.ellipse(1.5, -1.4, 1.5, 1.15, -0.4, 0, tau);
+          ctx.fill();
+          ctx.fillStyle = "#fff29a";
+          ctx.beginPath();
+          ctx.ellipse(1.1, 0.6, 1.1, 0.8, 0.3, 0, tau);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.fillStyle = "#8d5a2c";
+        ctx.beginPath();
+        ctx.ellipse(x, y, 0.35, 1.3, 0, 0, tau);
+        ctx.fill();
+        continue;
+      }
       rect(ctx, "#8d5a2c", x - 1, y, 2, 2);
       rect(ctx, "#ffd84a", x - beat, y - 2, beat, 3);
       rect(ctx, "#fff29a", x + 1, y - 3, beat, 3);

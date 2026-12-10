@@ -1,3 +1,4 @@
+import { snap } from "./smoothArt.js";
 import { drawArm, limb } from "./villageArms.js";
 
 // Abuelo, Huitzilin's husband, out in his milpa at dawn. He stands at the
@@ -7,8 +8,8 @@ export const abuelo = {
   name: "Weyitatah",
   x: 580,
   lift: -10,
-  width: 30,
-  height: 58,
+  width: 40,
+  height: 63,
 };
 
 // Drawn like Xochitl: smooth shapes on a small rig, three-quarter view
@@ -29,8 +30,9 @@ const silverShade = "#b9b2a6";
 const ink = "#2a1c24";
 const sash = "#a83a3a";
 const wool = ["#7a3b5a", "#e0b04a", "#3d6a8a", "#c8553a"];
-const nearArm = { sleeve: manta, hem: mantaShade, skin, hand: skinLit };
-const farArm = { sleeve: mantaShade, hem: mantaDeep, skin: skinShade, hand: skin };
+// Hands match their forearms so the skin reads as one tone.
+const nearArm = { sleeve: manta, hem: mantaShade, skin, hand: skin };
+const farArm = { sleeve: mantaShade, hem: mantaDeep, skin: skinShade, hand: skinShade };
 const tau = 2 * Math.PI;
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
@@ -72,19 +74,31 @@ function dot(ctx, color, x, y, w = 1, h = 1) {
 
 // A monarch resting on the brim, opening and closing its wings slowly.
 function restingMonarch(ctx, x, y, t) {
-  const open = Math.sin(t * 0.9) > -0.2;
-  dot(ctx, ink, x, y - 1, 0.8, 2.4);
-  if (open) {
-    fill(ctx, "#2b1d1a", () => ctx.ellipse(x - 1.6, y - 1.2, 1.8, 1.4, 0.3, 0, tau));
-    fill(ctx, "#2b1d1a", () => ctx.ellipse(x + 2.2, y - 1.2, 1.8, 1.4, -0.3, 0, tau));
-    fill(ctx, "#ec8a2b", () => ctx.ellipse(x - 1.4, y - 1.2, 1.2, 0.9, 0.3, 0, tau));
-    fill(ctx, "#f6a83c", () => ctx.ellipse(x + 2, y - 1.2, 1.2, 0.9, -0.3, 0, tau));
-    dot(ctx, "#fff3e0", x - 3, y - 2, 0.6, 0.6);
-    dot(ctx, "#fff3e0", x + 3.4, y - 2, 0.6, 0.6);
-  } else {
-    fill(ctx, "#ec8a2b", () => ctx.ellipse(x + 0.4, y - 2.4, 0.9, 2, 0, 0, tau));
-    dot(ctx, "#2b1d1a", x + 0.2, y - 4.2, 0.8, 0.6);
+  const spread = 0.24 + 0.76 * (0.5 + 0.5 * Math.sin(t * 0.9));
+  ctx.save();
+  ctx.translate(x + 0.4, y - 0.1);
+  ctx.scale(spread, 1);
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    fill(ctx, "#402723", () => {
+      ctx.moveTo(0, -0.3);
+      ctx.quadraticCurveTo(0.3, -2.1, 2.8, -3.6);
+      ctx.quadraticCurveTo(4.2, -3.8, 3.2, -1.7);
+      ctx.quadraticCurveTo(3.6, 0.4, 1.8, 0.2);
+      ctx.closePath();
+    });
+    fill(ctx, "#ef9133", () => {
+      ctx.moveTo(0.5, -0.7);
+      ctx.lineTo(2.8, -3);
+      ctx.quadraticCurveTo(3.2, -1.5, 2.1, -1);
+      ctx.closePath();
+    });
+    dot(ctx, "#ffe3b1", 2.8, -3.1, 0.4, 0.45);
+    ctx.restore();
   }
+  ctx.restore();
+  crease(ctx, ink, 0.55, x + 0.2, y + 0.3, x + 0.3, y - 1.1, x + 0.8, y - 2);
 }
 
 export function drawAbuelo(ctx, x, y, facing, time, greeting) {
@@ -97,7 +111,7 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
   const stoop = 1.1;
 
   ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
+  ctx.translate(snap(ctx, x), snap(ctx, y));
   ctx.fillStyle = "#463c433d";
   ctx.beginPath();
   ctx.ellipse(1, 0, 11, 1.7, 0, 0, tau);
@@ -110,7 +124,7 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
     const above = clamp((-29 - py) / 12, 0, 1);
     return [px + (sway + stoop) * above, py - breath * above];
   };
-  const shoulderNear = up(1.2, -38.8),
+  const shoulderNear = up(-0.8, -38.8),
     shoulderFar = up(-3.6, -39.6);
 
   // Far arm: a hand at the small of his back, or raised in greeting.
@@ -122,31 +136,39 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
   }
 
   // His morral hangs at the far hip: striped wool with a fringe.
-  fill(ctx, wool[2], () => {
-    ctx.moveTo(-9, -27);
-    ctx.lineTo(-4, -27.4);
-    ctx.lineTo(-3.8, -19);
-    ctx.lineTo(-8.6, -18.6);
+  const bag = () => {
+    ctx.moveTo(-10.5, -26.8);
+    ctx.quadraticCurveTo(-7.2, -28.1, -3.8, -27.2);
+    ctx.lineTo(-3.5, -19.6);
+    ctx.quadraticCurveTo(-5.5, -17.3, -10.2, -18.9);
     ctx.closePath();
+  };
+  fill(ctx, wool[0], bag);
+  within(ctx, bag, () => {
+    dot(ctx, wool[2], -11, -24.5, 8, 4.4);
+    for (const bx of [-9.8, -6.4]) {
+      crease(ctx, "#ead39d", 0.8, bx, -23.5, bx + 0.8, -22.5, bx + 1.5, -21.6);
+      crease(ctx, wool[1], 0.8, bx + 1.5, -21.6, bx + 2.5, -22.6, bx + 3.2, -23.5);
+    }
+    crease(ctx, "#c87962", 1.3, -11, -25.4, -7.6, -24.8, -3.5, -26);
   });
-  for (let i = 0; i < 4; i++) dot(ctx, wool[(i + 1) % 4], -8.8 + i * 0.1, -25.6 + i * 1.8, 4.8, 0.9);
-  for (let i = 0; i < 5; i++) dot(ctx, wool[i % 2 ? 1 : 3], -8.4 + i * 1, -18.6, 0.6, 1.4);
+  for (let i = 0; i < 5; i++) dot(ctx, wool[i % 2 ? 1 : 3], -10 + i * 1.3, -18.8, 0.65, 1.7);
 
   // Calzón: loose white cotton trousers, rolled at the ankle; huaraches.
   fill(ctx, mantaShade, () => {
     ctx.moveTo(-4.6, -27.4);
     ctx.lineTo(0.6, -27.4);
     ctx.lineTo(0.2, -14);
-    ctx.lineTo(-0.2, -3);
-    ctx.lineTo(-3.8, -3);
-    ctx.lineTo(-4.8, -14);
+    ctx.lineTo(-1.3, -3);
+    ctx.lineTo(-5.3, -3);
+    ctx.quadraticCurveTo(-4.6, -8.2, -5.7, -13.4);
     ctx.closePath();
   });
   fill(ctx, manta, () => {
     ctx.moveTo(-1, -27.6);
     ctx.lineTo(5.2, -27.6);
-    ctx.lineTo(5, -14);
-    ctx.lineTo(4.6, -3);
+    ctx.quadraticCurveTo(6.8, -21, 5.3, -14);
+    ctx.quadraticCurveTo(5.7, -7, 4.6, -3);
     ctx.lineTo(1, -3);
     ctx.lineTo(0.2, -14);
     ctx.closePath();
@@ -169,15 +191,15 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
   ctx.globalAlpha = 0.35;
   dot(ctx, mantaDeep, -4.6, -27.4, 9.8, 1.4);
   ctx.globalAlpha = 1;
-  dot(ctx, mantaDeep, -4, -4.4, 4, 1.3);
+  dot(ctx, mantaDeep, -5.4, -4.8, 4.5, 1.8);
   dot(ctx, mantaShade, 0.8, -4.4, 4.2, 1.3);
-  fill(ctx, skinShade, () => ctx.ellipse(-1.8, -1.5, 1.7, 1.5, 0, 0, tau));
-  dot(ctx, "#4a2e1e", -4, -0.7, 4.6, 0.8);
+  fill(ctx, skinShade, () => ctx.ellipse(-3.4, -1.6, 2, 1.6, 0, 0, tau));
+  dot(ctx, "#4a2e1e", -5.5, -0.7, 5.2, 0.8);
   fill(ctx, skin, () => ctx.ellipse(3, -1.4, 2, 1.5, 0, 0, tau));
   fill(ctx, skinLit, () => ctx.ellipse(4.4, -1, 1.1, 0.7, 0, 0, tau));
   dot(ctx, "#4a2e1e", 0.8, -0.7, 5.6, 0.8);
   dot(ctx, "#7a4a30", 1.6, -2.4, 3.6, 0.6);
-  dot(ctx, "#7a4a30", -3, -2.4, 2.6, 0.6);
+  dot(ctx, "#7a4a30", -4.7, -2.4, 3.2, 0.6);
 
   // Camisa de manta, bloused over a red sash.
   fill(ctx, manta, () => {
@@ -213,6 +235,15 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
     ctx.lineTo(vx + 0.4, vy + 2.8);
     ctx.closePath();
   });
+  // The cotton collar folds over a sun-faded neckerchief.
+  fill(ctx, "#983e34", () => {
+    ctx.moveTo(...up(-3.4, -40.2));
+    ctx.quadraticCurveTo(...up(1.2, -38.6), ...up(5.5, -40.2));
+    ctx.lineTo(...up(4.8, -37.8));
+    ctx.lineTo(...up(2.7, -34.8));
+    ctx.quadraticCurveTo(...up(-0.5, -36.2), ...up(-3.4, -40.2));
+  });
+  crease(ctx, "#e18b63", 0.65, ...up(-2.2, -39.8), ...up(1.8, -36.4), ...up(4.6, -38.9));
   // The morral's strap crosses his chest.
   {
     const [ax, ay] = up(4.4, -39.2);
@@ -237,7 +268,7 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
   fill(ctx, skinShade, () => ctx.ellipse(neckX, neckY - 1.2, 1.7, 2, 0, 0, tau));
   ctx.save();
   ctx.translate(neckX + 0.4, neckY - 1.6);
-  ctx.scale(1.12, 1.12);
+  ctx.scale(1.29, 1.25);
   ctx.rotate(-0.2 * skyward - 0.08 * hello + Math.sin(t * 0.8) * 0.02);
   fill(ctx, silver, () => ctx.ellipse(-0.8, -4.8, 4, 4.2, 0, 0, tau));
   const face = () => {
@@ -251,8 +282,9 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
     ctx.quadraticCurveTo(-2.4, -9.2, -2.6, -7.4);
   };
   fill(ctx, skin, face);
-  fill(ctx, skinLit, () => ctx.ellipse(2.2, -4.4, 2.4, 2.6, 0, 0, tau));
-  fill(ctx, skinShade, () => ctx.ellipse(-1.9, -4.8, 1.1, 1.5, 0, 0, tau));
+  // The ear is the face's own tone, with a fold of shade inside.
+  fill(ctx, skin, () => ctx.ellipse(-1.9, -4.8, 1.1, 1.5, 0, 0, tau));
+  crease(ctx, skinShade, 0.4, -2.4, -4.8, -1.8, -5.8, -1.5, -4.7);
   dot(ctx, silver, -1.4, -7.6, 1.2, 3.2);
   ctx.strokeStyle = skinShade;
   ctx.lineWidth = 0.5;
@@ -266,11 +298,10 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
     ctx.quadraticCurveTo(cx, cy, x1, y1);
     ctx.stroke();
   }
-  // Crow's feet, the line from nose to mustache, a lit nose.
+  // Crow's feet and the line from nose to mustache.
   crease(ctx, skinShade, 0.28, 4.2, -5.6, 4.6, -5.2, 4.9, -5.6);
   crease(ctx, skinShade, 0.28, 4.1, -4.9, 4.5, -4.5, 4.9, -4.6);
   crease(ctx, skinShade, 0.3, 3.7, -3.9, 3.2, -3.2, 2.6, -2.6);
-  dot(ctx, "#d48c62", 5.1, -4.7, 0.5, 0.4);
   // Eyes narrowed against the light, open wide when he looks up or greets.
   const blink = t % 5.3 > 5.16;
   if ((hello || skyward > 0.5) && !blink) {
@@ -292,13 +323,12 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
   ctx.stroke();
   // A white mustache, drooping at the ends.
   fill(ctx, silver, () => {
-    ctx.moveTo(2.6, -2.8);
-    ctx.lineTo(4.4, -3.7);
-    ctx.lineTo(5.7, -3.4);
-    ctx.lineTo(5.6, -2.2);
-    ctx.lineTo(4.8, -1.6);
-    ctx.lineTo(3.6, -2.2);
-    ctx.lineTo(2.7, -1.6);
+    ctx.moveTo(0.9, -1.8);
+    ctx.quadraticCurveTo(1.4, -3.7, 3.8, -3.7);
+    ctx.quadraticCurveTo(5.8, -4.1, 5.9, -2.4);
+    ctx.lineTo(5.7, -1.9);
+    ctx.quadraticCurveTo(4.8, -2.6, 4, -2.7);
+    ctx.quadraticCurveTo(2.4, -1.5, 0.9, -1.8);
     ctx.closePath();
   });
   dot(ctx, silverShade, 3.4, -2.2, 2, 0.4);
@@ -323,39 +353,39 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
     ctx.fill();
   });
   // Palm sombrero: a wide brim, a dented crown, a dark band.
-  fill(ctx, strawShade, () => ctx.ellipse(1.6, -8.2, 11.2, 2.4, -0.04, 0, tau));
-  fill(ctx, straw, () => ctx.ellipse(1.6, -8.8, 10.6, 1.8, -0.04, 0, tau));
-  fill(ctx, strawLit, () => ctx.ellipse(6.8, -8.9, 4.6, 1, -0.04, 0, tau));
-  for (let i = 0; i < 12; i++) dot(ctx, strawDeep, -8 + i * 1.6, -8.4 + Math.sin(i * 1.7) * 0.6, 0.6, 0.5);
-  // Woven palm: rings of plaited strips round the brim.
-  for (let r = 3.5; r < 10.6; r += 1.4) {
-    for (let a = 0; a < tau; a += 0.32) {
-      const bx = 1.6 + Math.cos(a + r) * r;
-      const by = -8.8 + Math.sin(a + r) * r * 0.17;
-      dot(ctx, (Math.round(a * 10) + Math.round(r)) % 2 ? strawDeep : strawLit, bx, by, 0.5, 0.3);
-    }
-  }
-  fill(ctx, straw, () => {
-    ctx.moveTo(-3.2, -9);
-    ctx.lineTo(-2.8, -12.6);
-    ctx.quadraticCurveTo(-2.2, -15.2, 1.6, -15.2);
-    ctx.quadraticCurveTo(5.4, -15.2, 5.8, -12.6);
-    ctx.lineTo(6.2, -9);
-    ctx.closePath();
+  fill(ctx, strawDeep, () => {
+    ctx.moveTo(-9.5, -9.7);
+    ctx.quadraticCurveTo(-6, -7.8, 0.5, -8.5);
+    ctx.quadraticCurveTo(8.9, -10.6, 12.8, -9.8);
+    ctx.quadraticCurveTo(12, -7.8, 3.5, -7.1);
+    ctx.quadraticCurveTo(-6.8, -5.7, -9.5, -9.7);
   });
-  fill(ctx, strawLit, () => ctx.ellipse(3.6, -12.4, 1.6, 2.2, 0, 0, tau));
-  fill(ctx, strawShade, () => ctx.ellipse(-1.6, -11.8, 1, 2.4, 0, 0, tau));
-  dot(ctx, strawShade, -0.6, -14.8, 4.6, 0.6);
-  // The crown's plait, row on row.
-  for (let row = 0; row < 5; row++) {
-    const yy = -14.2 + row * 0.9;
-    for (let xx = -2.4 + (row % 2) * 0.5; xx < 5.6; xx += 1) dot(ctx, row % 2 ? strawShade : strawLit, xx, yy, 0.5, 0.35);
-  }
+  crease(ctx, strawLit, 0.8, -9.2, -9.5, -5, -6.2, 2, -8);
+  crease(ctx, straw, 0.85, 2, -8, 8.2, -10.1, 12.6, -9.9);
+  const crown = () => {
+    ctx.moveTo(-4.2, -8.4);
+    ctx.lineTo(-3.5, -13.2);
+    ctx.quadraticCurveTo(-3.1, -15.3, -1, -14.6);
+    ctx.quadraticCurveTo(0.8, -13.7, 2.7, -15.2);
+    ctx.quadraticCurveTo(5.2, -15.9, 5.9, -12.6);
+    ctx.lineTo(6.4, -9.4);
+    ctx.quadraticCurveTo(1, -7.6, -4.2, -8.4);
+  };
+  fill(ctx, straw, crown);
+  within(ctx, crown, () => {
+    fill(ctx, strawShade, () => ctx.ellipse(-3, -12, 2.6, 5, 0.38, 0, tau));
+    fill(ctx, strawLit, () => ctx.ellipse(4.8, -13, 1.6, 4, -0.32, 0, tau));
+    for (let row = 0; row < 4; row++) {
+      const yy = -14.2 + row * 1.15;
+      crease(ctx, strawShade, 0.35, -4, yy, 0.5, yy + 1.3, 6.2, yy - 0.6);
+      for (let xx = -3.6 + (row % 2) * 0.65; xx < 6; xx += 1.6) dot(ctx, strawLit, xx, yy, 0.55, 0.4);
+    }
+  });
   fill(ctx, "#5c3328", () => {
     ctx.moveTo(-3.2, -10.6);
-    ctx.lineTo(6.1, -10.6);
+    ctx.quadraticCurveTo(1, -10, 6.1, -11.1);
     ctx.lineTo(6.2, -9.2);
-    ctx.lineTo(-3.3, -9.2);
+    ctx.quadraticCurveTo(0.4, -8, -3.8, -8.9);
     ctx.closePath();
   });
   dot(ctx, wool[3], 4.2, -10.4, 1, 1);
@@ -373,19 +403,17 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
     ctx.moveTo(top[0] - 0.4, top[1] + 1);
     ctx.lineTo(foot[0] - 0.4, foot[1]);
     ctx.stroke();
-    fill(ctx, "#4a4448", () => ctx.ellipse(11.8, -4.4, 1.2, 0.8, 0, 0, tau));
-    fill(ctx, "#6e6a70", () => {
-      ctx.moveTo(10.8, -4.2);
-      ctx.lineTo(14.8, -3.2);
-      ctx.quadraticCurveTo(15.8, -1.6, 15.2, -0.2);
-      ctx.lineTo(11.4, 0.2);
-      ctx.closePath();
+    for (let i = 0; i < 3; i++) {
+      crease(ctx, "#bf9a66", 0.65, 11.1, -8 + i, 12, -7.4 + i, 12.9, -7.8 + i);
+    }
+    fill(ctx, "#49494f", () => {
+      ctx.moveTo(11, -6.1);
+      ctx.lineTo(13.1, -6);
+      ctx.quadraticCurveTo(13.4, -3.8, 16, -2.6);
+      ctx.quadraticCurveTo(15.1, -0.3, 11.8, 0.2);
+      ctx.quadraticCurveTo(10.8, -2.6, 11, -6.1);
     });
-    ctx.strokeStyle = "#c4c1c8";
-    ctx.beginPath();
-    ctx.moveTo(14.8, -3.2);
-    ctx.quadraticCurveTo(15.8, -1.6, 15.2, -0.2);
-    ctx.stroke();
+    crease(ctx, "#bcada0", 0.7, 11.8, -0.2, 14.3, -0.9, 15.7, -2.5);
   }
 
   // His fingers curl across the shaft, with his elbow below the grip.

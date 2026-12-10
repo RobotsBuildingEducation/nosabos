@@ -1,5 +1,6 @@
 import { blit } from "./pixelArt.js";
 import { glowSprite } from "./villageMagic.js";
+import { snap } from "./smoothArt.js";
 
 export const xochitl = {
   id: "xochitl",
@@ -132,7 +133,7 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
   const sway = Math.sin(t * 0.7) * 0.35;
 
   ctx.save();
-  ctx.translate(Math.round(x), Math.round(y));
+  ctx.translate(snap(ctx, x), snap(ctx, y));
 
   // Marigolds open at her feet wherever she stands.
   for (const [fx, h, p] of [[-9, 3, 0], [-6.5, 2, 1.7], [7.5, 2.5, 0.8], [10, 3.5, 2.4]]) {
@@ -316,8 +317,9 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
     ctx.quadraticCurveTo(4.7, -9.6, 1, -10.2);
     ctx.quadraticCurveTo(-3.4, -10, -3.6, -7);
   });
-  fill(ctx, skinLit, () => ctx.ellipse(1.6, -4.6, 2.8, 3, 0, 0, tau));
-  fill(ctx, skinShade, () => ctx.ellipse(-3.3, -4.4, 0.9, 1.4, 0, 0, tau));
+  // The ear is the face's own tone, with a fold of shade inside.
+  fill(ctx, skin, () => ctx.ellipse(-3.3, -4.4, 0.9, 1.4, 0, 0, tau));
+  crease(ctx, skinShade, 0.35, -3.7, -4.4, -3.2, -5.3, -2.9, -4.3);
   dot(ctx, "#f4c542", -3.6, -2.6, 0.8, 1);
   fill(ctx, hair, () => {
     ctx.moveTo(-5.6, -3);
@@ -339,7 +341,7 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
   crease(ctx, "#6a5a74", 0.25, -2.6, -8.2, -0.6, -9.8, 3.4, -9.6);
   crease(ctx, "#8a7a94", 0.25, -1.6, -10.9, 0.6, -11.5, 2.8, -11);
   // Face: soft blush, dark eyes with a catchlight, a small mouth.
-  ctx.globalAlpha = 0.45;
+  ctx.globalAlpha = 0.3;
   fill(ctx, "#e47f74", () => ctx.ellipse(-1.8, -2.8, 1.2, 0.7, 0, 0, tau));
   fill(ctx, "#e47f74", () => ctx.ellipse(3.6, -2.8, 0.9, 0.7, 0, 0, tau));
   ctx.globalAlpha = 1;
@@ -367,9 +369,8 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
     ctx.lineTo(ex + 0.7 * wide, -6.5);
     ctx.stroke();
   }
-  dot(ctx, skinShade, 4.3, -3.6, 0.7, 0.9);
-  // A lit nose tip, lashes at the outer corners, colour in the lips.
-  dot(ctx, "#ecae86", 4.6, -3.9, 0.45, 0.4);
+  // A soft line for the nose, lashes at the outer corners, colour in the lips.
+  crease(ctx, skinShade, 0.4, 4.4, -4.3, 4, -3.5, 4.7, -3.3);
   if (!wave) {
     crease(ctx, ink, 0.25, -0.2, -5.3, 0.2, -5.6, 0.5, -5.5);
     crease(ctx, ink, 0.25, 3.6, -5.3, 3.9, -5.6, 4.1, -5.5);
@@ -423,8 +424,9 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
     dot(ctx, thread[0], cuffX - 1.2, cuffY - 0.4, 0.9, 0.9);
     dot(ctx, thread[1], cuffX, cuffY - 0.2, 0.9, 0.9);
     if (wave) {
-      fill(ctx, skinLit, () => ctx.ellipse(hx, hy - 0.8, 1.35, 1.7, 0.2 * Math.sin(t * 9), 0, tau));
-      dot(ctx, skinLit, hx + 1, hy - 0.4, 1.1, 0.8);
+      // The waving hand matches her forearm.
+      fill(ctx, skin, () => ctx.ellipse(hx, hy - 0.8, 1.35, 1.7, 0.2 * Math.sin(t * 9), 0, tau));
+      fill(ctx, skin, () => ctx.ellipse(hx + 1.4, hy - 0.1, 0.6, 0.45, 0.5, 0, tau));
     } else {
       fill(ctx, skin, () => ctx.ellipse(hx + 0.2, hy + 1, 1.15, 1.5, 0, 0, tau));
     }

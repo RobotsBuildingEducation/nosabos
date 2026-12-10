@@ -1,6 +1,7 @@
 import { armJoint, drawArm } from "./villageArms.js";
 import { blit } from "./pixelArt.js";
 import { glowSprite } from "./villageMagic.js";
+import { snap } from "./smoothArt.js";
 
 // Huitzilin, Itskwintsin's grandmother, at Apanohuayan, the river crossing.
 // She sits on a river stone looking out over the water, waiting for her dog.
@@ -16,16 +17,15 @@ export const huitzilin = {
 
 // Drawn like Weyitatah and Xochitl: smooth shapes on a small rig, three-
 // quarter view turned toward `facing`. Native game pixels, feet at y = 0,
-// up negative. A little stooped, silver braids with ribbons, a white huipil
+// up negative. A little stooped, a pinned silver braid, a mulberry huipil
 // embroidered at the yoke, an indigo rebozo and a dark enagua with a red faja.
 const skin = "#a8694a";
-const skinLit = "#c38260";
 const skinShade = "#82503a";
-const silver = "#ece8e2";
-const silverShade = "#bdb6ad";
-const silverDeep = "#948c84";
-const cotton = "#f4eee0";
-const cottonShade = "#d6cab2";
+const silver = "#e4e2db";
+const silverShade = "#adb1b3";
+const silverDeep = "#666775";
+const cotton = "#aa496b";
+const cottonShade = "#783650";
 const navy = "#232a4a";
 const navyShade = "#171c34";
 const navyLit = "#36406a";
@@ -92,8 +92,8 @@ function ikat(ctx, color, x0, y0, x1, y1) {
 // The skirt as seven points, sitting and standing; the pose blends between.
 // Sitting: back of the waist, front of the waist, over the knee, down the
 // shin, the hem behind her heel, the back of the knee, the edge of the seat.
-const SKIRT_SIT = [[-6.6, -18.4], [2, -18.6], [9, -15.4], [9.2, -0.8], [4.8, -0.8], [4.4, -11.8], [-6.6, -12.4]];
-const SKIRT_STAND = [[-5, -24], [4.4, -24], [5.8, -12], [6.8, -0.8], [-6.2, -0.8], [-6.4, -8], [-6, -16]];
+const SKIRT_SIT = [[-6.8, -18.4], [2, -18.6], [9.8, -15.4], [11.1, -1.4], [3.6, -1.2], [3.4, -10.8], [-7.2, -12.1]];
+const SKIRT_STAND = [[-5.8, -24], [4.8, -24], [6.3, -12], [8.2, -1.4], [-8.1, -1.2], [-7.4, -8], [-6.8, -16]];
 const WAIST_SIT = [-2.6, -18.4];
 const WAIST_STAND = [0, -24];
 const FOOT_SIT = [7.4, -0.8];
@@ -109,8 +109,9 @@ const ARMS = {
   joy: [[35, 99], [48, 117]],
   rest: [[28, 48], [16, 196]],
 };
-const nearArm = { sleeve: cotton, hem: thread[1], skin, hand: skinLit };
-const farArm = { sleeve: cottonShade, hem: cotton, skin: skinShade, hand: skin };
+// Hands match their forearms so the skin reads as one tone.
+const nearArm = { sleeve: cotton, hem: thread[1], skin, hand: skin };
+const farArm = { sleeve: cottonShade, hem: cotton, skin: skinShade, hand: skinShade };
 
 function drawPosedArm(ctx, shoulder, [upper, lower], colors) {
   const elbow = armJoint(shoulder, 7.1, upper);
@@ -185,7 +186,7 @@ export function createHuitzilin() {
     const sway = Math.sin(t * 0.45) * 0.25;
 
     ctx.save();
-    ctx.translate(Math.round(x), Math.round(y));
+    ctx.translate(snap(ctx, x), snap(ctx, y));
     // A faint light around her: she belongs to this side of the water.
     if (!mood.still) {
       ctx.globalAlpha = 0.75 + Math.sin(t * 1.1) * 0.15;
@@ -218,17 +219,6 @@ export function createHuitzilin() {
     const neck = up(1.8, -11.8);
     const headAt = [neck[0] + 0.3, neck[1] - 1.2];
 
-    // The far braid, down her back.
-    {
-      const from = [headAt[0] - 1.8, headAt[1] - 2.4];
-      const to = up(-4.4, -3.2);
-      for (let i = 0; i <= 6; i++) {
-        const [bx, by] = mix(from, to, i / 6);
-        fill(ctx, i % 2 ? silverShade : silverDeep, () => ctx.ellipse(bx, by, 1.3, 1.1, 0, 0, tau));
-      }
-      dot(ctx, thread[2], to[0] - 1, to[1] + 0.6, 2, 1.2);
-    }
-
     drawPosedArm(ctx, shoulderFar, state.far, farArm);
 
     // Walking, her far foot shows behind the hem, then the near one.
@@ -243,32 +233,26 @@ export function createHuitzilin() {
       skirt[4] = [skirt[4][0] + step * 0.8, skirt[4][1]];
     }
     shape(ctx, navy, skirt);
-    shape(ctx, navyShade, [skirt[0], mix(skirt[0], skirt[1], 0.35), mix(skirt[6], skirt[5], 0.4), skirt[6]]);
-    ctx.strokeStyle = navyLit;
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(...mix(skirt[1], skirt[2], 0.4));
-    ctx.quadraticCurveTo(...mix(skirt[2], skirt[3], 0.3), ...mix(skirt[3], skirt[4], 0.25));
-    ctx.stroke();
-    // Pleats falling from the sash, light on one edge and shadow on the
-    // other, and a woven band above the hem.
+    // Each pleat bends over her lap when seated and drops vertically as she rises.
     within(ctx, skirt, () => {
-      for (const u of [0.25, 0.45, 0.65, 0.85]) {
-        const top = mix(skirt[0], skirt[1], u);
-        const bottom = mix(skirt[5], skirt[4], u);
-        const middle = mix(top, bottom, 0.5);
-        crease(ctx, navyShade, 0.4, top, [middle[0] - 0.6, middle[1]], bottom);
-        crease(ctx, navyLit, 0.28, [top[0] + 0.5, top[1]], [middle[0], middle[1]], [bottom[0] + 0.5, bottom[1]]);
+      const hem = (u) => mix(skirt[4], skirt[3], u);
+      const pleat = (u) => [mix(skirt[0], skirt[1], u), mix(skirt[5], skirt[2], u), hem(u)];
+      for (const u of [0.12, 0.46, 0.78]) {
+        const [top, knee, bottom] = pleat(u);
+        const [topEdge, kneeEdge, bottomEdge] = pleat(u + 0.16);
+        shape(ctx, navyShade, [top, knee, bottom, bottomEdge, kneeEdge, topEdge]);
+        crease(ctx, navyLit, 0.7, topEdge, kneeEdge, bottomEdge);
       }
-      const [lx, ly] = mix(skirt[5], skirt[4], 0);
-      const [rx] = mix(skirt[5], skirt[4], 1);
-      ctx.fillStyle = "#4a2f5a";
-      ctx.fillRect(Math.min(lx, rx) - 2, ly - 2.4, Math.abs(rx - lx) + 4, 0.6);
+      // Two woven rails frame small lozenges at the hem.
+      const [hx, hy] = hem(0);
+      const width = skirt[3][0] - hx;
+      dot(ctx, "#884854", hx, hy - 4.3, width + 1, 3);
+      dot(ctx, "#d69b66", hx, hy - 4.3, width + 1, 0.55);
+      dot(ctx, "#e2b784", hx, hy - 1.6, width + 1, 0.55);
+      for (let x = hx + 1.5; x < hx + width; x += 3.4) {
+        shape(ctx, "#e8c18b", [[x - 1, hy - 2.7], [x, hy - 3.6], [x + 1, hy - 2.7], [x, hy - 1.9]]);
+      }
     });
-    for (let i = 0; i < 6; i++) {
-      const [hx, hy] = mix(skirt[4], skirt[3], (i + 0.5) / 6);
-      dot(ctx, thread[i % 4], hx - 0.4, hy - 1.2, 0.9, 0.9);
-    }
     // Bare feet in huaraches.
     const stand = mix(FOOT_SIT, FOOT_STAND, r);
     const foot = walking ? [stand[0] + step * 2.4, stand[1] - Math.max(0, step) * 0.4] : stand;
@@ -288,7 +272,7 @@ export function createHuitzilin() {
     shape(ctx, cottonShade, [up(-4.6, -1.2), up(-2.6, -1.2), up(-3.4, -10.8), up(-5.2, -6)]);
     crease(ctx, cottonShade, 0.3, up(0.6, -6.6), up(1.6, -4.4), up(0.8, -1.6));
     crease(ctx, cottonShade, 0.3, up(-4, -2.8), up(0, -3.6), up(4, -2.6));
-    crease(ctx, "#fffaf0", 0.3, up(4.8, -9.6), up(5.6, -6), up(4.6, -1.8));
+    crease(ctx, "#d88697", 0.45, up(4.8, -9.6), up(5.6, -6), up(4.6, -1.8));
     {
       const [yx, yy] = up(-0.4, -10.6);
       dot(ctx, "#8a2f4a", yx, yy, 5.4, 3.8);
@@ -304,15 +288,20 @@ export function createHuitzilin() {
 
     // The rebozo: around her shoulders, down her back, and one striped end
     // hanging in front, fringed.
-    shape(ctx, rebozoShade, [up(-6, -1.6), up(-5.8, -10.6), up(-2.6, -12.9), up(0.6, -12.7), up(-1.4, -8.2),
-      up(-3.2, -1.4)]);
-    const backPart = [up(-6, -1.6), up(-5.8, -10.6), up(-2.6, -12.9), up(0.6, -12.7), up(-1.4, -8.2), up(-3.2, -1.4)];
-    ctx.globalAlpha = 0.45;
-    within(ctx, backPart, () => ikat(ctx, rebozoStripe, ...up(-7, -13.4), ...up(1, -1)));
-    ctx.globalAlpha = 1;
-    for (let i = 0; i < 4; i++) {
-      const [fx, fy] = mix(up(-6, -1.6), up(-3.2, -1.4), i / 3);
-      dot(ctx, rebozoStripe, fx, fy, 0.5, 1.3 + (i % 2) * 0.5);
+    const drift = 0.5 * Math.sin(t * 1.5) + step * 0.6;
+    const backPart = [up(-6.8 + drift, 5.4), up(-7, -7.8), up(-5.6, -11.2),
+      up(-2.6, -13.6), up(1, -12.7), up(-2.2, -7), up(-3.1 + drift, 4.1)];
+    shape(ctx, rebozoShade, backPart);
+    within(ctx, backPart, () => {
+      shape(ctx, rebozo, [backPart[0], backPart[2], backPart[3], up(-4.4 + drift, 5)]);
+      ikat(ctx, "#8c9fc4", ...up(-8, -13.4), ...up(1, 6));
+      for (const offset of [0.8, 2.1]) {
+        crease(ctx, rebozoStripe, 0.55, up(-7.6, 3.8 - offset), up(-5.2, 4.1 - offset), up(-2.4, 2.7 - offset));
+      }
+    });
+    for (let i = 0; i < 5; i++) {
+      const [fx, fy] = mix(backPart[0], backPart[6], i / 4);
+      crease(ctx, "#a8b8d6", 0.55, [fx, fy], [fx, fy + 1.2], [fx + drift, fy + 2.3 + (i % 2) * 0.6]);
     }
     const frontEnd = [up(0.6, -12.8), up(4.4, -11.8), up(5.8, -8.4), up(5.4, -2.6), up(2.2, -2.2), up(1.4, -8.8)];
     shape(ctx, rebozo, frontEnd);
@@ -334,28 +323,29 @@ export function createHuitzilin() {
       dot(ctx, rebozoStripe, fx - 0.2, fy, 0.5, 1.2 + (i % 2) * 0.5);
     }
 
-    // The near braid, over her shoulder, tied with a magenta ribbon.
-    {
-      const from = [headAt[0] - 0.6, headAt[1] - 2];
-      const to = up(3.6, -4.2);
-      for (let i = 0; i <= 7; i++) {
-        const [bx, by] = mix(from, to, i / 7);
-        const bend = Math.sin((i / 7) * Math.PI) * 0.8;
-        fill(ctx, silverDeep, () => ctx.ellipse(bx + bend, by + 0.3, 1.35, 1.1, 0.3, 0, tau));
-        fill(ctx, i % 2 ? silver : silverShade, () => ctx.ellipse(bx + bend, by, 1.15, 0.9, 0.3, 0, tau));
-      }
-      fill(ctx, thread[0], () => ctx.ellipse(to[0] + 0.4, to[1] + 1.2, 1.4, 0.8, 0, 0, tau));
-      dot(ctx, thread[0], to[0] - 0.2, to[1] + 1.8, 0.7, 1.6);
-      dot(ctx, thread[0], to[0] + 0.8, to[1] + 1.8, 0.7, 1.3);
-    }
+    // A little skin above the embroidered collar separates jaw and shawl.
+    fill(ctx, skinShade, () => {
+      ctx.moveTo(headAt[0] - 1.8, headAt[1] - 2.8);
+      ctx.lineTo(headAt[0] + 1.4, headAt[1] - 2.2);
+      ctx.lineTo(...up(3.2, -11.3));
+      ctx.quadraticCurveTo(...up(2.3, -9.8), ...up(0.1, -11.1));
+      ctx.closePath();
+    });
 
     // Head.
     ctx.save();
     ctx.translate(headAt[0], headAt[1]);
-    ctx.scale(1.06, 1.06);
+    ctx.scale(1.32, 1.28);
     const lookUp = expression === "waiting" ? Math.sin(t * 0.3) * 0.04 : -0.06 * (1 - r);
     ctx.rotate(lookUp + (expression === "joy" ? Math.sin(t * 2) * 0.03 : 0));
-    fill(ctx, silverShade, () => ctx.ellipse(-1.2, -4.6, 3.9, 4.1, 0, 0, tau));
+    // A braided bun rides high behind the crown, leaving the nape exposed.
+    fill(ctx, silverDeep, () => ctx.ellipse(-5.1, -8.6, 2.8, 2.7, -0.3, 0, tau));
+    for (let i = 0; i < 6; i++) {
+      const angle = i * tau / 6;
+      const bx = -5.1 + Math.cos(angle) * 1.55;
+      const by = -8.6 + Math.sin(angle) * 1.45;
+      fill(ctx, i < 3 ? silverShade : silver, () => ctx.ellipse(bx, by, 1.1, 0.7, angle + 0.8, 0, tau));
+    }
     fill(ctx, skin, () => {
       ctx.moveTo(-2.4, -7.2);
       ctx.quadraticCurveTo(-3, -2.4, -0.8, -0.4);
@@ -366,30 +356,33 @@ export function createHuitzilin() {
       ctx.quadraticCurveTo(4.6, -8.2, 1.4, -9);
       ctx.quadraticCurveTo(-2.2, -8.9, -2.4, -7.2);
     });
-    fill(ctx, skinLit, () => ctx.ellipse(2.2, -4.3, 2.2, 2.4, 0, 0, tau));
-    fill(ctx, skinShade, () => ctx.ellipse(-0.8, -4.2, 0.9, 1.3, 0, 0, tau));
-    // Silver hair, parted and pulled back, a marigold behind the ear.
-    fill(ctx, silver, () => {
-      ctx.moveTo(-3.7, -4.4);
-      ctx.quadraticCurveTo(-3.8, -9.8, 1.2, -9.7);
-      ctx.quadraticCurveTo(4.3, -9.5, 4.6, -7.2);
-      ctx.quadraticCurveTo(2.2, -8.1, 0.2, -7.5);
-      ctx.quadraticCurveTo(-1.6, -6.8, -2, -4);
+    // The part falls toward her temple and sweeps back over the visible ear.
+    fill(ctx, silverShade, () => {
+      ctx.moveTo(-3.1, -4.1);
+      ctx.quadraticCurveTo(-5.5, -6.8, -3.1, -9.2);
+      ctx.quadraticCurveTo(0.2, -11.4, 3, -9.2);
+      ctx.quadraticCurveTo(4.3, -8.4, 4.5, -7.2);
+      ctx.quadraticCurveTo(2.1, -7.7, 1, -8.5);
+      ctx.quadraticCurveTo(-0.2, -7, -1.7, -6.5);
+      ctx.lineTo(-2.2, -4.7);
       ctx.closePath();
     });
-    ctx.strokeStyle = silverDeep;
-    ctx.lineWidth = 0.4;
-    for (const [x0, y0, x1, y1] of [[-2.8, -8.4, 1.6, -9.2], [-3, -6.6, 0.6, -8.3], [-3.4, -7.6, 3.4, -8.8], [-2.2, -9.2, 2.8, -9.4]]) {
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.quadraticCurveTo((x0 + x1) / 2, y1 - 0.4, x1, y1);
-      ctx.stroke();
+    crease(ctx, silver, 0.8, [0.8, -9.5], [-0.4, -8.2], [-3.3, -7.6]);
+    crease(ctx, silverDeep, 0.45, [0.8, -8.8], [-1, -6.9], [-3.4, -6.8]);
+    crease(ctx, silver, 0.65, [1.5, -9.6], [3.4, -8.9], [3.9, -8]);
+    fill(ctx, skin, () => ctx.ellipse(-1.4, -4.4, 1.05, 1.3, -0.2, 0, tau));
+    crease(ctx, skinShade, 0.4, [-1.9, -4.4], [-1.3, -5.4], [-1, -4.3]);
+    for (let i = 0; i < 5; i++) {
+      const a = i * tau / 5;
+      fill(ctx, i < 3 ? "#d3622c" : "#f5a239", () => ctx.arc(-3.8 + Math.cos(a) * 0.75, -8.8 + Math.sin(a) * 0.75, 0.78, 0, tau));
     }
-    fill(ctx, "#e0662a", () => ctx.arc(-2.4, -8.4, 1.5, 0, tau));
-    fill(ctx, "#f49b2a", () => ctx.arc(-2.6, -8.7, 0.9, 0, tau));
-    dot(ctx, "#ffcc4d", -2.8, -9, 0.7, 0.7);
+    fill(ctx, "#ffcf63", () => ctx.arc(-3.9, -8.9, 0.6, 0, tau));
     // Gold earring.
-    dot(ctx, gold, -0.9, -3, 0.8, 1.4 + Math.abs(Math.sin(t * 2)) * 0.3);
+    ctx.strokeStyle = gold;
+    ctx.lineWidth = 0.55;
+    ctx.beginPath();
+    ctx.ellipse(-1.1, -2.2, 0.8, 1.15, 0.12 * Math.sin(t * 2), 0, tau);
+    ctx.stroke();
     // Cheeks warm with joy.
     if (state.open > 0.1) {
       ctx.globalAlpha = state.open * 0.55;
@@ -452,7 +445,7 @@ export function createHuitzilin() {
     // A tear of joy catches the light now and then.
     if (expression === "joy" || expression === "tender") {
       const glint = (t * 0.7) % 1;
-      dot(ctx, glint < 0.5 ? "#e8fff8" : "#9fe9dc", 3.2, -4 + glint * 1.6, 0.6, 0.9);
+      fill(ctx, glint < 0.5 ? "#e8fff8" : "#9fe9dc", () => ctx.ellipse(3.5, -3.6 + glint * 1.6, 0.28, 0.42, 0, 0, tau));
     }
     ctx.restore();
 

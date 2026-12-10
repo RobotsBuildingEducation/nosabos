@@ -31,7 +31,6 @@ const tau = 2 * Math.PI;
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const ease = (u) => u * u * (3 - 2 * u);
 const lerp = (a, b, t) => a + (b - a) * t;
-const frac = (v) => v - Math.floor(v);
 const AWAY_STAGES = new Set(["active", "awake", "open"]);
 
 // The stitched bird is away from the shawl while it leads (and while it
@@ -43,10 +42,29 @@ export function shawlIsEmpty(stage, guide) {
 let aura = null;
 let sparkGlow = null;
 
-// A living hummingbird, beak toward `dir`: emerald back with a shifting
-// sheen, a ruby throat that flashes when it catches the light, a needle
-// beak, a forked tail and wings too fast to see. `speed` levels it out
-// from an upright hover.
+// The shawl bird's colors carry through to its spirit feathers and ruby throat.
+const wingFan = new Path2D("M0 0 Q2.4 -2.7 5.4 -2.1 Q10 -2.5 14 -0.9 Q11.8 0.4 7.2 0.7 L11.5 1 Q9 2.4 5.2 1.7 L7.6 2.8 Q3.8 3.1 0 0Z");
+const wingBones = new Path2D("M0 0 L3.2 -1.1 L5.4 -0.5 L11.5 -1 M3.2 -1.1 Q4 0.9 5.4 -0.5");
+const tail = new Path2D("M-2.6 0 Q-7.8 0 -12.4 -1.9 Q-12 0.4 -8.5 1.7 L-12.8 3.7 Q-8.2 4.5 -2.8 2.2Z");
+const birdBack = new Path2D("M-5.5 1.3 Q-4.8 -2.1 -0.5 -2.3 L3.9 -2.7 L3.7 -0.9 Q-0.2 -1.3 -4.1 2.1Z");
+const breast = new Path2D("M-4.3 1.1 Q-0.5 3.9 2.7 3.6 Q4.3 2.9 4.5 0.5 L3.3 0.8 Q2 3.5 -3.6 0.7Z");
+const skull = new Path2D("M1.5 -1.4 Q1.1 -5.2 4.2 -5.6 Q7.1 -6 8 -3.7 L9.2 -3 L7.8 -1.1 Q6.4 0.7 4.2 0.3 Q2.8 0.1 1.5 -1.4Z");
+const bill = new Path2D("M7.4 -3.6 Q12.6 -3.4 18 -2.4 Q15.6 -2.3 7.8 -2.1Z");
+const gorget = new Path2D("M3 -0.9 Q5.5 0.7 7.6 -1 L6.1 1.8 L5.1 1.4 L4.1 2.7Z");
+
+function drawSpiritWing(ctx, x, y, angle, far) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  if (far) ctx.scale(0.87, 0.78);
+  ctx.fillStyle = far ? "#65aeaf99" : "#56cab8bf";
+  ctx.fill(wingFan);
+  ctx.strokeStyle = far ? "#8cbabb" : "#d5fff1";
+  ctx.lineWidth = far ? 0.6 : 0.8;
+  ctx.stroke(wingBones);
+  ctx.restore();
+}
+
 export function drawLivingHummingbird(ctx, x, y, dir, t, { scale = 1, alpha = 1, speed = 0, glow = 1 } = {}) {
   if (alpha <= 0.01) return;
   aura ||= glowSprite(15, "127,245,224", 0.42);
@@ -55,99 +73,97 @@ export function drawLivingHummingbird(ctx, x, y, dir, t, { scale = 1, alpha = 1,
   blit(ctx, aura, Math.round(x - 15), Math.round(y - 16));
   ctx.globalAlpha = alpha;
   ctx.translate(x, y);
-  ctx.scale(dir * scale * 0.82, scale * 0.82);
-  ctx.rotate(-0.5 + clamp(speed / 90, 0, 1) * 0.36);
-  // Far wing: a pale blur above the body, and the wing itself somewhere in it.
-  const beat = Math.sin(t * 61);
-  ctx.fillStyle = "#cff6ee";
-  ctx.globalAlpha = alpha * 0.22;
+  ctx.scale(dir * scale * 0.85, scale * 0.85);
+  const tilt = -0.49 + clamp(speed / 90, 0, 1) * 0.38;
+  ctx.rotate(tilt);
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  const phase = t * 61;
+  drawSpiritWing(ctx, 1.5, -1.8, -1.55 + Math.sin(phase - 0.55) * 0.8, true);
+
+  ctx.fillStyle = "#256970";
+  ctx.fill(tail);
+  ctx.fillStyle = "#57a697";
   ctx.beginPath();
-  ctx.moveTo(0.4, -1.2);
-  ctx.lineTo(-7.5, -9.5);
-  ctx.quadraticCurveTo(-1, -12.5, 5.4, -8.6);
-  ctx.closePath();
+  ctx.moveTo(-2.6, 0.4);
+  ctx.quadraticCurveTo(-7.9, 1.7, -11.2, 1.2);
+  ctx.quadraticCurveTo(-8.5, 3.5, -2.9, 1.8);
   ctx.fill();
-  ctx.globalAlpha = alpha * 0.55;
-  ctx.save();
-  ctx.translate(0.4, -1.2);
-  ctx.rotate(-2.1 + beat * 0.75);
+  ctx.strokeStyle = "#92dcca";
+  ctx.lineWidth = 0.75;
   ctx.beginPath();
-  ctx.ellipse(4.6, 0, 4.8, 1.1, 0, 0, tau);
-  ctx.fill();
-  ctx.restore();
-  ctx.globalAlpha = alpha;
-  // Forked tail.
-  ctx.fillStyle = "#1c4a45";
+  ctx.moveTo(-11.8, -1.1);
+  ctx.lineTo(-4.2, 1.1);
+  ctx.lineTo(-11.8, 3.5);
+  ctx.stroke();
+  ctx.fillStyle = "#284c50";
   ctx.beginPath();
-  ctx.moveTo(-3.6, 0.6);
-  ctx.lineTo(-10.8, -0.6);
-  ctx.lineTo(-9.2, 1.2);
-  ctx.lineTo(-11.2, 3);
-  ctx.lineTo(-3.4, 2.4);
-  ctx.closePath();
+  ctx.ellipse(-0.3, 0.5, 4.6, 2.6, -0.06, 0, tau);
   ctx.fill();
-  ctx.fillStyle = "#e8f2ea";
-  ctx.fillRect(-10.6, -0.6, 1, 0.8);
-  ctx.fillRect(-11, 2.4, 1, 0.8);
-  // Body: emerald back, pale belly.
-  const sheen = ["#2fc28a", "#5fd8a0", "#9be27a", "#3fb7b0"][Math.floor(frac(t * 0.6 + x * 0.01) * 4)];
-  ctx.fillStyle = "#17805a";
+  ctx.fillStyle = "#5cbaa3";
+  ctx.fill(birdBack);
+  ctx.fillStyle = "#c7bba3";
+  ctx.fill(breast);
+  // Tucked toes break the smooth underside of the keel.
+  ctx.strokeStyle = "#c7bba3";
+  ctx.lineWidth = 0.65;
   ctx.beginPath();
-  ctx.ellipse(0, 1, 4.9, 2.6, 0, 0, tau);
-  ctx.fill();
-  ctx.fillStyle = "#e6eee4";
-  ctx.beginPath();
-  ctx.ellipse(0.8, 2.3, 3.4, 1.3, 0, 0, tau);
-  ctx.fill();
-  ctx.fillStyle = sheen;
-  ctx.beginPath();
-  ctx.ellipse(-0.4, -0.3, 3.4, 1, 0, 0, tau);
-  ctx.fill();
-  // Head and the ruby gorget.
-  ctx.fillStyle = "#17805a";
-  ctx.beginPath();
-  ctx.arc(4.4, -0.7, 2.5, 0, tau);
-  ctx.fill();
-  ctx.fillStyle = sheen;
-  ctx.fillRect(3.4, -3, 2.4, 0.9);
-  const flash = Math.sin(t * 3.1 + x * 0.05) > 0.55;
-  ctx.fillStyle = flash ? "#ff4f6e" : "#b8173c";
-  ctx.beginPath();
-  ctx.ellipse(5.2, 1.3, 2, 1.3, 0.2, 0, tau);
-  ctx.fill();
-  if (flash) {
-    ctx.fillStyle = "#ffd7c4";
-    ctx.fillRect(5.6, 0.8, 1, 0.8);
+  ctx.moveTo(-1.4, 2.35);
+  ctx.lineTo(-2.5, 3.9);
+  ctx.quadraticCurveTo(-3.7, 4.35, -3.9, 3.4);
+  ctx.moveTo(-2.5, 3.9);
+  ctx.quadraticCurveTo(-2.6, 4.8, -3.3, 4.65);
+  ctx.stroke();
+  ctx.strokeStyle = "#f0e7cc";
+  ctx.lineWidth = 0.85;
+  for (const rib of [-3, -0.9, 1.3]) {
+    ctx.beginPath();
+    ctx.moveTo(rib, -1.45);
+    ctx.quadraticCurveTo(rib - 0.7, 0.5, rib + 0.9, 2.1 + (rib + 3) * 0.18);
+    ctx.stroke();
   }
-  ctx.fillStyle = "#130b16";
-  ctx.fillRect(5, -1.6, 1.1, 1.1);
-  ctx.fillStyle = "#f6f4ea";
-  ctx.fillRect(3.6, -1.3, 0.8, 0.7);
-  // Needle beak.
-  ctx.fillStyle = "#1a1220";
-  ctx.beginPath();
-  ctx.moveTo(6.4, -1.2);
-  ctx.lineTo(14.2, -0.1);
-  ctx.lineTo(6.4, 0.3);
-  ctx.closePath();
-  ctx.fill();
-  // Near wing, in its blur.
-  ctx.fillStyle = "#e6fff8";
-  ctx.globalAlpha = alpha * 0.3;
-  ctx.beginPath();
-  ctx.moveTo(1, -0.4);
-  ctx.lineTo(-6, -7.6);
-  ctx.quadraticCurveTo(0.6, -10.4, 6.2, -6.4);
-  ctx.closePath();
-  ctx.fill();
-  ctx.globalAlpha = alpha * 0.7;
+
+  // The head stays level while the chest pitches forward into a dart.
   ctx.save();
-  ctx.translate(1, -0.4);
-  ctx.rotate(-1.9 - beat * 0.7);
+  ctx.translate(2.5, -1.3);
+  ctx.rotate(-tilt * 0.55);
+  ctx.translate(-2.5, 1.3);
+  ctx.fillStyle = "#d36870";
+  ctx.fill(gorget);
+  ctx.fillStyle = "#f5ead2";
+  ctx.fill(skull);
+  ctx.fillStyle = "#b5ac9b";
   ctx.beginPath();
-  ctx.ellipse(4.2, 0, 4.4, 1, 0, 0, tau);
+  ctx.moveTo(1.8, -3.6);
+  ctx.quadraticCurveTo(2.8, -2.6, 2.8, -1.5);
+  ctx.quadraticCurveTo(4.4, -0.2, 6.6, -1.1);
+  ctx.quadraticCurveTo(3.2, 2, 1.8, -1.7);
+  ctx.fill();
+  ctx.strokeStyle = "#fff9e7";
+  ctx.lineWidth = 0.6;
+  ctx.beginPath();
+  ctx.moveTo(2.7, -4.4);
+  ctx.quadraticCurveTo(4.6, -6.4, 6.6, -4.8);
+  ctx.stroke();
+  ctx.fillStyle = "#c8c2ad";
+  ctx.fill(bill);
+  ctx.strokeStyle = "#fff6df";
+  ctx.lineWidth = 0.5;
+  ctx.beginPath();
+  ctx.moveTo(8, -3.55);
+  ctx.quadraticCurveTo(12, -3.3, 17.6, -2.45);
+  ctx.stroke();
+  ctx.fillStyle = "#293c42";
+  ctx.beginPath();
+  ctx.ellipse(5.2, -3.05, 1.65, 1.5, -0.32, 0, tau);
+  ctx.fill();
+  ctx.fillRect(7.55, -3.2, 0.85, 0.65);
+  ctx.fillStyle = "#8bf4dc";
+  ctx.beginPath();
+  ctx.arc(5.6, -3.35, 0.62, 0, tau);
   ctx.fill();
   ctx.restore();
+  drawSpiritWing(ctx, 0.8, -1.7, -2.4 + Math.sin(phase) * 0.69, false);
   ctx.restore();
 }
 

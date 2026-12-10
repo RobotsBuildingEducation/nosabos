@@ -149,6 +149,7 @@ export function levelLayout(level) {
     hotspots: [],
     zones: [{ end: WIDTH / 2 }, { end: WIDTH }],
     level,
+    smooth: true,
   };
 }
 

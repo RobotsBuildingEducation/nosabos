@@ -1,0 +1,523 @@
+// Tools for the smooth places: painted at the screen's own resolution with
+// soft edges, gradients and light, rather than on the pixel grid. All
+// coordinates are still game pixels (the frame is 360 tall); the canvases
+// underneath are as fine as the display.
+import { randomSeed, surface } from "./pixelArt.js";
+
+export const tau = Math.PI * 2;
+export const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+export const lerp = (a, b, t) => a + (b - a) * t;
+export const frac = (v) => v - Math.floor(v);
+
+const hexCache = new Map();
+function channels(hex) {
+  let rgb = hexCache.get(hex);
+  if (!rgb) {
+    let h = hex.slice(1);
+    if (h.length === 3) h = h.replace(/./g, (c) => c + c);
+    rgb = [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+    hexCache.set(hex, rgb);
+  }
+  return rgb;
+}
+
+// "#rrggbb" (or "#rgb") at an alpha, as an rgba() string.
+export function rgba(hex, alpha = 1) {
+  const [r, g, b] = channels(hex);
+  return `rgba(${r},${g},${b},${clamp(alpha, 0, 1).toFixed(3)})`;
+}
+
+// Two hex colors mixed, t of the way from a to b.
+export function mix(a, b, t) {
+  const ca = channels(a), cb = channels(b);
+  const out = ca.map((v, i) => Math.round(lerp(v, cb[i], t)));
+  return `#${out.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+// A vertical (or horizontal) gradient from [offset, color] stops.
+export function vgrad(ctx, y0, y1, stops, x = 0) {
+  const g = ctx.createLinearGradient(x, y0, x, y1);
+  for (const [at, color] of stops) g.addColorStop(at, color);
+  return g;
+}
+export function hgrad(ctx, x0, x1, stops, y = 0) {
+  const g = ctx.createLinearGradient(x0, y, x1, y);
+  for (const [at, color] of stops) g.addColorStop(at, color);
+  return g;
+}
+
+// A soft round light: `color` at `alpha` in the middle, nothing at the rim.
+// `ry` squashes it into an ellipse.
+export function glow(ctx, x, y, r, color, alpha = 1, ry = r) {
+  if (r <= 0 || alpha <= 0) return;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1, ry / r);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+  g.addColorStop(0, rgba(color, alpha));
+  g.addColorStop(0.3, rgba(color, alpha * 0.5));
+  g.addColorStop(0.65, rgba(color, alpha * 0.14));
+  g.addColorStop(1, rgba(color, 0));
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, tau);
+  ctx.fill();
+  ctx.restore();
+}
+
+export function disc(ctx, color, x, y, rx, ry = rx, rotation = 0) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, y, Math.max(0.01, rx), Math.max(0.01, ry), rotation, 0, tau);
+  ctx.fill();
+}
+
+// Smooth value noise in [-1, 1]: n(x) varies over about one unit of x.
+export function makeNoise(seed) {
+  const rand = randomSeed(seed);
+  const table = Array.from({ length: 256 }, () => rand(-1, 1));
+  return (x) => {
+    const i = Math.floor(x);
+    const f = x - i;
+    const u = f * f * (3 - 2 * f);
+    return lerp(table[i & 255], table[(i + 1) & 255], u);
+  };
+}
+
+// Points along a Catmull-Rom curve through `pts` (each [x, y]), `steps`
+// samples per segment.
+export function sampleCurve(pts, steps = 8) {
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps, t2 = t * t, t3 = t2 * t;
+      const f = (a, b, c, d) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+      out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  out.push(pts.at(-1));
+  return out;
+}
+
+// Adds a smooth curve through `pts` to the current path.
+export function curveThrough(ctx, pts, { closed = false, move = true } = {}) {
+  const n = pts.length;
+  if (move) ctx.moveTo(pts[0][0], pts[0][1]);
+  const at = (i) => (closed ? pts[(i + n) % n] : pts[clamp(i, 0, n - 1)]);
+  const last = closed ? n : n - 1;
+  for (let i = 0; i < last; i++) {
+    const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+    ctx.bezierCurveTo(
+      p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6,
+      p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6,
+      p2[0], p2[1],
+    );
+  }
+  if (closed) ctx.closePath();
+}
+
+// A closed smooth blob through `pts`, filled.
+export function blob(ctx, fill, pts) {
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  curveThrough(ctx, pts, { closed: true });
+  ctx.fill();
+}
+
+// A tapered shape from a base to a tip that bows sideways by `bow`: grass,
+// reeds, leaves, petals, moss. `width` is across the base.
+export function blade(ctx, fill, x, y, tipX, tipY, width, bow = 0) {
+  const dx = tipX - x, dy = tipY - y;
+  const length = Math.hypot(dx, dy) || 1;
+  const nx = -dy / length, ny = dx / length;
+  const mx = x + dx * 0.5 + nx * bow, my = y + dy * 0.5 + ny * bow;
+  const half = width / 2;
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.moveTo(x - nx * half, y - ny * half);
+  ctx.quadraticCurveTo(mx - nx * half * 0.7, my - ny * half * 0.7, tipX, tipY);
+  ctx.quadraticCurveTo(mx + nx * half * 0.7, my + ny * half * 0.7, x + nx * half, y + ny * half);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// A leaf or petal: pointed at both ends, `length` long, turned to `angle`.
+export function leaf(ctx, fill, x, y, length, width, angle) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(length * 0.45, -width, length, 0);
+  ctx.quadraticCurveTo(length * 0.45, width, 0, 0);
+  ctx.fill();
+  ctx.restore();
+}
+
+// A rounded quadrilateral through four corners (clockwise from top left),
+// each corner eased by `r`: flagstones, steps, slabs.
+export function roundQuad(ctx, corners, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) {
+    const [px, py] = corners[(i + 3) % 4], [cx, cy] = corners[i], [nx, ny] = corners[(i + 1) % 4];
+    const la = Math.hypot(cx - px, cy - py) || 1, lb = Math.hypot(nx - cx, ny - cy) || 1;
+    const ra = Math.min(r, la / 2), rb = Math.min(r, lb / 2);
+    const ax = cx + ((px - cx) / la) * ra, ay = cy + ((py - cy) / la) * ra;
+    const bx = cx + ((nx - cx) / lb) * rb, by = cy + ((ny - cy) / lb) * rb;
+    if (i === 0) ctx.moveTo(ax, ay);
+    else ctx.lineTo(ax, ay);
+    ctx.quadraticCurveTo(cx, cy, bx, by);
+  }
+  ctx.closePath();
+}
+
+// A soft round light baked once: drawn with `stamp`, often in "lighter".
+export function glowSprite(radius, color, strength = 0.85, res = 3) {
+  return surface(radius * 2, radius * 2, (ctx) => glow(ctx, radius, radius, radius, color, strength), res);
+}
+
+// A long, flat bank of mist.
+export function mistSprite(width, height, color, alpha = 0.5, res = 1.5) {
+  return surface(width, height, (ctx) => glow(ctx, width / 2, height / 2, width / 2, color, alpha, height / 2), res);
+}
+
+// Draws a baked sprite centred on (x, y).
+export function stamp(ctx, sprite, x, y, alpha = 1, scale = 1) {
+  if (alpha <= 0.01) return;
+  const w = sprite.w * scale, h = sprite.h * scale;
+  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.drawImage(sprite, x - w / 2, y - h / 2, w, h);
+  ctx.globalAlpha = 1;
+}
+
+// Rounds onto the screen's own pixels on a smooth canvas, or whole game
+// pixels on a pixel one.
+export function snap(ctx, v) {
+  const canvas = ctx.canvas;
+  if (!canvas.smooth) return Math.round(v);
+  const r = canvas.res || 1;
+  return Math.round(v * r) / r;
+}
+
+// The water mirrors the picture above it, flipped and squashed, in fine
+// strips that ripple smoothly and fade with depth. `strip` is a scratch
+// canvas the caller keeps; `top` is how far the view is lifted; `y0` is
+// the waterline.
+export function reflectSmooth(ctx, strip, t, top, { speed = 1.3, alpha = 0.3, y0 = 306, depth = 54, squash = 5, amp = 1.6 } = {}) {
+  const screen = ctx.canvas;
+  const res = screen.res || 1;
+  const width = screen.width;
+  const deep = Math.ceil(depth * res);
+  if (strip.width !== width) strip.width = width;
+  if (strip.height !== deep) strip.height = deep;
+  const s = strip.getContext("2d");
+  s.setTransform(1, 0, 0, -1, 0, deep);
+  s.clearRect(0, 0, width, deep);
+  s.imageSmoothingEnabled = true;
+  s.drawImage(screen, 0, (y0 - top - depth * squash) * res, width, depth * squash * res, 0, 0, width, deep);
+  const step = 1;
+  for (let row = 0; row < depth; row += step) {
+    const d = row / depth;
+    const ripple = Math.sin(t * speed + row * 0.9) * amp * (0.4 + d) + Math.sin(row * 0.37 + t * 0.6) * 0.6;
+    ctx.globalAlpha = alpha * (1 - d * 0.75);
+    ctx.drawImage(strip, 0, row * res, width, step * res, ripple, y0 + row, width / res, step);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Mountains
+
+function findPeaks(line, reach = 6) {
+  const peaks = [];
+  for (let i = 1; i < line.length - 1; i++) {
+    let top = true;
+    for (let j = Math.max(0, i - reach); j <= Math.min(line.length - 1, i + reach); j++) {
+      if (line[j][1] < line[i][1]) {
+        top = false;
+        break;
+      }
+    }
+    if (top && (!peaks.length || i - peaks.at(-1) > reach)) peaks.push(i);
+  }
+  return peaks;
+}
+
+// A mountain range through `pts`: lit faces to the west, shadowed faces to
+// the east, gullies down the fall line, snow on the high ground (above row
+// `o.snow`), fog over its foot, and a thin rim of the sky's light along the
+// crest. Colors: body, foot, shade, rim, fog; amounts: shadeAlpha, rimAlpha,
+// haze, rough; `seed` keeps its strokes in place. Returns the crest line.
+export function paintRange(ctx, pts, o) {
+  const rand = randomSeed(o.seed);
+  const noise = makeNoise(o.seed);
+  const line = sampleCurve(pts, 10).map(([x, y]) => [x, y + noise(x / 9) * o.rough + noise(x / 3.1 + 50) * o.rough * 0.32]);
+  const top = Math.min(...line.map((p) => p[1]));
+  const outline = () => {
+    ctx.beginPath();
+    ctx.moveTo(line[0][0], o.bottom);
+    for (const [x, y] of line) ctx.lineTo(x, y);
+    ctx.lineTo(line.at(-1)[0], o.bottom);
+    ctx.closePath();
+  };
+  outline();
+  ctx.fillStyle = vgrad(ctx, top, o.bottom, [[0, o.body], [1, o.foot]]);
+  ctx.fill();
+  ctx.save();
+  outline();
+  ctx.clip();
+  if (o.snow) {
+    ctx.beginPath();
+    ctx.moveTo(line[0][0], line[0][1] - 4);
+    for (const [x, y] of line) ctx.lineTo(x, y - 4);
+    for (let i = line.length - 1; i >= 0; i--) {
+      const x = line[i][0];
+      const drip = Math.max(0, noise(x / 2.3 + 40)) * 10;
+      ctx.lineTo(x, o.snow + noise(x / 7 + 20) * 4 + drip);
+    }
+    ctx.closePath();
+    ctx.fillStyle = vgrad(ctx, top, o.snow + 12, [[0, rgba("#c4e6ea", 0.62)], [1, rgba("#a9d2da", 0.22)]]);
+    ctx.fill();
+  }
+  // Shadowed east faces: from each summit down to the next valley, with a
+  // soft spine down from the summit.
+  const peaks = findPeaks(line);
+  for (const [n, p] of peaks.entries()) {
+    const end = n + 1 < peaks.length ? peaks[n + 1] : line.length - 1;
+    let v = p;
+    for (let i = p; i <= end; i++) if (line[i][1] > line[v][1]) v = i;
+    if (v - p < 2) continue;
+    const [px, py] = line[p];
+    const spineX = px + (line[v][0] - px) * 0.28;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    for (let i = p; i <= v; i++) ctx.lineTo(line[i][0], line[i][1]);
+    ctx.lineTo(line[v][0], o.bottom);
+    ctx.lineTo(spineX, o.bottom);
+    ctx.bezierCurveTo(spineX - 3, py + (o.bottom - py) * 0.6, px + 2, py + (o.bottom - py) * 0.25, px, py);
+    ctx.fillStyle = vgrad(ctx, py, o.bottom, [[0, rgba(o.shade, o.shadeAlpha)], [1, rgba(o.shade, o.shadeAlpha * 0.35)]]);
+    ctx.fill();
+  }
+  // Gullies down the fall line.
+  for (let i = 3; i < line.length; i += 3) {
+    const [x, y] = line[i];
+    const slope = (y - line[i - 3][1]) / (x - line[i - 3][0] || 1);
+    const length = rand(4, Math.max(5, (o.bottom - y) * 0.35));
+    const drift = slope * length * 0.9 + rand(-2, 2);
+    const lit = slope < 0;
+    blade(ctx, rgba(lit ? o.rim : o.shade, lit ? 0.05 : 0.1), x, y + 0.8, x + drift, y + length, rand(1, 2.6), rand(-1.5, 1.5));
+  }
+  // Fog settles over the foot of the range.
+  ctx.fillStyle = vgrad(ctx, top + (o.bottom - top) * 0.3, o.bottom, [[0, rgba(o.fog, 0)], [1, rgba(o.fog, o.haze)]]);
+  ctx.fillRect(line[0][0], top, line.at(-1)[0] - line[0][0], o.bottom - top);
+  ctx.restore();
+  // The crest catches the light of the sky's rivers, brightest on the west
+  // faces.
+  ctx.lineCap = "round";
+  for (let i = 1; i < line.length; i++) {
+    const [x0, y0] = line[i - 1], [x1, y1] = line[i];
+    const lit = y1 < y0;
+    ctx.strokeStyle = rgba(o.rim, lit ? o.rimAlpha : o.rimAlpha * 0.35);
+    ctx.lineWidth = lit ? 0.6 : 0.4;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 + 0.25);
+    ctx.lineTo(x1, y1 + 0.25);
+    ctx.stroke();
+  }
+  return line;
+}
+
+// ---------------------------------------------------------------------------
+// The ground nearest the viewer
+
+// Grass tufts along the front edge of a walk, drawn after the characters:
+// tapered blades that sway and part around the walker, some tipped with a
+// flower. Returns draw(ctx, camera, t, playerX, tint = identity).
+export function createSmoothTufts(width, seed, { colors, flowers = [], y = 295, spread = 2, count = 150, low = 4, high = 10, flowerChance = 0.18 }) {
+  const rand = randomSeed(seed);
+  const tufts = Array.from({ length: count }, () => {
+    const n = Math.floor(rand(3, 6));
+    return {
+      x: rand(0, width), y: y + rand(-spread, spread), phase: rand(0, tau),
+      flower: flowers.length && rand() < flowerChance ? flowers[Math.floor(rand(0, flowers.length))] : null,
+      blades: Array.from({ length: n }, (_, k) => ({
+        dx: (k - n / 2) * rand(0.5, 0.9), h: rand(low, high), lean: rand(-0.35, 0.35), width: rand(0.7, 1.1),
+        color: colors[Math.floor(rand(0, colors.length))],
+      })),
+    };
+  }).sort((a, b) => a.y - b.y);
+  return (ctx, camera, t, playerX, tint = (c) => c) => {
+    const right = camera + (ctx.canvas.w ?? ctx.canvas.width) + 12;
+    ctx.save();
+    ctx.translate(-camera, 0);
+    for (const tuft of tufts) {
+      if (tuft.x < camera - 12 || tuft.x > right) continue;
+      const near = tuft.x - playerX;
+      const push = Math.abs(near) < 9 ? Math.sign(near || 1) * (1 - Math.abs(near) / 9) * 0.9 : 0;
+      const wind = Math.sin(t * 1.3 + tuft.phase + tuft.x * 0.04) * 0.18;
+      let tip = null;
+      for (const b of tuft.blades) {
+        const bend = b.lean + wind + push;
+        const x = tuft.x + b.dx;
+        const tx = x + Math.sin(bend) * b.h, ty = tuft.y - Math.cos(bend) * b.h;
+        blade(ctx, tint(b.color), x, tuft.y, tx, ty, b.width, Math.sin(bend) * b.h * 0.15);
+        if (!tip || ty < tip[1]) tip = [tx, ty];
+      }
+      if (tuft.flower) disc(ctx, tint(tuft.flower), tip[0], tip[1], 0.8);
+    }
+    ctx.restore();
+  };
+}
+
+// A cosmos flower on its stem: eight soft petals round a golden eye.
+export function cosmosFlower(ctx, x, y, height, color, lean = 0) {
+  const tx = x + lean, ty = y - height;
+  ctx.strokeStyle = "#3f6a3c";
+  ctx.lineWidth = 0.45;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.quadraticCurveTo(x + lean * 0.2, y - height * 0.6, tx, ty);
+  ctx.stroke();
+  leaf(ctx, "#5b8a4e", x + lean * 0.3, y - height * 0.4, 2.6, 0.5, -Math.PI * 0.75);
+  for (let k = 0; k < 8; k++) leaf(ctx, color, tx, ty, 2.1, 0.75, (k / 8) * tau);
+  disc(ctx, "#f2c14e", tx, ty, 0.6);
+}
+
+// ---------------------------------------------------------------------------
+// Things of the places
+
+// A tapered branch along a bow, `w0` wide at the start and `w1` at the end.
+export function taper(ctx, fill, x0, y0, cx, cy, x1, y1, w0, w1) {
+  const n0 = Math.hypot(cx - x0, cy - y0) || 1, n1 = Math.hypot(x1 - cx, y1 - cy) || 1;
+  const ax = -(cy - y0) / n0, ay = (cx - x0) / n0;
+  const bx = -(y1 - cy) / n1, by = (x1 - cx) / n1;
+  const mx = (ax + bx) / 2, my = (ay + by) / 2;
+  const wm = (w0 + w1) / 2;
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.moveTo(x0 + ax * w0 / 2, y0 + ay * w0 / 2);
+  ctx.quadraticCurveTo(cx + mx * wm / 2, cy + my * wm / 2, x1 + bx * w1 / 2, y1 + by * w1 / 2);
+  ctx.lineTo(x1 - bx * w1 / 2, y1 - by * w1 / 2);
+  ctx.quadraticCurveTo(cx - mx * wm / 2, cy - my * wm / 2, x0 - ax * w0 / 2, y0 - ay * w0 / 2);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// A spirit lily (a spider lily, cyan): a thin stem, six recurved petals and
+// long stamens. Pair it with a glow in "lighter".
+export function spiderLily(ctx, x, y, h, lean) {
+  const hx = x + lean, hy = y - h;
+  ctx.strokeStyle = "#2c6660";
+  ctx.lineWidth = 0.4;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.quadraticCurveTo(x + lean * 0.2, y - h * 0.6, hx, hy);
+  ctx.stroke();
+  for (let j = 0; j < 6; j++) {
+    const a = -Math.PI / 2 + (j - 2.5) * 0.55;
+    leaf(ctx, j % 2 ? "#7fdcf5" : "#9fe8ff", hx, hy, 2.3, 0.45, a + Math.sign(j - 2.5) * 0.3);
+  }
+  ctx.strokeStyle = rgba("#e2fbff", 0.85);
+  ctx.lineWidth = 0.18;
+  for (let j = 0; j < 5; j++) {
+    const a = -Math.PI / 2 + (j - 2) * 0.42;
+    const ex = hx + Math.cos(a) * 3.4, ey = hy + Math.sin(a) * 3.4;
+    ctx.beginPath();
+    ctx.moveTo(hx, hy);
+    ctx.quadraticCurveTo(hx + Math.cos(a) * 2, hy + Math.sin(a) * 2 - 0.6, ex, ey);
+    ctx.stroke();
+    disc(ctx, "#f4ffff", ex, ey, 0.22);
+  }
+  disc(ctx, "#e8ffff", hx, hy, 0.5);
+}
+
+// A cempasuchil head: a round ruffled bloom, lit from the upper left.
+export function marigoldBloom(ctx, x, y, r, color = "#f7a334") {
+  const g = ctx.createRadialGradient(x - r * 0.25, y - r * 0.35, r * 0.1, x, y, r);
+  g.addColorStop(0, "#ffe08a");
+  g.addColorStop(0.55, color);
+  g.addColorStop(1, mix(color, "#8a3416", 0.38));
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, tau);
+  ctx.fill();
+  ctx.strokeStyle = rgba("#a8441a", 0.45);
+  ctx.lineWidth = 0.18;
+  for (let j = 0; j < 2; j++) {
+    ctx.beginPath();
+    ctx.arc(x, y + r * 0.15, r * (0.35 + j * 0.28), Math.PI * 1.1, Math.PI * 1.9);
+    ctx.stroke();
+  }
+}
+
+// A candle or brazier flame, `h` tall and `w` wide at the base.
+export function flame(ctx, x, y, h, w) {
+  const g = ctx.createLinearGradient(x, y, x, y - h);
+  g.addColorStop(0, "#fff4c8");
+  g.addColorStop(0.45, "#ffb347");
+  g.addColorStop(1, "rgba(255,106,42,0)");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(x - w, y);
+  ctx.quadraticCurveTo(x - w, y - h * 0.5, x, y - h);
+  ctx.quadraticCurveTo(x + w, y - h * 0.5, x + w, y);
+  ctx.quadraticCurveTo(x, y + w * 0.6, x - w, y);
+  ctx.fill();
+}
+
+// A glowing paw print, fading.
+export function pawPrint(ctx, x, y, alpha, color = "#9ff5e4") {
+  ctx.fillStyle = rgba(color, alpha);
+  ctx.beginPath();
+  ctx.ellipse(x, y, 1.1, 0.55, 0, 0, tau);
+  ctx.fill();
+  for (const dx of [-1.2, -0.4, 0.4, 1.2]) {
+    ctx.beginPath();
+    ctx.ellipse(x + dx, y - 0.9 - (Math.abs(dx) < 1 ? 0.2 : 0), 0.32, 0.24, 0, 0, tau);
+    ctx.fill();
+  }
+}
+
+// Papel picado: cut paper flags on a sagging string, a diamond and small
+// holes cut through each, a scalloped hem that flutters.
+export function papelPicado(ctx, x1, y1, x2, y2, t, colors, { spacing = 14, sag = 12, string = "#725860" } = {}) {
+  const count = Math.floor((x2 - x1) / spacing);
+  const at = (f) => [x1 + (x2 - x1) * f, y1 + (y2 - y1) * f + Math.sin(f * Math.PI) * sag];
+  ctx.strokeStyle = string;
+  ctx.lineWidth = 0.45;
+  ctx.beginPath();
+  for (let k = 0; k <= 24; k++) {
+    const [x, y] = at(k / 24);
+    if (k === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  for (let i = 1; i < count; i++) {
+    const [x, y] = at(i / count);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.transform(1, 0, Math.sin(t * 2.6 + i) * 0.16, 1, 0, 0);
+    const flag = new Path2D();
+    flag.moveTo(0, 0);
+    flag.lineTo(9, 0);
+    flag.lineTo(9, 7.4);
+    for (let k = 0; k < 4; k++) flag.quadraticCurveTo(9 - k * 2.25 - 1.1, 9, 9 - (k + 1) * 2.25, 7.4);
+    flag.closePath();
+    flag.moveTo(4.5, 2.2);
+    flag.lineTo(6.1, 3.9);
+    flag.lineTo(4.5, 5.6);
+    flag.lineTo(2.9, 3.9);
+    flag.closePath();
+    for (const [hx, hy] of [[1.6, 2.2], [7.4, 2.2], [1.6, 5.6], [7.4, 5.6]]) {
+      flag.moveTo(hx + 0.55, hy);
+      flag.arc(hx, hy, 0.55, 0, tau);
+    }
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.fill(flag, "evenodd");
+    ctx.fillStyle = "rgba(255,255,255,0.3)";
+    ctx.fillRect(0, 0, 9, 0.8);
+    ctx.restore();
+  }
+}

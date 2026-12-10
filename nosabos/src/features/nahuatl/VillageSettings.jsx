@@ -8,8 +8,24 @@ import GmailIcon from "../../components/GmailIcon";
 import SupportLanguageMenu from "../../components/SupportLanguageMenu";
 import { getAppFeedbackCopy, getFeedbackContactLabels } from "../../utils/appFeedbackCopy";
 import { getSupportLanguageOptions } from "../../constants/languages";
+import { LEVELS } from "./mictlanLevels.js";
 import { musicOffIcon, musicOnIcon } from "./villageIcons.js";
 import { voiceChoices } from "./villageVoice.js";
+
+// TEMPORARY, for testing maps: every place in villageScene's PLACES, in world order.
+function teleportMaps(copy) {
+  return [
+    { id: "village", name: copy.village, detail: copy.realms.tlalticpac.name },
+    { id: "farm", name: copy.farm, detail: copy.realms.tlalticpac.name },
+    { id: "mictlan", name: copy.realms.itzcuintlan.name, detail: copy.realms.itzcuintlan.subtitle },
+    { id: "apanohuayan", name: copy.realms.apanohuayan.name, detail: copy.realms.apanohuayan.subtitle },
+    ...LEVELS.map((level) => ({
+      id: level.id,
+      name: `${level.n}. ${level.name}`,
+      detail: copy.realms[level.id]?.subtitle,
+    })),
+  ];
+}
 
 function MusicIcon({ on }) {
   const canvas = useRef(null);
@@ -20,7 +36,7 @@ function MusicIcon({ on }) {
 }
 
 export default function VillageSettings({
-  onClose, locale, copy, profile, voice, onVoice, music, onMusic, onResetQuests, onResetNote,
+  onClose, locale, copy, profile, voice, onVoice, music, onMusic, place, onTeleport, onResetQuests, onResetNote,
 }) {
   const { language, setLanguage, translations, pageDirection } = locale;
   const options = getSupportLanguageOptions({ ui: translations, uiLang: language });
@@ -127,7 +143,29 @@ export default function VillageSettings({
               </div>
             </div>
           </details>
-          {/* TEMPORARY, for testing quests: remove before release. */}
+          {/* TEMPORARY, for testing: remove before release. */}
+          {onTeleport && (
+            <details className="village-account village-teleport">
+              <summary>Teleport to map (testing)</summary>
+              <div className="village-teleport-list">
+                {teleportMaps(copy).map((map) => {
+                  const current = place === map.id;
+                  return (
+                    <button
+                      key={map.id}
+                      type="button"
+                      className={`village-teleport-map${current ? " is-current" : ""}`}
+                      aria-current={current ? "location" : undefined}
+                      onClick={() => onTeleport(map.id)}
+                    >
+                      <strong>{map.name}</strong>
+                      {map.detail && <span>{map.detail}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </details>
+          )}
           {onResetQuests && (
             <button type="button" className="village-action" onClick={() => {
               if (window.confirm("Reset every quest to the start? (Testing only.)")) onResetQuests();

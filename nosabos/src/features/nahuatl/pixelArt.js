@@ -18,15 +18,32 @@ export const RES = 2;
 // Rounds onto the fine grid.
 const snap = (v) => Math.round(v * RES) / RES;
 
-export function surface(width, height, draw, res = RES) {
+// The smooth places reuse the pixel painters: inside `bakeSmooth`, every
+// surface is baked `res` times finer and marked smooth, and the pixel tools
+// below draw true curves on a smooth canvas (the screen's, or one of these):
+// ovals are ellipses, lines are strokes, and specks (rects up to 2.5 game
+// pixels across) are soft dots.
+let bakeRes = null;
+export function bakeSmooth(res, make) {
+  const before = bakeRes;
+  bakeRes = res;
+  try {
+    return make();
+  } finally {
+    bakeRes = before;
+  }
+}
+
+export function surface(width, height, draw, res = bakeRes ?? RES) {
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.ceil(width * res));
   canvas.height = Math.max(1, Math.ceil(height * res));
   canvas.w = width;
   canvas.h = height;
   canvas.res = res;
+  canvas.smooth = bakeRes != null;
   const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = canvas.smooth;
   ctx.scale(res, res);
   draw(ctx);
   return canvas;
@@ -35,7 +52,7 @@ export function surface(width, height, draw, res = RES) {
 // A layer that only has content between game rows `top` and `bottom`:
 // baked as just that strip (drawing code still uses full-height
 // coordinates), and `blit` puts it back at its row.
-export function band(width, top, bottom, draw, res = RES) {
+export function band(width, top, bottom, draw, res = bakeRes ?? RES) {
   const canvas = surface(width, bottom - top, (ctx) => {
     ctx.translate(0, -top);
     draw(ctx);
@@ -56,12 +73,28 @@ export const viewH = (ctx) => ctx.canvas.h ?? ctx.canvas.height;
 
 export function rect(ctx, color, x, y, w = 1, h = 1) {
   ctx.fillStyle = color;
+  if (ctx.canvas.smooth) {
+    if (w <= 2.5 && h <= 2.5) {
+      ctx.beginPath();
+      ctx.ellipse(x + w / 2, y + h / 2, Math.max(0.3, w * 0.6), Math.max(0.3, h * 0.6), 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillRect(x, y, w, h);
+    }
+    return;
+  }
   ctx.fillRect(snap(x), snap(y), snap(w), snap(h));
 }
 
 // Scanline ellipses keep foliage and clouds on the same grid as the dog.
 export function oval(ctx, color, x, y, rx, ry) {
   ctx.fillStyle = color;
+  if (ctx.canvas.smooth) {
+    ctx.beginPath();
+    ctx.ellipse(x + 0.25, y + 0.25, Math.max(0.05, rx + 0.25), Math.max(0.05, ry + 0.25), 0, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
   const step = 1 / RES;
   const height = Math.max(step, snap(ry));
   const cx = snap(x);
@@ -82,6 +115,16 @@ export function polygon(ctx, color, points) {
 }
 
 export function line(ctx, color, x, y, x2, y2, weight = 1) {
+  if (ctx.canvas.smooth) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = weight;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x + weight / 2, y + weight / 2);
+    ctx.lineTo(x2 + weight / 2, y2 + weight / 2);
+    ctx.stroke();
+    return;
+  }
   const steps = Math.ceil(Math.max(Math.abs(x2 - x), Math.abs(y2 - y), 1) * RES);
   ctx.fillStyle = color;
   for (let i = 0; i <= steps; i++) {

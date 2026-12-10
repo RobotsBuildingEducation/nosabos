@@ -388,8 +388,8 @@ const art = {
   },
   abuelo(ctx) {
     ctx.translate(16, 16);
-    ctx.scale(1.2, 1.2);
-    drawAbuelo(ctx, 3, 48, -1, 0.4, false);
+    ctx.scale(1.03, 1.03);
+    drawAbuelo(ctx, 6, 49, -1, 0.4, false);
   },
   mictecacihuatl(ctx) {
     ctx.translate(16, 16);
@@ -479,7 +479,7 @@ const art = {
   huitzilin(ctx) {
     ctx.translate(16, 16);
     ctx.scale(1.5, 1.5);
-    portraitHuitzilin(ctx, 4.5, 39.5, -1, 0.4, false, { standing: true, still: true });
+    portraitHuitzilin(ctx, 2.5, 39.5, -1, 0.4, false, { standing: true, still: true });
   },
   xolotl(ctx) {
     ctx.translate(16, 16);
