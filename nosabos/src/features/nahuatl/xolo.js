@@ -8,6 +8,8 @@ const ITSKWINTSIN = {
   tag: "#e6b65e", mouth: "#4a2732", tongue: "#d47784", jaw: "#6f5f65", cheek: "#5e5460",
   brow: "#a18a80", eye: "#272832", eyeGlint: "#f3dcb8", noseGlint: "#8d7b80", ear: "#5a4f59",
   earInner: "#8b6e70",
+  // The finer details: hairless skin has a gloss, folds and an amber eye.
+  gloss: "#b8a8ae", fold: "#2c2832", iris: "#9a6a34", lid: "#6e6068", nail: "#c4b4aa",
 };
 
 const tau = 2 * Math.PI;
@@ -129,18 +131,32 @@ function limb(ctx, color, points, widths) {
 }
 
 // Smooth closed outline through control points (midpoint quadratics).
-function blob(ctx, color, points) {
+function blobPath(points) {
   const n = points.length;
-  ctx.fillStyle = color;
-  ctx.beginPath();
+  const path = new Path2D();
   const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   const start = mid(points[n - 1], points[0]);
-  ctx.moveTo(start[0], start[1]);
+  path.moveTo(start[0], start[1]);
   for (let i = 0; i < n; i++) {
     const m = mid(points[i], points[(i + 1) % n]);
-    ctx.quadraticCurveTo(points[i][0], points[i][1], m[0], m[1]);
+    path.quadraticCurveTo(points[i][0], points[i][1], m[0], m[1]);
   }
-  ctx.fill();
+  return path;
+}
+
+function blob(ctx, color, points) {
+  ctx.fillStyle = color;
+  ctx.fill(blobPath(points));
+}
+
+// A thin curved stroke.
+function crease(ctx, color, width, x0, y0, cx, cy, x1, y1) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.quadraticCurveTo(cx, cy, x1, y1);
+  ctx.stroke();
 }
 
 const trunk = [
@@ -300,6 +316,10 @@ export function createXolo(look = {}) {
       const widths = (leg.hind ? [6, 2.9, 1.9, 1.7, 1.6] : [4.8, 2.7, 1.9, 1.7, 1.6]).map((w) => w * scale);
       limb(ctx, leg.far ? c.farSkin : c.skin, [[rx, ry], [kx, ky], [jx, jy], [hx, hy], [tx, ty]], widths);
       if (!leg.far) {
+        // Nails at the front of the paw.
+        ctx.fillStyle = c.nail;
+        ctx.fillRect(tx + 0.5, ty + 0.2, 0.35, 0.3);
+        ctx.fillRect(tx + 0.1, ty + 0.45, 0.35, 0.3);
         // Light along the front of the forearm or stifle.
         ctx.strokeStyle = c.legLight;
         ctx.lineWidth = 0.55;
@@ -368,6 +388,30 @@ export function createXolo(look = {}) {
       blob(ctx, c.skin, body);
       blob(ctx, c.underSkin, [at(7, -11.3), at(1.5, -11.4), at(-3.4, -14.6), at(1, -12.7)]);
       blob(ctx, c.sheen, [at(-3, -18.9), at(2.6, -19.3), at(6.4, -18), at(2.2, -16.6), at(-2, -17.2)]);
+      // Form: light from above falling off toward the belly, a lit shoulder
+      // and haunch, the line of the shoulder blade, and the gloss of
+      // hairless skin running down the back.
+      ctx.save();
+      ctx.clip(blobPath(body));
+      const [, topY] = at(0, -21.6);
+      const fall = ctx.createLinearGradient(0, topY, 0, topY + 11);
+      fall.addColorStop(0, "rgba(255,240,240,0.10)");
+      fall.addColorStop(0.45, "rgba(0,0,0,0)");
+      fall.addColorStop(1, "rgba(10,6,16,0.38)");
+      ctx.fillStyle = fall;
+      ctx.fillRect(-16, topY - 2, 30, 15);
+      ctx.globalAlpha = 0.38;
+      blob(ctx, c.legLight, [at(5, -19.6), at(8.6, -19.4), at(9.4, -16.2), at(7.2, -14.8), at(5.2, -16.6)]);
+      blob(ctx, c.legLight, [at(-12.6, -19), at(-8.4, -19.6), at(-6.8, -17.2), at(-9, -15.4), at(-12.4, -16)]);
+      ctx.globalAlpha = 1;
+      crease(ctx, c.fold, 0.35, ...at(4.4, -20.4), ...at(3.6, -17.2), ...at(5.6, -14.6));
+      crease(ctx, c.fold, 0.3, ...at(-6.2, -19.4), ...at(-7.4, -16.8), ...at(-6.4, -14.8));
+      ctx.globalAlpha = 0.55;
+      crease(ctx, c.gloss, 0.7, ...at(-11.2, -20.3), ...at(-3, -20.9), ...at(5.6, -21.3));
+      ctx.globalAlpha = 0.8;
+      crease(ctx, "#efe2e2", 0.3, ...at(-6, -20.5), ...at(-1.6, -20.8), ...at(3, -21.1));
+      ctx.globalAlpha = 1;
+      ctx.restore();
       if (c.spots) {
         ctx.fillStyle = c.spots;
         for (const [sx, sy, r] of [[-8.6, -17.6, 1.1], [-4.4, -16.2, 0.8], [-0.6, -17.8, 1], [3.6, -15.4, 0.7]]) {
@@ -482,6 +526,16 @@ export function createXolo(look = {}) {
         crest[0], crest[1] - 0.2,
       );
       ctx.stroke();
+      // Soft folds of skin at the base of the neck.
+      ctx.save();
+      ctx.clip(neck);
+      for (let k = 0; k < 3; k++) {
+        const u = 0.18 + k * 0.12;
+        const fx = lerp(withers[0], crest[0], u) + 0.6;
+        const fy = lerp(withers[1], crest[1], u) + 0.4;
+        crease(ctx, c.fold, 0.32, fx, fy, fx + 1.6, fy + 1.6 - k * 0.2, fx + 2.4, fy + 3.6);
+      }
+      ctx.restore();
     }
 
     drawLeg(LEGS[2]);
@@ -641,20 +695,60 @@ export function createXolo(look = {}) {
       ctx.moveTo(-0.8, -3.6);
       ctx.quadraticCurveTo(2.6, -5.3, 6.4, -3.3);
       ctx.stroke();
+      // Gloss over the skull and down the bridge of the nose; shade under
+      // the jaw line.
+      ctx.save();
+      ctx.clip(head);
+      ctx.globalAlpha = 0.5;
+      crease(ctx, c.gloss, 0.55, 0.4, -4.2, 3.4, -5, 6.4, -3.6);
+      crease(ctx, c.gloss, 0.35, 7.6, -2.6, 9.8, -2.1, 12, -1.5);
+      ctx.globalAlpha = 1;
+      const jawShade = ctx.createLinearGradient(0, -1, 0, 1.6);
+      jawShade.addColorStop(0, "rgba(0,0,0,0)");
+      jawShade.addColorStop(1, "rgba(12,8,16,0.35)");
+      ctx.fillStyle = jawShade;
+      ctx.fillRect(-2, -1, 16, 3);
+      ctx.restore();
+      // Brow wrinkles, worried and kind.
+      crease(ctx, c.fold, 0.28, 3.6, -3.6, 4.6, -4.2, 6, -3.8);
+      crease(ctx, c.fold, 0.24, 3.2, -4.3, 4.3, -4.8, 5.4, -4.5);
+      crease(ctx, c.brow, 0.32, 4.4, -3.25, 5.4, -3.65, 6.6, -3.1);
+      // The eye: a dark almond, an amber iris, a pupil and a catch-light.
       const blink = frac(time / 3.7 + 0.3) < 0.035;
-      ctx.fillStyle = c.brow;
-      ctx.fillRect(4.5, -3.8, 2, 0.6);
-      ctx.fillStyle = c.eye;
-      if (blink) ctx.fillRect(4.6, -2.4, 1.8, 0.45);
-      else {
-        ctx.fillRect(4.7, -2.9, 1.7, 1.05);
+      if (blink) {
+        crease(ctx, c.eye, 0.45, 4.6, -2.3, 5.5, -2.05, 6.5, -2.3);
+      } else {
+        ctx.fillStyle = c.eye;
+        ctx.beginPath();
+        ctx.ellipse(5.55, -2.35, 1.05, 0.68, -0.08, 0, tau);
+        ctx.fill();
+        ctx.fillStyle = c.iris;
+        ctx.beginPath();
+        ctx.arc(5.85, -2.35, 0.55, 0, tau);
+        ctx.fill();
+        ctx.fillStyle = "#140c10";
+        ctx.beginPath();
+        ctx.arc(5.95, -2.35, 0.3, 0, tau);
+        ctx.fill();
         ctx.fillStyle = c.eyeGlint;
-        ctx.fillRect(5.7, -2.9, 0.55, 0.45);
+        ctx.fillRect(6, -2.75, 0.3, 0.28);
+        crease(ctx, c.lid, 0.22, 4.7, -1.75, 5.6, -1.55, 6.5, -1.85);
       }
+      // A rounded nose with a nostril and a wet glint, and the lip line.
       ctx.fillStyle = c.ink;
-      ctx.fillRect(12.2, -1.5, 1.5, 1.15);
+      ctx.beginPath();
+      ctx.moveTo(12, -1.55);
+      ctx.quadraticCurveTo(13.5, -1.75, 13.75, -0.85);
+      ctx.quadraticCurveTo(13.7, -0.2, 12.6, -0.25);
+      ctx.quadraticCurveTo(11.9, -0.4, 12, -1.55);
+      ctx.fill();
+      ctx.fillStyle = "#0e0c12";
+      ctx.beginPath();
+      ctx.arc(13.15, -0.7, 0.22, 0, tau);
+      ctx.fill();
       ctx.fillStyle = c.noseGlint;
-      ctx.fillRect(12.5, -1.5, 0.6, 0.35);
+      ctx.fillRect(12.6, -1.5, 0.55, 0.28);
+      crease(ctx, c.fold, 0.26, 6.6, 0.45, 9.4, 0.15, 12.1, -0.05);
       if (c.paint) {
         ctx.strokeStyle = c.paint;
         ctx.lineWidth = 0.45;
@@ -678,6 +772,11 @@ export function createXolo(look = {}) {
       ctx.fill(ear);
       ctx.fillStyle = c.earInner;
       ctx.fill(earInner);
+      // The thin edge of the ear lets the light through.
+      crease(ctx, c.legLight, 0.3, 1.9, 0.2, 1.4, -4.4, 0.1, -7.8);
+      ctx.globalAlpha = 0.5;
+      crease(ctx, "#c89a9a", 0.3, 0.6, -1, 0.4, -3.6, -0.3, -6);
+      ctx.globalAlpha = 1;
       ctx.restore();
       if (c.tuft) {
         ctx.strokeStyle = c.tuft;

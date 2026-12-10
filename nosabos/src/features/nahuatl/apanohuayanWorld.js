@@ -1,8 +1,10 @@
-import { brush, line, oval, polygon, randomSeed, rect, surface } from "./pixelArt.js";
+import { createTufts, fineGrain } from "./sceneGround.js";
+import { band, blit, brush, line, oval, polygon, randomSeed, rect, reflect, surface } from "./pixelArt.js";
 import { glowSprite } from "./villageMagic.js";
 import { descents, drawDeepPortal } from "./villageQuestProps.js";
 import { DOWN_PORTAL } from "./mictlanLevels.js";
 import { many } from "./villageDetail.js";
+import { ditherSky, fillSkyline, rimSkyline, skyline } from "./levelScenery.js";
 
 // Apanohuayan, the river crossing, below Itzcuintlan. The wide river of the
 // dead runs behind the landing, and the dead are carried over it by their
@@ -43,28 +45,33 @@ const POSTS = [236, 372, 560, 662];
 
 function drawHeavens(ctx) {
   const rand = randomSeed(90211);
-  const sky = ctx.createLinearGradient(0, 0, 0, 232);
-  sky.addColorStop(0, "#050b18");
-  sky.addColorStop(0.35, "#0b1a2e");
-  sky.addColorStop(0.72, "#13304a");
-  sky.addColorStop(0.92, "#1f4a5e");
-  sky.addColorStop(1, "#2e6070");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, W, H);
+  ditherSky(ctx, ["#050b18", "#0b1a2e", "#13304a", "#1f4a5e", "#2e6070"], 0, 232, W, H);
   for (let i = 0; i < 200; i++) {
     ctx.globalAlpha = rand(0.3, 1);
     rect(ctx, ["#e8fff8", "#d9c6ff", "#9fe9dc", "#ffffff"][i % 4], rand(0, W), rand(0, 190), 1, 1);
   }
   // Chiconahuapan: nine rivers of light, flowing west to east. Each is a
   // faint band with a brighter thread down its middle that swells and thins.
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
   for (const [k, r] of RIBBONS.entries()) {
     for (let x = 0; x < W; x++) {
-      const y = ribbonY(r, x);
+      const y = Math.round(ribbonY(r, x));
       const swell = 0.5 + 0.5 * Math.sin(x / (38 + k * 5) + k * 2.1);
-      ctx.globalAlpha = 0.05 + swell * 0.05;
-      rect(ctx, r.color, x, y - 1 - Math.round(swell * 1.5), 1, 3 + Math.round(swell * 3));
-      ctx.globalAlpha = 0.12 + swell * 0.3;
-      rect(ctx, r.color, x, y, 1, 1);
+      // A dithered halo around each river of light, wider where it swells.
+      const reach = 2 + Math.round(swell * 4);
+      for (let d = -reach; d <= reach; d++) {
+        const f = (1 - Math.abs(d) / (reach + 1)) * 0.45;
+        if (f * 16 > BAYER[((y + d) & 3) * 4 + (x & 3)] + 0.5) {
+          ctx.globalAlpha = 0.18 + swell * 0.14;
+          rect(ctx, r.color, x, y + d, 1, 1);
+        }
+      }
+      ctx.globalAlpha = 0.35 + swell * 0.45;
+      rect(ctx, r.color, x, y, 1, swell > 0.6 ? 2 : 1);
+      if (swell > 0.82 && (x + k * 7) % 5 === 0) {
+        ctx.globalAlpha = 0.9;
+        rect(ctx, "#ffffff", x, y, 1, 1);
+      }
     }
     for (let i = 0; i < 40; i++) {
       const x = rand(0, W);
@@ -79,14 +86,27 @@ function drawHeavens(ctx) {
 // lit, a ceiba, and the windows of the dead who have crossed.
 function drawShore(ctx) {
   const rand = randomSeed(77031);
-  const hills = new Path2D();
-  hills.moveTo(0, 230);
-  for (let x = 0; x <= W; x += 6) hills.lineTo(x, 214 - Math.sin(x / 90) * 10 - Math.sin(x / 31 + 1) * 4);
-  hills.lineTo(W, 236);
-  hills.lineTo(0, 236);
-  hills.closePath();
-  ctx.fillStyle = "#132438";
-  ctx.fill(hills);
+  // Mountains far beyond the river, pale with distance, snow on the highest,
+  // and a waterfall of light where one of the sky's rivers comes down.
+  const peaks = skyline(rand, { base: 216, amp: 70, period: 96, rough: 12, detail: 10, to: W });
+  fillSkyline(ctx, peaks, "#1d3c54", 236);
+  for (const [x, y] of peaks) {
+    if (y < 168) rect(ctx, "#3a6276", x, y, 2, Math.min(6, 168 - y));
+    for (let k = y + 6; k < 236; k += 9) if ((x * 7 + k) % 23 === 0) rect(ctx, "#25475e", x, k, 2, 4);
+  }
+  rimSkyline(ctx, peaks, "#6a9aa8", "#3a6276", -1);
+  for (let y = 150; y < 230; y++) {
+    ctx.globalAlpha = 0.25 + 0.2 * Math.sin(y / 3);
+    rect(ctx, y % 4 ? "#7ff5e0" : "#e8fff8", 238 + Math.sin(y / 9) * 1.5, y, 2, 1);
+  }
+  ctx.globalAlpha = 1;
+  // Haze between the mountains and the near hills.
+  ctx.globalAlpha = 0.35;
+  rect(ctx, "#1f4a5e", 0, 196, W, 40);
+  ctx.globalAlpha = 1;
+  const near = skyline(rand, { base: 222, amp: 16, period: 70, rough: 5, to: W });
+  fillSkyline(ctx, near, "#132438", 236);
+  rimSkyline(ctx, near, "#2a4a62", null, -1);
   // The temple, steps going up into the dark.
   const tx = 318;
   for (let i = 0; i < 5; i++) {
@@ -143,6 +163,16 @@ function drawRiver(ctx) {
     ctx.globalAlpha = rand(0.08, 0.32);
     rect(ctx, ["#7ff5e0", "#9fe9dc", "#d9c6ff", "#ffe08a"][i % 4], rand(0, RIVER_W), y, w, 1);
   }
+  // The nine rivers of the sky lie on the water upside down, broken into
+  // long streaks by the current.
+  for (const r of RIBBONS) {
+    for (let x = 0; x < RIVER_W; x += 1) {
+      const y = 262 - (ribbonY(r, x * 0.6) - 30) * 0.24;
+      if (Math.sin(x / 7 + r.shift * 3) + Math.sin(x / 3.1 + r.base) * 0.6 < 0.3) continue;
+      ctx.globalAlpha = 0.35 + 0.25 * Math.sin(x / 40 + r.shift);
+      rect(ctx, r.color, x, Math.round(y), 1, 1);
+    }
+  }
   ctx.globalAlpha = 1;
 }
 
@@ -176,6 +206,14 @@ function drawLanding(ctx) {
       y = 110 + rand(0, 40) + Math.abs(x - tx) * 0.12;
     oval(ctx, i % 3 ? "#173030" : "#1f3d3c", x, y, rand(4, 9), rand(2, 4));
   }
+  // Feathery sprays along the top of the crown, lit by the sky's rivers.
+  for (let i = 0; i < 140; i++) {
+    const x = tx + rand(-82, 82);
+    const y = 108 + rand(-4, 14) + Math.abs(x - tx) * 0.12;
+    const lean = rand(-1, 1);
+    line(ctx, i % 4 ? "#2a5250" : "#3a6e68", x, y, x + lean * 3, y + rand(2, 5));
+    if (i % 3 === 0) rect(ctx, i % 2 ? "#7ff5e0" : "#9fe9dc", x, y - 1, 1, 1);
+  }
   for (let i = 0; i < 46; i++) {
     const x = tx + rand(-74, 74),
       y = 122 + rand(0, 30) + Math.abs(x - tx) * 0.12;
@@ -198,6 +236,7 @@ function drawLanding(ctx) {
     }
   }
   for (let i = 0; i < 90; i++) brush(ctx, "#a9c2cc66", rand(0, W), 274 + rand(-6, 8), rand(6, 16), rand(-1.5, 1.5), rand(1, 2), 1);
+  fineGrain(ctx, 30931, { x1: W, y0: 266, y1: 296, light: "#b8ccd8", dark: "#2f404e", count: 2700 });
   // Petals left along the landing, thickest by her stone.
   for (let i = 0; i < 360; i++) {
     const x = i < 160 ? 452 + rand(-50, 40) : rand(20, W - 20);
@@ -233,6 +272,14 @@ function drawLanding(ctx) {
     rect(ctx, "#c8fff0", sx + dx, dy - 1, 1, 1);
   }
   rect(ctx, "#e8ddc4", sx - 2, 257, 4, 2);
+  // Pools of the lanterns' light on the landing.
+  for (const x of POSTS) {
+    for (const [rx, ry, alpha] of [[34, 6, 0.08], [22, 4, 0.12], [12, 2.5, 0.16]]) {
+      ctx.globalAlpha = alpha;
+      oval(ctx, "#9ff0e0", x + 2, 276, rx, ry);
+    }
+  }
+  ctx.globalAlpha = 1;
   // Lantern posts at the water's edge.
   for (const x of POSTS) {
     polygon(ctx, "#223444", [x, 226, x + 3, 226, x + 4, 268, x, 268]);
@@ -292,6 +339,35 @@ function drawReeds(ctx) {
   }
 }
 
+// The nearest layer, at 1.35× the camera: tall dark reeds and a drowned
+// log along the bottom edge, spirit lilies glowing on it, framing the
+// picture.
+function drawFrontFrame(ctx) {
+  const rand = randomSeed(8833);
+  for (const x of [30, 300, 610, 900]) {
+    for (let i = 0; i < 16; i++) {
+      const px = x + rand(-26, 26);
+      const h = rand(24, 54);
+      const tip = px + rand(-12, 12);
+      polygon(ctx, i % 2 ? "#06101a" : "#0a1622", [px - 2, H + 2, tip, H - h, px + 2, H + 2]);
+      if (i % 5 === 0) {
+        rect(ctx, "#2a1a14", tip - 1, H - h - 7, 3, 6);
+        rect(ctx, "#4a7a8a", tip, H - h - 7, 1, 6);
+      }
+    }
+  }
+  // The log, mossy, with lilies.
+  polygon(ctx, "#08121c", [430, H + 2, 436, H - 14, 520, H - 18, 560, H - 12, 566, H + 2]);
+  line(ctx, "#2a4a5a", 436, H - 14, 520, H - 18);
+  line(ctx, "#2a4a5a", 520, H - 18, 560, H - 12);
+  for (let k = 0; k < 18; k++) rect(ctx, "#1f4446", 440 + rand(0, 116), H - 16 + rand(-1, 3), rand(2, 5), 1);
+  for (const lx of [452, 488, 534]) {
+    line(ctx, "#2f5a5a", lx, H - 16, lx, H - 22);
+    rect(ctx, "#8fe6ff", lx - 1, H - 25, 3, 2);
+    rect(ctx, "#e2fbff", lx, H - 25, 1, 1);
+  }
+}
+
 // A soft bank of mist, drawn once and slid along.
 function mistSprite() {
   return surface(140, 24, (ctx) => {
@@ -345,7 +421,7 @@ function swimmer(ctx, x, y, s, t, i, soul) {
   ctx.fillRect(5.6, -2.8, 0.8, 0.8);
   // The soul it carries, sitting up, holding on.
   const bob = Math.sin(t * 2 + i) * 0.4;
-  ctx.drawImage(soul, -9, -17 + bob);
+  blit(ctx, soul, -9, -17 + bob);
   ctx.fillStyle = "#d4fff6";
   ctx.beginPath();
   ctx.ellipse(-1, -7 + bob, 1.6, 3, 0, 0, tau);
@@ -363,7 +439,10 @@ export function createApanohuayanWorld() {
   const shore = surface(W, H, drawShore);
   const river = surface(RIVER_W, H, drawRiver);
   const landing = surface(W, H, drawLanding);
-  const reeds = surface(900, H, drawReeds);
+  const reeds = band(900, 312, H, drawReeds);
+  const frontFrame = band(1100, 296, H, drawFrontFrame);
+  // Grass at the landing's front edge, in front of the dog, parting as he goes.
+  const tufts = createTufts(W, 30941, { colors: ["#1f4446", "#28504f", "#35605c", "#4a7a74"], flowers: ["#8fe6ff", "#f49b2a"], y: 295, spread: 2 });
   const mist = mistSprite();
   const flame = glowSprite(5, "255,190,100", 0.8);
   const ember = glowSprite(14, "255,170,90", 0.35);
@@ -374,7 +453,6 @@ export function createApanohuayanWorld() {
   const flies = Array.from({ length: 7 }, (_, i) => ({ seed: i * 1.37 }));
   const reflectionStrip = document.createElement("canvas");
   reflectionStrip.height = 54;
-  const reflected = reflectionStrip.getContext("2d");
   // The deep portal at the east end, down to the levels below (open once
   // he has met her).
   let downOpen = false;
@@ -387,13 +465,13 @@ export function createApanohuayanWorld() {
   function stamp(ctx, sprite, x, y, alpha) {
     if (alpha <= 0.01) return;
     ctx.globalAlpha = Math.min(1, alpha);
-    ctx.drawImage(sprite, Math.round(x - sprite.width / 2), Math.round(y - sprite.height / 2));
+    blit(ctx, sprite, Math.round(x - sprite.w / 2), Math.round(y - sprite.h / 2));
     ctx.globalAlpha = 1;
   }
 
   const drawBehindDog = (ctx, camera, t, playerX, facing, visit, clock = t) => {
     const skyShift = -Math.round(camera * SKY);
-    ctx.drawImage(heavens, skyShift, 0);
+    blit(ctx, heavens, skyShift, 0);
     // Lights flow along the nine rivers of the sky.
     for (let i = 0; i < many(36); i++) {
       const r = RIBBONS[i % 9];
@@ -404,11 +482,11 @@ export function createApanohuayanWorld() {
     }
     ctx.globalAlpha = 1;
     const shoreShift = -Math.round(camera * SHORE);
-    ctx.drawImage(shore, shoreShift, 0);
+    blit(ctx, shore, shoreShift, 0);
     // The temple door and the far windows breathe.
     stamp(ctx, lantern, 318 + shoreShift, 178, 0.5 + Math.sin(t * 0.8) * 0.2);
     const riverShift = -Math.round(camera * RIVER);
-    ctx.drawImage(river, riverShift, 0);
+    blit(ctx, river, riverShift, 0);
     // The dogs carry their dead across, out into the mist.
     for (let i = 0; i < many(7); i++) {
       const p = frac(t / 42 + i * 0.381);
@@ -429,12 +507,12 @@ export function createApanohuayanWorld() {
     for (let i = 0; i < 4; i++) {
       const x = frac(t * 0.006 * (1 + i * 0.3) + i * 0.29) * (W + 280) - 140 + riverShift * 0.6;
       ctx.globalAlpha = 0.55;
-      ctx.drawImage(mist, Math.round(x - 70), 222 + (i % 2) * 8);
+      blit(ctx, mist, Math.round(x - 70), 222 + (i % 2) * 8);
     }
     ctx.globalAlpha = 1;
     ctx.save();
     ctx.translate(-camera, 0);
-    ctx.drawImage(landing, 0, 0);
+    blit(ctx, landing, 0, 0);
     // Lanterns on the posts, and copal smoke from the brazier.
     for (const [i, x] of POSTS.entries()) {
       const swing = Math.sin(t * 1.3 + i) * 1.2;
@@ -481,6 +559,7 @@ export function createApanohuayanWorld() {
 
   // Fireflies the color of souls drift around the dog.
   const drawFront = (ctx, camera, t, playerX) => {
+    tufts(ctx, camera, t, playerX);
     ctx.save();
     ctx.translate(-camera, 0);
     for (const [i, fly] of flies.entries()) {
@@ -497,19 +576,7 @@ export function createApanohuayanWorld() {
   };
 
   const drawWater = (ctx, camera, t, top, playerX = 0) => {
-    const screen = ctx.canvas;
-    const depth = reflectionStrip.height;
-    if (screen.width !== reflectionStrip.width) reflectionStrip.width = screen.width;
-    reflected.setTransform(1, 0, 0, -1, 0, depth);
-    reflected.clearRect(0, 0, screen.width, depth);
-    reflected.imageSmoothingEnabled = false;
-    reflected.drawImage(screen, 0, 306 - top - depth * 5, screen.width, depth * 5, 0, 0, screen.width, depth);
-    ctx.globalAlpha = 0.26;
-    for (let row = 0; row < depth; row += 2) {
-      const ripple = Math.round(Math.sin(t * 1.3 + row * 1.8) * 2 + Math.cos(row * 0.6 + t));
-      ctx.drawImage(reflectionStrip, 0, row, screen.width, 2, ripple, 306 + row, screen.width, 2);
-    }
-    ctx.globalAlpha = 1;
+    reflect(ctx, reflectionStrip, t, top, { speed: 1.3, alpha: 0.26 });
     ctx.save();
     ctx.translate(-camera, 0);
     // Marigolds float by in the shallows.
@@ -523,12 +590,13 @@ export function createApanohuayanWorld() {
     drawDeepPortal(ctx, back.x, back.y, t, clamp(1 - Math.abs(playerX - back.x) / 60, 0, 1), 1);
     if (downOpen) drawDeepPortal(ctx, DOWN_PORTAL.x, DOWN_PORTAL.y, t, clamp(1 - Math.abs(playerX - DOWN_PORTAL.x) / 60, 0, 1), 1);
     ctx.restore();
-    ctx.drawImage(reeds, -Math.round(camera * 1.15), 0);
+    blit(ctx, reeds, -Math.round(camera * 1.15), 0);
+    blit(ctx, frontFrame, -Math.round(camera * 1.35), 0);
   };
 
   const setDown = (open) => {
     downOpen = Boolean(open);
   };
 
-  return { drawBehindDog, drawFront, drawWater, footstep, setDown };
+  return { drawBehindDog, drawFront, drawWater, footstep, setDown, rimLight: "#9ff0e0" };
 }

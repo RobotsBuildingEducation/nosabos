@@ -1,5 +1,5 @@
 import { door, glowSprite } from "./villageMagic.js";
-import { line, oval, polygon, rect } from "./pixelArt.js";
+import { blit, line, oval, polygon, rect, viewH, viewW } from "./pixelArt.js";
 
 // The lone door stands at the west end of the village and, on its other
 // side, at the east end of Abuelo's farm: farm, then village, then the pool
@@ -37,7 +37,8 @@ function trace(ctx, points) {
 // side the dog is heading, corner first, its gesso back showing as it folds
 // over, and the new place lies underneath.
 export function drawPageTurn(ctx, page, amount, heading, plain) {
-  const { width, height } = ctx.canvas;
+  const width = viewW(ctx);
+  const height = viewH(ctx);
   if (plain) {
     ctx.globalAlpha = 1 - amount;
     ctx.drawImage(page, 0, 0, width, height);
@@ -193,7 +194,7 @@ export function drawRipplePortal(ctx, x, y, t, near = 0) {
   portalGlow ||= glowSprite(30, "160,130,255", 0.6);
   const breathe = 0.75 + Math.sin(t * 1.7) * 0.15 + near * 0.25;
   ctx.globalAlpha = Math.min(1, breathe);
-  ctx.drawImage(portalGlow, Math.round(x - 30), Math.round(y - 30));
+  blit(ctx, portalGlow, Math.round(x - 30), Math.round(y - 30));
   ctx.globalAlpha = 1;
   // Rings spread out over the water, flattened by the low view.
   for (let k = 0; k < 4; k++) {
@@ -246,7 +247,7 @@ export function drawDeepPortal(ctx, x, y, t, near = 0, open = 1) {
     if (fall < 1) {
       const sy = 120 + (y - 120) * fall * fall;
       ctx.globalAlpha = 0.9;
-      ctx.drawImage(starGlow, Math.round(x - 12), Math.round(sy - 12));
+      blit(ctx, starGlow, Math.round(x - 12), Math.round(sy - 12));
       for (let k = 1; k < 9; k++) {
         ctx.globalAlpha = 0.8 - k * 0.09;
         rect(ctx, k % 2 ? "#bff7ee" : "#fff4c4", x, sy - k * 3 * (0.4 + fall), 1, 2);
@@ -276,7 +277,7 @@ export function drawDeepPortal(ctx, x, y, t, near = 0, open = 1) {
   if (s <= 0) return;
   const breathe = 0.7 + Math.sin(t * 1.5) * 0.15 + near * 0.25;
   ctx.globalAlpha = Math.min(1, breathe * s);
-  ctx.drawImage(deepGlow, Math.round(x - 32), Math.round(y - 32));
+  blit(ctx, deepGlow, Math.round(x - 32), Math.round(y - 32));
   ctx.globalAlpha = 1;
   // Rings drawn inward, unlike the ripple's, which spread out.
   for (let k = 0; k < 4; k++) {
@@ -325,7 +326,7 @@ export function drawDeepPortal(ctx, x, y, t, near = 0, open = 1) {
 export function drawGroundBone(ctx, x, y, t) {
   boneGlow ||= glowSprite(9, "255,236,190", 0.55);
   ctx.globalAlpha = 0.55 + Math.sin(t * 2.4) * 0.2;
-  ctx.drawImage(boneGlow, Math.round(x - 9), Math.round(y - 10));
+  blit(ctx, boneGlow, Math.round(x - 9), Math.round(y - 10));
   ctx.globalAlpha = 1;
   rect(ctx, "#5c4a4a66", x - 6, y + 1, 13, 1);
   rect(ctx, "#8f7d6a", x - 4, y - 1, 9, 2);
@@ -351,7 +352,7 @@ export function drawGroundNote(ctx, x, y, t) {
   memoryGlow ||= glowSprite(14, "160,245,225", 0.6);
   const lift = Math.round(Math.sin(t * 1.6) * 1.5) - 2;
   ctx.globalAlpha = 0.6 + Math.sin(t * 2.2) * 0.2;
-  ctx.drawImage(memoryGlow, Math.round(x - 14), Math.round(y - 16 + lift));
+  blit(ctx, memoryGlow, Math.round(x - 14), Math.round(y - 16 + lift));
   ctx.globalAlpha = 1;
   rect(ctx, "#5c4a4a66", x - 6, y + 1, 13, 1);
   rect(ctx, "#a67647", x - 5, y - 7 + lift, 11, 8);
@@ -374,7 +375,7 @@ let cornGlow = null;
 export function drawGroundCorn(ctx, x, y, t, i = 0) {
   cornGlow ||= glowSprite(9, "255,220,140", 0.55);
   ctx.globalAlpha = 0.55 + Math.sin(t * 2.4 + i * 1.7) * 0.2;
-  ctx.drawImage(cornGlow, Math.round(x - 9), Math.round(y - 10));
+  blit(ctx, cornGlow, Math.round(x - 9), Math.round(y - 10));
   ctx.globalAlpha = 1;
   rect(ctx, "#5c4a4a66", x - 6, y + 1, 15, 1);
   oval(ctx, "#c98a2a", x - 1, y - 1, 5, 2);

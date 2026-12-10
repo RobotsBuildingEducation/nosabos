@@ -1,3 +1,5 @@
+import { blit } from "./pixelArt.js";
+
 // The real world keeps the player's own time: night, dawn, day, and dusk
 // (the village's original painting). Each time of day is a baked copy of the
 // static layers; between two of them the scene crossfades over an hour or
@@ -123,11 +125,46 @@ export const MOUNTAIN_GRADES = {
 };
 
 // A tinted copy of a layer; transparent pixels stay transparent.
+// One color through a look's grade: the same multiply / screen steps a
+// baked layer gets, for things drawn fresh each frame.
+const toRgb = (c) => {
+  const n = parseInt(c.slice(1, 7), 16);
+  return [n >> 16, (n >> 8) & 255, n & 255];
+};
+const toHex = (c) => `#${c.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("")}`;
+export function gradeColor(color, steps) {
+  let c = toRgb(color);
+  for (const [mode, tint, alpha = 1] of steps || []) {
+    const m = toRgb(tint);
+    const out = c.map((v, i) => (mode === "multiply" ? (v * m[i]) / 255 : 255 - ((255 - v) * (255 - m[i])) / 255));
+    c = c.map((v, i) => v + (out[i] - v) * alpha);
+  }
+  return toHex(c);
+}
+
+// Maps a color to how it looks in the look on screen (mixing the two looks
+// it fades across).
+export function lookTint(look, grades) {
+  const seen = new Map();
+  return (color) => {
+    if (!seen.has(color)) {
+      const a = toRgb(gradeColor(color, grades[look.from]));
+      const b = toRgb(gradeColor(color, grades[look.to]));
+      seen.set(color, toHex(a.map((v, i) => v + (b[i] - v) * look.mix)));
+    }
+    return seen.get(color);
+  };
+}
+
 export function graded(source, steps) {
   if (!steps?.length) return source;
   const copy = document.createElement("canvas");
   copy.width = source.width;
   copy.height = source.height;
+  copy.w = source.w;
+  copy.h = source.h;
+  copy.res = source.res;
+  copy.top = source.top;
   const ctx = copy.getContext("2d");
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(source, 0, 0);
@@ -159,10 +196,10 @@ export function daylightLayers(make) {
 
 export function drawDaylit(ctx, layers, look, x, y) {
   const [base, next] = layers(look);
-  ctx.drawImage(base, x, y);
+  blit(ctx, base, x, y);
   if (!next) return;
   const alpha = ctx.globalAlpha;
   ctx.globalAlpha = alpha * look.mix;
-  ctx.drawImage(next, x, y);
+  blit(ctx, next, x, y);
   ctx.globalAlpha = alpha;
 }

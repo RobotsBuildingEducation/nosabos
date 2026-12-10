@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { randomSeed } from "./pixelArt.js";
 import { paintCodexIcon } from "./villageIcons.js";
 import { huitzilinNote } from "./villageNoteCopy.js";
@@ -7,6 +7,9 @@ import { holdToasts } from "./villageToasts.js";
 
 const SHEET_W = 104;
 const SHEET_H = 128;
+const INK_START_MS = 780;
+const LONG_PUNCTUATION = new Set([".", ";", ":", "!", "?"]);
+const SHORT_PUNCTUATION = new Set([",", "—", "–"]);
 const AMATE = {
   base: "#c69a68",
   light: "#d9b07c",
@@ -105,12 +108,46 @@ function Signature() {
   return <canvas ref={canvas} className="village-letter-signature" aria-hidden="true" />;
 }
 
-// Huitzilin's note to Xochitl, in Nahuatl: the lines ink in one at a time,
+// Give each character its own ink-in delay so wrapped lines write strictly
+// letter by letter, pausing slightly at punctuation and paragraph breaks.
+function scheduleInk(lines) {
+  const letters = lines.reduce(
+    (sum, line) => sum + Array.from(line).filter((ch) => !/\s/.test(ch)).length,
+    0,
+  );
+  const step = Math.round(Math.max(17, Math.min(34, 3400 / Math.max(1, letters))));
+  const spacePause = Math.round(step * 0.45);
+  const linePause = Math.round(step * 6.5);
+  let time = INK_START_MS;
+
+  const paragraphs = lines.map((line, lineIndex) => {
+    const tokens = Array.from(line).map((ch) => {
+      if (/\s/.test(ch)) {
+        time += spacePause;
+        return { ch, delay: null };
+      }
+      const delay = time;
+      time += step;
+      if (SHORT_PUNCTUATION.has(ch)) time += step * 3;
+      else if (LONG_PUNCTUATION.has(ch)) time += step * 5;
+      return { ch, delay };
+    });
+    if (lineIndex < lines.length - 1) time += linePause;
+    return { text: line, tokens };
+  });
+
+  return { paragraphs, signAt: time + 140 };
+}
+
+// Huitzilin's note to Xochitl, in Nahuatl: the letters ink in one by one,
 // then the hummingbird she signs with. `action` ({ label, onClick })
 // replaces the plain Continue button.
 // `lines`: the note's Nahuatl (Huitzilin's first note by default).
 export default function VillageLetter({ label, next, dir, action, onClose, lines = huitzilinNote }) {
   const dialog = useRef(null);
+  const [skippedFor, setSkippedFor] = useState(null);
+  const { paragraphs, signAt } = useMemo(() => scheduleInk(lines), [lines]);
+  const done = skippedFor === lines;
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -129,13 +166,27 @@ export default function VillageLetter({ label, next, dir, action, onClose, lines
         event.preventDefault();
         onClose();
       }}>
-      <figure className="village-letter-sheet">
+      <figure className="village-letter-sheet" onClick={() => setSkippedFor(lines)}>
         <Amate />
         {/* A long letter is written smaller, to fit the sheet. */}
-        <div className={`village-letter-ink${lines.join("").length > 90 ? " village-letter-ink--long" : ""}`}
-          lang="nah" dir="ltr" style={{ "--lines": lines.length }}>
-          {lines.map((line, i) => (
-            <p key={line} style={{ "--line": i }}>{line}</p>
+        <div
+          className={`village-letter-ink${lines.join("").length > 90 ? " village-letter-ink--long" : ""}${done ? " village-letter-ink--done" : ""}`}
+          lang="nah" dir="ltr" style={{ "--sign-delay": `${signAt}ms` }}>
+          {paragraphs.map(({ text, tokens }, lineIndex) => (
+            <p key={`${lineIndex}-${text}`}>
+              <span className="village-sr-only">{text}</span>
+              <span aria-hidden="true">
+                {tokens.map((token, charIndex) => (
+                  token.delay === null
+                    ? " "
+                    : (
+                      <span key={charIndex} className="village-letter-char" style={{ "--delay": `${token.delay}ms` }}>
+                        {token.ch}
+                      </span>
+                    )
+                ))}
+              </span>
+            </p>
           ))}
           <Signature />
         </div>

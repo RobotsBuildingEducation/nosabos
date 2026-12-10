@@ -1,3 +1,4 @@
+import { blit } from "./pixelArt.js";
 // The jaguars of Teyollocualoyan, "where the hearts are eaten": drawn
 // like the dog, smooth shapes on a small rig at native game pixels, facing
 // +x, feet at y = 0, up negative. Three poses blend: lying with the head up
@@ -201,7 +202,7 @@ export function drawJaguar(ctx, x, y, facing, t, pose = {}, glow = null) {
   if (glow) {
     const alpha = ctx.globalAlpha;
     ctx.globalAlpha = alpha * Math.min(1, 0.35 + crouch * 0.5 + snarl * 0.3);
-    ctx.drawImage(glow, ex - glow.width / 2, ey - glow.height / 2);
+    blit(ctx, glow, ex - glow.w / 2, ey - glow.h / 2);
     ctx.globalAlpha = alpha;
   }
   if (blink) {

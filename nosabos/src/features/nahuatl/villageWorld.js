@@ -1,12 +1,14 @@
-import { brush, line, oval, polygon, randomSeed, rect, surface } from "./pixelArt.js";
+import { createTufts, fineGrain } from "./sceneGround.js";
+import { band, brush, line, oval, polygon, randomSeed, rect, reflect, surface } from "./pixelArt.js";
 import { agave, corn, jacaranda, marigolds } from "./villagePlanting.js";
 import { home, jar, kitchenOven } from "./villageHomes.js";
 import { drawCornLights, drawHummingbird, drawShawl } from "./villageVisitors.js";
-import { createSky } from "./villageSky.js";
-import { GROUND_GRADES, createDaylightClock, daylightLayers, drawDaylit, graded } from "./villageDaylight.js";
+import { VILLAGE_RIMS, createSky } from "./villageSky.js";
+import { GROUND_GRADES, createDaylightClock, daylightLayers, drawDaylit, graded, lookTint } from "./villageDaylight.js";
 import { createCanalMarvels, createVillageMarvels, paintVillageMarvels } from "./villageMagic.js";
 import { drawRipplePortal, portals } from "./villageQuestProps.js";
 import { many } from "./villageDetail.js";
+import { edgeLight, lay, poolSprite, shadowLayer } from "./sceneLight.js";
 
 export const village = {
   width: 1080,
@@ -94,6 +96,7 @@ function drawGround(ctx, rand) {
       y = 275 + 3 * Math.sin(x / 52) + rand(-5, 5);
     brush(ctx, i % 3 ? "#d6a9838c" : "#f1c9988c", x, y, rand(6, 23), rand(-1.8, 1.6), rand(1, 3), 1);
   }
+  fineGrain(ctx, 10241, { x1: width, y0: 265, y1: 295, light: "#f4d8a8", dark: "#a48072", count: 3600 });
   rect(ctx, "#534954", 0, 292, width, 68);
   for (let row = 0; row < 3; row++) {
     for (let x = -10; x < width; ) {
@@ -296,6 +299,18 @@ function foreground(ctx) {
   }
 }
 
+const PICADO = [
+  "#########",
+  "#########",
+  "#.#####.#",
+  "####.####",
+  "###...###",
+  "####.####",
+  "#.#####.#",
+  "#########",
+  "#.#.#.#.#",
+];
+
 function paperFlags(ctx, x1, y1, x2, y2, t) {
   const count = Math.floor((x2 - x1) / 14),
     sag = 12;
@@ -311,14 +326,14 @@ function paperFlags(ctx, x1, y1, x2, y2, t) {
     ctx.save();
     ctx.translate(Math.round(x), Math.round(y));
     const color = ["#e4a05f", "#62a7a1", "#d37d88", "#b097b6"][i % 4];
-    // Draw the holes by leaving intervals open for the sky or roof behind them.
-    rect(ctx, color, 0, 0, 9, 2);
-    rect(ctx, color, 1, 2, 2, 4);
-    rect(ctx, color, 6, 2, 2, 4);
-    rect(ctx, color, 3, 3, 3, 2);
-    rect(ctx, color, 1 + flutter, 6, 7, 2);
-    rect(ctx, color, 2 + flutter, 8, 2);
-    rect(ctx, color, 6 + flutter, 8);
+    // Cut paper: a folded top over the string, a diamond and four small
+    // cuts left open for the sky or roof behind, a scalloped hem. The lower
+    // half flutters.
+    for (const [row, cuts] of PICADO.entries()) {
+      const dx = row > 4 ? flutter : 0;
+      for (let col = 0; col < 9; col++) if (cuts[col] === "#") rect(ctx, color, col + dx, row, 1, 1);
+    }
+    rect(ctx, "#ffffff55", 0, 0, 9, 1);
     ctx.restore();
   }
 }
@@ -341,6 +356,56 @@ function butterfly(ctx, x, y, phase) {
   rect(ctx, "#ed9c41", x + 2, y, 1, 2);
 }
 
+// Where lamplight pools on the road as night comes: the kitchen's fire and
+// oven, the lanterns in the big jacaranda, the patio house's door and
+// window, the storehouse, and the lights over the milpa.
+const POOLS = [[118, 268, 40], [211, 264, 30], [404, 272, 64], [574, 270, 46], [734, 268, 30], [884, 271, 56]];
+// The sun's place in each look's sky (sky layer coordinates; it moves at
+// 0.16 of the camera).
+const SUNS = { dawn: [296, 92], day: [232, 34] };
+// What stands in the village and throws a shadow: [x, base, height, width].
+const CASTERS = [
+  [26, 258, 80, 34], [351, 259, 124, 56], [123, 258, 67, 98], [211, 258, 24, 26], [467, 261, 18, 12],
+  [574, 258, 100, 107], [734, 252, 77, 57],
+  ...Array.from({ length: 15 }, (_, i) => [812 + i * 18, 266, 44, 18]),
+];
+const mixLook = (look, values) => (values[look.from] ?? 0) + ((values[look.to] ?? 0) - (values[look.from] ?? 0)) * look.mix;
+
+// The nearest layer, at 1.35× the camera: plants of the canal's edge in
+// front of everything, arrowhead leaves, cattails and water hyacinth in
+// flower, dark against the water.
+const FRONT_W = 1500;
+function paintFrontFrame(ctx) {
+  const rand = randomSeed(10211);
+  for (const x of [40, 330, 640, 980, 1280, 1460]) {
+    for (let i = 0; i < 9; i++) {
+      const px = x + rand(-30, 30);
+      const h = rand(18, 40);
+      const lean = rand(-6, 6);
+      line(ctx, "#18282e", px, village.height, px + lean, village.height - h);
+      // Arrowhead leaf on top.
+      polygon(ctx, i % 2 ? "#1c3034" : "#243c40", [px + lean, village.height - h - 9, px + lean - 5, village.height - h + 2,
+        px + lean, village.height - h - 1, px + lean + 5, village.height - h + 2]);
+      line(ctx, "#3e6064", px + lean, village.height - h - 8, px + lean, village.height - h);
+    }
+    for (let i = 0; i < 4; i++) {
+      const px = x + rand(-24, 24);
+      const h = rand(36, 58);
+      line(ctx, "#1a2a2e", px, village.height, px + 2, village.height - h);
+      rect(ctx, "#3a2418", px + 1, village.height - h - 8, 3, 8);
+      rect(ctx, "#5a3a24", px + 1, village.height - h - 8, 1, 8);
+    }
+    for (let i = 0; i < 5; i++) {
+      const px = x + rand(-26, 26);
+      const py = village.height - rand(4, 14);
+      oval(ctx, "#1e3a3a", px, py + 2, 6, 3);
+      oval(ctx, "#8a7aa8", px, py - 2, 2, 2);
+      rect(ctx, "#c8b8e0", px - 1, py - 3, 1, 1);
+      rect(ctx, "#f2d060", px, py - 2, 1, 1);
+    }
+  }
+}
+
 export function createVillageWorld() {
   const sky = createSky();
   const marvels = createVillageMarvels();
@@ -348,21 +413,55 @@ export function createVillageWorld() {
   // The village keeps the player's time of day; Mictlan doesn't.
   const timeOfDay = createDaylightClock();
   let look = timeOfDay();
-  const plainLane = surface(village.width, village.height, drawVillage);
+  // Layers are kept only for the rows that can ever show.
+  const plainLane = band(village.width, 60, village.height, drawVillage);
   const plainReeds = surface(1250, village.height, foreground);
   const lane = daylightLayers((phase) => graded(plainLane, GROUND_GRADES[phase]));
   const reeds = daylightLayers((phase) => graded(plainReeds, GROUND_GRADES[phase]));
   const reflectionStrip = document.createElement("canvas");
   reflectionStrip.height = 54;
-  const reflected = reflectionStrip.getContext("2d");
+  const pool = poolSprite(40, 7, "255,196,120", 0.55);
+  // A soft glow around the sun, laid over the sky and mountains (no hard
+  // beams: their straight edges read as triangles on a narrow screen).
+  const sunGlow = { dawn: poolSprite(150, 60, "255,214,170", 0.45), day: poolSprite(150, 60, "255,250,225", 0.28) };
+  const front = daylightLayers((phase) => graded(band(FRONT_W, 290, village.height, paintFrontFrame), GROUND_GRADES[phase]));
+  // Grass at the road's front edge, in front of the dog, parting as he goes.
+  const tufts = createTufts(village.width, 10251, {
+    colors: ["#4f6e4a", "#5f8a56", "#7aa264", "#9cc07a"], flowers: ["#f49b2a", "#e88ab0", "#f6cd3f"], y: 294, spread: 2,
+  });
+  // Rims on everything against the sky, from each look's own colors, and
+  // the shadows a low sun throws across the road.
+  const laneRim = daylightLayers((phase) => edgeLight(graded(plainLane, GROUND_GRADES[phase]), { ...VILLAGE_RIMS[phase], from: 40, to: 262 }));
+  const shadows = {
+    dawn: shadowLayer(village.width, village.height, CASTERS, { lean: 0.62, drop: 0.15, color: "rgba(70,40,70,0.4)" }),
+    day: shadowLayer(village.width, village.height, CASTERS, { lean: 0.14, drop: 0.09, color: "rgba(40,40,70,0.2)" }),
+  };
   // The stitched hummingbird is off leading the dog: the shawl is empty.
   let birdAway = false;
   const drawBehindDog = (ctx, camera, t, playerX, facing, visit, clock = t) => {
     look = timeOfDay();
     sky(ctx, camera, t, look);
+    for (const phase of ["dawn", "day"]) {
+      const weight = (look.from === phase ? 1 - look.mix : 0) + (look.to === phase ? look.mix : 0);
+      if (weight < 0.02) continue;
+      const [sx, sy] = SUNS[phase];
+      const [w, h] = phase === "dawn" ? [760, 260] : [520, 220];
+      lay(ctx, sunGlow[phase], sx - camera * 0.16 - w / 2, sy - h / 2, weight, w, h);
+    }
     ctx.save();
     ctx.translate(-camera, 0);
     drawDaylit(ctx, lane, look, 0, 0);
+    drawDaylit(ctx, laneRim, look, 0, 0);
+    for (const phase of ["dawn", "day"]) {
+      const weight = (look.from === phase ? 1 - look.mix : 0) + (look.to === phase ? look.mix : 0);
+      lay(ctx, shadows[phase], 0, 0, weight);
+    }
+    // Lamplight pools on the road as night comes on.
+    const lamps = mixLook(look, { night: 1, dusk: 0.75, dawn: 0.25, day: 0 });
+    for (const [i, [px, py, r]] of POOLS.entries()) {
+      const flicker = 0.88 + Math.sin(t * 5.3 + i * 1.7) * 0.07 + Math.sin(t * 9.1 + i) * 0.05;
+      lay(ctx, pool, px - r, py - r * 0.18, lamps * flicker, r * 2, r * 0.36);
+    }
     paperFlags(ctx, 357, 159, 532, 197, t);
     paperFlags(ctx, 636, 198, 708, 205, t);
     drawShawl(ctx, birdAway);
@@ -399,6 +498,7 @@ export function createVillageWorld() {
     ctx.restore();
   };
   const drawFront = (ctx, camera, t, playerX, facing) => {
+    tufts(ctx, camera, t, playerX, lookTint(look, GROUND_GRADES));
     ctx.save();
     ctx.translate(-camera, 0);
     marvels.front(ctx, t, playerX, facing, village.ground);
@@ -406,20 +506,7 @@ export function createVillageWorld() {
   };
   const drawWater = (ctx, camera, t, top, playerX = 0, idle = 0) => {
     // Reflect the actual buildings, fish and passing dog in moving strips.
-    // Source coordinates are screen pixels, while the destination is in map pixels.
-    const screen = ctx.canvas;
-    const depth = reflectionStrip.height;
-    if (screen.width !== reflectionStrip.width) reflectionStrip.width = screen.width;
-    reflected.setTransform(1, 0, 0, -1, 0, depth);
-    reflected.clearRect(0, 0, screen.width, depth);
-    reflected.imageSmoothingEnabled = false;
-    reflected.drawImage(screen, 0, 306 - top - depth * 5, screen.width, depth * 5, 0, 0, screen.width, depth);
-    ctx.globalAlpha = 0.28;
-    for (let row = 0; row < depth; row += 2) {
-      const ripple = Math.round(Math.sin(t * 1.9 + row * 1.8) * 2 + Math.cos(row * 0.6 + t));
-      ctx.drawImage(reflectionStrip, 0, row, screen.width, 2, ripple, 306 + row, screen.width, 2);
-    }
-    ctx.globalAlpha = 1;
+    reflect(ctx, reflectionStrip, t, top, { speed: 1.9, alpha: 0.28 });
     // Moonlight on the canal follows the distant sky, passing behind near reeds.
     const reflection = 369 - camera * 0.16;
     for (let i = 0; i < many(37); i++) {
@@ -438,9 +525,16 @@ export function createVillageWorld() {
     drawRipplePortal(ctx, portal.x, portal.y, t, Math.max(0, 1 - Math.abs(playerX - portal.x) / 60));
     ctx.restore();
     drawDaylit(ctx, reeds, look, -Math.round(camera * 1.15), 0);
+    drawDaylit(ctx, front, look, -Math.round(camera * 1.35), 0);
   };
   const setBirdAway = (away) => {
     birdAway = Boolean(away);
   };
-  return { drawBehindDog, drawFront, drawWater, footstep: marvels.footstep, setBirdAway };
+  return {
+    drawBehindDog, drawFront, drawWater, footstep: marvels.footstep, setBirdAway,
+    // By night the moon rims the dog too, so he doesn't vanish on the road.
+    get rimLight() {
+      return mixLook(look, { night: 1, dawn: 0, day: 0, dusk: 0.3 }) > 0.5 ? "#c4ccff" : null;
+    },
+  };
 }

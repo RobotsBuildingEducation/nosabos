@@ -1,7 +1,9 @@
-import { brush, line, oval, polygon, randomSeed, rect, surface } from "./pixelArt.js";
+import { createTufts, fineGrain } from "./sceneGround.js";
+import { band, blit, brush, line, oval, polygon, randomSeed, rect, reflect, surface } from "./pixelArt.js";
 import { glowSprite } from "./villageMagic.js";
 import { descents, drawDeepPortal, drawRipplePortal, portals } from "./villageQuestProps.js";
 import { many } from "./villageDetail.js";
+import { fillSkyline, rimSkyline, skyline } from "./levelScenery.js";
 
 // Mictlan, the place of the dead, under the village. It is night here, but a
 // black sun is up. The roots of the world tree hang down out of the sky, a
@@ -91,24 +93,79 @@ function drawPeaks(ctx) {
   const right = [
     164, 262, 170, 160, 176, 104, 186, 66, 210, 80, 270, 116, 360, 148, 470, 176, 600, 192, W, 200, W, 262,
   ];
-  for (const [shape, lit, from, to] of [[left, 1, 20, 140], [right, -1, 166, 520]]) {
-    polygon(ctx, "#1b1531", shape);
-    // Obsidian faces catch the sun, most of all on the sides facing the gap.
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const dither = (x, y, f) => f * 16 > BAYER[(y & 3) * 4 + (x & 3)] + 0.5;
+  const GAP = 156;
+  const TONES = ["#1b1531", "#221a40", "#2c2350"];
+  const WARM = ["#3b2f66", "#553a78", "#7e4c74", "#b8745e", "#f2b46a"];
+  const ridges = [
+    [[0, 168], [30, 140], [70, 110], [104, 86], [120, 74], [132, 96]],
+    [[176, 104], [186, 66], [210, 80], [270, 116], [360, 148], [470, 176], [600, 192], [W, 200]],
+  ];
+  for (const [n, [shape, lit, from, to]] of [[left, 1, 0, 150], [right, -1, 160, W]].entries()) {
+    polygon(ctx, TONES[0], shape);
+    // Obsidian faces catch the black sun's corona: lighter toward the gap,
+    // stepping darker away from it, then washed in gold near the sun.
     const outline = new Path2D();
     outline.moveTo(shape[0], shape[1]);
     for (let i = 2; i < shape.length; i += 2) outline.lineTo(shape[i], shape[i + 1]);
     outline.closePath();
     ctx.save();
     ctx.clip(outline);
-    for (let i = 0; i < 150; i++) {
+    for (let y = 60; y < 262; y++) {
+      for (let x = from; x < to; x++) {
+        const d = Math.abs(x - GAP);
+        const tone = d < 60 ? 2 : d < 70 ? (dither(x, y, (70 - d) / 10) ? 2 : 1) : d < 190 ? 1 : d < 206 ? (dither(x, y, (206 - d) / 16) ? 1 : 0) : 0;
+        const strength = (1 - d / 110) ** 1.6 * Math.max(0.2, 1 - Math.abs(y - 100) / 170);
+        if (d < 110) {
+          const band = strength * WARM.length;
+          const k = Math.floor(band);
+          const level = dither(x, y, band - k) ? k : k - 1;
+          if (level >= 0) {
+            rect(ctx, WARM[Math.min(level, WARM.length - 1)], x, y, 1, 1);
+            continue;
+          }
+        }
+        if (tone) rect(ctx, TONES[tone], x, y, 1, 1);
+      }
+    }
+    // Folds running down from the ridge, each with a face toward the sun
+    // and a face turned away in shadow.
+    for (let k = 0; k < ridges[n].length - 1; k++) {
+      for (let j = 0; j < 2; j++) {
+        const [x0, y0] = ridges[n][k];
+        const [x1, y1] = ridges[n][k + 1];
+        const u = rand(0.1, 0.9);
+        let x = x0 + (x1 - x0) * u;
+        let y = y0 + (y1 - y0) * u;
+        const pts = [[x, y]];
+        while (y < 266) {
+          y += rand(3, 6);
+          x -= lit * rand(0.2, 1.4) + rand(-0.8, 0.8);
+          pts.push([x, y]);
+        }
+        const near = Math.max(0, 1 - Math.abs(pts[0][0] - GAP) / 110);
+        const w = rand(5, 12);
+        polygon(ctx, near > 0.4 ? "#2a1e48" : "#140f26",
+          [...pts.flat(), ...[...pts].reverse().flatMap(([px, py], i) => [px - lit * w * (0.4 + (i / pts.length) * 0.8), py])]);
+        for (let i = 1; i < pts.length; i++) {
+          const glow = Math.max(0, 1 - Math.abs(pts[i][0] - GAP) / 110) * Math.max(0.2, 1 - Math.abs(pts[i][1] - 100) / 170);
+          line(ctx, glow > 0.45 ? "#f2b46a" : glow > 0.2 ? "#8a5a7a" : "#3b2f66", pts[i - 1][0] + lit, pts[i - 1][1], pts[i][0] + lit, pts[i][1]);
+        }
+      }
+    }
+    // Glints in the black glass.
+    for (let i = 0; i < 40; i++) {
       const x = rand(from, to);
-      const y = rand(62, 250);
-      const w = rand(2, 9);
-      const nearGap = Math.abs(x - SUN.x) < 60;
-      polygon(ctx, nearGap || i % 4 === 0 ? "#3b2f66" : "#2c2350", [x, y, x + w * lit, y - w * 0.8, x + w * 0.6 * lit, y + w * 0.6]);
-      if (i % 7 === 0) rect(ctx, i % 2 ? "#a493e6" : "#d7c9ff", x + lit, y - 1, 1, 1);
+      rect(ctx, i % 2 ? "#a493e6" : "#d7c9ff", x, rand(70, 250), 1, 1);
     }
     ctx.restore();
+    // Moonlight along the crest, gold where the corona reaches.
+    const crest = ridges[n];
+    for (let i = 1; i < crest.length; i++) {
+      const near = Math.abs((crest[i][0] + crest[i - 1][0]) / 2 - GAP) < 60;
+      line(ctx, near ? "#f2b46a" : "#6a5a9a", crest[i - 1][0], crest[i - 1][1], crest[i][0], crest[i][1]);
+    }
   }
   line(ctx, "#d08a4a", 120, 75, 132, 96);
   line(ctx, "#d08a4a", 132, 97, 136, 150);
@@ -127,14 +184,20 @@ function drawPeaks(ctx) {
   }
   ctx.globalAlpha = 1;
   // Far rolling ground, with the windows of other households of the dead.
-  const hills = new Path2D();
-  hills.moveTo(0, 222);
-  for (let x = 0; x <= W; x += 8) hills.lineTo(x, 220 - Math.sin(x / 70) * 8 - Math.sin(x / 23) * 3);
-  hills.lineTo(W, H);
-  hills.lineTo(0, H);
-  hills.closePath();
-  ctx.fillStyle = "#251c40";
-  ctx.fill(hills);
+  const hills = skyline(randomSeed(70412), { base: 224, amp: 16, period: 80, rough: 4, detail: 12, to: W });
+  fillSkyline(ctx, hills, "#251c40");
+  rimSkyline(ctx, hills, "#4c3d70", "#33285a", -1);
+  // Agaves and small trees of the dead along the far rise.
+  const flora = randomSeed(70413);
+  for (let i = 0; i < 26; i++) {
+    const [hx, hy] = hills[Math.floor(flora(0, hills.length))];
+    if (flora() < 0.6) {
+      for (let k = -2; k <= 2; k++) line(ctx, "#1c1432", hx, hy + 2, hx + k * 2, hy - 3 + Math.abs(k));
+    } else {
+      line(ctx, "#1c1432", hx, hy + 2, hx, hy - 7);
+      oval(ctx, "#1c1432", hx, hy - 8, 3, 2);
+    }
+  }
   for (let i = 0; i < 22; i++) {
     const x = rand(10, W - 10),
       y = rand(224, 240);
@@ -199,13 +262,52 @@ function adobe(ctx, x, base, rand) {
   rect(ctx, "#857aa0", x, base - h, w, h);
   rect(ctx, "#a89cbf", x, base - h, w - 18, h);
   for (let i = 0; i < 60; i++) rect(ctx, i % 2 ? "#b8adcd" : "#958aae", x + rand(1, w - 2), base - rand(2, h), rand(1, 4), 1);
+  // Where the lime plaster has fallen away, the adobe bricks show.
+  for (const [px, py, pw, ph] of [[x + 4, base - 34, 9, 7], [x + 58, base - 14, 10, 6], [x + 28, base - 9, 6, 4]]) {
+    rect(ctx, "#7a6a8e", px, py, pw, ph);
+    for (let yy = py + 2; yy < py + ph; yy += 3) rect(ctx, "#5e5072", px, yy, pw, 1);
+    for (let yy = py; yy < py + ph; yy += 3) rect(ctx, "#5e5072", px + ((yy - py) % 6 ? 2 : 5), yy, 1, 2);
+    rect(ctx, "#c4b8d8", px - 1, py - 1, pw + 1, 1);
+  }
+  // A crack running down from the window.
+  let cx = x + 46;
+  for (let y = base - 16; y < base - 4; y++) {
+    cx += rand(-0.7, 0.7);
+    rect(ctx, "#6e6488", cx, y, 1, 1);
+  }
+  // Shadow under the eaves, and a foundation of rough stones.
+  ctx.globalAlpha = 0.55;
+  rect(ctx, "#4a3e66", x, base - h, w, 3);
+  ctx.globalAlpha = 1;
+  for (let sx = x - 1; sx < x + w; ) {
+    const sw = rand(4, 8);
+    rect(ctx, sx % 3 ? "#5a5070" : "#6e6488", sx, base - 4, sw - 1, 4);
+    rect(ctx, "#8a80a6", sx, base - 4, sw - 2, 1);
+    sx += sw;
+  }
   polygon(ctx, "#3a2d52", [x - 8, base - h + 2, x + w / 2, base - h - 26, x + w + 8, base - h + 2]);
   polygon(ctx, "#4d3d6c", [x - 8, base - h + 2, x + w / 2, base - h - 26, x + w / 2, base - h - 20, x, base - h + 2]);
   for (let i = 0; i < 9; i++) line(ctx, "#2a2040", x - 6 + i * 10, base - h + 1, x + w / 2 - 2 + i * 1.2, base - h - 23);
-  // The door shows a turquoise lamp somewhere inside.
+  // Rows of clay tiles across the roof, and the lit edge of the eaves.
+  for (let r = 0; r < 4; r++) {
+    const y = base - h - 3 - r * 6;
+    const half = (w / 2 + 8) * (1 - (r * 6 + 3) / 28);
+    for (let tx = x + w / 2 - half + 2; tx < x + w / 2 + half - 2; tx += 4) rect(ctx, "#5a4a7c", tx, y, 2, 1);
+  }
+  line(ctx, "#6a5a8a", x - 8, base - h + 2, x + w / 2, base - h - 26);
+  rect(ctx, "#2a2040", x - 8, base - h + 2, w + 16, 1);
+  // The door shows a turquoise lamp somewhere inside, under a wooden
+  // lintel hung with a marigold garland.
   rect(ctx, "#130c22", x + 14, base - 24, 12, 24);
   rect(ctx, "#2f8f86", x + 16, base - 20, 8, 14);
   rect(ctx, "#7ff5e0", x + 19, base - 16, 2, 4);
+  rect(ctx, "#5a3a2e", x + 11, base - 27, 18, 3);
+  rect(ctx, "#7a5240", x + 11, base - 27, 18, 1);
+  for (let k = 0; k <= 8; k++) {
+    const gx = x + 11 + k * 2.2;
+    const gy = base - 24 + Math.sin((k / 8) * Math.PI) * 3;
+    oval(ctx, k % 2 ? "#f49b2a" : "#d9771f", gx, gy, 1.2, 1.2);
+  }
   // The window shows a summer noon somewhere else, clouds and all.
   rect(ctx, "#5a4c74", x + 38, base - 31, 16, 14);
   rect(ctx, "#8fd3f0", x + 40, base - 29, 12, 10);
@@ -217,6 +319,10 @@ function adobe(ctx, x, base, rand) {
   rect(ctx, "#5a4c74", x + 40, base - 24, 12, 1);
   rect(ctx, "#6b4a3e", x + 36, base - 17, 20, 2);
   for (let i = 0; i < 6; i++) oval(ctx, i % 2 ? "#f49b2a" : "#ffcc4d", x + 38 + i * 3, base - 18, 1, 1);
+  // A water olla by the door.
+  oval(ctx, "#8a4a3a", x + 6, base - 5, 4, 4);
+  oval(ctx, "#a85a44", x + 5, base - 6, 2, 2);
+  rect(ctx, "#6a3428", x + 4, base - 10, 5, 1);
 }
 
 function ofrenda(ctx, x, base) {
@@ -258,6 +364,7 @@ function drawLane(ctx) {
   rect(ctx, "#2b2848", 0, 246, W, 24);
   rect(ctx, "#6e6788", 0, 265, W, 30);
   cobbles(ctx, rand, 265, 5, ["#8d86a6", "#9c95b7", "#857ea0", "#a8a1c2"], "#c4bcd8", "#4f4868");
+  fineGrain(ctx, 48121, { x1: W, y0: 265, y1: 295, light: "#d4cce8", dark: "#4f4868", count: 2900 });
   // The marigold trail from the river to the altar.
   for (let i = 0; i < 900; i++) {
     const x = rand(60, 660);
@@ -322,6 +429,51 @@ function drawLane(ctx) {
   for (const x of [512, 716]) {
     polygon(ctx, "#3d2c44", [x, 196, x + 3, 196, x + 4, 257, x, 257]);
     line(ctx, "#6b5378", x + 1, 198, x + 1, 255);
+  }
+}
+
+// The nearest layer, at 1.35× the camera: two roots of the world tree hang
+// past the viewer from above, marigolds rooted on them, and dark marigold
+// bushes crowd the bottom edge with their heads lit by the black sun.
+function drawFrontFrame(ctx) {
+  const rand = randomSeed(33071);
+  for (const [k, [x, length]] of [[14, 74], [600, 54], [1010, 82]].entries()) {
+    for (let y = -2; y < length; y++) {
+      const w = 13 - (11 * y) / length;
+      const cx = rootX(x, y, k + 3);
+      rect(ctx, "#0c0714", cx - w / 2, y, w, 1);
+      rect(ctx, "#4a2a52", cx + w / 2 - 1, y, 1, 1);
+      if (y % 7 === 0) rect(ctx, "#1c1026", cx - w / 4, y, 2, 1);
+    }
+    const tx = rootX(x, length, k + 3);
+    oval(ctx, "#b8561a", tx, length + 2, 4, 3);
+    oval(ctx, "#f49b2a", tx, length + 1, 3, 2);
+    rect(ctx, "#ffcc4d", tx - 1, length, 1, 1);
+    for (let b = 0; b < 2; b++) {
+      let px = rootX(x, length * 0.4, k + 3);
+      let py = length * (0.3 + b * 0.25);
+      const side = b ? 1 : -1;
+      for (let s = 0; s < 14; s++) {
+        px += side * 0.8;
+        py += 1;
+        rect(ctx, "#0c0714", px, py, 2, 1);
+      }
+      oval(ctx, "#d9771f", px, py + 2, 2, 2);
+    }
+  }
+  for (const x of [60, 420, 760, 1120]) {
+    for (let i = 0; i < 14; i++) {
+      const px = x + rand(-30, 30);
+      const py = H - rand(0, 16);
+      oval(ctx, "#0a0610", px, py + 4, rand(5, 9), rand(4, 7));
+    }
+    for (let i = 0; i < 9; i++) {
+      const px = x + rand(-26, 26);
+      const py = H - rand(8, 22);
+      oval(ctx, "#6a2a12", px, py + 1, 3, 2);
+      oval(ctx, "#d9771f", px, py, 3, 2);
+      rect(ctx, "#ffcc4d", px - 1, py - 1, 1, 1);
+    }
   }
 }
 
@@ -414,7 +566,10 @@ export function createMictlanWorld() {
   const peaks = surface(W, H, drawPeaks);
   const roots = surface(W, 200, drawRoots);
   const lane = surface(W, H, drawLane);
-  const reeds = surface(900, H, drawReeds);
+  const reeds = band(900, 312, H, drawReeds);
+  const frontFrame = surface(1300, H, drawFrontFrame);
+  // Grass at the road's front edge, in front of the dog, parting as he goes.
+  const tufts = createTufts(W, 48131, { colors: ["#2b2848", "#3a3660", "#4c4778", "#6e68a0"], flowers: ["#f49b2a", "#9fe9dc"], y: 295, spread: 2 });
   const sunGlow = glowSprite(40, "255,200,110", 0.45);
   const flame = glowSprite(5, "255,190,100", 0.8);
   const soul = glowSprite(5, "150,245,225", 0.7);
@@ -423,7 +578,6 @@ export function createMictlanWorld() {
   const followers = [0, 1, 2].map((i) => ({ x: 0, y: 0, ready: false, seed: i * 2.4 }));
   const reflectionStrip = document.createElement("canvas");
   reflectionStrip.height = 54;
-  const reflected = reflectionStrip.getContext("2d");
   let last = 0;
   // How far the deeper portal has arrived at the east end (0 to 1).
   let descent = 0;
@@ -436,16 +590,16 @@ export function createMictlanWorld() {
   function stamp(ctx, sprite, x, y, alpha) {
     if (alpha <= 0.01) return;
     ctx.globalAlpha = Math.min(1, alpha);
-    ctx.drawImage(sprite, Math.round(x - sprite.width / 2), Math.round(y - sprite.height / 2));
+    blit(ctx, sprite, Math.round(x - sprite.w / 2), Math.round(y - sprite.h / 2));
     ctx.globalAlpha = 1;
   }
 
   const drawBehindDog = (ctx, camera, t, playerX, facing, visit, clock = t) => {
     const skyShift = -Math.round(camera * 0.12);
-    ctx.drawImage(heavens, skyShift, 0);
+    blit(ctx, heavens, skyShift, 0);
     const peakShift = -Math.round(camera * PEAKS);
     stamp(ctx, sunGlow, SUN.x + peakShift, SUN.y, 0.55 + Math.sin(t * 0.9) * 0.15);
-    ctx.drawImage(sun, SUN.x - 85 + peakShift, SUN.y - 85);
+    blit(ctx, sun, SUN.x - 85 + peakShift, SUN.y - 85);
     // Petals drift along the sky river.
     for (let i = 0; i < many(40); i++) {
       const u = frac(t * 0.012 + i * 0.0251);
@@ -457,10 +611,10 @@ export function createMictlanWorld() {
     ctx.globalAlpha = 1;
     const fishX = W + 80 - frac(t / 70) * (W + 220) - camera * 0.2;
     boneFish(ctx, fishX, 128 + Math.sin(t / 5) * 10, t);
-    ctx.drawImage(peaks, peakShift, 0);
+    blit(ctx, peaks, peakShift, 0);
     // Light drips from the roots of the world tree.
     const rootShift = -Math.round(camera * 0.62);
-    ctx.drawImage(roots, rootShift, 0);
+    blit(ctx, roots, rootShift, 0);
     for (const [k, [x, length]] of ROOTS.entries()) {
       const tx = rootX(x, length, k) + rootShift;
       for (let d = 0; d < 2; d++) {
@@ -474,7 +628,7 @@ export function createMictlanWorld() {
     }
     ctx.save();
     ctx.translate(-camera, 0);
-    ctx.drawImage(lane, 0, 0);
+    blit(ctx, lane, 0, 0);
     paperFlags(ctx, 514, 198, 716, 200, t);
     // Candle flames, and copal smoke going up from the altar.
     for (const [i, [x, y]] of CANDLES.entries()) {
@@ -528,6 +682,7 @@ export function createMictlanWorld() {
 
   // Obsidian butterflies take up with the dog the way the yellow ones do above.
   const drawFront = (ctx, camera, t, playerX, facing) => {
+    tufts(ctx, camera, t, playerX);
     const dt = clamp(t - last, 0, 0.05);
     last = t;
     ctx.save();
@@ -546,19 +701,7 @@ export function createMictlanWorld() {
   };
 
   const drawWater = (ctx, camera, t, top, playerX = 0) => {
-    const screen = ctx.canvas;
-    const depth = reflectionStrip.height;
-    if (screen.width !== reflectionStrip.width) reflectionStrip.width = screen.width;
-    reflected.setTransform(1, 0, 0, -1, 0, depth);
-    reflected.clearRect(0, 0, screen.width, depth);
-    reflected.imageSmoothingEnabled = false;
-    reflected.drawImage(screen, 0, 306 - top - depth * 5, screen.width, depth * 5, 0, 0, screen.width, depth);
-    ctx.globalAlpha = 0.24;
-    for (let row = 0; row < depth; row += 2) {
-      const ripple = Math.round(Math.sin(t * 1.5 + row * 1.8) * 2 + Math.cos(row * 0.6 + t));
-      ctx.drawImage(reflectionStrip, 0, row, screen.width, 2, ripple, 306 + row, screen.width, 2);
-    }
-    ctx.globalAlpha = 1;
+    reflect(ctx, reflectionStrip, t, top, { speed: 1.5, alpha: 0.24 });
     // The black sun's light lies on the river as a broken gold road.
     const road = SUN.x - camera * PEAKS;
     for (let i = 0; i < many(30); i++) {
@@ -595,12 +738,13 @@ export function createMictlanWorld() {
       drawDeepPortal(ctx, deep.x, deep.y, t, clamp(1 - Math.abs(playerX - deep.x) / 60, 0, 1), descent);
     }
     ctx.restore();
-    ctx.drawImage(reeds, -Math.round(camera * 1.15), 0);
+    blit(ctx, reeds, -Math.round(camera * 1.15), 0);
+    blit(ctx, frontFrame, -Math.round(camera * 1.35), 0);
   };
 
   const setDescent = (amount) => {
     descent = clamp(amount, 0, 1);
   };
 
-  return { drawBehindDog, drawFront, drawWater, footstep, setDescent };
+  return { drawBehindDog, drawFront, drawWater, footstep, setDescent, rimLight: "#e8b0d8" };
 }

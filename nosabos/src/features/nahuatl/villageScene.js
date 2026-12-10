@@ -1,3 +1,4 @@
+import { RES } from "./pixelArt.js";
 import { createXolo, footfalls } from "./xolo.js";
 import { drawXochitl, xochitl } from "./xochitl.js";
 import { drawXolotl, xolotl } from "./xolotl.js";
@@ -137,7 +138,52 @@ function restore() {
 
 export function createVillageScene(canvas, { onLocation, onInteract, onPlace, targets = {} } = {}) {
   const ctx = canvas.getContext("2d");
+  // Until the first resize, the view is the canvas as it is.
+  canvas.w ??= canvas.width;
+  canvas.h ??= canvas.height;
+  canvas.res ??= 1;
   const dog = createXolo();
+  // In the dark places the dog wears a thin rim of the place's own light
+  // (`world.rimLight`), so he never melts into the road.
+  const RIM_W = 140;
+  const RIM_H = 100;
+  const rimLayer = document.createElement("canvas");
+  rimLayer.width = RIM_W * RES;
+  rimLayer.height = RIM_H * RES;
+  const rimCtx = rimLayer.getContext("2d");
+  rimCtx.imageSmoothingEnabled = false;
+  const rimTint = document.createElement("canvas");
+  rimTint.width = RIM_W * RES;
+  rimTint.height = RIM_H * RES;
+  const tintCtx = rimTint.getContext("2d");
+  function drawDog(sx, ground, pose) {
+    const rim = world?.rimLight;
+    if (!rim) {
+      dog(ctx, sx, ground, facing, pose);
+      return;
+    }
+    const ox = Math.round(sx) - RIM_W / 2;
+    const oy = Math.round(ground) - (RIM_H - 12);
+    rimCtx.setTransform(1, 0, 0, 1, 0, 0);
+    rimCtx.clearRect(0, 0, rimLayer.width, rimLayer.height);
+    rimCtx.setTransform(RES, 0, 0, RES, 0, 0);
+    dog(rimCtx, RIM_W / 2 + (sx - Math.round(sx)), RIM_H - 12 + (ground - Math.round(ground)), facing, pose);
+    tintCtx.globalCompositeOperation = "copy";
+    tintCtx.drawImage(rimLayer, 0, 0);
+    tintCtx.globalCompositeOperation = "source-in";
+    tintCtx.fillStyle = rim;
+    tintCtx.fillRect(0, 0, rimTint.width, rimTint.height);
+    tintCtx.globalCompositeOperation = "source-over";
+    // The rim is one fine pixel wide.
+    const edge = 1 / RES;
+    ctx.globalAlpha = 0.5;
+    ctx.drawImage(rimTint, ox - edge, oy, RIM_W, RIM_H);
+    ctx.drawImage(rimTint, ox + edge, oy, RIM_W, RIM_H);
+    ctx.globalAlpha = 0.75;
+    ctx.drawImage(rimTint, ox, oy - edge, RIM_W, RIM_H);
+    ctx.globalAlpha = 1;
+    ctx.drawImage(rimLayer, ox, oy, RIM_W, RIM_H);
+  }
   const worlds = new Map();
   const held = new Map();
   const shownTargets = new Map();
@@ -208,9 +254,9 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
   if ((navigator.deviceMemory && navigator.deviceMemory <= 2) ||
     (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2)) setSceneDetail(0.5);
 
-  const top = () => Math.round((HEIGHT - canvas.height) * 0.7);
-  const lookAhead = () => facing * Math.min(64, canvas.width * 0.14) * (0.55 + 0.45 * Math.min(1, Math.abs(velocity) / RUN));
-  const cameraTarget = () => clamp(x - canvas.width / 2 + lookAhead(), 0, Math.max(0, layout.width - canvas.width));
+  const top = () => Math.round((HEIGHT - canvas.h) * 0.7);
+  const lookAhead = () => facing * Math.min(64, canvas.w * 0.14) * (0.55 + 0.45 * Math.min(1, Math.abs(velocity) / RUN));
+  const cameraTarget = () => clamp(x - canvas.w / 2 + lookAhead(), 0, Math.max(0, layout.width - canvas.w));
   const boneVisible = () => boneOnLane && placeId === "village";
 
   // The deeper portal only counts as a way out of Itzcuintlan once it's here.
@@ -227,10 +273,14 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
 
   function enter(id, arrival, via = null) {
     const place = PLACES[id];
+    const leaving = placeId;
     placeId = id;
     layout = place.layout;
     npc = place.npc;
     exits = exitsOf(id, deepOpen(id), downTo());
+    // Keep only the place being entered and the one being left: each world
+    // holds several large painted layers.
+    for (const key of [...worlds.keys()]) if (key !== id && key !== leaving) worlds.delete(key);
     if (!worlds.has(id)) worlds.set(id, place.createWorld());
     world = worlds.get(id);
     world.setDescent?.(descentAmount);
@@ -360,16 +410,16 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
   function placeTarget(name, screenX, anchorY, w, h, show) {
     const element = targets[name];
     if (!element) return;
-    const visible = show && screenX >= 0 && screenX < canvas.width;
-    const key = visible ? `${screenX}|${anchorY}|${canvas.width}|${canvas.height}` : "hidden";
+    const visible = show && screenX >= 0 && screenX < canvas.w;
+    const key = visible ? `${screenX}|${anchorY}|${canvas.w}|${canvas.h}` : "hidden";
     if (shownTargets.get(name) === key) return;
     shownTargets.set(name, key);
     element.hidden = !visible;
     if (!visible) return;
-    element.style.left = `${(screenX / canvas.width) * 100}%`;
-    element.style.top = `${((anchorY - top()) / canvas.height) * 100}%`;
-    element.style.setProperty("--npc-width", `${(w / canvas.width) * 100}%`);
-    element.style.setProperty("--npc-height", `${(h / canvas.height) * 100}%`);
+    element.style.left = `${(screenX / canvas.w) * 100}%`;
+    element.style.top = `${((anchorY - top()) / canvas.h) * 100}%`;
+    element.style.setProperty("--npc-width", `${(w / canvas.w) * 100}%`);
+    element.style.setProperty("--npc-height", `${(h / canvas.h) * 100}%`);
   }
 
   function paint() {
@@ -383,10 +433,12 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     world.setBirdAway?.(shawlIsEmpty(birdStage, guide));
     // A world can jolt the whole picture (the clashing mountains do).
     const [quakeX, quakeY] = (!reducedMotion.matches && world.quake?.(elapsed)) || [0, 0];
+    // Everything is drawn in game pixels onto a canvas RES times finer.
+    ctx.setTransform(RES, 0, 0, RES, 0, 0);
     ctx.save();
     if (quakeX || quakeY) {
       ctx.fillStyle = "#000";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillRect(0, 0, canvas.w, canvas.h);
     }
     ctx.translate(quakeX, quakeY - lift);
     world.drawBehindDog(ctx, left, time, x, facing, birdVisit, elapsed);
@@ -418,7 +470,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     }
     world.drawNear?.(ctx, left, time, x);
     if (finale) drawFinale(ctx, left, time);
-    else dog(ctx, x - left, layout.ground, facing, pose);
+    else drawDog(x - left, layout.ground, pose);
     ctx.save();
     ctx.translate(-left, 0);
     if (!finale && !gone) guide.draw(ctx, time);
@@ -439,7 +491,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     if (finale && finale.t > FINALE_TIME - 2.5) {
       ctx.globalAlpha = clamp((finale.t - (FINALE_TIME - 2.5)) / 2, 0, 1);
       ctx.fillStyle = "#05030c";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillRect(0, 0, canvas.w, canvas.h);
       ctx.globalAlpha = 1;
     }
     if (crossing) {
@@ -471,8 +523,12 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     const { width, height } = canvas.getBoundingClientRect();
     if (!width || !height) return;
     const scale = Math.max(height / HEIGHT, width / 700);
-    canvas.width = Math.max(1, Math.round(width / scale));
-    canvas.height = Math.max(1, Math.round(height / scale));
+    // The view's size in game pixels; the canvas itself is RES times finer.
+    canvas.w = Math.max(1, Math.round(width / scale));
+    canvas.h = Math.max(1, Math.round(height / scale));
+    canvas.res = RES;
+    canvas.width = canvas.w * RES;
+    canvas.height = canvas.h * RES;
     ctx.imageSmoothingEnabled = false;
     shownTargets.clear();
     camera = cameraTarget();

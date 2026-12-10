@@ -1,5 +1,5 @@
 import { glowSprite } from "./villageMagic.js";
-import { line, oval, rect } from "./pixelArt.js";
+import { blit, line, oval, rect, viewW } from "./pixelArt.js";
 
 // Quetzalcoatl, the feathered serpent, crossing the sky over Abuelo's valley.
 // He swims through the air the way a snake swims through water: waves run
@@ -77,7 +77,7 @@ export function createQuetzalcoatl() {
   function stamp(ctx, sprite, x, y, alpha) {
     if (alpha <= 0.01) return;
     ctx.globalAlpha = Math.min(1, alpha);
-    ctx.drawImage(sprite, Math.round(x - sprite.width / 2), Math.round(y - sprite.height / 2));
+    blit(ctx, sprite, Math.round(x - sprite.w / 2), Math.round(y - sprite.h / 2));
     ctx.globalAlpha = 1;
   }
 
@@ -111,7 +111,7 @@ export function createQuetzalcoatl() {
       const [x, y] = headAt(t - i * STEP);
       path.push([x - shift, y]);
     }
-    const width = ctx.canvas.width;
+    const width = viewW(ctx);
     if (path.every(([x]) => x < -70 || x > width + 70)) return;
     const facing = headAt(t)[2];
 

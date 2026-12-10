@@ -1,4 +1,4 @@
-import { line, oval, polygon, rect } from "./pixelArt.js";
+import { blit, line, oval, polygon, rect } from "./pixelArt.js";
 import { glowSprite } from "./villageMagic.js";
 
 // What comes back to life up top as Huitzilin's notes come home (map
@@ -33,7 +33,7 @@ function olla(ctx, { x, y }, t) {
   flame ||= glowSprite(8, "255,170,90", 0.6);
   // Three hearth stones and the fire between them.
   ctx.globalAlpha = 0.8 + Math.sin(t * 9) * 0.1;
-  ctx.drawImage(flame, Math.round(x - 8), Math.round(y - 10));
+  blit(ctx, flame, Math.round(x - 8), Math.round(y - 10));
   ctx.globalAlpha = 1;
   for (const dx of [-7, 0, 7]) oval(ctx, "#5a4a44", x + dx, y - 1, 2.5, 2);
   rect(ctx, Math.sin(t * 11) > 0 ? "#ffb347" : "#ff8a2a", x - 3, y - 4, 6, 2);
@@ -84,7 +84,7 @@ function ofrenda(ctx, { x, y }, t, dogToo) {
   flame ||= glowSprite(8, "255,170,90", 0.6);
   warm ||= glowSprite(22, "255,190,110", 0.3);
   ctx.globalAlpha = 0.7 + Math.sin(t * 2) * 0.1;
-  ctx.drawImage(warm, Math.round(x - 22), Math.round(y - 34));
+  blit(ctx, warm, Math.round(x - 22), Math.round(y - 34));
   ctx.globalAlpha = 1;
   // Two steps under a white cloth, with papel picado above.
   rect(ctx, "#5a3a2e", x - 16, y - 8, 32, 8);
@@ -106,7 +106,7 @@ function ofrenda(ctx, { x, y }, t, dogToo) {
   for (const dx of [-13, 13]) {
     rect(ctx, "#efe4cc", x + dx, y - 14, 1, 5);
     const flick = Math.sin(t * 9 + dx) > 0.3 ? 1 : 0;
-    ctx.drawImage(flame, Math.round(x + dx - 8), Math.round(y - 24));
+    blit(ctx, flame, Math.round(x + dx - 8), Math.round(y - 24));
     rect(ctx, "#ffb347", x + dx, y - 16 - flick, 1, 2);
   }
 }

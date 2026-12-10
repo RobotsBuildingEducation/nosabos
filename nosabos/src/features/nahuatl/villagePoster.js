@@ -1,3 +1,4 @@
+import { RES } from "./pixelArt.js";
 import { createVillageWorld, village } from "./villageWorld.js";
 import { drawXochitl, xochitl } from "./xochitl.js";
 import { createXolo } from "./xolo.js";
@@ -29,10 +30,15 @@ export function createVillagePoster(canvas, { wideFocus = 0.7 } = {}) {
     const { clientWidth: w, clientHeight: h } = canvas;
     if (!w || !h) return false;
     const width = clamp(Math.round((w / h) * HEIGHT), 1, village.width);
-    if (canvas.width !== width || canvas.height !== HEIGHT) {
-      canvas.width = width;
-      canvas.height = HEIGHT;
+    // Drawn in game pixels on a canvas RES times finer, like the game.
+    if (canvas.w !== width || canvas.height !== HEIGHT * RES) {
+      canvas.w = width;
+      canvas.h = HEIGHT;
+      canvas.res = RES;
+      canvas.width = width * RES;
+      canvas.height = HEIGHT * RES;
     }
+    ctx.setTransform(RES, 0, 0, RES, 0, 0);
     ctx.imageSmoothingEnabled = false;
     return true;
   }
@@ -41,13 +47,13 @@ export function createVillagePoster(canvas, { wideFocus = 0.7 } = {}) {
     if (!fit()) return;
     const still = reduced.matches;
     const t = still ? 0 : (now - born) / 1000;
-    const span = Math.max(0, village.width - canvas.width);
+    const span = Math.max(0, village.width - canvas.w);
     // On wide screens the page's card sits beside Xochitl and the xolo; on
     // tall phones it's above them.
-    const focus = canvas.width > 400 ? wideFocus : 0.5;
-    const home = clamp(PAIR_X - canvas.width * focus, 0, span);
+    const focus = canvas.w > 400 ? wideFocus : 0.5;
+    const home = clamp(PAIR_X - canvas.w * focus, 0, span);
     // The drift never carries the pair out of a narrow (phone) view.
-    const reach = Math.max(0, canvas.width / 2 - PAIR_REACH);
+    const reach = Math.max(0, canvas.w / 2 - PAIR_REACH);
     const drift = still ? 0 : Math.sin(t / 14) * Math.min(150, span / 2, reach);
     const camera = Math.round(clamp(home + drift, 0, span));
     const pose = { phase: 0, stride: 28, gait: 0, trot: 0, time: t, attention: 0, idle: t, carry: false };

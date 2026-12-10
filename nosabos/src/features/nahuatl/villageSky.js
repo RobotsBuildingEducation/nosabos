@@ -1,7 +1,8 @@
-import { brush, line, oval, polygon, randomSeed, rect, surface } from "./pixelArt.js";
+import { band, blit, brush, line, oval, polygon, randomSeed, rect, surface, viewW } from "./pixelArt.js";
 import { GROUND_GRADES, MOUNTAIN_GRADES, daylightLayers, drawDaylit, graded } from "./villageDaylight.js";
 
 import { moonHare } from "./villageVisitors.js";
+import { edgeLight } from "./sceneLight.js";
 import {
   createEagle,
   drawFallingFeather,
@@ -16,6 +17,16 @@ import {
 
 const WIDTH = 1080;
 const HEIGHT = 360;
+
+// How each look lights the village's edges against the sky: the dawn sun
+// from up and to the left, the noon sun from above, the moon faintly from
+// above, and dusk (the original painting) only a breath of peach.
+export const VILLAGE_RIMS = {
+  dawn: { dx: -1, dy: -1, color: "#ffdcb4", depth: 1, strength: 0.55 },
+  day: { dx: 0, dy: -1, color: "#fffbea", depth: 1, strength: 0.35 },
+  dusk: { dx: 0, dy: -1, color: "#ffd2b4", depth: 1, strength: 0.25 },
+  night: { dx: 0, dy: -1, color: "#c4ccff", depth: 1, strength: 0.35 },
+};
 
 const DUSK_CLOUD = {
   lobes: ["#bd8aa9", "#e9b2ac", "#ffd8ae"],
@@ -313,15 +324,37 @@ function paintMountains(ctx, rand) {
   );
 }
 
+// The foothills' tops: a slow swell and a rougher edge from value noise, so
+// they roll irregularly instead of repeating like a wave.
+function foothillLine(seed, base, swell, rough) {
+  const rand = randomSeed(seed);
+  const knots = (period) => {
+    const k = Array.from({ length: Math.ceil(WIDTH / period) + 3 }, () => rand());
+    return (x) => {
+      const i = Math.floor(x / period);
+      const f = x / period - i;
+      const s = f * f * (3 - 2 * f);
+      return k[i] + (k[i + 1] - k[i]) * s;
+    };
+  };
+  const big = knots(105);
+  const small = knots(34);
+  return (x) => Math.round(base + (big(Math.max(0, x)) - 0.5) * swell * 2 + (small(Math.max(0, x)) - 0.5) * rough * 2);
+}
+
 // Small plantings, terraces and windows give scale to the far side of the valley.
 function drawFoothills(ctx) {
   const rand = randomSeed(8573);
+  const tops = [foothillLine(8591, 171, 24, 5), foothillLine(8593, 197, 19, 4)];
   for (let layer = 0; layer < 2; layer++) {
     const colors = layer ? ["#486b75", "#335d66", "#587c80"] : ["#78889a", "#718299", "#85949f"];
-    const base = layer ? 197 : 171;
+    const rim = layer ? "#6f9090" : "#97a5b0";
+    const top = tops[layer];
     for (let x = 0; x < WIDTH; x += 2) {
-      const y = base + Math.sin(x / 53 + layer * 3) * 15 + Math.cos(x / 19) * 5;
+      const y = top(x);
       rect(ctx, colors[0], x, y, 3, HEIGHT - y);
+      // The crest catches the sky's light where it turns toward the west.
+      if (top(x + 4) >= y) rect(ctx, rim, x, y, 2, 1);
       const rise = rand(3, 8);
       polygon(ctx, colors[1], [x - 3, y + 3, x, y - rise, x + 3, y + 3]);
       if (x % 6 === 0) rect(ctx, colors[2], x - 1, y - rise + 2, 2, 3);
@@ -330,17 +363,36 @@ function drawFoothills(ctx) {
         rect(ctx, colors[1], x - 4, y + 12, 17);
       }
     }
+    // Shadowed hollows under each crest, and terraces stepping down.
+    for (let x = 0; x < WIDTH; x += 2) {
+      const y = top(x);
+      if (top(x - 6) < y - 2) {
+        ctx.globalAlpha = 0.35;
+        rect(ctx, colors[1], x, y + 4, 2, 12);
+        ctx.globalAlpha = 1;
+      }
+      if (layer && x % 40 < 22) rect(ctx, "#557a7c", x, y + 22 + Math.round(Math.sin(x / 40) * 2), 2, 1);
+    }
   }
+  const floor = tops[1];
   for (let i = 0; i < 350; i++) {
     const x = rand(0, WIDTH);
-    const floor = 197 + Math.sin(x / 53 + 3) * 15 + Math.cos(x / 19) * 5;
-    const y = floor + rand(6, 49),
+    const y = floor(x) + rand(6, 49),
       w = rand(2, 7);
     line(ctx, i % 3 ? "#52767a" : "#3e626b", x, y, x + w, y - rand(0, 2));
   }
+  // Orchards in rows on the near slope.
+  for (let i = 0; i < 40; i++) {
+    const x = rand(0, WIDTH);
+    const y = floor(x) + rand(14, 40);
+    for (let k = 0; k < 4; k++) {
+      oval(ctx, "#3a5c60", x + k * 5, y + 1, 2, 1.5);
+      rect(ctx, "#62888a", x + k * 5 - 1, y - 1, 1, 1);
+    }
+  }
   for (let i = 0; i < 62; i++) {
     const x = rand(0, WIDTH),
-      y = 205 + Math.sin(x / 53 + 3) * 12 + rand(0, 9);
+      y = floor(x) + 8 + rand(0, 9);
     rect(ctx, "#9a9390", x, y, 5, 4);
     polygon(ctx, "#786274", [x - 1, y, x + 2, y - 3, x + 6, y]);
     rect(ctx, "#ffc88a", x + 1, y + 1);
@@ -402,12 +454,15 @@ export function createSky() {
     paintSky(scratch.getContext("2d"), SKY_LOOKS.dusk, rand);
     paintMountains(ctx, rand);
   });
-  const distance = daylightLayers((phase) => surface(WIDTH, HEIGHT, (ctx) => {
+  // Kept only for the rows that can ever show above the foothills.
+  const distance = daylightLayers((phase) => band(WIDTH, 0, 250, (ctx) => {
     paintSky(ctx, SKY_LOOKS[phase], randomSeed(6377));
-    ctx.drawImage(graded(mountainLayer(), MOUNTAIN_GRADES[phase]), 0, 0);
+    blit(ctx, graded(mountainLayer(), MOUNTAIN_GRADES[phase]), 0, 0);
   }));
-  const plainHills = surface(WIDTH, HEIGHT, drawFoothills);
+  const plainHills = band(WIDTH, 130, 256, drawFoothills);
   const hills = daylightLayers((phase) => graded(plainHills, GROUND_GRADES[phase]));
+  const hillRim = daylightLayers((phase) => edgeLight(graded(plainHills, GROUND_GRADES[phase]),
+    { ...VILLAGE_RIMS[phase], strength: VILLAGE_RIMS[phase].strength * 0.8, from: 140, to: 250 }));
   const fish = fishSprite();
   const islets = createIslets();
   const eagle = createEagle();
@@ -415,7 +470,7 @@ export function createSky() {
     drawDaylit(ctx, distance, look, -Math.round(camera * 0.16), 0);
     drawSkyRiver(ctx, -Math.round(camera * 0.16), t);
     // Keep the lead fish in view as the courtyard opens on a portrait screen.
-    const portraitOffset = Math.max(0, 320 - ctx.canvas.width) * 0.44;
+    const portraitOffset = Math.max(0, 320 - viewW(ctx)) * 0.44;
     const drift = Math.sin(t / 27) * 63 - portraitOffset;
     for (const [x, y, scale] of [
       [267, 59, 1.4],
@@ -429,11 +484,12 @@ export function createSky() {
       ctx.globalAlpha = 0.93;
       ctx.translate(Math.round(fx), Math.round(fy));
       ctx.scale(scale, scale);
-      for (let sx = 0; sx < fish.width; sx += 3) {
-        const tailBend = (1 - sx / fish.width) ** 2;
+      const fr = fish.res || 1;
+      for (let sx = 0; sx < fish.w; sx += 3) {
+        const tailBend = (1 - sx / fish.w) ** 2;
         const offset = Math.round(Math.sin(t * 2.2 + sx / 21) * tailBend * 4);
-        const w = Math.min(3, fish.width - sx);
-        ctx.drawImage(fish, sx, 0, w, fish.height, sx - 50, offset - 25, w, fish.height);
+        const w = Math.min(3, fish.w - sx);
+        ctx.drawImage(fish, sx * fr, 0, w * fr, fish.height, sx - 50, offset - 25, w, fish.h);
       }
       for (let i = 0; i < 11; i++) {
         const phase = t * 0.48 + i * 0.61;
@@ -460,5 +516,6 @@ export function createSky() {
     drawFallingFeather(ctx, from.x - camera * 0.3 + Math.sin(age * 1.4) * 7 + age * 3, from.y + 4 + age * 9, age);
     islets(ctx, camera, t);
     drawDaylit(ctx, hills, look, -Math.round(camera * 0.48), 0);
+    drawDaylit(ctx, hillRim, look, -Math.round(camera * 0.48), 0);
   };
 }

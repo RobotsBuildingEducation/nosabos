@@ -1,3 +1,5 @@
+import { armJoint, drawArm } from "./villageArms.js";
+import { blit } from "./pixelArt.js";
 import { glowSprite } from "./villageMagic.js";
 
 // Huitzilin, Itskwintsin's grandmother, at Apanohuayan, the river crossing.
@@ -57,42 +59,34 @@ function shape(ctx, color, points) {
   fill(ctx, color, () => points.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py))));
 }
 
-// Tapered limb through joints, round at every joint.
-function limb(ctx, color, points, widths) {
-  ctx.fillStyle = color;
-  for (let i = 0; i < points.length - 1; i++) {
-    const [x0, y0] = points[i],
-      [x1, y1] = points[i + 1];
-    const l = Math.hypot(x1 - x0, y1 - y0) || 1e-6;
-    const nx = -(y1 - y0) / l,
-      ny = (x1 - x0) / l;
-    const w0 = widths[i] / 2,
-      w1 = widths[i + 1] / 2;
-    ctx.beginPath();
-    ctx.moveTo(x0 + nx * w0, y0 + ny * w0);
-    ctx.lineTo(x1 + nx * w1, y1 + ny * w1);
-    ctx.lineTo(x1 - nx * w1, y1 - ny * w1);
-    ctx.lineTo(x0 - nx * w0, y0 - ny * w0);
-    ctx.fill();
-  }
-  for (let i = 0; i < points.length; i++) {
-    ctx.beginPath();
-    ctx.arc(points[i][0], points[i][1], widths[i] / 2, 0, tau);
-    ctx.fill();
-  }
+// Draws `inner` clipped to the polygon `points`.
+function within(ctx, points, inner) {
+  ctx.save();
+  ctx.beginPath();
+  points.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+  ctx.clip();
+  inner();
+  ctx.restore();
 }
 
-// Two-bone solve; bend > 0 puts the elbow behind the reach line.
-function elbow(ax, ay, bx, by, upper, lower, bend) {
-  const dx = bx - ax,
-    dy = by - ay;
-  const distance = Math.hypot(dx, dy) || 1e-6;
-  const d = Math.min(distance, upper + lower - 0.02);
-  const along = (upper * upper - lower * lower + d * d) / (2 * d);
-  const out = Math.sqrt(Math.max(0, upper * upper - along * along)) * bend;
-  const ux = dx / distance,
-    uy = dy / distance;
-  return [ax + ux * along - uy * out, ay + uy * along + ux * out];
+// A thin curved line: a crease, a fold, a strand.
+function crease(ctx, color, width, [x0, y0], [cx, cy], [x1, y1]) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.quadraticCurveTo(cx, cy, x1, y1);
+  ctx.stroke();
+}
+
+// The speckled ikat of a rebozo: short light dashes in loose rows.
+function ikat(ctx, color, x0, y0, x1, y1) {
+  ctx.fillStyle = color;
+  for (let y = y0; y < y1; y += 0.9) {
+    for (let x = x0 + ((y * 7) % 1.6); x < x1; x += 1.6) {
+      if (Math.sin(x * 3.1 + y * 5.7) > 0.1) ctx.fillRect(x, y, 0.6, 0.35);
+    }
+  }
 }
 
 // The skirt as seven points, sitting and standing; the pose blends between.
@@ -104,18 +98,25 @@ const WAIST_SIT = [-2.6, -18.4];
 const WAIST_STAND = [0, -24];
 const FOOT_SIT = [7.4, -0.8];
 const FOOT_STAND = [1.6, -0.8];
-// Where her hands go, from her waist: [near, far].
-const HANDS = {
-  waiting: [[8.6, 1.6], [7.2, 1.8]],
-  content: [[4.8, -5.6], [4.2, -6]],
-  shock: [[6.4, -13.2], [4.6, -6.4]],
-  tender: [[10, 2], [9, 0.6]],
-  worry: [[5, -6], [4.2, -6.6]],
-  joy: [[10.6, -2.2], [8.8, -4]],
-  // At the end: her near hand resting on the dog's shoulders beside her, the
-  // other holding her rebozo.
-  rest: [[9, 3.4], [3.6, -5.2]],
+// Upper-arm and forearm angles for each gesture, near arm first. Blending
+// the angles keeps the shoulder, elbow and wrist connected as she rises.
+const ARMS = {
+  waiting: [[12, 58], [10, 26]],
+  content: [[2, 116], [12, 194]],
+  shock: [[41, 152], [18, 134]],
+  tender: [[26, 62], [18, 83]],
+  worry: [[6, 128], [24, 189]],
+  joy: [[35, 99], [48, 117]],
+  rest: [[28, 48], [16, 196]],
 };
+const nearArm = { sleeve: cotton, hem: thread[1], skin, hand: skinLit };
+const farArm = { sleeve: cottonShade, hem: cotton, skin: skinShade, hand: skin };
+
+function drawPosedArm(ctx, shoulder, [upper, lower], colors) {
+  const elbow = armJoint(shoulder, 7.1, upper);
+  const wrist = armJoint(elbow, 6.4, lower);
+  drawArm(ctx, shoulder, elbow, wrist, colors);
+}
 // Eyes: open, wide or closed in a smile; mouth: line, smile, o or worried.
 const FACES = {
   waiting: { eyes: "open", mouth: "line", brow: 0 },
@@ -160,7 +161,7 @@ export function drawStone(ctx, x, y, facing) {
 // end: `seat: false` leaves the stone out, `rest` puts her hand on the dog,
 // and `walk` (in steps, as it grows) walks her.
 export function createHuitzilin() {
-  const state = { rise: 0, near: HANDS.waiting[0], far: HANDS.waiting[1], open: 0, last: -1 };
+  const state = { rise: 0, near: ARMS.waiting[0], far: ARMS.waiting[1], open: 0, last: -1 };
   let aura = null;
 
   return function drawHuitzilin(ctx, x, y, facing, time, greeting, mood = {}) {
@@ -171,7 +172,7 @@ export function createHuitzilin() {
     state.last = t;
     const standing = Boolean(greeting || mood.met || mood.standing);
     const expression = greeting ? mood.expression || "tender" : mood.met || mood.standing ? "content" : "waiting";
-    const [nearTarget, farTarget] = HANDS[mood.rest ? "rest" : expression];
+    const [nearTarget, farTarget] = ARMS[mood.rest ? "rest" : expression];
     const walking = Number.isFinite(mood.walk);
     const step = walking ? Math.sin(mood.walk * tau) : 0;
     state.rise = lerp(state.rise, standing ? 1 : 0, k * 0.8);
@@ -188,7 +189,7 @@ export function createHuitzilin() {
     // A faint light around her: she belongs to this side of the water.
     if (!mood.still) {
       ctx.globalAlpha = 0.75 + Math.sin(t * 1.1) * 0.15;
-      ctx.drawImage(aura, -26, -48);
+      blit(ctx, aura, -26, -48);
       ctx.globalAlpha = 1;
     }
     ctx.fillStyle = "#0a061444";
@@ -212,11 +213,10 @@ export function createHuitzilin() {
       const above = clamp(-py / 12, 0, 1);
       return [W[0] + px + (sway + STOOP) * above, W[1] + py - breath * above];
     };
-    const shoulderNear = up(3.2, -10.4),
-      shoulderFar = up(-2.4, -10.6);
+    const shoulderNear = up(-2.8, -10.4),
+      shoulderFar = up(3.4, -10.6);
     const neck = up(1.8, -11.8);
     const headAt = [neck[0] + 0.3, neck[1] - 1.2];
-    const hand = (rel) => [W[0] + rel[0], W[1] + rel[1]];
 
     // The far braid, down her back.
     {
@@ -229,15 +229,7 @@ export function createHuitzilin() {
       dot(ctx, thread[2], to[0] - 1, to[1] + 0.6, 2, 1.2);
     }
 
-    // Far arm.
-    {
-      const [sx, sy] = shoulderFar;
-      const [hx, hy] = hand(state.far);
-      const [ex, ey] = elbow(sx, sy, hx, hy, 6.2, 5.8, -1);
-      limb(ctx, cottonShade, [[sx, sy], [lerp(sx, ex, 0.55), lerp(sy, ey, 0.55)]], [3.6, 3.2]);
-      limb(ctx, skinShade, [[lerp(sx, ex, 0.55), lerp(sy, ey, 0.55)], [ex, ey], [hx, hy]], [2.1, 1.9, 1.6]);
-      fill(ctx, skinShade, () => ctx.ellipse(hx, hy, 1.2, 1.3, 0, 0, tau));
-    }
+    drawPosedArm(ctx, shoulderFar, state.far, farArm);
 
     // Walking, her far foot shows behind the hem, then the near one.
     if (walking) {
@@ -258,6 +250,21 @@ export function createHuitzilin() {
     ctx.moveTo(...mix(skirt[1], skirt[2], 0.4));
     ctx.quadraticCurveTo(...mix(skirt[2], skirt[3], 0.3), ...mix(skirt[3], skirt[4], 0.25));
     ctx.stroke();
+    // Pleats falling from the sash, light on one edge and shadow on the
+    // other, and a woven band above the hem.
+    within(ctx, skirt, () => {
+      for (const u of [0.25, 0.45, 0.65, 0.85]) {
+        const top = mix(skirt[0], skirt[1], u);
+        const bottom = mix(skirt[5], skirt[4], u);
+        const middle = mix(top, bottom, 0.5);
+        crease(ctx, navyShade, 0.4, top, [middle[0] - 0.6, middle[1]], bottom);
+        crease(ctx, navyLit, 0.28, [top[0] + 0.5, top[1]], [middle[0], middle[1]], [bottom[0] + 0.5, bottom[1]]);
+      }
+      const [lx, ly] = mix(skirt[5], skirt[4], 0);
+      const [rx] = mix(skirt[5], skirt[4], 1);
+      ctx.fillStyle = "#4a2f5a";
+      ctx.fillRect(Math.min(lx, rx) - 2, ly - 2.4, Math.abs(rx - lx) + 4, 0.6);
+    });
     for (let i = 0; i < 6; i++) {
       const [hx, hy] = mix(skirt[4], skirt[3], (i + 0.5) / 6);
       dot(ctx, thread[i % 4], hx - 0.4, hy - 1.2, 0.9, 0.9);
@@ -279,6 +286,9 @@ export function createHuitzilin() {
     // Huipil, with its embroidered yoke.
     shape(ctx, cotton, [up(-4.6, -1.2), up(4.4, -1.2), up(5.2, -5.6), up(4.6, -11), up(-3.2, -11.4), up(-5.2, -6)]);
     shape(ctx, cottonShade, [up(-4.6, -1.2), up(-2.6, -1.2), up(-3.4, -10.8), up(-5.2, -6)]);
+    crease(ctx, cottonShade, 0.3, up(0.6, -6.6), up(1.6, -4.4), up(0.8, -1.6));
+    crease(ctx, cottonShade, 0.3, up(-4, -2.8), up(0, -3.6), up(4, -2.6));
+    crease(ctx, "#fffaf0", 0.3, up(4.8, -9.6), up(5.6, -6), up(4.6, -1.8));
     {
       const [yx, yy] = up(-0.4, -10.6);
       dot(ctx, "#8a2f4a", yx, yy, 5.4, 3.8);
@@ -296,12 +306,21 @@ export function createHuitzilin() {
     // hanging in front, fringed.
     shape(ctx, rebozoShade, [up(-6, -1.6), up(-5.8, -10.6), up(-2.6, -12.9), up(0.6, -12.7), up(-1.4, -8.2),
       up(-3.2, -1.4)]);
+    const backPart = [up(-6, -1.6), up(-5.8, -10.6), up(-2.6, -12.9), up(0.6, -12.7), up(-1.4, -8.2), up(-3.2, -1.4)];
+    ctx.globalAlpha = 0.45;
+    within(ctx, backPart, () => ikat(ctx, rebozoStripe, ...up(-7, -13.4), ...up(1, -1)));
+    ctx.globalAlpha = 1;
     for (let i = 0; i < 4; i++) {
       const [fx, fy] = mix(up(-6, -1.6), up(-3.2, -1.4), i / 3);
       dot(ctx, rebozoStripe, fx, fy, 0.5, 1.3 + (i % 2) * 0.5);
     }
     const frontEnd = [up(0.6, -12.8), up(4.4, -11.8), up(5.8, -8.4), up(5.4, -2.6), up(2.2, -2.2), up(1.4, -8.8)];
     shape(ctx, rebozo, frontEnd);
+    ctx.globalAlpha = 0.5;
+    within(ctx, frontEnd, () => ikat(ctx, rebozoStripe, ...up(0, -13.4), ...up(6.4, -2)));
+    ctx.globalAlpha = 1;
+    // The cloth folds where it drapes over her shoulder.
+    crease(ctx, rebozoShade, 0.4, up(1.2, -12), up(3.2, -9), up(3, -3));
     ctx.strokeStyle = rebozoStripe;
     ctx.lineWidth = 0.45;
     for (const along of [0.28, 0.62]) {
@@ -360,7 +379,7 @@ export function createHuitzilin() {
     });
     ctx.strokeStyle = silverDeep;
     ctx.lineWidth = 0.4;
-    for (const [x0, y0, x1, y1] of [[-2.8, -8.4, 1.6, -9.2], [-3, -6.6, 0.6, -8.3]]) {
+    for (const [x0, y0, x1, y1] of [[-2.8, -8.4, 1.6, -9.2], [-3, -6.6, 0.6, -8.3], [-3.4, -7.6, 3.4, -8.8], [-2.2, -9.2, 2.8, -9.4]]) {
       ctx.beginPath();
       ctx.moveTo(x0, y0);
       ctx.quadraticCurveTo((x0 + x1) / 2, y1 - 0.4, x1, y1);
@@ -437,27 +456,7 @@ export function createHuitzilin() {
     }
     ctx.restore();
 
-    // Near arm, over everything.
-    {
-      const [sx, sy] = shoulderNear;
-      const [hx, hy] = hand(state.near);
-      const [ex, ey] = elbow(sx, sy, hx, hy, 6.4, 6, -1);
-      const cuffX = lerp(sx, ex, 0.55),
-        cuffY = lerp(sy, ey, 0.55);
-      limb(ctx, skin, [[cuffX, cuffY], [ex, ey], [hx, hy]], [2.3, 2.1, 1.8]);
-      limb(ctx, cotton, [[sx, sy], [cuffX, cuffY]], [4, 3.4]);
-      dot(ctx, thread[1], cuffX - 1, cuffY - 0.3, 2, 0.6);
-      fill(ctx, skinLit, () => ctx.ellipse(hx + 0.2, hy, 1.4, 1.3, 0, 0, tau));
-      dot(ctx, skinShade, hx - 0.6, hy + 0.7, 1.4, 0.5);
-      // The rebozo covers the top of her arm.
-      shape(ctx, rebozo, [up(3.2, -12.2), up(4.8, -11.8), up(6.1, -9), up(4.6, -7.8), up(3.6, -9.8)]);
-      ctx.strokeStyle = rebozoStripe;
-      ctx.lineWidth = 0.4;
-      ctx.beginPath();
-      ctx.moveTo(...up(4, -11.9));
-      ctx.lineTo(...up(5.2, -8.8));
-      ctx.stroke();
-    }
+    drawPosedArm(ctx, shoulderNear, state.near, nearArm);
     ctx.restore();
 
     if (mood.still) return;

@@ -1,4 +1,4 @@
-import { rect } from "./pixelArt.js";
+import { blit, rect } from "./pixelArt.js";
 import { glowSprite } from "./villageMagic.js";
 import { descents, portals } from "./villageQuestProps.js";
 import { drawStitchedHummingbird, shawlBird } from "./villageVisitors.js";
@@ -52,7 +52,7 @@ export function drawLivingHummingbird(ctx, x, y, dir, t, { scale = 1, alpha = 1,
   aura ||= glowSprite(15, "127,245,224", 0.42);
   ctx.save();
   ctx.globalAlpha = alpha * glow * (0.55 + Math.sin(t * 2.3) * 0.12);
-  ctx.drawImage(aura, Math.round(x - 15), Math.round(y - 16));
+  blit(ctx, aura, Math.round(x - 15), Math.round(y - 16));
   ctx.globalAlpha = alpha;
   ctx.translate(x, y);
   ctx.scale(dir * scale * 0.82, scale * 0.82);
@@ -178,7 +178,7 @@ function drawChange(ctx, x, y, dir, t, p, threads) {
   ctx.globalAlpha = 1;
   if (flash > 0) {
     ctx.globalAlpha = flash;
-    ctx.drawImage(sparkGlow, Math.round(x - 34), Math.round(y - 34));
+    blit(ctx, sparkGlow, Math.round(x - 34), Math.round(y - 34));
     const ring = 4 + clamp((p - 0.35) / 0.4, 0, 1) * 30;
     for (let i = 0; i < 28; i++) {
       const a = (i / 28) * tau;

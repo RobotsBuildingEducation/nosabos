@@ -1,5 +1,5 @@
 import { glowSprite } from "./villageMagic.js";
-import { rect } from "./pixelArt.js";
+import { blit, rect } from "./pixelArt.js";
 import { createXolo } from "./xolo.js";
 
 // Xolotl keeps the black river of Mictlan. He is a bone dog: a skeleton
@@ -29,7 +29,7 @@ export function drawXolotl(ctx, x, y, facing, time, greeting) {
   aura ||= glowSprite(24, "127,245,224", 0.32);
   const t = time || 0;
   ctx.globalAlpha = 0.7 + Math.sin(t * 1.3) * 0.15;
-  ctx.drawImage(aura, Math.round(x - 24), Math.round(y - 38));
+  blit(ctx, aura, Math.round(x - 24), Math.round(y - 38));
   ctx.globalAlpha = 1;
   ctx.save();
   ctx.translate(Math.round(x), Math.round(y));

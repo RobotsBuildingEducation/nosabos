@@ -1,4 +1,4 @@
-import { line, oval, polygon, randomSeed, rect, surface } from "./pixelArt.js";
+import { blit, line, oval, polygon, randomSeed, rect, surface, viewW } from "./pixelArt.js";
 import { many } from "./villageDetail.js";
 
 // Ordinary marvels. Nothing here is announced: the river simply runs uphill,
@@ -23,7 +23,7 @@ export function glowSprite(radius, rgb, strength = 0.85) {
 function stamp(ctx, sprite, x, y, alpha) {
   if (alpha <= 0.01) return;
   ctx.globalAlpha = Math.min(1, alpha);
-  ctx.drawImage(sprite, Math.round(x - sprite.width / 2), Math.round(y - sprite.height / 2));
+  blit(ctx, sprite, Math.round(x - sprite.w / 2), Math.round(y - sprite.h / 2));
   ctx.globalAlpha = 1;
 }
 
@@ -319,7 +319,7 @@ export function createEagle() {
     ctx.scale(1, open);
     ctx.rotate(0.34);
     ctx.scale(1.3, 1.3);
-    ctx.drawImage(sprite, -57, -47);
+    blit(ctx, sprite, -57, -47);
     ctx.restore();
   };
   return (ctx, x, y, t, dir, bank) => {
@@ -338,7 +338,7 @@ export function createEagle() {
     const lift = -open * 1.5;
     spread(ctx, farWing, 8, -6 + lift, open * 0.9);
     serpent(ctx, 0, 12 + lift, t);
-    ctx.drawImage(body, -42, -19 + lift);
+    blit(ctx, body, -42, -19 + lift);
     spread(ctx, wing, 4, -5 + lift, open);
     ctx.restore();
   };
@@ -445,14 +445,14 @@ export function createIslets() {
     for (const isle of isles) {
       const x = Math.round(isle.x - camera * 0.4),
         y = Math.round(isle.y + Math.sin(t * 0.55 + isle.phase) * 2.2);
-      if (x < -60 || x > ctx.canvas.width + 60) continue;
-      const left = x - isle.sprite.width / 2;
-      ctx.drawImage(isle.sprite, left, y - 15);
+      if (x < -60 || x > viewW(ctx) + 60) continue;
+      const left = x - isle.sprite.w / 2;
+      blit(ctx, isle.sprite, left, y - 15);
       // A thread of water spills off the edge and never lands.
       for (let k = 0; k < 10; k++) {
         const s = frac(t * 0.45 + k / 10);
         ctx.globalAlpha = (1 - s) * 0.85;
-        rect(ctx, k % 3 ? "#a7d2d9" : "#e8fbf1", left + isle.sprite.width - 6 + s * 2, y + 1 + s * 26, 1, 2);
+        rect(ctx, k % 3 ? "#a7d2d9" : "#e8fbf1", left + isle.sprite.w - 6 + s * 2, y + 1 + s * 26, 1, 2);
       }
       ctx.globalAlpha = 1;
       if (isle.phase) stamp(ctx, glow, x + 2, y - 4, 0.5 + Math.sin(t * 1.3) * 0.15);

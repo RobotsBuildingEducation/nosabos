@@ -1,3 +1,4 @@
+import { blit } from "./pixelArt.js";
 import { glowSprite } from "./villageMagic.js";
 
 export const xochitl = {
@@ -29,6 +30,16 @@ function fill(ctx, color, draw) {
   ctx.beginPath();
   draw();
   ctx.fill();
+}
+
+// A thin curved line: a crease, a fold, a strand.
+function crease(ctx, color, width, x0, y0, cx, cy, x1, y1) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.quadraticCurveTo(cx, cy, x1, y1);
+  ctx.stroke();
 }
 
 function dot(ctx, color, x, y, w = 1, h = 1) {
@@ -92,6 +103,7 @@ function braid(ctx, x, y, length, time, phase, lean) {
     const width = lerp(1.55, 1.05, i / length);
     fill(ctx, hair, () => ctx.ellipse(bx + side, by, width, 1.25, side, 0, tau));
     if (i % 2) dot(ctx, hairSheen, bx + side - 0.3, by - 0.8, 0.9, 0.6);
+    crease(ctx, "#6a5a74", 0.25, bx + side - width * 0.6, by - 0.5, bx + side, by - 1, bx + side + width * 0.5, by - 0.4);
     if (i % 2 === 0 && i < length - 1) dot(ctx, "#c2415e", bx - 0.5, by - 0.2, 1, 0.8);
   }
   const [ex, ey] = lobes[lobes.length - 1];
@@ -126,7 +138,7 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
   for (const [fx, h, p] of [[-9, 3, 0], [-6.5, 2, 1.7], [7.5, 2.5, 0.8], [10, 3.5, 2.4]]) {
     const bend = Math.sin(t * 1.3 + p) * 0.5;
     ctx.globalAlpha = 0.85;
-    ctx.drawImage(footGlow, Math.round(fx + bend - 5), Math.round(-h - 5));
+    blit(ctx, footGlow, Math.round(fx + bend - 5), Math.round(-h - 5));
     ctx.globalAlpha = 1;
     dot(ctx, "#4f7d4e", fx, -h + 1, 0.8, h);
     dot(ctx, "#f08a2a", fx - 0.6 + bend, -h - 0.6, 1.8, 1.4);
@@ -213,6 +225,8 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
   ctx.moveTo(-4.4, -25);
   ctx.quadraticCurveTo(-5.6, -14, -7.4, -3.4);
   ctx.stroke();
+  // Light catching the edge of each pleat.
+  for (const [x0, x1] of [[-1.4, -3.4], [1.6, 2.4], [4.2, 7]]) crease(ctx, "#6a78a8", 0.28, x0, -25.6, (x0 + x1) / 2 + 0.3, -15, x1, -4.4);
   for (let i = 0; i < 8; i++) {
     const [hx, hy] = hem[i];
     dot(ctx, "#b8394a", hx - 2, hy - 1.6, 2.2, 0.8);
@@ -244,6 +258,11 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
   ctx.moveTo(...up(2.6, -33));
   ctx.quadraticCurveTo(...up(3.4, -30), ...up(2.8, -27.6));
   ctx.stroke();
+  // Folds under the arm and across the blouse; light on her near side.
+  crease(ctx, cottonShade, 0.32, ...up(-2.2, -36.6), ...up(-1.4, -33.6), -2.2, -29.4);
+  crease(ctx, cottonShade, 0.28, ...up(0.6, -34.6), ...up(1.6, -32.4), 0.8, -29.2);
+  crease(ctx, cottonShade, 0.3, -5.2, -29.6, 0.4, -30.6, 5.8, -29.8);
+  crease(ctx, "#fffaf0", 0.32, ...up(5.8, -36), ...up(6.7, -31.4), ...up(6, -28.4));
   // Square neckline and yoke, embroidered with small flowers.
   const [nx, ny] = up(0.6, -38.2);
   fill(ctx, skin, () => {
@@ -315,6 +334,10 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
   ctx.moveTo(-3.4, -9.6);
   ctx.quadraticCurveTo(-0.6, -11.4, 2.6, -10.6);
   ctx.stroke();
+  // Strands of shine following the part, and a fine highlight on top.
+  crease(ctx, "#6a5a74", 0.28, -4.4, -6.4, -4.4, -10, -0.6, -10.9);
+  crease(ctx, "#6a5a74", 0.25, -2.6, -8.2, -0.6, -9.8, 3.4, -9.6);
+  crease(ctx, "#8a7a94", 0.25, -1.6, -10.9, 0.6, -11.5, 2.8, -11);
   // Face: soft blush, dark eyes with a catchlight, a small mouth.
   ctx.globalAlpha = 0.45;
   fill(ctx, "#e47f74", () => ctx.ellipse(-1.8, -2.8, 1.2, 0.7, 0, 0, tau));
@@ -345,6 +368,13 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
     ctx.stroke();
   }
   dot(ctx, skinShade, 4.3, -3.6, 0.7, 0.9);
+  // A lit nose tip, lashes at the outer corners, colour in the lips.
+  dot(ctx, "#ecae86", 4.6, -3.9, 0.45, 0.4);
+  if (!wave) {
+    crease(ctx, ink, 0.25, -0.2, -5.3, 0.2, -5.6, 0.5, -5.5);
+    crease(ctx, ink, 0.25, 3.6, -5.3, 3.9, -5.6, 4.1, -5.5);
+    fill(ctx, "#c26a62", () => ctx.ellipse(1.65, -1.55, 0.75, 0.32, 0, 0, tau));
+  }
   ctx.strokeStyle = "#8f3f3b";
   ctx.lineWidth = 0.6;
   ctx.beginPath();
@@ -361,7 +391,7 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
   // Her flower: a cempasúchil tucked behind the ear, giving off light.
   const pulse = 0.55 + Math.sin(t * 1.8) * 0.15;
   ctx.globalAlpha = pulse;
-  ctx.drawImage(flowerGlow, -13.6, -16.4);
+  blit(ctx, flowerGlow, -13.6, -16.4);
   ctx.globalAlpha = 1;
   fill(ctx, "#4f7d4e", () => ctx.ellipse(-3.2, -6.4, 1.6, 0.7, -0.6, 0, tau));
   marigold(ctx, -4.6, -7.6, 2.3);
