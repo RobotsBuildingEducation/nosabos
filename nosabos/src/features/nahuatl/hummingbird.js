@@ -1,3 +1,4 @@
+import { celFill } from "./smoothArt.js";
 import { blit, rect } from "./pixelArt.js";
 import { glowSprite } from "./villageMagic.js";
 import { descents, portals } from "./villageQuestProps.js";
@@ -33,10 +34,23 @@ const ease = (u) => u * u * (3 - 2 * u);
 const lerp = (a, b, t) => a + (b - a) * t;
 const AWAY_STAGES = new Set(["active", "awake", "open"]);
 
-// The stitched bird is away from the shawl while it leads (and while it
-// waits beside the dog to be followed).
+// Until it leads (and again once he has met her), the stitched bird keeps to
+// the village courtyard and is never still: it darts from flower to flower
+// (the marigolds by the rain jar, the vine on the patio house, the marigolds
+// past it) and now and then back to its own outline on the shawl.
+const GARDEN = [
+  { x: 406, y: 247 }, { x: 424, y: 244 }, { x: 438, y: 248 },
+  { x: 611, y: 193 }, { x: 632, y: 204 }, { x: 627, y: 230 },
+  { x: 672, y: 246 }, { x: 690, y: 247 },
+  { x: shawlBird.x, y: shawlBird.y, shawl: true },
+];
+const BILL = 11; // from the stitched bird's middle to the tip of its bill
+const NOSE = 27; // how high over the road it greets the dog, at his nose
+
+// The stitched bird is off the shawl while it leads, while it waits beside
+// the dog to be followed, and while it flits about the courtyard flowers.
 export function shawlIsEmpty(stage, guide) {
-  return AWAY_STAGES.has(stage) || Boolean(guide?.summoned());
+  return AWAY_STAGES.has(stage) || Boolean(guide?.summoned()) || Boolean(guide?.gardening?.());
 }
 
 let aura = null;
@@ -57,7 +71,7 @@ function drawSpiritWing(ctx, x, y, angle, far) {
   ctx.translate(x, y);
   ctx.rotate(angle);
   if (far) ctx.scale(0.87, 0.78);
-  ctx.fillStyle = far ? "#65aeaf99" : "#56cab8bf";
+  ctx.fillStyle = far ? "#65aeaf99" : celFill(ctx, 4, -2, 5, 1.5, "#99e7d6cc", "#56cab8bf", "#388e93bf");
   ctx.fill(wingFan);
   ctx.strokeStyle = far ? "#8cbabb" : "#d5fff1";
   ctx.lineWidth = far ? 0.6 : 0.8;
@@ -130,7 +144,7 @@ export function drawLivingHummingbird(ctx, x, y, dir, t, { scale = 1, alpha = 1,
   ctx.translate(-2.5, 1.3);
   ctx.fillStyle = "#d36870";
   ctx.fill(gorget);
-  ctx.fillStyle = "#f5ead2";
+  ctx.fillStyle = celFill(ctx, 5, -5.5, 4, 0, "#fff9e7", "#f5ead2", "#b5ac9b");
   ctx.fill(skull);
   ctx.fillStyle = "#b5ac9b";
   ctx.beginPath();
@@ -277,8 +291,42 @@ export function createHummingbirdGuide() {
   let fired = new Set();
   let lastDog = 0;
   let cameUp = false;
+  // In the courtyard: the flower it's making for or feeding at, which side
+  // it comes at it from, and how long it has fed and will.
+  let flower = null;
+  let side = 1;
+  let fed = 0;
+  let feedFor = 0;
 
   const home = () => ({ x: huitzilin.x, y: ground - 40 });
+  const gardenHere = () => place === "village" && !AWAY_STAGES.has(stage);
+
+  // The next flower, most likely a near one, never the one it's leaving.
+  function nextFlower() {
+    const weights = GARDEN.map((spot) => (spot === flower ? 0 : (spot.shawl ? 0.4 : 1) / (1 + Math.abs(spot.x - bird.x) / 70)));
+    let pick = Math.random() * weights.reduce((sum, w) => sum + w, 0);
+    flower = GARDEN.find((_, i) => (pick -= weights[i]) < 0) || GARDEN[0];
+    side = flower.shawl ? 1 : Math.sign(flower.x - bird.x) || 1;
+    fed = 0;
+    feedFor = (flower.shawl ? 0.9 : 1.3) + Math.random() * 1.8;
+  }
+
+  // Out among the courtyard flowers. `keep`: it's already in sight, so it
+  // carries on from where it is.
+  function garden(keep) {
+    living = false;
+    bird.scale = 1;
+    flower = null;
+    if (!keep || bird.alpha < 0.5) {
+      const spot = GARDEN[Math.floor(Math.random() * (GARDEN.length - 1))];
+      bird.x = spot.x - BILL;
+      bird.y = spot.y + 3;
+      bird.vx = 0;
+      bird.vy = 0;
+    }
+    bird.alpha = 1;
+    setMode("garden");
+  }
 
   function setMode(next, from) {
     mode = next;
@@ -298,7 +346,8 @@ export function createHummingbirdGuide() {
   function lead(dogX) {
     goal = goalFor(place, stage);
     if (!goal) {
-      setMode("hidden");
+      if (gardenHere()) garden(mode !== "hidden");
+      else setMode("hidden");
       return;
     }
     if (mode === "hidden" || bird.alpha < 0.05) {
@@ -359,7 +408,8 @@ export function createHummingbirdGuide() {
       // Coming back up from Apanohuayan, it stays below with her.
       cameUp = place === "mictlan" && via === "descent";
       if (!goalFor(place, stage) || cameUp) {
-        setMode("hidden");
+        if (gardenHere()) garden(false);
+        else setMode("hidden");
         return;
       }
       const point = exitPoint(place, via);
@@ -373,11 +423,11 @@ export function createHummingbirdGuide() {
       if (next === stage) return;
       stage = next;
       if (mode === "beside" && stage === "active") lead(dogX);
-      else if (mode === "lead" || mode === "home" || (mode === "hidden" && !cameUp)) lead(dogX);
+      else if (mode === "lead" || mode === "home" || mode === "garden" || (mode === "hidden" && !cameUp)) lead(dogX);
       else if (mode === "her" && stage === "learned") setMode("home");
     },
-    // Off the shawl and over to the dog. Says "arrived" when it gets there,
-    // and again if asked while it's already waiting beside him.
+    // Over to the dog, from the flowers (or the shawl). Says "arrived" when
+    // it gets there, and again if asked while it's already waiting beside him.
     summon(dogX) {
       if (place !== "village" || stage !== "locked") return false;
       if (mode === "beside") {
@@ -385,20 +435,24 @@ export function createHummingbirdGuide() {
         return true;
       }
       if (mode === "summon") return true;
+      const from = mode === "garden" ? { x: bird.x, y: bird.y } : shawlBird;
       living = false;
-      bird.x = shawlBird.x;
-      bird.y = shawlBird.y;
+      bird.x = from.x;
+      bird.y = from.y;
       bird.alpha = 1;
       lastDog = dogX;
-      setMode("summon", shawlBird);
+      setMode("summon", from);
       return true;
     },
     summoned: () => mode === "summon" || mode === "beside",
+    gardening: () => mode === "garden",
     visible: () => mode !== "hidden" && mode !== "inside",
     // Still on its way somewhere (the scene keeps drawing, even with reduced motion).
-    busy: () => mode !== "hidden" && mode !== "beside" && mode !== "home",
+    busy: () => mode !== "hidden" && mode !== "beside" && mode !== "home" && mode !== "garden",
     x: () => bird.x,
-    update(dt, t, { dogX, descentOpen = 0 }) {
+    // `greet`: the dog has sat still near it, so it comes to his nose.
+    // `still`: reduced motion, so it stays stitched on the shawl.
+    update(dt, t, { dogX, facing = 1, greet = false, still = false, descentOpen = 0 }) {
       const events = [];
       const once = (name) => {
         if (fired.has(name)) return;
@@ -409,6 +463,39 @@ export function createHummingbirdGuide() {
       const moved = dt ? (dogX - lastDog) / dt : 0;
       lastDog = dogX;
       switch (mode) {
+        case "garden": {
+          bird.alpha = 1;
+          if (still) {
+            bird.x = shawlBird.x;
+            bird.y = shawlBird.y;
+            bird.vx = 0;
+            bird.vy = 0;
+            bird.dir = 1;
+            break;
+          }
+          if (greet) {
+            hoverNear(dogX + facing * 28, ground - NOSE, dt, t, 0.35);
+            face(dogX);
+            flower = null;
+            break;
+          }
+          if (!flower) nextFlower();
+          // Bill to the flower; at the shawl, back over its own outline.
+          const tx = flower.shawl ? flower.x : flower.x - side * BILL;
+          const ty = flower.shawl ? flower.y : flower.y + 3;
+          if (fed > 0 || Math.hypot(bird.x - tx, bird.y - ty) < 4) fed += dt;
+          if (fed > 0) {
+            // Sipping, then backing off before it darts away.
+            const back = fed > feedFor - 0.3 ? side * 7 : 0;
+            hoverNear(tx - back, ty, dt, t, 0.2);
+            bird.dir = side;
+            if (fed > feedFor) nextFlower();
+          } else {
+            fly(tx, ty, dt, 22);
+            face(flower.x);
+          }
+          break;
+        }
         case "summon": {
           // An arc over the courtyard to the dog's right.
           const u = clamp(clock / SUMMON_TIME, 0, 1);
@@ -551,9 +638,18 @@ export function createHummingbirdGuide() {
       }
       return events;
     },
+    // Out among the courtyard flowers, it's drawn behind the dog (in map
+    // coordinates).
+    drawGarden(ctx, t) {
+      if (mode !== "garden") return;
+      ctx.save();
+      ctx.translate(bird.x, bird.y);
+      drawStitchedHummingbird(ctx, 0, 0, bird.dir, t, 1);
+      ctx.restore();
+    },
     // In map coordinates.
     draw(ctx, t) {
-      if (mode === "hidden" || mode === "inside") return;
+      if (mode === "hidden" || mode === "inside" || mode === "garden") return;
       for (const spark of trail) {
         const age = (t - spark.born) / 0.7;
         if (age < 0 || age > 1) continue;

@@ -1,8 +1,8 @@
-import { band, blit, randomSeed, surface } from "./pixelArt.js";
+import { band, blit, randomSeed, surface, viewW } from "./pixelArt.js";
 import { descents, drawDeepPortal, drawRipplePortal, portals } from "./villageQuestProps.js";
 import { many } from "./villageDetail.js";
 import {
-  blade, blob, clamp, createSmoothTufts, curveThrough, disc, flame, frac, glow, glowSprite, hgrad, leaf, makeNoise,
+  celFill, blade, blob, clamp, createSmoothTufts, curveThrough, disc, flame, frac, glow, glowSprite, hgrad, leaf, makeNoise,
   marigoldBloom, mix, papelPicado, pawPrint, reflectSmooth, rgba, roundQuad, snap, spiderLily, stamp, taper, tau, vgrad,
 } from "./smoothArt.js";
 
@@ -28,6 +28,14 @@ const H = mictlan.height;
 // the sun always shows through the gap.
 const SUN = { x: 154, y: 78 };
 const GAP = 156;
+// The split clashes shut once every CLASH seconds: it stands open CLASH_OPEN
+// of them, rumbles and pulls back for CLASH_WIND, slams in CLASH_SLAM, stays
+// shut, grinding, for CLASH_SHUT, and spends the rest slowly parting.
+const CLASH = 8;
+const CLASH_OPEN = 2.4;
+const CLASH_WIND = 1.3;
+const CLASH_SLAM = 0.15;
+const CLASH_SHUT = 1.5;
 const SKY = 0.12;
 const PEAKS = 0.25;
 const ROOT_PARALLAX = 0.62;
@@ -119,114 +127,155 @@ function paintSun(ctx) {
 // ---------------------------------------------------------------------------
 // The clashing mountains
 
-function paintPeaks(ctx) {
-  const rand = randomSeed(70411);
-  // The two mountains that clash, leaning in over the gap the sun shows through.
-  const left = [[0, 262], [0, 168], [30, 140], [70, 110], [104, 86], [120, 74], [132, 96], [136, 150], [148, 262]];
-  const right = [[164, 262], [170, 160], [176, 104], [186, 66], [210, 80], [270, 116], [360, 148], [470, 176], [600, 192], [W, 200], [W, 262]];
-  const crests = [left.slice(1, 7), right.slice(3, 10)];
-  for (const [n, [shape, lit]] of [[left, 1], [right, -1]].entries()) {
-    const outline = new Path2D();
-    outline.moveTo(...shape[0]);
-    for (const p of shape) outline.lineTo(...p);
-    outline.closePath();
-    ctx.fillStyle = vgrad(ctx, 60, 262, [[0, "#241c44"], [1, "#151029"]]);
-    ctx.fill(outline);
-    ctx.save();
-    ctx.clip(outline);
-    // Obsidian faces catch the black sun's corona: gold toward the gap,
-    // through rose and violet, to black glass away from it.
-    ctx.save();
-    ctx.translate(GAP, 100);
-    ctx.scale(1, 1.25);
-    const warm = ctx.createRadialGradient(0, 0, 0, 0, 0, 120);
-    warm.addColorStop(0, "rgba(242,180,106,0.95)");
-    warm.addColorStop(0.18, "rgba(184,116,94,0.75)");
-    warm.addColorStop(0.42, "rgba(126,76,116,0.5)");
-    warm.addColorStop(0.7, "rgba(70,52,120,0.25)");
-    warm.addColorStop(1, "rgba(44,35,80,0)");
-    ctx.fillStyle = warm;
-    ctx.fillRect(-140, -120, 280, 240);
-    ctx.restore();
-    // Folds running down from the ridge, each with a face toward the sun
-    // and a face turned away in shadow.
-    const ridge = crests[n];
-    for (let k = 0; k < ridge.length - 1; k++) {
-      for (let j = 0; j < 2; j++) {
-        const [x0, y0] = ridge[k], [x1, y1] = ridge[k + 1];
-        const u = rand(0.1, 0.9);
-        let x = x0 + (x1 - x0) * u, y = y0 + (y1 - y0) * u;
-        const pts = [[x, y]];
-        while (y < 266) {
-          y += rand(3, 6);
-          x -= lit * rand(0.2, 1.4) + rand(-0.8, 0.8);
-          pts.push([x, y]);
-        }
-        const near = Math.max(0, 1 - Math.abs(pts[0][0] - GAP) / 110);
-        const w = rand(5, 12);
-        const face = [...pts, ...pts.slice().reverse().map(([px, py], i) => [px - lit * w * (0.4 + (i / pts.length) * 0.8), py])];
+// The two halves of the split meet along one jagged seam over the black sun
+// and clash shut on it now and then (createMictlanWorld moves them). Each is
+// painted shut, on its own, so it can be drawn pulled back from the seam.
+const SPLIT_TOP = 50;
+const SPLIT_JAG = [[50, 0], [64, -4], [82, 3], [102, -3], [124, 4], [148, -2], [172, 4], [198, -3], [228, 3], [262, 0]];
+// How far each half stands back from the seam when the split is open.
+const SPLIT_OPEN = 34;
+// Where each half's baked canvas starts.
+const SPLIT_LEFT_W = 200;
+const SPLIT_RIGHT_X = 120;
+function splitX(y) {
+  let k = 1;
+  while (k < SPLIT_JAG.length - 1 && SPLIT_JAG[k][0] < y) k++;
+  const [y0, j0] = SPLIT_JAG[k - 1];
+  const [y1, j1] = SPLIT_JAG[k];
+  const u = clamp((y - y0) / (y1 - y0), 0, 1);
+  return GAP + (262 - y) * 0.03 + j0 + (j1 - j0) * u;
+}
+
+// One half of the split, shut against the seam: `side` -1 the west half,
+// 1 the east.
+function paintMountain(ctx, side) {
+  const rand = randomSeed(side < 0 ? 70411 : 70417);
+  const seam = [];
+  for (let y = side < 0 ? SPLIT_TOP : SPLIT_TOP + 6; y <= 262; y += 2) seam.push([splitX(y), y]);
+  const shape = side < 0
+    ? [[0, 262], [0, 168], [30, 140], [70, 110], [104, 86], [126, 66], [144, 56], ...seam]
+    : [...[...seam].reverse(), [174, 62], [190, 68], [210, 80], [270, 116], [360, 148], [470, 176], [600, 192], [W, 200], [W, 262]];
+  const ridge = side < 0 ? shape.slice(1, 8) : shape.slice(seam.length - 1, seam.length + 8);
+  const lit = -side;
+  const outline = new Path2D();
+  outline.moveTo(...shape[0]);
+  for (const p of shape) outline.lineTo(...p);
+  outline.closePath();
+  ctx.fillStyle = vgrad(ctx, 60, 262, [[0, "#241c44"], [1, "#151029"]]);
+  ctx.fill(outline);
+  ctx.save();
+  ctx.clip(outline);
+  // Obsidian faces catch the black sun's corona: gold toward the seam,
+  // through rose and violet, to black glass away from it.
+  ctx.save();
+  ctx.translate(GAP, 100);
+  ctx.scale(1, 1.25);
+  const warm = ctx.createRadialGradient(0, 0, 0, 0, 0, 120);
+  warm.addColorStop(0, "rgba(242,180,106,0.95)");
+  warm.addColorStop(0.18, "rgba(184,116,94,0.75)");
+  warm.addColorStop(0.42, "rgba(126,76,116,0.5)");
+  warm.addColorStop(0.7, "rgba(70,52,120,0.25)");
+  warm.addColorStop(1, "rgba(44,35,80,0)");
+  ctx.fillStyle = warm;
+  ctx.fillRect(-140, -120, 280, 240);
+  ctx.restore();
+  // Folds running down from the ridge, each with a face toward the sun
+  // and a face turned away in shadow.
+  for (let k = 0; k < ridge.length - 1; k++) {
+    for (let j = 0; j < 2; j++) {
+      const [x0, y0] = ridge[k], [x1, y1] = ridge[k + 1];
+      const u = rand(0.1, 0.9);
+      let x = x0 + (x1 - x0) * u, y = y0 + (y1 - y0) * u;
+      const pts = [[x, y]];
+      while (y < 266) {
+        y += rand(3, 6);
+        x -= lit * rand(0.2, 1.4) + rand(-0.8, 0.8);
+        pts.push([x, y]);
+      }
+      const near = Math.max(0, 1 - Math.abs(pts[0][0] - GAP) / 110);
+      const w = rand(5, 12);
+      const face = [...pts, ...pts.slice().reverse().map(([px, py], i) => [px - lit * w * (0.4 + (i / pts.length) * 0.8), py])];
+      ctx.beginPath();
+      ctx.moveTo(...face[0]);
+      for (const p of face) ctx.lineTo(...p);
+      ctx.closePath();
+      ctx.fillStyle = rgba(near > 0.4 ? "#2a1e48" : "#120d22", near > 0.4 ? 0.55 : 0.7);
+      ctx.fill();
+      ctx.lineCap = "round";
+      for (let i = 1; i < pts.length; i++) {
+        const glowAt = Math.max(0, 1 - Math.abs(pts[i][0] - GAP) / 110) * Math.max(0.2, 1 - Math.abs(pts[i][1] - 100) / 170);
+        ctx.strokeStyle = glowAt > 0.45 ? rgba("#f2b46a", 0.8) : glowAt > 0.2 ? rgba("#a06a84", 0.7) : rgba("#4a3c78", 0.7);
+        ctx.lineWidth = 0.55;
         ctx.beginPath();
-        ctx.moveTo(...face[0]);
-        for (const p of face) ctx.lineTo(...p);
-        ctx.closePath();
-        ctx.fillStyle = rgba(near > 0.4 ? "#2a1e48" : "#120d22", near > 0.4 ? 0.55 : 0.7);
-        ctx.fill();
-        ctx.lineCap = "round";
-        for (let i = 1; i < pts.length; i++) {
-          const glowAt = Math.max(0, 1 - Math.abs(pts[i][0] - GAP) / 110) * Math.max(0.2, 1 - Math.abs(pts[i][1] - 100) / 170);
-          ctx.strokeStyle = glowAt > 0.45 ? rgba("#f2b46a", 0.8) : glowAt > 0.2 ? rgba("#a06a84", 0.7) : rgba("#4a3c78", 0.7);
-          ctx.lineWidth = 0.55;
-          ctx.beginPath();
-          ctx.moveTo(pts[i - 1][0] + lit, pts[i - 1][1]);
-          ctx.lineTo(pts[i][0] + lit, pts[i][1]);
-          ctx.stroke();
-        }
+        ctx.moveTo(pts[i - 1][0] + lit, pts[i - 1][1]);
+        ctx.lineTo(pts[i][0] + lit, pts[i][1]);
+        ctx.stroke();
       }
     }
-    // Glints in the black glass.
-    for (let i = 0; i < 40; i++) {
-      const x = n ? rand(170, W) : rand(0, 150), y = rand(70, 250);
-      glow(ctx, x, y, 2.2, i % 2 ? "#a493e6" : "#d7c9ff", 0.4);
-      disc(ctx, i % 2 ? "#a493e6" : "#e7dcff", x, y, 0.3);
-    }
-    ctx.restore();
-    // Moonlight along the crest, gold where the corona reaches.
-    ctx.lineWidth = 0.6;
-    for (let i = 1; i < ridge.length; i++) {
-      const near = Math.abs((ridge[i][0] + ridge[i - 1][0]) / 2 - GAP) < 60;
-      ctx.strokeStyle = near ? "#f2b46a" : rgba("#8a7ac0", 0.8);
-      ctx.beginPath();
-      ctx.moveTo(...ridge[i - 1]);
-      ctx.lineTo(...ridge[i]);
-      ctx.stroke();
-    }
   }
-  // The faces either side of the gap burn gold.
+  // Scars where the halves have ground against each other, just inside
+  // the seam.
+  for (let i = 0; i < 26; i++) {
+    const y = rand(SPLIT_TOP + 10, 240);
+    const x = splitX(y) + side * rand(1.5, 14);
+    ctx.strokeStyle = i % 3 ? rgba("#8a5a7a", 0.8) : rgba("#f2b46a", 0.8);
+    ctx.lineWidth = 0.45;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + side * rand(3, 8), y + rand(-1.5, 1.5));
+    ctx.stroke();
+  }
+  // Glints in the black glass.
+  for (let i = 0; i < 40; i++) {
+    const x = side > 0 ? rand(170, W) : rand(0, 150), y = rand(70, 250);
+    glow(ctx, x, y, 2.2, i % 2 ? "#a493e6" : "#d7c9ff", 0.4);
+    disc(ctx, i % 2 ? "#a493e6" : "#e7dcff", x, y, 0.3);
+  }
+  ctx.restore();
+  // Moonlight along the crest, gold where the corona reaches.
+  ctx.lineWidth = 0.6;
+  for (let i = 1; i < ridge.length; i++) {
+    const near = Math.abs((ridge[i][0] + ridge[i - 1][0]) / 2 - GAP) < 60;
+    ctx.strokeStyle = near ? "#f2b46a" : rgba("#8a7ac0", 0.8);
+    ctx.beginPath();
+    ctx.moveTo(...ridge[i - 1]);
+    ctx.lineTo(...ridge[i]);
+    ctx.stroke();
+  }
+  // The face along the seam burns gold, fading down.
   ctx.globalCompositeOperation = "lighter";
-  for (const edge of [[[120, 75], [132, 96], [136, 150], [140, 200]], [[186, 67], [176, 104], [170, 160], [167, 210]]]) {
-    for (const [width, alpha] of [[5, 0.12], [1, 0.7]]) {
-      ctx.strokeStyle = rgba("#ffb860", alpha);
-      ctx.lineWidth = width;
-      ctx.beginPath();
-      ctx.moveTo(...edge[0]);
-      for (const p of edge) ctx.lineTo(...p);
-      ctx.stroke();
-    }
+  const edge = seam.filter(([, y]) => y < 230);
+  const fade = ctx.createLinearGradient(0, SPLIT_TOP, 0, 230);
+  for (const [width, alpha] of [[5, 0.12], [1, 0.7]]) {
+    fade.addColorStop(0, rgba("#ffb860", alpha));
+    fade.addColorStop(0.7, rgba("#ffb860", alpha * 0.6));
+    fade.addColorStop(1, rgba("#ffb860", 0));
+    ctx.strokeStyle = fade;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    edge.forEach(([x, y], i) => (i ? ctx.lineTo(x - side * 0.4, y) : ctx.moveTo(x - side * 0.4, y)));
+    ctx.stroke();
   }
   ctx.globalCompositeOperation = "source-over";
-  // A staircase climbs toward the sun and stops in mid-air.
-  for (let i = 0; i < 12; i++) {
-    if (i === 5 || i === 9) continue;
-    const x = 330 - i * 13, y = 214 - i * 11.5;
-    ctx.globalAlpha = 1 - i * 0.06;
-    ctx.beginPath();
-    roundQuad(ctx, [[x, y], [x + 11, y], [x + 11, y + 5.6], [x, y + 5.6]], 0.8);
-    ctx.fillStyle = vgrad(ctx, y, y + 5.6, [[0, "#8b77c0"], [0.25, "#4c3d70"], [1, "#2a2142"]]);
-    ctx.fill();
-    ctx.fillStyle = rgba("#f2b46a", 0.7);
-    ctx.fillRect(x + 0.6, y, 2.4, 0.5);
+  if (side > 0) {
+    // A staircase climbs toward the sun and stops in mid-air.
+    for (let i = 0; i < 12; i++) {
+      if (i === 5 || i === 9) continue;
+      const x = 330 - i * 13, y = 214 - i * 11.5;
+      ctx.globalAlpha = 1 - i * 0.06;
+      ctx.beginPath();
+      roundQuad(ctx, [[x, y], [x + 11, y], [x + 11, y + 5.6], [x, y + 5.6]], 0.8);
+      ctx.fillStyle = vgrad(ctx, y, y + 5.6, [[0, "#8b77c0"], [0.25, "#4c3d70"], [1, "#2a2142"]]);
+      ctx.fill();
+      ctx.fillStyle = rgba("#f2b46a", 0.7);
+      ctx.fillRect(x + 0.6, y, 2.4, 0.5);
+    }
+    ctx.globalAlpha = 1;
   }
-  ctx.globalAlpha = 1;
+}
+
+// The far rolling ground in front of the split's foot: it doesn't move.
+function paintRise(ctx) {
   // Far rolling ground, with the windows of other households of the dead.
   const noise = makeNoise(70412);
   const hill = (x) => 224 + noise(x / 80) * 14 + noise(x / 18 + 9) * 3;
@@ -261,6 +310,7 @@ function paintPeaks(ctx) {
       disc(ctx, "#1c1432", hx + 0.4, hy - 8.4, 3.2, 2.2);
     }
   }
+  const rand = randomSeed(70414);
   for (let i = 0; i < 22; i++) {
     const x = rand(10, W - 10), y = hill(x) + rand(2, 14);
     glow(ctx, x + 1, y, 4, "#ffcf7a", 0.35);
@@ -709,7 +759,7 @@ function boneFish(ctx, x, y, t) {
   }
   ctx.stroke();
   for (let k = 1; k < 16; k += 1) disc(ctx, "#f4eeff", k * 3, bend(k), 0.55, 0.7);
-  disc(ctx, "#f2eaff", -3, 0, 4.2, 3.2);
+  disc(ctx, celFill(ctx, -3, -3, -2, 3, "#fcf5ff", "#e6d9fa", "#b6a5cc"), -3, 0, 4.2, 3.2);
   disc(ctx, "#2a1c4a", -4.4, -0.6, 0.9, 0.8);
   ctx.strokeStyle = rgba("#2a1c4a", 0.6);
   ctx.lineWidth = 0.35;
@@ -735,7 +785,7 @@ function butterfly(ctx, x, y, t, i) {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(side * open, 1);
-    disc(ctx, side < 0 ? "#1d1430" : "#241a3a", 1.8, -1.3, 2, 1.5, -0.4);
+    disc(ctx, celFill(ctx, 2, -2.4, 1, 0, "#493653", side < 0 ? "#1d1430" : "#241a3a", "#140e22"), 1.8, -1.3, 2, 1.5, -0.4);
     disc(ctx, "#1a1228", 1.3, 0.6, 1.2, 0.9, 0.3);
     disc(ctx, side < 0 ? "#7ff5e0" : "#b9a6ff", 3.2, -2, 0.45);
     ctx.restore();
@@ -755,7 +805,12 @@ export function createMictlanWorld() {
     layers = {
       sky: band(W, 0, 252, paintSky, Math.min(res, 3)),
       sun: surface(170, 170, paintSun, res),
-      peaks: band(W, 40, 268, paintPeaks, res),
+      west: band(SPLIT_LEFT_W, 40, 268, (c) => paintMountain(c, -1), res),
+      east: band(W - SPLIT_RIGHT_X, 40, 268, (c) => {
+        c.translate(-SPLIT_RIGHT_X, 0);
+        paintMountain(c, 1);
+      }, res),
+      rise: band(W, 186, 268, paintRise, res),
       roots: band(W, 0, 210, paintRoots, res),
       lane: band(W, 186, H, paintLane, res),
       reeds: band(900, 312, H, paintReeds, res),
@@ -771,9 +826,102 @@ export function createMictlanWorld() {
     flame: glowSprite(6, "#ffbe64", 0.8),
     soul: glowSprite(6, "#96f5e1", 0.75),
     violet: glowSprite(5, "#bea0ff", 0.7),
+    smoke: glowSprite(10, "#d9c6ff", 0.28, 2),
+    dust: glowSprite(16, "#9a86ba", 0.7, 2),
   };
   const prints = [];
   const followers = [0, 1, 2].map((i) => ({ x: 0, y: 0, ready: false, seed: i * 2.4 }));
+  // The split clashes shut every CLASH seconds. `splitPose` says where it is
+  // in that: how far each half stands from the seam (`half`, below 0 when
+  // they are jammed into each other), how they shake, how far into the
+  // rumble before the slam (`wind`), how dark the sky is with the sun shut
+  // in (`dark`), how far they have parted (`part`), and when they last met.
+  // Each slam throws its own debris (`fx`).
+  let fxRound = -1;
+  let fx = null;
+  let lastClock = 0;
+  const SPARKS = ["#fff6dc", "#ffcc4d", "#f49b2a"];
+  function spawnClash(at) {
+    const rnd = Math.random;
+    const side = () => (rnd() < 0.5 ? -1 : 1);
+    const seamY = () => SPLIT_TOP + 4 + rnd() ** 1.3 * 180;
+    fx = {
+      at,
+      sparks: Array.from({ length: many(90) }, () => ({
+        y: seamY(), vx: side() * (30 + rnd() * 170), vy: -40 - rnd() * 180, life: 0.5 + rnd() * 0.9, color: SPARKS[Math.floor(rnd() * 3)],
+      })),
+      embers: Array.from({ length: many(36) }, () => ({
+        y: seamY(), dx: side() * rnd() * 12, delay: rnd() * 0.8, vy: -8 - rnd() * 16, life: 2.5 + rnd() * 2, sway: rnd() * tau,
+      })),
+      shards: Array.from({ length: many(22) }, () => ({
+        y: SPLIT_TOP + 10 + rnd() * 150, vx: side() * (40 + rnd() * 120), vy: -50 - rnd() * 140, spin: (rnd() - 0.5) * 18,
+        size: 1.6 + rnd() * 3, turn: rnd() * tau,
+      })),
+      boulders: Array.from({ length: many(9) }, () => {
+        const s = side();
+        return {
+          s, y: 70 + rnd() * 110, off: 3 + rnd() * 10, vx: s * (12 + rnd() * 30), vy: -rnd() * 24, spin: (rnd() - 0.5) * 7,
+          size: 2.6 + rnd() * 3.4, delay: rnd() * 0.35, turn: rnd() * tau,
+        };
+      }),
+      puffs: Array.from({ length: many(28) }, (_, i) => ({
+        y: 150 + rnd() * 70, dir: i % 2 ? 1 : -1, speed: 20 + rnd() * 70, rise: 14 + rnd() * 40, size: 5 + rnd() * 6, delay: rnd() * 0.3,
+      })),
+      // Cracks that split off the seam into each face and glow with it.
+      cracks: Array.from({ length: 14 }, (_, i) => {
+        const s = i % 2 ? 1 : -1;
+        let y = SPLIT_TOP + 8 + rnd() * 170, x = splitX(y);
+        const pts = [[x, y]];
+        for (let k = 0; k < 4; k++) {
+          x += s * (3 + rnd() * 6);
+          y += (rnd() - 0.4) * 8;
+          pts.push([x, y]);
+        }
+        return { s, pts };
+      }),
+    };
+  }
+  function splitPose(clock) {
+    const round = Math.floor(clock / CLASH);
+    const p = clock - round * CLASH;
+    const windEnd = CLASH_OPEN + CLASH_WIND, slamEnd = windEnd + CLASH_SLAM, shutEnd = slamEnd + CLASH_SHUT;
+    if (p >= slamEnd && round !== fxRound) {
+      fxRound = round;
+      spawnClash(round * CLASH + slamEnd);
+    }
+    const impact = (p >= slamEnd ? round : round - 1) * CLASH + slamEnd;
+    const pose = { half: SPLIT_OPEN, tremble: 0, wind: 0, dark: 0, part: 0, impact };
+    if (p < CLASH_OPEN) return pose;
+    if (p < windEnd) {
+      // They shudder and pull back, harder and harder.
+      const w = (p - CLASH_OPEN) / CLASH_WIND;
+      pose.wind = w;
+      pose.half = SPLIT_OPEN + 12 * (1 - (1 - w) ** 2);
+      pose.tremble = Math.sin(clock * 41) * w ** 1.5 * 2.4 + Math.sin(clock * 67) * w * 0.8;
+    } else if (p < slamEnd) {
+      // The slam.
+      const k = ((p - windEnd) / CLASH_SLAM) ** 3;
+      pose.wind = 1;
+      pose.half = (SPLIT_OPEN + 12) * (1 - k) - 1.5 * k;
+    } else if (p < shutEnd) {
+      // They rebound off each other, then grind shut.
+      const t = p - slamEnd;
+      pose.half = -1.5 + 10 * Math.exp(-t * 5.5) * Math.abs(Math.sin(t * 18));
+      pose.tremble = Math.sin(clock * 47) * 0.7 * Math.max(0, 1 - t / 1.2);
+      pose.dark = Math.min(1, t / 0.25);
+    } else {
+      // They part slowly, grinding, and the light comes back.
+      const u = (p - shutEnd) / (CLASH - shutEnd);
+      const k = clamp(u * 1.15, 0, 1);
+      pose.half = SPLIT_OPEN * k * k * (3 - 2 * k);
+      pose.tremble = Math.sin(clock * 31) * 0.5 * (1 - u);
+      const back = clamp(u * 2, 0, 1);
+      pose.dark = 1 - back * back * (3 - 2 * back);
+      pose.part = u;
+    }
+    return pose;
+  }
+  let splitShown = splitPose(0);
   const reflectionStrip = document.createElement("canvas");
   let last = 0;
   // How far the deeper portal has arrived at the east end (0 to 1).
@@ -791,29 +939,255 @@ export function createMictlanWorld() {
     ctx.globalCompositeOperation = "source-over";
   };
 
+  // A shaft of light from (x, y) out along `angle`, fading to nothing.
+  function ray(ctx, x, y, angle, length, width, color, alpha) {
+    if (alpha <= 0.01) return;
+    const ex = x + Math.cos(angle) * length, ey = y + Math.sin(angle) * length;
+    const nx = -Math.sin(angle), ny = Math.cos(angle);
+    const g = ctx.createLinearGradient(x, y, ex, ey);
+    g.addColorStop(0, rgba(color, alpha));
+    g.addColorStop(1, rgba(color, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(x + nx * width * 0.15, y + ny * width * 0.15);
+    ctx.lineTo(ex + nx * width, ey + ny * width);
+    ctx.lineTo(ex - nx * width, ey - ny * width);
+    ctx.lineTo(x - nx * width * 0.15, y - ny * width * 0.15);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Behind the sun and the two halves, so it only shows through the split:
+  // the light in it growing hotter while they pull back, and the sun's
+  // light flooding back out through it as they part.
+  function drawSplitBehind(ctx, shift, pose, t) {
+    const gx = splitX(120) + shift;
+    if (pose.wind > 0) {
+      lit(ctx, () => {
+        stamp(ctx, sprites.sun, gx, 116, pose.wind * 0.85, 1.2 + pose.wind * 0.9);
+        stamp(ctx, sprites.flame, gx, 96 + Math.sin(t * 23) * 2, pose.wind, 5 + pose.wind * 5);
+      });
+    }
+    if (pose.part > 0 && pose.part < 1) {
+      const a = Math.sin(pose.part * Math.PI) * 0.45;
+      lit(ctx, () => {
+        for (let k = -4; k <= 4; k++) {
+          ray(ctx, SUN.x + shift, SUN.y, Math.PI / 2 + k * 0.11, 210 + (k % 2) * 30, 5 + Math.abs(k), "#ffd58a", a * (1 - Math.abs(k) / 6));
+        }
+      });
+    }
+  }
+
+  // In front of the two halves, behind the far rise: what the rumble shakes
+  // loose, and what the slam throws: boulders tumbling down the faces, a
+  // plume of dust, obsidian shards and a fountain of sparks.
+  function drawSplitDebris(ctx, shift, pose, clock) {
+    if (pose.wind > 0) {
+      for (let i = 0; i < many(18); i++) {
+        const side = i % 2 ? 1 : -1;
+        const u = frac(clock * (0.9 + (i % 4) * 0.25) + i * 0.37);
+        const y0 = SPLIT_TOP + 20 + frac(i * 0.618) * 120;
+        const x = splitX(y0) + shift + side * (pose.half + 1.5 + u * 4 + pose.tremble);
+        ctx.globalAlpha = Math.sin(u * Math.PI) * pose.wind;
+        disc(ctx, i % 3 ? "#9a8ab8" : "#d8c6ff", x, y0 + u * u * 110, 0.55, 0.8);
+      }
+      ctx.globalAlpha = 1;
+      for (let i = 0; i < many(6); i++) {
+        const side = i % 2 ? 1 : -1;
+        const u = frac(clock * 0.5 + i * 0.29);
+        stamp(ctx, sprites.dust, splitX(190) + shift + side * (pose.half + 4 + u * 10), 200 - u * 30, pose.wind * Math.sin(u * Math.PI) * 0.5, 0.4 + u);
+      }
+    }
+    if (!fx) return;
+    const age = clock - fx.at;
+    if (age < 0 || age > 6) return;
+    // Boulders broken off the faces, tumbling down them.
+    for (const b of fx.boulders) {
+      const t = age - b.delay;
+      if (t < 0) continue;
+      const y = b.y + b.vy * t + 100 * t * t;
+      if (y > 236) continue;
+      const x = splitX(b.y) + shift + b.s * (Math.max(0, pose.half) + b.off) + b.vx * t;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(b.turn + b.spin * t);
+      ctx.fillStyle = "#141028";
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * tau, r = b.size * (0.75 + ((k * 7) % 5) * 0.08);
+        (k ? ctx.lineTo : ctx.moveTo).call(ctx, Math.cos(a) * r, Math.sin(a) * r * 0.85);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = rgba("#8a7ac0", 0.8);
+      ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, b.size * 0.8, Math.PI * 1.1, Math.PI * 1.6);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // A plume of dust billowing up and out from the foot of the seam.
+    for (const puff of fx.puffs) {
+      const t = age - puff.delay;
+      if (t < 0 || t > 4.5) continue;
+      const spread = 1 - Math.exp(-1.6 * t);
+      stamp(ctx, sprites.dust, splitX(puff.y) + shift + puff.dir * puff.speed * spread, puff.y - puff.rise * spread - t * 5,
+        0.8 * (1 - t / 4.5) ** 1.2, (puff.size + 24 * spread) / 16);
+    }
+    // Shards of obsidian flung out, spinning, catching the light.
+    for (const shard of fx.shards) {
+      const y = shard.y + shard.vy * age + 220 * age * age;
+      if (y > 236) continue;
+      const x = splitX(shard.y) + shift + shard.vx * age;
+      const a = shard.turn + shard.spin * age, sz = shard.size;
+      ctx.fillStyle = "#0c0a18";
+      ctx.beginPath();
+      ctx.moveTo(x + Math.cos(a) * sz, y + Math.sin(a) * sz);
+      ctx.lineTo(x + Math.cos(a + 2.4) * sz * 0.5, y + Math.sin(a + 2.4) * sz * 0.5);
+      ctx.lineTo(x + Math.cos(a + 3.6) * sz * 0.6, y + Math.sin(a + 3.6) * sz * 0.6);
+      ctx.closePath();
+      ctx.fill();
+      if (Math.sin(a * 2) > 0.6) glow(ctx, x, y, 2.2, "#d7c9ff", 0.8);
+    }
+    // The sparks.
+    lit(ctx, () => {
+      ctx.lineCap = "round";
+      for (const spark of fx.sparks) {
+        if (age > spark.life) continue;
+        ctx.globalAlpha = 1 - age / spark.life;
+        const sx = splitX(spark.y) + shift + spark.vx * age, sy = spark.y + spark.vy * age + 160 * age * age;
+        ctx.strokeStyle = spark.color;
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx - spark.vx * 0.045, sy - (spark.vy + 320 * age) * 0.045);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    });
+  }
+
+  // Over the dark that falls when the split shuts: the seam white-hot and
+  // cooling to red, with its cracks; a pillar of the sun's light squeezed up
+  // out of the top of it and rays all round; rings of the blow going out
+  // across the sky; embers drifting up long after.
+  function drawSplitLight(ctx, shift, pose, clock) {
+    if (!fx) return;
+    const age = clock - fx.at;
+    if (age < 0 || age > 6) return;
+    const tx = splitX(SPLIT_TOP) + shift, ty = SPLIT_TOP;
+    lit(ctx, () => {
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      if (age < 3.2) {
+        const heat = (1 - age / 3.2) ** 1.3;
+        const color = age < 0.35 ? "#fff6dc" : age < 1.1 ? "#ffcc4d" : age < 2.1 ? "#f49b2a" : "#c8402e";
+        const apart = Math.max(0, pose.half);
+        for (const side of [-1, 1]) {
+          for (const [width, alpha] of [[9, 0.22], [2.6, 0.95]]) {
+            ctx.strokeStyle = rgba(color, alpha * heat);
+            ctx.lineWidth = width;
+            ctx.beginPath();
+            for (let y = SPLIT_TOP; y <= 236; y += 3) (y === SPLIT_TOP ? ctx.moveTo : ctx.lineTo).call(ctx, splitX(y) + shift + side * apart, y);
+            ctx.stroke();
+            if (apart < 0.5) break;
+          }
+        }
+        ctx.strokeStyle = rgba(color, 0.85 * heat);
+        ctx.lineWidth = 0.8;
+        for (const crack of fx.cracks) {
+          ctx.beginPath();
+          crack.pts.forEach(([x, y], k) => (k ? ctx.lineTo : ctx.moveTo).call(ctx, x + shift + crack.s * apart, y));
+          ctx.stroke();
+        }
+      }
+      if (age < 1.1) {
+        const u = age / 1.1, a = (1 - u) ** 1.6;
+        const w = 20 * (1 - u * 0.6);
+        const g = ctx.createLinearGradient(0, ty + 12, 0, ty - 230);
+        g.addColorStop(0, rgba("#fff6dc", a));
+        g.addColorStop(0.3, rgba("#ffcc4d", a * 0.6));
+        g.addColorStop(1, rgba("#f49b2a", 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(tx - w * 0.3, ty + 12);
+        ctx.lineTo(tx - w, ty - 230);
+        ctx.lineTo(tx + w, ty - 230);
+        ctx.lineTo(tx + w * 0.3, ty + 12);
+        ctx.closePath();
+        ctx.fill();
+        for (let k = 0; k < 13; k++) {
+          const angle = -Math.PI - 0.15 + ((k + 0.5) / 13) * (Math.PI + 0.3);
+          ray(ctx, tx, ty + 4, angle, (80 + ((k * 37) % 70)) * (0.6 + u * 0.7), 2.5 + (k % 3) * 1.5, "#ffd58a", a * 0.55);
+        }
+        stamp(ctx, sprites.sun, tx, ty + 6, a, 1 + u * 2.4);
+      }
+      for (const [delay, strength] of [[0, 1], [0.13, 0.6]]) {
+        const u = (age - delay) / 0.85;
+        if (u < 0 || u > 1) continue;
+        const r = 16 + u * 320;
+        ctx.strokeStyle = rgba("#ffe2b0", 0.55 * strength * (1 - u) ** 2);
+        ctx.lineWidth = 4.5 * (1 - u) + 0.6;
+        ctx.beginPath();
+        ctx.ellipse(splitX(120) + shift, 120, r, r * 0.6, 0, 0, tau);
+        ctx.stroke();
+      }
+      for (const ember of fx.embers) {
+        const t = age - ember.delay;
+        if (t < 0 || t > ember.life) continue;
+        const ex = splitX(ember.y) + shift + ember.dx + Math.sin(t * 1.6 + ember.sway) * 4;
+        const flicker = 0.6 + 0.4 * Math.sin(clock * 13 + ember.sway * 5);
+        stamp(ctx, sprites.flame, ex, ember.y + ember.vy * t, Math.sin((t / ember.life) * Math.PI) * flicker, 0.45);
+      }
+    });
+  }
+
   const drawBehindDog = (ctx, camera, t, playerX, facing, visit, clock = t) => {
     ensure(ctx);
+    const vw = viewW(ctx);
     const skyShift = -snap(ctx, camera * SKY);
     blit(ctx, layers.sky, skyShift, 0);
     const peakShift = -snap(ctx, camera * PEAKS);
-    lit(ctx, () => stamp(ctx, sprites.sun, SUN.x + peakShift, SUN.y, 0.55 + Math.sin(t * 0.9) * 0.15, 2));
+    const split = splitPose(clock);
+    splitShown = split;
+    lastClock = clock;
+    // The sun's glow is shut in with it when the split closes, and flares
+    // as it comes back out.
+    const open = clamp(split.half / SPLIT_OPEN, 0, 1);
+    const flare = split.part > 0 ? Math.sin(Math.min(1, split.part * 1.6) * Math.PI) * 0.5 : 0;
+    lit(ctx, () => stamp(ctx, sprites.sun, SUN.x + peakShift, SUN.y, (0.55 + Math.sin(t * 0.9) * 0.15) * (0.25 + 0.75 * open) + flare, 2));
+    // The light building in the split and flooding back out of it comes
+    // from behind the sun, so its black face stays whole.
+    drawSplitBehind(ctx, peakShift, split, t);
     blit(ctx, layers.sun, SUN.x - 85 + peakShift, SUN.y - 85);
     // Petals drift along the sky river.
     for (let i = 0; i < many(40); i++) {
       const u = frac(t * 0.012 + i * 0.0251);
       const px = u * W + skyShift;
+      if (px < -10 || px > vw + 10) continue;
       const py = dustY(u) + Math.sin(i * 7.1) * 8;
       ctx.globalAlpha = Math.sin(u * Math.PI) * 0.9;
       leaf(ctx, i % 2 ? "#f49b2a" : "#ffcc4d", px, py, 1.8, 0.6 * Math.abs(Math.sin(t * 1.4 + i)) + 0.15, t * 0.8 + i);
     }
     ctx.globalAlpha = 1;
     boneFish(ctx, W + 80 - frac(t / 70) * (W + 220) - camera * 0.2, 128 + Math.sin(t / 5) * 10, t);
-    blit(ctx, layers.peaks, peakShift, 0);
+    // The two halves of the split, and what flies when they meet. While it
+    // is shut the sky goes dark, all but the burning seam.
+    blit(ctx, layers.west, peakShift - split.half - split.tremble, 0);
+    blit(ctx, layers.east, peakShift + SPLIT_RIGHT_X + split.half + split.tremble, 0);
+    drawSplitDebris(ctx, peakShift, split, clock);
+    blit(ctx, layers.rise, peakShift, 0);
+    if (split.dark > 0.01) {
+      ctx.fillStyle = rgba("#07041a", 0.42 * split.dark);
+      ctx.fillRect(-20, -80, vw + 40, 350);
+    }
+    drawSplitLight(ctx, peakShift, split, clock);
     // Light drips from the roots of the world tree.
     const rootShift = -snap(ctx, camera * ROOT_PARALLAX);
     blit(ctx, layers.roots, rootShift, 0);
     for (const [k, [x, length]] of ROOTS.entries()) {
       const tx = rootX(x, length, k) + rootShift;
+      if (tx < -12 || tx > vw + 12) continue;
       for (let d = 0; d < 2; d++) {
         const p = frac(t * 0.3 + k * 0.23 + d * 0.5);
         const y = length + 3 + p * p * 150;
@@ -821,24 +1195,31 @@ export function createMictlanWorld() {
         disc(ctx, rgba("#bff7ee", 1 - p), tx, y, 0.45, 1);
       }
     }
+    const visLeft = camera - 24;
+    const visRight = camera + vw + 24;
     ctx.save();
     ctx.translate(-camera, 0);
     blit(ctx, layers.lane, 0, 0);
-    papelPicado(ctx, 514, 198, 716, 200, t, FLAGS, { spacing: 13, sag: 14, string: "#5a4466" });
+    if (720 >= visLeft && 510 <= visRight) {
+      papelPicado(ctx, 514, 198, 716, 200, t, FLAGS, { spacing: 13, sag: 14, string: "#5a4466" });
+    }
     // Candle flames, and copal smoke going up from the altar.
     for (const [i, [x, y]] of CANDLES.entries()) {
+      if (x < visLeft || x > visRight) continue;
       const flicker = 0.85 + 0.15 * Math.sin(t * 9 + i * 1.7);
       lit(ctx, () => stamp(ctx, sprites.flame, x + 1, y - 6, 0.75 * flicker));
       flame(ctx, x + 1 + Math.sin(t * 5 + i) * 0.2, y - 4.2, 2.6 * flicker, 0.8);
     }
-    for (let i = 0; i < 10; i++) {
-      const age = (t * 0.14 + i / 10) % 1;
-      glow(ctx, 640 + Math.sin(age * 6 + i) * 4 + age * 6, 206 - age * 60, 2 + age * 6, "#d9c6ff", 0.28 * (1 - age));
+    if (660 >= visLeft && 620 <= visRight) {
+      for (let i = 0; i < 10; i++) {
+        const age = (t * 0.14 + i / 10) % 1;
+        stamp(ctx, sprites.smoke, 640 + Math.sin(age * 6 + i) * 4 + age * 6, 206 - age * 60, 1 - age, (2 + age * 6) / 10);
+      }
     }
     // Footprints glow turquoise here, not orange.
     for (const print of prints) {
       const age = clock - print.born;
-      if (age > 4.5) continue;
+      if (age > 4.5 || print.x < visLeft || print.x > visRight) continue;
       const fade = 1 - age / 4.5;
       const y = mictlan.ground + print.y;
       lit(ctx, () => stamp(ctx, sprites.soul, print.x, y, fade * 0.6));
@@ -848,13 +1229,16 @@ export function createMictlanWorld() {
     for (let i = 0; i < many(46); i++) {
       const p = frac(t * (0.03 + (i % 5) * 0.006) + i * 0.137);
       const x = frac(i * 0.618) * W + Math.sin(t * 1.1 + i * 2) * 5;
+      if (x < visLeft || x > visRight) continue;
       ctx.globalAlpha = Math.min(1, p * 8) * Math.min(1, (1 - p) * 4);
       leaf(ctx, i % 2 ? "#f49b2a" : "#ffcc4d", x, 300 - p * 330, 1.8, 0.6 * Math.abs(Math.sin(t * 1.7 + i)) + 0.15, t * (0.8 + (i % 3) * 0.4) + i);
     }
     ctx.globalAlpha = 1;
     // Souls drift through the meadow on their way somewhere.
     for (let i = 0; i < many(26); i++) {
-      const bx = 10 + frac(i * 0.7548) * (W - 20), by = 196 + frac(i * 0.5698) * 90;
+      const bx = 10 + frac(i * 0.7548) * (W - 20);
+      if (bx + 16 < visLeft || bx - 16 > visRight) continue;
+      const by = 196 + frac(i * 0.5698) * 90;
       const x = bx + Math.sin(t * 0.27 + i) * 14, y = by + Math.sin(t * 0.45 + i * 1.7) * 7;
       const pulse = Math.max(0, Math.sin(t * 1.05 + i * 2.3));
       lit(ctx, () => stamp(ctx, i % 3 ? sprites.soul : sprites.violet, x, y, pulse * 0.8));
@@ -892,18 +1276,21 @@ export function createMictlanWorld() {
       const age = (t * 0.14 + i * 0.173) % 1;
       const y = 308 + age * 52;
       const x = road + Math.sin(i * 27.2 + age * 2) * (6 + age * 34);
-      ctx.strokeStyle = rgba("#ffd58a", 0.14 + Math.sin(age * Math.PI) * 0.36);
+      ctx.strokeStyle = rgba("#ffd58a", (0.14 + Math.sin(age * Math.PI) * 0.36) * (0.3 + 0.7 * clamp(splitShown.half / SPLIT_OPEN, 0, 1)));
       ctx.lineWidth = 0.5 + age * 0.5;
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.lineTo(x + 2 + age * 7, y);
       ctx.stroke();
     }
+    const visLeft = camera - 20;
+    const visRight = camera + viewW(ctx) + 20;
     ctx.save();
     ctx.translate(-camera, 0);
     // Candles float downriver on leaves, and a paper boat carries a lantern.
     for (let i = 0; i < 9; i++) {
       const x = W + 40 - frac(t * 0.012 + i * 0.113) * (W + 80);
+      if (x < visLeft || x > visRight) continue;
       const y = 316 + ((i * 17) % 36) + Math.sin(t + i);
       lit(ctx, () => {
         stamp(ctx, sprites.flame, x + 0.5, y - 4, 0.65);
@@ -942,11 +1329,33 @@ export function createMictlanWorld() {
     ctx.restore();
     blit(ctx, layers.reeds, -snap(ctx, camera * 1.15), 0);
     blit(ctx, layers.front, -snap(ctx, camera * 1.35), 0);
+    // The flash of the split slamming shut, over everything.
+    const age = fx ? lastClock - fx.at : -1;
+    if (age >= 0 && age < 0.3) {
+      lit(ctx, () => {
+        ctx.fillStyle = rgba("#fff2d0", 0.5 * (1 - age / 0.3) ** 2);
+        ctx.fillRect(-20, -80, viewW(ctx) + 40, H + 160);
+      });
+    }
   };
 
   const setDescent = (amount) => {
     descent = clamp(amount, 0, 1);
   };
 
-  return { drawBehindDog, drawFront, drawWater, footstep, setDescent, rimLight: "#e8b0d8" };
+  // The whole picture rumbles while the split pulls back, jolts hard when it
+  // slams, and shudders while it grinds shut.
+  function quake(clock) {
+    const pose = splitShown;
+    const age = clock - pose.impact;
+    if (age >= 0 && age < 0.9) {
+      const decay = (1 - age / 0.9) ** 2;
+      return [Math.round(Math.sin(age * 71) * 4.5 * decay), Math.round(Math.cos(age * 59) * 3.2 * decay)];
+    }
+    if (pose.wind > 0.15) return [Math.round(Math.sin(clock * 53) * pose.wind * 1.4), Math.round(Math.cos(clock * 47) * pose.wind * 0.9)];
+    if (pose.dark > 0.6 && !pose.part) return [Math.round(Math.sin(clock * 37) * 0.7), 0];
+    return null;
+  }
+
+  return { drawBehindDog, drawFront, drawWater, footstep, setDescent, quake, rimLight: "#e8b0d8" };
 }

@@ -1,3 +1,4 @@
+import { celFill, paintCelPlanes } from "./smoothArt.js";
 import { line, rect } from "./pixelArt.js";
 
 const shawlX = 510;
@@ -7,6 +8,15 @@ const shawlY = 195;
 const shawl = new Path2D("M-12 -3 Q-2 0 12 1 L10 20 Q4 17 -1 20 L-11 18Z");
 const wing = new Path2D("M1 0 Q-1 -6 -7 -9 Q-7 -4 -3 0Z");
 const bird = new Path2D("M-8 4 L-3 0 Q-2 -2 1 -2 Q2 -5 5 -4 Q7 -3 5 -1 Q4 2 1 3 Q-3 3 -8 5Z");
+
+const birdPlanes = {
+  outline: bird,
+  shadow: new Path2D("M-9 4 Q-4 2 -1 1.4 Q1.2 1.7 2.8 0.45 Q4.7 -0.3 6 -2 L7 4 L-9 6Z"),
+  light: new Path2D("M-5 1.8 Q-1.2 -1.3 0.6 -1.6 Q2 -4.7 5 -4.2 L5.7 -3.35 Q3.4 -3.9 2.1 -2 Q1.3 -0.6 -0.4 -0.5Z"),
+};
+const wingVane = new Path2D("M-6.8 -8.7 Q-3.9 -5.7 0.3 -0.35 Q-3 -1.9 -4.85 -4.5Z");
+const throat = new Path2D("M1.4 0.6 Q3.8 0.4 5 -1 Q4.7 1.4 2.1 2.4Z");
+const bill = new Path2D("M5 -2.5 Q7.8 -3.2 11 -3.3 Q8.1 -2.5 5 -1.7Z");
 
 // Where the stitched hummingbird sits on the shawl when it's home.
 export const shawlBird = { x: shawlX, y: shawlY + 8 };
@@ -43,18 +53,19 @@ export function drawStitchedHummingbird(ctx, x, y, dir, time, flight) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(dir, 1);
-  ctx.fillStyle = flight > 0.02 ? "#598e93" : "#82a8a1";
+  ctx.fillStyle = flight > 0.02 ? "#477a80" : "#648e89";
   ctx.save();
   ctx.scale(1, 1 - Math.abs(Math.sin(time * 20)) * flight * 1.65);
   ctx.fill(wing);
-  line(ctx, "#c6d9b6", -5, -7, -1, -2);
+  ctx.fillStyle = "#94b9a8";
+  ctx.fill(wingVane);
   ctx.restore();
-  ctx.fillStyle = "#315f72";
-  ctx.fill(bird);
-  line(ctx, "#85bcaa", -3, 0, 2, -2);
-  rect(ctx, "#efad8c", 2, 0, 2, 2);
+  paintCelPlanes(ctx, birdPlanes, "#558a85", "#2b5363", "#9cc6ac");
+  ctx.fillStyle = "#d68d77";
+  ctx.fill(throat);
   rect(ctx, "#342f42", 4, -3);
-  line(ctx, "#463844", 5, -2, 10, -3);
+  ctx.fillStyle = "#463844";
+  ctx.fill(bill);
   ctx.restore();
 }
 
@@ -78,7 +89,7 @@ export function moonHare(ctx) {
   ctx.translate(368, 81);
   ctx.rotate(-0.16);
   ctx.scale(0.9, 0.9);
-  ctx.fillStyle = "#d5ae906b";
+  ctx.fillStyle = celFill(ctx, 4, -8, 0, 5, "#e0bd9c69", "#d5ae906b", "#bd9c886b");
   ctx.fill(hare);
   ctx.fillStyle = "#bd9c8866";
   ctx.fillRect(9, -5, 1, 1);

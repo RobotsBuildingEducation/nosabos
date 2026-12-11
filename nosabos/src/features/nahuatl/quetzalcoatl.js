@@ -1,3 +1,4 @@
+import { celFill } from "./smoothArt.js";
 import { glowSprite } from "./villageMagic.js";
 import { blit, line, oval, rect, viewW } from "./pixelArt.js";
 
@@ -201,8 +202,8 @@ export function createQuetzalcoatl() {
     for (let i = SEGMENTS; i >= 1; i--) {
       const { x, y, nx, ny, r } = body[i];
       const sheen = Math.sin(t * 3 - i * 0.45);
-      oval(ctx, "#136b4c", x, y + 0.6, r, r);
-      oval(ctx, i % 4 === 0 ? "#33c6b8" : "#1f9a6b", x, y, r, r);
+      oval(ctx, "#10523f", x, y, r, r);
+      oval(ctx, i % 4 === 0 ? "#33c6b8" : "#1f9a6b", x + nx * r * 0.19, y + ny * r * 0.19, r * 0.82, r * 0.82);
       rect(ctx, sheen > 0.8 ? "#b8ffe0" : "#6fe3a6", x + nx * r * 0.6 - 0.5, y + ny * r * 0.6, Math.max(1, r * 0.8), 1);
       if (i % 2 === 0) rect(ctx, "#f2c14e", x - nx * r * 0.6, y - ny * r * 0.6, 1, 1);
       if (i % 3 === 1 && r > 1.5) rect(ctx, "#167a55", x, y, 1, 1);
@@ -288,7 +289,7 @@ export function createQuetzalcoatl() {
     ctx.lineTo(5.7, 2.5);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = "#1e8a60";
+    ctx.fillStyle = celFill(ctx, 2, -3, 1, 2, "#61da9b", "#23946c", "#155f50");
     ctx.beginPath();
     ctx.ellipse(1.6, -0.6, 4.9, 2.9, -0.08, 0, Math.PI * 2);
     ctx.fill();

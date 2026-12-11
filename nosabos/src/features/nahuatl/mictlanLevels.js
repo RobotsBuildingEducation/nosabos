@@ -19,6 +19,19 @@ export const NOTE_Y = 281;
 // at the east end of Apanohuayan (it opens onto the next level).
 export const UP_PORTAL = { x: 46, y: 323, arrive: 72, face: 1 };
 export const DOWN_PORTAL = { x: 652, y: 323, arrive: 626, face: -1 };
+// Where the dog's feet go on a level road.
+const GROUND = 284;
+
+// Itztepetl isn't flat: past the landing by the water the road climbs the
+// mountain of knives in broken pitches of glass, short ledges, and little
+// drops where a shelf has sheared off, up to the crest where the memory
+// lies, and tips over it. [x, y] where the dog's feet go; straight between.
+const ITZTEPETL_CLIMB = [
+  [0, 284], [90, 284], [106, 277], [116, 268], [132, 267], [138, 271], [160, 257], [184, 254], [192, 247], [210, 246],
+  [217, 250], [241, 235], [267, 233], [274, 238], [284, 229], [302, 221], [324, 219], [330, 223], [354, 209], [382, 206],
+  [390, 198], [406, 198], [413, 203], [435, 190], [461, 188], [467, 192], [476, 183], [496, 174], [520, 172], [527, 177],
+  [551, 164], [577, 162], [585, 155], [603, 154], [617, 158], [631, 166], [647, 169], [680, 176],
+];
 
 // `trial`: what stands between the dog and the memory (levelTrials.js).
 // `readers`: who reads each line of the note when it's delivered: d = the dog
@@ -27,7 +40,9 @@ export const DOWN_PORTAL = { x: 652, y: 323, arrive: 626, face: -1 };
 export const LEVELS = [
   {
     id: "tepeme", n: 2, name: "Tepeme Monamictiyan", icon: "mountains",
-    trial: { kind: "clash", from: 286, to: 414, period: 4.8, warn: 0.9, closed: 1.4 },
+    // The pass is as wide as the two mountains where they meet on the road,
+    // and they stand apart long enough to run across it.
+    trial: { kind: "clash", from: 188, to: 512, period: 5.8, warn: 0.9, closed: 1.4 },
     note: [
       "Noxochitsin, nochipa ika yowalli nikchiwaya nextamalli.",
       "Sintli, tenextli, atl.",
@@ -38,7 +53,7 @@ export const LEVELS = [
     recipient: "xochitl", readers: "ddddd", change: "nixtamal",
   },
   {
-    id: "iztepetl", n: 3, name: "Itztepetl", icon: "obsidian",
+    id: "iztepetl", n: 3, name: "Itztepetl", icon: "obsidian", climb: ITZTEPETL_CLIMB,
     trial: { kind: "slow", from: 226, to: 474, max: 66, watcher: "stone" },
     note: [
       "Amo keman achto nikinijkwiloaya noxochiwan; san nikinijtsomaya.",
@@ -139,12 +154,35 @@ export const LEVEL_IDS = LEVELS.map((level) => level.id);
 export const levelById = Object.fromEntries(LEVELS.map((level) => [level.id, level]));
 export const isLevel = (place) => Boolean(levelById[place]);
 
-// The layout every level shares (the scene's place shape).
+// Where the dog's feet go at x on a level: the same everywhere on a flat
+// one, up and down the climb on Itztepetl.
+const groundLines = new Map();
+export function groundLine(level) {
+  const climb = level?.climb;
+  if (!climb) return () => GROUND;
+  if (!groundLines.has(level.id)) {
+    groundLines.set(level.id, (x) => {
+      if (x <= climb[0][0]) return climb[0][1];
+      for (let i = 1; i < climb.length; i++) {
+        const [x1, y1] = climb[i];
+        if (x > x1) continue;
+        const [x0, y0] = climb[i - 1];
+        return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+      }
+      return climb.at(-1)[1];
+    });
+  }
+  return groundLines.get(level.id);
+}
+
+// The layout every level shares (the scene's place shape). `groundAt` is
+// there only where the road isn't flat.
 export function levelLayout(level) {
   return {
     width: WIDTH,
     height: 360,
-    ground: 284,
+    ground: GROUND,
+    groundAt: level.climb ? groundLine(level) : null,
     start: UP_PORTAL.arrive,
     hotspots: [],
     zones: [{ end: WIDTH / 2 }, { end: WIDTH }],
@@ -156,6 +194,11 @@ export function levelLayout(level) {
 // Where the memory lies in a level (hidden in the fog on the eighth).
 export function noteXOf(level) {
   return level.trial.kind === "fog" ? level.trial.noteX : NOTE_X;
+}
+
+// How high it lies: on the road where it is.
+export function noteYOf(level) {
+  return NOTE_Y + groundLine(level)(noteXOf(level)) - GROUND;
 }
 
 // The level the deep portal opens onto: the first one not yet delivered, or

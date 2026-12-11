@@ -1,12 +1,12 @@
-import { snap } from "./smoothArt.js";
+import { paintCelPlanes, snap } from "./smoothArt.js";
 
 // The xoloitzcuintle is drawn as a small skeleton, not a set of stamps.
 // Coordinates are native game pixels in a body frame: x points toward the
 // nose, the ground is y = 0 and up is negative.
 // Itskwintsin's coat. Other dogs pass their own look to createXolo.
 const ITSKWINTSIN = {
-  skin: "#49434b", farSkin: "#38343e", underSkin: "#3e3943", sheen: "#5b525c", rim: "#a08884",
-  ink: "#272832", shadow: "#463c433d", legLight: "#6e626b", neckLight: "#8f7a78", collar: "#b56850",
+  skin: "#49434b", farSkin: "#342d3b", underSkin: "#302b38", sheen: "#6b626e", rim: "#a08884",
+  ink: "#272832", shadow: "#463c433d", legLight: "#8c8089", neckLight: "#8f7a78", collar: "#b56850",
   tag: "#e6b65e", mouth: "#4a2732", tongue: "#d47784", jaw: "#6f5f65", cheek: "#5e5460",
   brow: "#a18a80", eye: "#272832", eyeGlint: "#f3dcb8", noseGlint: "#8d7b80", ear: "#5a4f59",
   earInner: "#8b6e70",
@@ -179,6 +179,17 @@ const earInner = new Path2D("M-1 -0.5 Q-1.2 -4.2 -0.7 -6.8 Q0.6 -4 1 -0.5Z");
 // The guardian's muzzle narrows past the cheek arch. Its fang overlaps the jaw as it opens.
 const skull = new Path2D("M-1.8 -1 Q-2.3 -5.3 1 -5.8 Q4.7 -6.5 6.6 -4.4 L7.8 -3.1 L12.7 -2.1 L13.7 -1.2 L13.1 0 L11.5 0.1 L10.8 1.7 L10.1 0.2 L7.8 0.3 Q6.6 0.4 5.5 1.2 L3.2 2 Q1.6 2.6 -0.2 1.4Z");
 
+const muzzlePlanes = {
+  outline: head,
+  shadow: new Path2D("M-2 -3 Q-0.4 -2 1.8 -1.8 Q2.6 -0.9 4.3 -0.7 Q5.6 -0.6 6.5 -1.2 Q9 -0.4 13.8 -0.45 L14 2.8 L-2 3Z"),
+  light: new Path2D("M-1.6 -4.5 Q2.2 -6.1 6.8 -3.8 L7.5 -2.8 Q5.6 -3.1 4.8 -3.7 Q3.7 -4.1 2.8 -3.8 Q0.8 -3.05 -0.8 -3.35Z"),
+};
+const skullPlanes = {
+  outline: skull,
+  shadow: new Path2D("M-2 -2.8 Q-0.6 -1.6 1 -1.8 Q2.1 -0.3 3.7 -0.55 Q5.1 -0.5 6.4 -1.15 Q9 -0.3 13.8 -0.65 L14 3 L-3 3Z"),
+  light: new Path2D("M-2 -4.8 Q1.4 -7 5 -5.7 L7 -3.8 Q4.8 -4.65 3.5 -4.45 Q0.4 -3.55 -1.6 -3.7Z"),
+};
+
 // A dog carries a bone crosswise in its jaws: a shaft along the mouth line
 // with a knuckle showing past the nose and another at the cheek.
 function carriedBone(ctx) {
@@ -324,7 +335,8 @@ export function createXolo(look = {}) {
         return;
       }
       const widths = (leg.hind ? [6, 2.9, 1.9, 1.7, 1.6] : [4.8, 2.7, 1.9, 1.7, 1.6]).map((w) => w * scale);
-      limb(ctx, leg.far ? c.farSkin : c.skin, [[rx, ry], [kx, ky], [jx, jy], [hx, hy], [tx, ty]], widths);
+      const legTone = leg.far ? c.farSkin : c.skin;
+      limb(ctx, legTone, [[rx, ry], [kx, ky], [jx, jy], [hx, hy], [tx, ty]], widths);
       if (!leg.far) {
         // Nails at the front of the paw.
         ctx.fillStyle = c.nail;
@@ -395,25 +407,16 @@ export function createXolo(look = {}) {
     // The coat: volume from a darker underline, a sheen across the ribs and a
     // warm topline.
     const drawCoat = () => {
-      blob(ctx, c.skin, body);
-      blob(ctx, c.underSkin, [at(7, -11.3), at(1.5, -11.4), at(-3.4, -14.6), at(1, -12.7)]);
-      blob(ctx, c.sheen, [at(-3, -18.9), at(2.6, -19.3), at(6.4, -18), at(2.2, -16.6), at(-2, -17.2)]);
-      // Form: light from above falling off toward the belly, a lit shoulder
-      // and haunch, the line of the shoulder blade, and the gloss of
-      // hairless skin running down the back.
+      const outline = blobPath(body);
+      ctx.fillStyle = c.skin;
+      ctx.fill(outline);
       ctx.save();
-      ctx.clip(blobPath(body));
-      const [, topY] = at(0, -21.6);
-      const fall = ctx.createLinearGradient(0, topY, 0, topY + 11);
-      fall.addColorStop(0, "rgba(255,240,240,0.10)");
-      fall.addColorStop(0.45, "rgba(0,0,0,0)");
-      fall.addColorStop(1, "rgba(10,6,16,0.38)");
-      ctx.fillStyle = fall;
-      ctx.fillRect(-16, topY - 2, 30, 15);
-      ctx.globalAlpha = 0.38;
-      blob(ctx, c.legLight, [at(5, -19.6), at(8.6, -19.4), at(9.4, -16.2), at(7.2, -14.8), at(5.2, -16.6)]);
-      blob(ctx, c.legLight, [at(-12.6, -19), at(-8.4, -19.6), at(-6.8, -17.2), at(-9, -15.4), at(-12.4, -16)]);
-      ctx.globalAlpha = 1;
+      ctx.clip(outline);
+      // The light breaks over the withers; the lower edge follows the hanging ribs.
+      blob(ctx, c.underSkin, [at(-15, -16.4), at(-10, -15.2), at(-4, -15.6), at(2, -13.5),
+        at(6.5, -14.2), at(11, -16.7), at(12, -8), at(-15, -9)]);
+      blob(ctx, c.sheen, [at(-15, -21.8), at(-6, -21.3), at(6, -23.1), at(10.3, -20.7),
+        at(7, -18.6), at(5.3, -18.8), at(2, -19.5), at(-5, -19.3), at(-12.2, -19.4)]);
       crease(ctx, c.fold, 0.35, ...at(4.4, -20.4), ...at(3.6, -17.2), ...at(5.6, -14.6));
       crease(ctx, c.fold, 0.3, ...at(-6.2, -19.4), ...at(-7.4, -16.8), ...at(-6.4, -14.8));
       ctx.globalAlpha = 0.55;
@@ -523,6 +526,17 @@ export function createXolo(look = {}) {
     } else {
       ctx.fillStyle = c.skin;
       ctx.fill(neck);
+      ctx.save();
+      ctx.clip(neck);
+      ctx.fillStyle = c.underSkin;
+      ctx.beginPath();
+      ctx.moveTo(...crest);
+      ctx.quadraticCurveTo(ax + 1, ay + 1.7, ...at(9, -18.2));
+      ctx.lineTo(...at(8.3, -15));
+      ctx.lineTo(chest[0] + 4, chest[1] + 1);
+      ctx.lineTo(throat[0] + 3, throat[1] + 1);
+      ctx.fill();
+      ctx.restore();
       ctx.strokeStyle = c.neckLight;
       ctx.lineWidth = 0.6;
       ctx.beginPath();
@@ -624,11 +638,9 @@ export function createXolo(look = {}) {
       ctx.fillStyle = c.boneShade;
       ctx.fill(lowerJaw);
       ctx.restore();
-      ctx.fillStyle = c.bone;
-      ctx.fill(skull);
+      paintCelPlanes(ctx, skullPlanes, c.bone, c.boneShade, c.rim);
       ctx.save();
       ctx.clip(skull);
-      blob(ctx, c.boneShade, [[-2.4, -2.2], [0.6, -3.8], [1.9, -2], [4.9, 0.4], [2.2, 2.6], [-1.8, 1.7]]);
       crease(ctx, c.rim, 0.8, 0.6, -4.7, 3.5, -6.4, 6, -4.3);
       ctx.restore();
       ctx.strokeStyle = c.boneShade;
@@ -707,8 +719,7 @@ export function createXolo(look = {}) {
       ctx.fillStyle = c.jaw;
       ctx.fill(lowerJaw);
       ctx.restore();
-      ctx.fillStyle = c.skin;
-      ctx.fill(head);
+      paintCelPlanes(ctx, muzzlePlanes, c.skin, c.farSkin, c.sheen);
       // Lit cheek and the long plane of the muzzle.
       ctx.fillStyle = c.cheek;
       ctx.beginPath();
@@ -731,11 +742,6 @@ export function createXolo(look = {}) {
       crease(ctx, c.gloss, 0.55, 0.4, -4.2, 3.4, -5, 6.4, -3.6);
       crease(ctx, c.gloss, 0.35, 7.6, -2.6, 9.8, -2.1, 12, -1.5);
       ctx.globalAlpha = 1;
-      const jawShade = ctx.createLinearGradient(0, -1, 0, 1.6);
-      jawShade.addColorStop(0, "rgba(0,0,0,0)");
-      jawShade.addColorStop(1, "rgba(12,8,16,0.35)");
-      ctx.fillStyle = jawShade;
-      ctx.fillRect(-2, -1, 16, 3);
       ctx.restore();
       // Brow wrinkles, worried and kind.
       crease(ctx, c.fold, 0.28, 3.6, -3.6, 4.6, -4.2, 6, -3.8);

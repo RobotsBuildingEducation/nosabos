@@ -1,6 +1,9 @@
 // The trial between the dog and Huitzilin's memory on each level of Mictlan.
 // Trials never hurt him: at worst they push him back to where the trial
-// starts (a clue, for the end). Each update answers with:
+// starts (a clue, for the end). With the note in his mouth (`homeward`) the
+// trial still runs on the walk back, turned around: a knock sends him back
+// to its far side, toward where the note lay, and the wind blows east.
+// Each update answers with:
 //   knock: x to slide him back to; drift: px/s the wind pushes him;
 //   events: "hint" (the first time he's pushed back), "word" (a word caught),
 //   "ready" (the memory has appeared).
@@ -37,6 +40,7 @@ export function createTrial(level) {
   let leap = null;
   let clock = 0;
   let distance = Infinity;
+  let homeward = false;
 
   const inZone = (x) => x > spec.from && x < spec.to;
   function knock(x, events) {
@@ -44,7 +48,7 @@ export function createTrial(level) {
       hinted = true;
       events.push("hint");
     }
-    return { knock: spec.from - KNOCK_BACK, events };
+    return { knock: homeward ? spec.to + KNOCK_BACK : spec.from - KNOCK_BACK, events };
   }
 
   return {
@@ -54,9 +58,16 @@ export function createTrial(level) {
     setAnswered() {
       ready = true;
     },
+    // He already has the note (coming back into a level with it): what was
+    // needed to find it stays done, so words aren't caught twice.
+    setCarried() {
+      ready = true;
+      if (spec.kind === "words") caught = new Set(spec.words.map((_, i) => i));
+    },
     caughtCount: () => caught.size,
-    update(dt, t, { x, velocity }) {
+    update(dt, t, { x, velocity, homeward: back = false }) {
       clock = t;
+      homeward = Boolean(back);
       const events = [];
       const speed = Math.abs(velocity);
       switch (spec.kind) {
@@ -101,14 +112,17 @@ export function createTrial(level) {
         case "wind": {
           state = cycle(t, { period: spec.period, warn: spec.warn, gust: spec.gust });
           if (state.phase === "danger" && inZone(x)) {
-            // The lee of a standing stone is on its west side: the wind blows west.
-            const sheltered = spec.stones.some((stone) => x > stone - 24 && x < stone - 2);
+            // The lee of a standing stone is on its downwind side: west on
+            // the way to the note, east on the way back.
+            const sheltered = spec.stones.some((stone) => (homeward
+              ? x > stone + 2 && x < stone + 24
+              : x > stone - 24 && x < stone - 2));
             if (!sheltered) {
               if (!hinted && state.amount > 0.8) {
                 hinted = true;
                 events.push("hint");
               }
-              return { drift: -spec.push * state.amount, events };
+              return { drift: (homeward ? 1 : -1) * spec.push * state.amount, events };
             }
           }
           break;
@@ -138,7 +152,7 @@ export function createTrial(level) {
     },
     view() {
       return {
-        kind: spec.kind, spec, state, clock, caught, ready, watchX, pounce, distance, heart, leap,
+        kind: spec.kind, spec, state, clock, caught, ready, watchX, pounce, distance, heart, leap, homeward,
       };
     },
   };

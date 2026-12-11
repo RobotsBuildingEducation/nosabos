@@ -1,7 +1,7 @@
 import { armJoint, drawArm } from "./villageArms.js";
-import { blit } from "./pixelArt.js";
+import { blit, surface } from "./pixelArt.js";
 import { glowSprite } from "./villageMagic.js";
-import { snap } from "./smoothArt.js";
+import { celFill, disc, glow, hairMarigold, snap, vgrad } from "./smoothArt.js";
 
 // Huitzilin, Itskwintsin's grandmother, at Apanohuayan, the river crossing.
 // She sits on a river stone looking out over the water, waiting for her dog.
@@ -20,18 +20,18 @@ export const huitzilin = {
 // up negative. A little stooped, a pinned silver braid, a mulberry huipil
 // embroidered at the yoke, an indigo rebozo and a dark enagua with a red faja.
 const skin = "#a8694a";
-const skinShade = "#82503a";
+const skinShade = "#84503f";
 const silver = "#e4e2db";
 const silverShade = "#adb1b3";
 const silverDeep = "#666775";
 const cotton = "#aa496b";
 const cottonShade = "#783650";
 const navy = "#232a4a";
-const navyShade = "#171c34";
-const navyLit = "#36406a";
+const navyShade = "#111428";
+const navyLit = "#505c89";
 const faja = "#b23a3a";
 const rebozo = "#3a4f86";
-const rebozoShade = "#283a66";
+const rebozoShade = "#1f2c50";
 const rebozoStripe = "#c9d6f0";
 const thread = ["#d24f7a", "#f0913a", "#3ba39a", "#f4c542"];
 const ink = "#2a1c24";
@@ -42,6 +42,39 @@ const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const ease = (u) => u * u * (3 - 2 * u);
 const STOOP = 1.2;
+
+const faceOutline = new Path2D(
+  "M-2.4 -7.2 C-2.92 -5.6 -2.42 -2.65 -1.48 -1.25 Q-.85 -.49 -.12 -.27 "
+  + "C.55 -.06 1.11 .35 1.88 .19 Q3.47 .22 3.91 -.73 Q4.13 -1.09 3.98 -1.34 "
+  + "Q4.54 -1.61 4.26 -1.92 Q4.56 -2.19 4.22 -2.53 Q4.04 -2.87 4.27 -3.04 "
+  + "C4.96 -3.07 5.28 -3.47 5.06 -3.88 C4.88 -4.26 4.43 -4.44 4.39 -5.21 "
+  + "Q4.6 -8.2 1.4 -9 Q-2.2 -8.9 -2.4 -7.2Z"
+);
+let facePainting;
+
+function paintFace(c) {
+  c.translate(3.5, 10);
+  c.clip(faceOutline);
+  c.fillStyle = vgrad(c, -9, 0.5, [[0, "#956047"], [0.32, "#b37b59"], [0.6, "#bb815f"], [1, "#945d49"]]);
+  c.fillRect(-3.5, -10, 10, 11);
+  glow(c, -1.9, -4.7, 3.6, "#714737", 0.8, 4.4);
+  glow(c, 0.95, -3.8, 3.1, "#e3a481", 0.78, 1.75);
+  glow(c, 3.0, -5.45, 1.9, "#8b5745", 0.78, 1.05);
+  glow(c, 4.37, -4.08, 1.3, "#e6ad84", 0.88, 1.08);
+  glow(c, 2.61, -0.7, 1.8, "#d99c79", 0.72, 0.75);
+  c.lineCap = "round";
+  crease(c, "#956751", 0.14, [1.92,-4.83], [2.5,-4.21], [3.52,-4.47]);
+  crease(c, "#cc9672", 0.12, [2.21,-4.55], [2.89,-4.15], [3.54,-4.44]);
+  crease(c, "#99664e", 0.13, [1.89,-4.99], [1.42,-4.95], [1.05,-5.17]);
+  crease(c, "#a56f54", 0.13, [1.82,-4.83], [1.48,-4.58], [1.11,-4.56]);
+  crease(c, "#85503f", 0.16, [3.8,-3.41], [4.17,-3.64], [4.44,-3.43]);
+  crease(c, "#9e674f", 0.16, [3.57,-3.25], [2.78,-3.05], [2.38,-2.12]);
+  crease(c, "#d49c79", 0.12, [3.18,-3.01], [2.69,-2.69], [2.55,-2.25]);
+  crease(c, "#aa765a", 0.13, [1.48,-7.32], [2.37,-7.62], [3.4,-7.44]);
+  for (const [x, y, r] of [[0.32,-4.89,0.12], [0.61,-4.64,0.085], [0.54,-3.46,0.1], [1.42,-3.72,0.08]]) {
+    disc(c, "#905e454f", x, y, r, r * 0.75);
+  }
+}
 
 function fill(ctx, color, draw) {
   ctx.fillStyle = color;
@@ -232,7 +265,7 @@ export function createHuitzilin() {
       skirt[3] = [skirt[3][0] + step * 0.8, skirt[3][1]];
       skirt[4] = [skirt[4][0] + step * 0.8, skirt[4][1]];
     }
-    shape(ctx, navy, skirt);
+    shape(ctx, celFill(ctx, ...skirt[2], ...skirt[5], navyLit, navy, navyShade), skirt);
     // Each pleat bends over her lap when seated and drops vertically as she rises.
     within(ctx, skirt, () => {
       const hem = (u) => mix(skirt[4], skirt[3], u);
@@ -268,7 +301,7 @@ export function createHuitzilin() {
     }
 
     // Huipil, with its embroidered yoke.
-    shape(ctx, cotton, [up(-4.6, -1.2), up(4.4, -1.2), up(5.2, -5.6), up(4.6, -11), up(-3.2, -11.4), up(-5.2, -6)]);
+    shape(ctx, celFill(ctx, ...up(4, -10), ...up(-3, -3), "#bc627c", cotton, cottonShade), [up(-4.6, -1.2), up(4.4, -1.2), up(5.2, -5.6), up(4.6, -11), up(-3.2, -11.4), up(-5.2, -6)]);
     shape(ctx, cottonShade, [up(-4.6, -1.2), up(-2.6, -1.2), up(-3.4, -10.8), up(-5.2, -6)]);
     crease(ctx, cottonShade, 0.3, up(0.6, -6.6), up(1.6, -4.4), up(0.8, -1.6));
     crease(ctx, cottonShade, 0.3, up(-4, -2.8), up(0, -3.6), up(4, -2.6));
@@ -304,7 +337,7 @@ export function createHuitzilin() {
       crease(ctx, "#a8b8d6", 0.55, [fx, fy], [fx, fy + 1.2], [fx + drift, fy + 2.3 + (i % 2) * 0.6]);
     }
     const frontEnd = [up(0.6, -12.8), up(4.4, -11.8), up(5.8, -8.4), up(5.4, -2.6), up(2.2, -2.2), up(1.4, -8.8)];
-    shape(ctx, rebozo, frontEnd);
+    shape(ctx, celFill(ctx, ...up(5, -12), ...up(2, -6), "#667aa6", rebozo, rebozoShade), frontEnd);
     ctx.globalAlpha = 0.5;
     within(ctx, frontEnd, () => ikat(ctx, rebozoStripe, ...up(0, -13.4), ...up(6.4, -2)));
     ctx.globalAlpha = 1;
@@ -324,12 +357,13 @@ export function createHuitzilin() {
     }
 
     // A little skin above the embroidered collar separates jaw and shawl.
-    fill(ctx, skinShade, () => {
-      ctx.moveTo(headAt[0] - 1.8, headAt[1] - 2.8);
-      ctx.lineTo(headAt[0] + 1.4, headAt[1] - 2.2);
-      ctx.lineTo(...up(3.2, -11.3));
+    const neckColor = vgrad(ctx, headAt[1] - 1.8, neck[1] + 2.2, [[0, "#754c40"], [0.55, "#945f49"], [1, skin]]);
+    fill(ctx, neckColor, () => {
+      ctx.moveTo(headAt[0] - 1.85, headAt[1] - 2.8);
+      ctx.quadraticCurveTo(headAt[0], headAt[1] - 1.72, headAt[0] + 1.5, headAt[1] - 2.2);
+      ctx.quadraticCurveTo(headAt[0] + 1.06, headAt[1] - 0.1, ...up(3.2, -11.3));
       ctx.quadraticCurveTo(...up(2.3, -9.8), ...up(0.1, -11.1));
-      ctx.closePath();
+      ctx.quadraticCurveTo(headAt[0] - 1.18, headAt[1] - 0.52, headAt[0] - 1.85, headAt[1] - 2.8);
     });
 
     // Head.
@@ -346,89 +380,82 @@ export function createHuitzilin() {
       const by = -8.6 + Math.sin(angle) * 1.45;
       fill(ctx, i < 3 ? silverShade : silver, () => ctx.ellipse(bx, by, 1.1, 0.7, angle + 0.8, 0, tau));
     }
-    fill(ctx, skin, () => {
-      ctx.moveTo(-2.4, -7.2);
-      ctx.quadraticCurveTo(-3, -2.4, -0.8, -0.4);
-      ctx.quadraticCurveTo(1.6, 0.6, 3.2, -0.6);
-      ctx.quadraticCurveTo(4.2, -1.6, 4.3, -2.9);
-      ctx.lineTo(5.1, -4);
-      ctx.lineTo(4.4, -5.3);
-      ctx.quadraticCurveTo(4.6, -8.2, 1.4, -9);
-      ctx.quadraticCurveTo(-2.2, -8.9, -2.4, -7.2);
-    });
+    facePainting ||= surface(10, 11, paintFace, 22);
+    ctx.drawImage(facePainting, -3.5, -10, 10, 11);
+    ctx.lineCap = "round";
     // The part falls toward her temple and sweeps back over the visible ear.
-    fill(ctx, silverShade, () => {
+    fill(ctx, vgrad(ctx, -10.4, -4.8, [[0, "#d8d6cb"], [0.52, "#afaead"], [1, "#858188"]]), () => {
       ctx.moveTo(-3.1, -4.1);
       ctx.quadraticCurveTo(-5.5, -6.8, -3.1, -9.2);
       ctx.quadraticCurveTo(0.2, -11.4, 3, -9.2);
       ctx.quadraticCurveTo(4.3, -8.4, 4.5, -7.2);
       ctx.quadraticCurveTo(2.1, -7.7, 1, -8.5);
       ctx.quadraticCurveTo(-0.2, -7, -1.7, -6.5);
-      ctx.lineTo(-2.2, -4.7);
+      ctx.quadraticCurveTo(-2.16, -5.92, -2.12, -5.25);
+      ctx.quadraticCurveTo(-2.55, -5.51, -2.57, -5.76);
+      ctx.quadraticCurveTo(-2.84, -4.91, -2.67, -4.55);
       ctx.closePath();
     });
-    crease(ctx, silver, 0.8, [0.8, -9.5], [-0.4, -8.2], [-3.3, -7.6]);
-    crease(ctx, silverDeep, 0.45, [0.8, -8.8], [-1, -6.9], [-3.4, -6.8]);
-    crease(ctx, silver, 0.65, [1.5, -9.6], [3.4, -8.9], [3.9, -8]);
+    crease(ctx, silver, 0.4, [0.8, -9.5], [-0.4, -8.2], [-3.3, -7.6]);
+    crease(ctx, silverDeep, 0.24, [0.8, -8.8], [-1, -6.9], [-3.4, -6.8]);
+    crease(ctx, silver, 0.34, [1.5, -9.6], [3.4, -8.9], [3.9, -8]);
+    crease(ctx, "#c7c5bd", 0.16, [0.37,-9.88], [-1.18,-9.5], [-2.75,-8.2]);
+    crease(ctx, "#928e8b", 0.16, [-0.33,-8.66], [-1.31,-7.44], [-2.6,-7.01]);
+    crease(ctx, "#f0e7d8", 0.16, [1.71,-9.56], [2.81,-9.44], [3.83,-8.32]);
     fill(ctx, skin, () => ctx.ellipse(-1.4, -4.4, 1.05, 1.3, -0.2, 0, tau));
-    crease(ctx, skinShade, 0.4, [-1.9, -4.4], [-1.3, -5.4], [-1, -4.3]);
-    for (let i = 0; i < 5; i++) {
-      const a = i * tau / 5;
-      fill(ctx, i < 3 ? "#d3622c" : "#f5a239", () => ctx.arc(-3.8 + Math.cos(a) * 0.75, -8.8 + Math.sin(a) * 0.75, 0.78, 0, tau));
-    }
-    fill(ctx, "#ffcf63", () => ctx.arc(-3.9, -8.9, 0.6, 0, tau));
+    crease(ctx, "#cc916c", 0.17, [-2.05,-4.46], [-2.22,-5.46], [-1.53,-5.46]);
+    crease(ctx, skinShade, 0.22, [-1.8,-4.62], [-1.29,-5.18], [-1.16,-4.4]);
+    disc(ctx, "#975e48", -1.38, -4.22, 0.22, 0.3, -0.1);
+    hairMarigold(ctx, -3.8, -8.8, 1.44);
     // Gold earring.
     ctx.strokeStyle = gold;
     ctx.lineWidth = 0.55;
     ctx.beginPath();
     ctx.ellipse(-1.1, -2.2, 0.8, 1.15, 0.12 * Math.sin(t * 2), 0, tau);
     ctx.stroke();
-    // Cheeks warm with joy.
-    if (state.open > 0.1) {
-      ctx.globalAlpha = state.open * 0.55;
-      fill(ctx, "#d4705c", () => ctx.ellipse(2.4, -2.6, 1.2, 0.7, 0, 0, tau));
-      ctx.globalAlpha = 1;
-    }
-    // Eyes and brow.
+    // The cheek warms as her expression opens.
+    if (state.open > 0.1) glow(ctx, 1.9, -3.42, 1.7, "#d7816e", state.open * 0.52, 0.89);
     const blink = t % 4.7 > 4.56;
-    if (face.eyes === "closed" || (blink && face.eyes !== "wide")) {
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 0.6;
+    const wide = face.eyes === "wide";
+    const closed = face.eyes === "closed" || (blink && !wide);
+    const opening = wide ? 1.02 : 0.64;
+    if (!closed) {
+      ctx.save();
       ctx.beginPath();
-      ctx.moveTo(2.3, -4.9);
-      ctx.quadraticCurveTo(3.1, -5.8, 3.9, -4.9);
-      ctx.stroke();
-    } else {
-      const wide = face.eyes === "wide";
-      fill(ctx, wide ? "#fff8ea" : skinShade, () => ctx.ellipse(3.1, -5.1, wide ? 0.9 : 0.7, wide ? 1 : 0.5, 0, 0, tau));
-      fill(ctx, ink, () => ctx.ellipse(3.3, -5.1, 0.5, wide ? 0.75 : 0.55, 0, 0, tau));
-      dot(ctx, "#fff8ea", 3.4, -5.6, 0.4, 0.4);
+      ctx.moveTo(1.93, -5.16);
+      ctx.quadraticCurveTo(2.81, -5.28 - opening, 4.05, -5.13);
+      ctx.quadraticCurveTo(3.21, -5.15 + opening * 0.73, 1.93, -5.16);
+      ctx.fillStyle = "#e6cdb0";
+      ctx.fill();
+      ctx.clip();
+      disc(ctx, "#664633", 3.27, -5.21, 0.49, 0.56);
+      disc(ctx, ink, 3.32, -5.23, 0.26, 0.36);
+      disc(ctx, "#f6ddba", 3.44, -5.41, 0.12);
+      ctx.restore();
     }
-    ctx.strokeStyle = silverShade;
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(2.1, -6.6 - face.brow * 0.6);
-    ctx.lineTo(4.1, -6.5 - face.brow * 0.9);
-    ctx.stroke();
-    // Laugh lines, and the fold of the cheek.
-    ctx.strokeStyle = skinShade;
-    ctx.lineWidth = 0.4;
-    for (const [x0, y0, cx, cy, x1, y1] of [
-      [4.2, -4.6, 4.6, -4, 4.1, -3.4],
-      [1.4, -3.8, 1.2, -2.8, 1.8, -1.8],
-      [1.4, -7.6, 2.6, -8, 3.8, -7.7],
-    ]) {
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.quadraticCurveTo(cx, cy, x1, y1);
-      ctx.stroke();
-    }
+    const lid = closed ? (face.eyes === "closed" ? -5.76 : -4.93) : -5.28 - opening;
+    crease(ctx, "#563b31", 0.22, [1.93,-5.16], [2.81,lid], [4.05,-5.13]);
+    crease(ctx, "#99674f", 0.13, [1.93,-5.58], [2.75,-6.18 - face.brow * 0.17], [3.85,-5.65]);
+    ctx.save();
+    ctx.translate(0, -face.brow * 0.53);
+    fill(ctx, "#857467", () => {
+      ctx.moveTo(1.7, -6.3);
+      ctx.quadraticCurveTo(2.64, -7.06, 4.12, -6.55);
+      ctx.quadraticCurveTo(3.91, -6.31, 3.36, -6.47);
+      ctx.quadraticCurveTo(2.61, -6.64, 1.7, -6.3);
+    });
+    crease(ctx, "#c4b9a6", 0.13, [2.03,-6.48], [2.74,-6.83], [3.54,-6.62]);
+    ctx.restore();
     // Mouth.
     ctx.strokeStyle = "#6a2e2a";
-    ctx.lineWidth = 0.55;
+    ctx.lineWidth = 0.35;
     if (face.mouth === "o") {
       fill(ctx, "#4a1e22", () => ctx.ellipse(3.6, -1.7, 0.6, 0.75, 0, 0, tau));
     } else {
+      const lipY = face.mouth === "smile" ? -1.4 : -1.52;
+      disc(ctx, "#b57564", 3.48, lipY, 0.69, 0.21, -0.09);
+      ctx.strokeStyle = "#794b3c";
+      ctx.lineWidth = 0.22;
       ctx.beginPath();
       if (face.mouth === "smile") {
         ctx.moveTo(2.7, -1.9);

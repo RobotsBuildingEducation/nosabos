@@ -17,7 +17,7 @@ export const xolotl = {
 
 export const XOLOTL_LOOK = {
   bones: true,
-  bone: "#efe4cc", farBone: "#a6977d", boneShade: "#c9b99a", socket: "#1c1024",
+  bone: "#efe4cc", farBone: "#887967", boneShade: "#ad997e", socket: "#1c1024",
   spirit: "#7ff5e01f", spiritEar: "#7ff5e04d", rim: "#fffaf0",
   shadow: "#0a061455", eye: "#7ff5e0", paint: "#f49b2a", garland: ["#f49b2a", "#ffcc4d"],
 };

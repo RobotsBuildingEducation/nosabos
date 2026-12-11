@@ -3,7 +3,7 @@ import { GROUND_GRADES, MOUNTAIN_GRADES, graded, gradedLayer } from "./villageDa
 import { SKY_LOOKS } from "./villageSky.js";
 import { moonHare } from "./villageVisitors.js";
 import { createEagle, createIslets, drawFallingFeather, eagleAt, paintYoungMoon, riverX, skyRiver } from "./villageMagic.js";
-import { clamp, curveThrough, disc, frac, glow, paintRange, rgba, snap, tau, vgrad } from "./smoothArt.js";
+import { celFill, clamp, curveThrough, disc, frac, glow, paintRange, rgba, snap, tau, vgrad } from "./smoothArt.js";
 
 // The village's sky, mountains and foothills, painted smooth: the same
 // looks for each time of day (villageSky.js keeps the palettes), soft
@@ -299,7 +299,7 @@ function smoothFish(res) {
     ctx.save();
     ctx.beginPath();
     curveThrough(ctx, body, { closed: true });
-    ctx.fillStyle = vgrad(ctx, 14, 34, [[0, "#3f6f92"], [0.35, "#5f9bb3"], [0.6, "#9cc9c8"], [0.78, "#ebcdb4"], [1, "#e3b99c"]]);
+    ctx.fillStyle = celFill(ctx, 54, 14, 53, 34, "#598ca7", "#9cc9c8", "#e3b99c");
     ctx.fill();
     ctx.clip();
     // Rows of scales, catching the light along the back.
@@ -400,18 +400,21 @@ export function createHeavens() {
     }
     ctx.globalAlpha = 1;
     // The river fish fly over the valley, their tails bending.
-    const portraitOffset = Math.max(0, 320 - viewW(ctx)) * 0.44;
+    const vw = viewW(ctx);
+    const portraitOffset = Math.max(0, 320 - vw) * 0.44;
     const drift = Math.sin(t / 27) * 63 - portraitOffset;
     for (const [x, y, scale] of [[267, 59, 1.4], [167, 73, 0.47], [145, 66, 0.29], [758, 76, 0.6]]) {
+      const fx = snap(ctx, x + drift - camera * 0.29);
+      if (fx + 70 * scale < -10 || fx - 95 * scale > vw + 10) continue;
       ctx.save();
       ctx.globalAlpha = 0.95;
-      ctx.translate(snap(ctx, x + drift - camera * 0.29), snap(ctx, y + Math.sin(t / 3.7 + x) * 3));
+      ctx.translate(fx, snap(ctx, y + Math.sin(t / 3.7 + x) * 3));
       ctx.scale(scale, scale);
       const fr = fish.res;
-      for (let sx = 0; sx < fish.w; sx += 2) {
+      for (let sx = 0; sx < fish.w; sx += 4) {
         const bend = (1 - sx / fish.w) ** 2;
-        const w = Math.min(2, fish.w - sx);
-        ctx.drawImage(fish, sx * fr, 0, w * fr, fish.height, sx - 50, Math.sin(t * 2.2 + sx / 21) * bend * 4 - 25, w + 0.05, fish.h);
+        const w = Math.min(4, fish.w - sx);
+        ctx.drawImage(fish, sx * fr, 0, w * fr, fish.height, sx - 50, Math.sin(t * 2.2 + sx / 21) * bend * 4 - 25, w + 0.1, fish.h);
       }
       for (let i = 0; i < 11; i++) {
         disc(ctx, rgba("#fce4bd", 0.9 - i * 0.06), -41 - i * 4, 4.5 + Math.sin(t * 0.48 + i * 0.61) * 3, i % 3 === 0 ? 0.9 : 0.6);

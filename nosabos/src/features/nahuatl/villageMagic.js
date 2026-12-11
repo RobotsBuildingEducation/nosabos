@@ -1,3 +1,4 @@
+import { celFill } from "./smoothArt.js";
 import { blit, line, oval, polygon, randomSeed, rect, surface, viewW } from "./pixelArt.js";
 import { many } from "./villageDetail.js";
 
@@ -233,265 +234,117 @@ function flightFeather(ctx, bx, by, tx, ty, w, color) {
 
 function eagleBody() {
   return surface(84, 38, (ctx) => {
-    // The tail: a fan of broad feathers, dark brown with faint grey bars and
-    // a darker band at the end.
-    const tail = new Path2D();
-    tail.moveTo(26, 15.4);
-    tail.lineTo(8.5, 11.4);
-    tail.quadraticCurveTo(4.8, 17, 8, 23);
-    tail.lineTo(26, 20.2);
-    tail.closePath();
-    const tailFill = ctx.createLinearGradient(6, 0, 26, 0);
-    tailFill.addColorStop(0, "#2a1a10");
-    tailFill.addColorStop(0.25, "#4a3222");
-    tailFill.addColorStop(1, "#3c2718");
-    shaded(ctx, tail, tailFill);
-    ctx.save();
-    ctx.clip(tail);
-    ctx.lineWidth = 0.8;
-    for (let k = 0; k < 4; k++) {
-      ctx.strokeStyle = "rgba(168,150,128,0.22)";
-      ctx.beginPath();
-      ctx.moveTo(11 + k * 3.4, 11.4 + k * 0.8);
-      ctx.quadraticCurveTo(8.6 + k * 3.4, 17.2, 11.4 + k * 3.4, 22.8 - k * 0.6);
-      ctx.stroke();
+    // The outer tail feathers open slightly around the longer central pair.
+    for (const [tipX, tipY, color] of [
+      [9, 12.7, "#584235"], [7.2, 14.7, "#694d39"], [6.4, 17, "#765741"],
+      [6.8, 19.4, "#664837"], [8.4, 21.5, "#51392d"],
+    ]) {
+      flightFeather(ctx, 29, 17.8, tipX, tipY, 3.8, color);
     }
-    ctx.strokeStyle = "rgba(14,8,4,0.45)";
-    ctx.lineWidth = 0.3;
-    for (const [ex, ey] of [[7.4, 13.2], [6.2, 15.6], [5.9, 18], [6.4, 20.4]]) {
-      ctx.beginPath();
-      ctx.moveTo(25, 17.6);
-      ctx.lineTo(ex, ey);
-      ctx.stroke();
-    }
-    ctx.restore();
     // Feathered legs and yellow feet, closed on the serpent.
-    const legs = new Path2D();
-    legs.ellipse(37.6, 24, 5.4, 3.9, 0.35, 0, tau);
-    const legFill = ctx.createLinearGradient(34, 20, 40, 28);
-    legFill.addColorStop(0, "#8a6040");
-    legFill.addColorStop(1, "#5a3b22");
-    shaded(ctx, legs, legFill);
-    ctx.strokeStyle = "rgba(40,24,12,0.5)";
-    ctx.lineWidth = 0.3;
-    for (let i = 0; i < 6; i++) {
-      ctx.beginPath();
-      ctx.moveTo(34 + i * 1.2, 22 + i * 0.4);
-      ctx.lineTo(35 + i * 1.2, 25.5 + i * 0.4);
-      ctx.stroke();
-    }
-    carved(ctx, "#e6b13a", () => {
-      ctx.moveTo(38.6, 26.6);
-      ctx.quadraticCurveTo(41.6, 27.4, 43.4, 29.2);
-      ctx.quadraticCurveTo(43.6, 31, 41.8, 31.2);
-      ctx.lineTo(38.8, 30.2);
-      ctx.closePath();
-    });
-    ctx.strokeStyle = "#1d1612";
-    ctx.lineWidth = 0.55;
+    const leg = new Path2D(
+      "M33 20.9 Q39.7 19.3 42.3 22.5 Q40.7 24.5 41.4 27.6 " +
+      "L39.4 27 L38.8 27.8 Q34.8 25.7 33 20.9 Z"
+    );
+    shaded(ctx, leg, celFill(ctx, 39, 22, 37.5, 27, "#856040", "#69452f", "#513727"));
+    ctx.fillStyle = "#ac803e";
+    ctx.fill(new Path2D("M39 26.7 L41 26.9 Q40.6 28.7 42.6 29.4 L42.2 30.5 L39 30 Q39.7 28.9 39 26.7 Z"));
     ctx.lineCap = "round";
-    for (const x of [39.6, 41.4, 43.2]) {
+    for (const x of [38.8, 40.6, 42.5]) {
+      ctx.strokeStyle = "#c59a55";
+      ctx.lineWidth = 0.9;
       ctx.beginPath();
-      ctx.moveTo(x, 30.4);
-      ctx.quadraticCurveTo(x + 0.7, 31.6, x + 0.1, 32.5);
+      ctx.moveTo(40.6, 29.1);
+      ctx.quadraticCurveTo(x, 28.6, x + 0.4, 30.8);
+      ctx.stroke();
+      ctx.strokeStyle = "#312824";
+      ctx.lineWidth = 0.55;
+      ctx.beginPath();
+      ctx.moveTo(x + 0.4, 30.8);
+      ctx.quadraticCurveTo(x + 0.8, 32, x - 0.2, 32.4);
       ctx.stroke();
     }
-    // The body: a long tapered torso, dark on the back, warmer underneath,
-    // its feathers overlapping in rows.
-    const body = new Path2D();
-    body.moveTo(24, 15.3);
-    body.bezierCurveTo(32, 10.6, 45, 9.4, 55.5, 10.6);
-    body.lineTo(57.6, 16.4);
-    body.bezierCurveTo(50, 23.4, 36, 24.6, 24, 20.4);
-    body.closePath();
-    const bodyFill = ctx.createLinearGradient(0, 9, 0, 25);
-    bodyFill.addColorStop(0, "#35200f");
-    bodyFill.addColorStop(0.5, "#4c301c");
-    bodyFill.addColorStop(1, "#6b4527");
-    shaded(ctx, body, bodyFill);
-    ctx.save();
-    ctx.clip(body);
-    ctx.lineWidth = 0.35;
-    for (let row = 0; row < 4; row++) {
-      for (let i = 0; i < 9; i++) {
-        const x = 28 + i * 3.2 + (row % 2) * 1.6, y = 12.4 + row * 2.6;
-        ctx.strokeStyle = row < 2 ? "rgba(196,146,84,0.26)" : "rgba(30,18,10,0.35)";
-        ctx.beginPath();
-        ctx.arc(x, y, 1.5, 0.1 * Math.PI, 0.9 * Math.PI);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-    // The head: a golden crown and nape over a darker face and throat,
-    // a heavy brow over the eye.
-    const head = new Path2D();
-    head.moveTo(54, 11.4);
-    head.bezierCurveTo(56, 8.8, 60.5, 8.1, 64, 8.7);
-    head.bezierCurveTo(66.2, 9.2, 67.2, 10.5, 67.1, 12.1);
-    head.lineTo(66.8, 14.3);
-    head.bezierCurveTo(64.4, 16.1, 60.5, 16.6, 57.6, 16.3);
-    head.bezierCurveTo(55.6, 15.8, 54, 14, 54, 11.2);
-    const headFill = ctx.createLinearGradient(56, 7, 64, 17);
-    headFill.addColorStop(0, "#d9a24c");
-    headFill.addColorStop(0.45, "#a8722f");
-    headFill.addColorStop(1, "#4e321d");
-    shaded(ctx, head, headFill);
-    ctx.save();
-    ctx.clip(head);
-    ctx.lineWidth = 0.3;
-    for (let i = 0; i < 9; i++) {
-      const x = 55 + i * 1.1;
-      ctx.strokeStyle = i % 2 ? "rgba(246,208,130,0.4)" : "rgba(110,66,26,0.45)";
-      ctx.beginPath();
-      ctx.moveTo(x + 1.6, 8.4 + Math.abs(i - 4) * 0.2);
-      ctx.quadraticCurveTo(x, 11, x - 1.2, 14.2);
-      ctx.stroke();
-    }
-    ctx.restore();
-    ctx.strokeStyle = "#24160c";
-    ctx.lineWidth = 0.85;
+    // The back rises into the nape, with a full breast narrowing to the tail.
+    const body = new Path2D(
+      "M20 16.1 Q28 15.7 34 12.2 Q42 8.7 53.6 10.5 L63.8 13.5 " +
+      "Q59.5 15.2 55.1 19.2 Q49.9 24.2 40.2 24 Q33.6 24 27.4 21.2 " +
+      "Q23.5 20 17.9 19.1 L22.2 18.1 L17.1 17.3 Z"
+    );
+    shaded(ctx, body, celFill(ctx, 41, 9, 44, 24, "#8a5d39", "#66442f", "#463024"));
+
+    // The swept gold hackles overlap the mantle and frame a dark cheek.
+    const head = new Path2D(
+      "M45.8 11.9 Q51 10.2 55.7 7.9 Q59.6 6.2 63.2 7.6 " +
+      "Q65.3 8.2 66.8 10.5 L66.6 12.8 Q63.6 14.4 60.7 15 " +
+      "Q56.6 15.7 52.4 19.6 L54 16.4 L49.3 18.4 L51.7 14.9 " +
+      "L47.2 16.7 L50.1 13.4 Z"
+    );
+    shaded(ctx, head, celFill(ctx, 55, 7, 59, 17, "#c99958", "#a07040", "#795032"));
+    ctx.fillStyle = "#62412e";
+    ctx.fill(new Path2D("M58.2 10.6 Q62 8.7 66.4 10.6 L66 12.9 Q63.5 13.1 60.7 14.4 L61.8 12.1 Z"));
+    ctx.fillStyle = "#e9ad4e";
     ctx.beginPath();
-    ctx.moveTo(61.2, 10.3);
-    ctx.quadraticCurveTo(63.6, 9.6, 66.2, 10.4);
-    ctx.stroke();
-    ctx.fillStyle = "#c08328";
-    ctx.beginPath();
-    ctx.arc(63.5, 11.3, 0.95, 0, tau);
+    ctx.ellipse(63.7, 10.6, 0.84, 0.65, -0.1, 0, tau);
     ctx.fill();
-    ctx.fillStyle = "#120c08";
+    ctx.fillStyle = "#241b19";
     ctx.beginPath();
-    ctx.arc(63.7, 11.3, 0.5, 0, tau);
+    ctx.arc(63.95, 10.55, 0.44, 0, tau);
     ctx.fill();
-    ctx.fillStyle = "#fff8e8";
-    ctx.beginPath();
-    ctx.arc(63.3, 11, 0.22, 0, tau);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(36,22,12,0.7)";
-    ctx.lineWidth = 0.35;
-    ctx.beginPath();
-    ctx.moveTo(64.6, 12.8);
-    ctx.lineTo(68.6, 13.2);
-    ctx.stroke();
-    // The bill: a yellow cere at its base, dark horn hooking down at the tip.
-    carved(ctx, "#e7b53c", () => {
-      ctx.moveTo(66.6, 9.9);
-      ctx.lineTo(68.7, 10.1);
-      ctx.lineTo(68.9, 12.9);
-      ctx.lineTo(66.8, 13.1);
-      ctx.closePath();
-    });
-    ctx.fillStyle = "#4a3418";
-    ctx.beginPath();
-    ctx.ellipse(67.9, 11.2, 0.45, 0.28, 0, 0, tau);
-    ctx.fill();
-    const bill = new Path2D();
-    bill.moveTo(68.5, 10.05);
-    bill.bezierCurveTo(70.7, 9.85, 72.4, 10.8, 72.9, 12.7);
-    bill.quadraticCurveTo(73.1, 14.4, 72.1, 15.3);
-    bill.quadraticCurveTo(72.2, 13.9, 71, 13.4);
-    bill.lineTo(68.6, 13.1);
-    bill.closePath();
-    const billFill = ctx.createLinearGradient(68.5, 0, 73, 0);
-    billFill.addColorStop(0, "#7a777c");
-    billFill.addColorStop(1, "#2c282c");
-    shaded(ctx, bill, billFill);
-    carved(ctx, "#47434a", () => {
-      ctx.moveTo(68.6, 13.1);
-      ctx.lineTo(71.1, 13.45);
-      ctx.lineTo(70.5, 14.25);
-      ctx.lineTo(68.7, 13.95);
-      ctx.closePath();
-    });
-    ctx.strokeStyle = "rgba(255,255,255,0.28)";
-    ctx.lineWidth = 0.3;
-    ctx.beginPath();
-    ctx.moveTo(68.9, 10.4);
-    ctx.quadraticCurveTo(71.2, 10.4, 72.4, 12);
-    ctx.stroke();
+    ctx.fillStyle = "#c49150";
+    ctx.fill(new Path2D("M60.6 9.9 Q63.3 8.1 66.6 10.2 Q63.6 9.6 60.6 9.9 Z"));
+
+    // A short horn bill curves under at the very tip. Only its root is ochre.
+    const bill = new Path2D(
+      "M66 10.2 Q68.6 10 69.4 11.7 Q69.9 13 69.1 14 " +
+      "Q69.1 12.7 68.1 12.5 L65.8 12.2 Z"
+    );
+    shaded(ctx, bill, celFill(ctx, 67, 10, 67.5, 13, "#a69a85", "#655d54", "#363236"));
+    ctx.fillStyle = "#c69548";
+    ctx.fill(new Path2D("M65.6 10.1 Q66.6 9.9 67.1 10.5 Q66.6 11.2 66.8 12.2 L65.5 12.1 Z"));
   });
 }
 
 function eagleWing(far) {
-  const c = far
-    ? { cov: "#3e2919", covLit: "#5c3f26", sec: "#24170e", prim: "#1a1009", bar: "rgba(150,130,110,0.12)" }
-    : { cov: "#6e4a2c", covLit: "#a87a48", sec: "#36231a", prim: "#22160d", bar: "rgba(176,156,130,0.2)" };
+  const colors = far
+    ? { shoulder: "#79583e", coverts: "#624837", flight: "#48362e", tips: "#382c28" }
+    : { shoulder: "#ac7c50", coverts: "#876040", flight: "#5e4234", tips: "#3b2c29" };
   return surface(66, 48, (ctx) => {
-    // Six long primaries splayed from the wrist like fingers, with sky
-    // showing between them.
-    const tips = [[34, 1], [27, 2.2], [20.5, 4.8], [15, 8.6], [10.8, 12.8], [9, 16.8]];
-    for (const [k, [tx, ty]] of tips.entries()) {
-      flightFeather(ctx, 43 - k * 1.4, 14.6 + k * 0.9, tx, ty, 3.6 - k * 0.1, k % 2 ? c.prim : c.sec);
+    // The outer primaries separate at the tips and overlap at the wrist.
+    const tips = [[37, 1.9], [29, 2.5], [21.2, 4.6], [14.8, 8], [10, 12.2], [8, 16.4]];
+    for (const [i, [x, y]] of tips.entries()) {
+      flightFeather(ctx, 44 - i * 1.3, 17 + i, x, y, 4.4, colors.tips);
     }
-    // The secondaries: a broad trailing panel, its edge scalloped one
-    // feather at a time, with faint bars across it.
-    const secondaries = new Path2D();
-    secondaries.moveTo(57, 47);
-    secondaries.quadraticCurveTo(55, 27, 44, 13.5);
-    secondaries.lineTo(36, 11.5);
-    secondaries.lineTo(14, 18);
-    secondaries.quadraticCurveTo(14.5, 23, 19, 23.2);
-    secondaries.quadraticCurveTo(21, 28.8, 25.6, 29);
-    secondaries.quadraticCurveTo(28.4, 34.6, 33.2, 34);
-    secondaries.quadraticCurveTo(37.2, 39.6, 42, 39);
-    secondaries.quadraticCurveTo(46.8, 44.6, 51, 44);
-    secondaries.closePath();
-    ctx.fillStyle = c.sec;
-    ctx.fill(secondaries);
-    ctx.save();
-    ctx.clip(secondaries);
-    ctx.lineWidth = 0.9;
-    ctx.strokeStyle = c.bar;
-    for (let k = 0; k < 4; k++) {
-      ctx.beginPath();
-      ctx.moveTo(16 + k * 2, 20 - k * 1.4);
-      ctx.quadraticCurveTo(32 + k * 1.5, 30 - k * 2, 51 - k * 1.2, 41 - k * 2.4);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = "rgba(10,6,3,0.45)";
-    ctx.lineWidth = 0.35;
-    for (let i = 0; i < 6; i++) {
-      const x = 41 - i * 5;
-      ctx.beginPath();
-      ctx.moveTo(x, 16 + i * 0.6);
-      ctx.lineTo(x - 3, 28 + i * 2 - Math.max(0, i - 3) * 3);
-      ctx.stroke();
-    }
-    ctx.restore();
-    ctx.strokeStyle = plumageEdge;
-    ctx.lineWidth = 0.5;
-    ctx.stroke(secondaries);
-    // Coverts along the leading edge, paler and tawny, in overlapping rows.
-    const coverts = new Path2D();
-    coverts.moveTo(56, 46);
-    coverts.quadraticCurveTo(54, 28, 44, 14.5);
-    coverts.lineTo(33, 11.8);
-    coverts.quadraticCurveTo(40, 27, 47.5, 44.5);
-    coverts.closePath();
-    const covFill = ctx.createLinearGradient(54, 30, 42, 26);
-    covFill.addColorStop(0, c.covLit);
-    covFill.addColorStop(1, c.cov);
-    ctx.fillStyle = covFill;
+
+    // A continuous leading edge carries the eye from the shoulder to the wrist.
+    const wing = new Path2D(
+      "M59.4 45.9 Q57.3 36.2 53.7 24.9 Q50.4 15.1 44.5 9.8 " +
+      "Q37.6 7 29.6 7.2 L32.4 10.2 L22.5 9.2 L26.2 12.3 L16.2 12.4 " +
+      "L21.1 15.1 L10.8 16.6 Q12.8 20.1 18.6 21.4 Q19.8 24.7 25.1 25.8 " +
+      "Q26.1 29 31.4 30.7 Q32.6 34.2 38.1 35.2 Q39.8 39.1 44.1 40.1 " +
+      "Q46.9 45.6 52 46.4 Q56.5 47.7 59.4 45.9 Z"
+    );
+    shaded(ctx, wing, colors.flight);
+    // Fine vane shadows follow the overlap of the inner flight feathers.
+    ctx.fillStyle = far ? "#413028" : "#50392e";
+    ctx.fill(new Path2D(
+      "M18.6 21.4 Q26 20.5 32 18.4 Q26.4 21.2 19.3 22 Z " +
+      "M25.1 25.8 Q31.6 24.1 38.4 22.3 Q32.8 25.4 26 26.7 Z " +
+      "M31.4 30.7 Q36.5 28 42.9 26.7 Q37.6 29.2 32.3 31.6 Z " +
+      "M38.1 35.2 Q42.2 32.2 46.8 30.8 Q43.1 33.2 39.2 36.2 Z"
+    ));
+    const coverts = new Path2D(
+      "M59.3 45.6 Q56.4 31.4 51.2 19.4 Q48.7 13.4 44.4 10 " +
+      "Q39.3 8.1 33.2 8.1 L39.6 13.5 L31.8 11.3 Q34 15.1 40.1 18.3 " +
+      "L33.9 16.9 Q37.3 22.1 43.4 24 L38.9 23.2 Q41.4 28 47 30 " +
+      "L43.5 29.8 Q46.1 35.3 50.8 37.1 L48.2 36.9 Q50.8 45.4 56.3 46.3 Z"
+    );
+    ctx.fillStyle = colors.coverts;
     ctx.fill(coverts);
-    ctx.save();
-    ctx.clip(coverts);
-    ctx.lineWidth = 0.3;
-    for (let row = 0; row < 3; row++) {
-      for (let i = 0; i < 8; i++) {
-        const u = i / 7;
-        const x = 36 + u * 14 + row * 2.4, y = 14 + u * 28 - row * 0.6;
-        ctx.strokeStyle = row === 0 ? "rgba(236,196,140,0.35)" : "rgba(40,24,12,0.35)";
-        ctx.beginPath();
-        ctx.arc(x, y, 1.6, 0.4 * Math.PI, 1.2 * Math.PI);
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
-    ctx.strokeStyle = far ? "rgba(255,220,170,0.15)" : "rgba(255,224,170,0.4)";
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(55.6, 45);
-    ctx.quadraticCurveTo(53.8, 28, 44, 15);
-    ctx.stroke();
+    ctx.fillStyle = colors.shoulder;
+    ctx.fill(new Path2D(
+      "M59.3 45.7 Q56.3 30.2 49.4 16.2 Q52.6 27 51.8 29.3 " +
+      "L50 26.8 Q50.5 32.4 54.4 38.4 L52.5 37 Q54.3 43.8 57.3 46 Z"
+    ));
   });
 }
 
@@ -512,7 +365,7 @@ function serpent(ctx, x, y, t) {
   const [tx, ty] = points[22];
   polygon(ctx, "#ffb347", [tx, ty, tx - 5, ty - 3 + Math.sin(t * 9) * 1.5, tx - 3, ty, tx - 5, ty + 3]);
   // Head forward of the talons, tongue flicking.
-  carved(ctx, "#37c7b6", () => ctx.ellipse(x + 3.5, y + 0.5, 3.2, 2.2, 0.15, 0, tau));
+  carved(ctx, celFill(ctx, x + 4, y - 1.5, x + 3, y + 2, "#8ff7e6", "#37c7b6", "#218a88"), () => ctx.ellipse(x + 3.5, y + 0.5, 3.2, 2.2, 0.15, 0, tau));
   rect(ctx, "#ffe27a", x + 4.5, y - 0.6, 1, 1);
   if (Math.sin(t * 6) > 0.3) line(ctx, "#e8574e", x + 6.5, y + 1, x + 9, y + 1.8);
 }
@@ -522,11 +375,11 @@ export function createEagle() {
   const wing = eagleWing(false);
   const farWing = eagleWing(true);
   const aura = glowSprite(34, "255,210,130", 0.3);
-  const spread = (ctx, sprite, x, y, open) => {
+  const spread = (ctx, sprite, x, y, open, sweep) => {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(1, open);
-    ctx.rotate(0.34);
+    ctx.rotate(sweep);
     ctx.scale(1.3, 1.3);
     blit(ctx, sprite, -57, -47);
     ctx.restore();
@@ -543,12 +396,12 @@ export function createEagle() {
     stamp(ctx, aura, 0, -6, 0.5 + Math.sin(t * 1.7) * 0.1);
     ctx.scale(dir * 0.6, 0.6);
     ctx.rotate(bank);
-    // Shoulders sit on the back, at (46, 13) and (50, 12) of the body sprite.
+    // The far wrist sweeps forward in perspective during the bank.
     const lift = -open * 1.5;
-    spread(ctx, farWing, 8, -6 + lift, open * 0.9);
+    spread(ctx, farWing, 7, -6 + lift, open * 0.82, 0.61);
     serpent(ctx, 0, 12 + lift, t);
     blit(ctx, body, -42, -19 + lift);
-    spread(ctx, wing, 4, -5 + lift, open);
+    spread(ctx, wing, 4, -5 + lift, open, 0.14);
     ctx.restore();
   };
 }
@@ -754,6 +607,32 @@ export function createVillageMarvels() {
   const cool = glowSprite(5, "170,240,226", 0.7);
   const ember = glowSprite(4, "255,170,80", 0.9);
   const doorGlow = glowSprite(28, "255,206,130", 0.55);
+  // Pre-baked sprites for smooth falling flowers and rising paper lanterns so
+  // live frames stamp them instead of rasterizing hundreds of ellipses and
+  // radial gradients every tick.
+  const yellowFlower = surface(6, 6, (c) => {
+    c.fillStyle = "#f6cd3f";
+    for (let k = 0; k < 4; k++) {
+      const a = (k * Math.PI) / 2;
+      c.beginPath();
+      c.ellipse(3 + Math.cos(a) * 0.9, 3 + Math.sin(a) * 0.9, 0.75, 0.55, a, 0, tau);
+      c.fill();
+    }
+    c.fillStyle = "#fff4b0";
+    c.beginPath();
+    c.arc(3, 3, 0.45, 0, tau);
+    c.fill();
+  }, 4);
+  const paperLantern = surface(6, 6, (c) => {
+    const g = c.createRadialGradient(3, 3, 0.2, 3, 3, 2.4);
+    g.addColorStop(0, "#fff3c4");
+    g.addColorStop(0.6, "#ffcf7a");
+    g.addColorStop(1, "#e8884a");
+    c.fillStyle = g;
+    c.beginPath();
+    c.ellipse(3, 3, 1.7, 2.1, 0, 0, tau);
+    c.fill();
+  }, 4);
   const prints = [];
   const followers = [0, 1, 2].map((i) => ({ x: 0, y: 0, ready: false, seed: i * 2.4 }));
   let last = 0;
@@ -764,11 +643,13 @@ export function createVillageMarvels() {
   }
 
   // Drawn on the lane, behind the dog.
-  function behind(ctx, t, playerX, ground, now) {
+  function behind(ctx, t, playerX, ground, now, camera = null) {
+    const visLeft = camera === null ? -Infinity : camera - 28;
+    const visRight = camera === null ? Infinity : camera + viewW(ctx) + 28;
     // Petals of cempasúchil glow where the paws touched, then go out.
     for (const print of prints) {
       const age = now - print.born;
-      if (age > 4.5) continue;
+      if (age > 4.5 || print.x < visLeft || print.x > visRight) continue;
       const fade = 1 - age / 4.5;
       const y = ground + print.y;
       stamp(ctx, ember, print.x, y, fade * 0.7);
@@ -780,98 +661,97 @@ export function createVillageMarvels() {
     }
 
     // Tiny yellow flowers falling over the kitchen.
-    for (let i = 0; i < many(130); i++) {
-      const x0 = 14 + frac(i * 0.618034) * 330;
-      const land = 252 + ((i * 37) % 44);
-      const speed = 6 + (i % 5) * 1.5;
-      const p = frac((t * speed) / (land + 24) + i * 0.371);
-      const y = -24 + p * (land + 24);
-      const x = x0 + Math.sin(t * 1.4 + i * 1.9) * 3 + p * 7;
-      ctx.globalAlpha = p > 0.95 ? (1 - p) / 0.05 : Math.min(1, p * 12);
-      if (ctx.canvas.smooth) {
-        // A four-petalled flower, tumbling.
-        const turn = t * 2 + i, flat = 0.45 + 0.55 * Math.abs(Math.sin(t * 2.3 + i));
-        ctx.fillStyle = "#f6cd3f";
-        for (let k = 0; k < 4; k++) {
-          const a = turn + (k * Math.PI) / 2;
-          ctx.beginPath();
-          ctx.ellipse(x + Math.cos(a) * 0.9, y + Math.sin(a) * 0.9 * flat, 0.75, 0.55 * flat, a, 0, tau);
-          ctx.fill();
+    if (visLeft <= 360 && visRight >= 0) {
+      for (let i = 0; i < many(130); i++) {
+        const x0 = 14 + frac(i * 0.618034) * 330;
+        if (x0 + 12 < visLeft || x0 - 4 > visRight) continue;
+        const land = 252 + ((i * 37) % 44);
+        const speed = 6 + (i % 5) * 1.5;
+        const p = frac((t * speed) / (land + 24) + i * 0.371);
+        const y = -24 + p * (land + 24);
+        const x = x0 + Math.sin(t * 1.4 + i * 1.9) * 3 + p * 7;
+        if (x < visLeft || x > visRight) continue;
+        ctx.globalAlpha = p > 0.95 ? (1 - p) / 0.05 : Math.min(1, p * 12);
+        if (ctx.canvas.smooth) {
+          // A four-petalled flower, tumbling.
+          const turn = t * 2 + i, flat = 0.45 + 0.55 * Math.abs(Math.sin(t * 2.3 + i));
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.scale(1, flat);
+          ctx.rotate(turn);
+          ctx.drawImage(yellowFlower, -3, -3, 6, 6);
+          ctx.restore();
+          continue;
         }
-        ctx.fillStyle = "#fff4b0";
-        ctx.beginPath();
-        ctx.arc(x, y, 0.45, 0, tau);
-        ctx.fill();
-        continue;
-      }
-      if (Math.sin(t * 4 + i) > 0) {
-        rect(ctx, "#f6cd3f", x - 1, y, 3, 1);
-        rect(ctx, "#f6cd3f", x, y - 1, 1, 3);
-      } else {
-        rect(ctx, "#f6cd3f", x - 1, y - 1, 1, 1);
-        rect(ctx, "#f6cd3f", x + 1, y - 1, 1, 1);
-        rect(ctx, "#f6cd3f", x - 1, y + 1, 1, 1);
-        rect(ctx, "#f6cd3f", x + 1, y + 1, 1, 1);
-      }
-      rect(ctx, "#fff4b0", x, y);
-    }
-    ctx.globalAlpha = 1;
-
-    // Lanterns rise out of the maize and are not called back.
-    for (let i = 0; i < 9; i++) {
-      const p = frac(t / 44 + i * 0.137);
-      const x = 826 + i * 26 + (i % 3) * 5 + Math.sin(t * 0.4 + i) * 5 + p * 22;
-      const y = 238 - p * 300;
-      const alpha = Math.min(1, p * 14) * clamp((0.85 - p) / 0.25, 0, 1);
-      const flicker = 0.85 + Math.sin(t * 7 + i * 3) * 0.15;
-      stamp(ctx, warm, x + 1, y + 2, alpha * 0.55 * flicker);
-      ctx.globalAlpha = alpha;
-      if (ctx.canvas.smooth) {
-        // A small paper lantern, shrinking with distance.
-        const s = 1 - p * 0.6;
-        const g = ctx.createRadialGradient(x + 1.5, y + 2, 0.2, x + 1.5, y + 2, 2.4 * s);
-        g.addColorStop(0, "#fff3c4");
-        g.addColorStop(0.6, "#ffcf7a");
-        g.addColorStop(1, "#e8884a");
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.ellipse(x + 1.5, y + 2, 1.7 * s, 2.1 * s, 0, 0, tau);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        continue;
-      }
-      if (p < 0.5) {
-        rect(ctx, "#e8884a", x, y, 3, 1);
-        rect(ctx, "#ffcf7a", x, y + 1, 3, 3);
-        rect(ctx, "#fff3c4", x + 1, y + 3, 1, 1);
-      } else {
-        rect(ctx, "#ffcf7a", x, y, 2, 2);
-        rect(ctx, "#fff3c4", x, y + 1, 1, 1);
+        if (Math.sin(t * 4 + i) > 0) {
+          rect(ctx, "#f6cd3f", x - 1, y, 3, 1);
+          rect(ctx, "#f6cd3f", x, y - 1, 1, 3);
+        } else {
+          rect(ctx, "#f6cd3f", x - 1, y - 1, 1, 1);
+          rect(ctx, "#f6cd3f", x + 1, y - 1, 1, 1);
+          rect(ctx, "#f6cd3f", x - 1, y + 1, 1, 1);
+          rect(ctx, "#f6cd3f", x + 1, y + 1, 1, 1);
+        }
+        rect(ctx, "#fff4b0", x, y);
       }
       ctx.globalAlpha = 1;
+    }
+
+    // Lanterns rise out of the maize and are not called back.
+    if (visRight >= 810) {
+      for (let i = 0; i < 9; i++) {
+        const p = frac(t / 44 + i * 0.137);
+        const x = 826 + i * 26 + (i % 3) * 5 + Math.sin(t * 0.4 + i) * 5 + p * 22;
+        if (x < visLeft || x > visRight) continue;
+        const y = 238 - p * 300;
+        const alpha = Math.min(1, p * 14) * clamp((0.85 - p) / 0.25, 0, 1);
+        const flicker = 0.85 + Math.sin(t * 7 + i * 3) * 0.15;
+        stamp(ctx, warm, x + 1, y + 2, alpha * 0.55 * flicker);
+        ctx.globalAlpha = alpha;
+        if (ctx.canvas.smooth) {
+          // A small paper lantern, shrinking with distance.
+          const s = 1 - p * 0.6;
+          const size = 6 * s;
+          ctx.drawImage(paperLantern, x + 1.5 - size / 2, y + 2 - size / 2, size, size);
+          ctx.globalAlpha = 1;
+          continue;
+        }
+        if (p < 0.5) {
+          rect(ctx, "#e8884a", x, y, 3, 1);
+          rect(ctx, "#ffcf7a", x, y + 1, 3, 3);
+          rect(ctx, "#fff3c4", x + 1, y + 3, 1, 1);
+        } else {
+          rect(ctx, "#ffcf7a", x, y, 2, 2);
+          rect(ctx, "#fff3c4", x, y + 1, 1, 1);
+        }
+        ctx.globalAlpha = 1;
+      }
     }
 
     // The lone door breathes light; motes wander out of it.
-    const breathe = 0.6 + Math.sin(t * 1.6) * 0.12;
-    stamp(ctx, doorGlow, door.x, door.base - 14, breathe);
-    ctx.globalAlpha = 0.16 * breathe;
-    polygon(ctx, "#ffd28c", [door.x - 7, door.base, door.x + 7, door.base, door.x + 26, door.base + 40, door.x - 20, door.base + 40]);
-    ctx.globalAlpha = 1;
-    for (let k = 0; k < 9; k++) {
-      const s = frac(t * 0.11 + k / 9);
-      const side = k % 2 ? 1 : -0.7;
-      const x = door.x + s * 46 * side + Math.sin(s * 9 + k) * 4;
-      const y = door.base - 12 - s * 34 + Math.sin(s * 5 + k) * 3;
-      stamp(ctx, small, x, y, Math.sin(Math.PI * s) * 0.8);
-      ctx.globalAlpha = Math.sin(Math.PI * s);
-      rect(ctx, "#fff6d0", x, y);
+    if (door.x + 60 >= visLeft && door.x - 60 <= visRight) {
+      const breathe = 0.6 + Math.sin(t * 1.6) * 0.12;
+      stamp(ctx, doorGlow, door.x, door.base - 14, breathe);
+      ctx.globalAlpha = 0.16 * breathe;
+      polygon(ctx, "#ffd28c", [door.x - 7, door.base, door.x + 7, door.base, door.x + 26, door.base + 40, door.x - 20, door.base + 40]);
       ctx.globalAlpha = 1;
+      for (let k = 0; k < 9; k++) {
+        const s = frac(t * 0.11 + k / 9);
+        const side = k % 2 ? 1 : -0.7;
+        const x = door.x + s * 46 * side + Math.sin(s * 9 + k) * 4;
+        const y = door.base - 12 - s * 34 + Math.sin(s * 5 + k) * 3;
+        stamp(ctx, small, x, y, Math.sin(Math.PI * s) * 0.8);
+        ctx.globalAlpha = Math.sin(Math.PI * s);
+        rect(ctx, "#fff6d0", x, y);
+        ctx.globalAlpha = 1;
+      }
     }
 
     // Will-o'-the-wisps keep to the gardens and the canal edge.
     for (let i = 0; i < many(34); i++) {
-      const bx = 12 + frac(i * 0.7548) * 1056,
-        by = 214 + frac(i * 0.5698) * 82;
+      const bx = 12 + frac(i * 0.7548) * 1056;
+      if (bx + 14 < visLeft || bx - 14 > visRight) continue;
+      const by = 214 + frac(i * 0.5698) * 82;
       const x = bx + Math.sin(t * 0.31 + i) * 12;
       const y = by + Math.sin(t * 0.52 + i * 1.7) * 6;
       const pulse = Math.max(0, Math.sin(t * 1.15 + i * 2.3));
@@ -911,7 +791,7 @@ export function createVillageMarvels() {
           ctx.beginPath();
           ctx.ellipse(1.7, -1.3, 1.9, 1.5, -0.4, 0, tau);
           ctx.fill();
-          ctx.fillStyle = "#ffd84a";
+          ctx.fillStyle = celFill(ctx, 2, -2.5, 1, -0.3, "#fff29a", "#ffd84a", "#e7a239");
           ctx.beginPath();
           ctx.ellipse(1.5, -1.4, 1.5, 1.15, -0.4, 0, tau);
           ctx.fill();
@@ -959,7 +839,7 @@ function axolotl(ctx, x, y, dir, t, seed) {
   const kick = Math.sin(t * 5 + seed) * 0.7;
   rect(ctx, "#eeb0c2", -2 - kick, 1.6, 1, 2);
   rect(ctx, "#eeb0c2", -7 + kick, 1.4, 1, 2);
-  ctx.fillStyle = "#f8d3dc";
+  ctx.fillStyle = celFill(ctx, 2, -2, 1, 1.8, "#ffe6e8", "#f8d3dc", "#d894ad");
   ctx.beginPath();
   ctx.ellipse(1.8, -0.2, 2.8, 2.2, 0, 0, tau);
   ctx.fill();

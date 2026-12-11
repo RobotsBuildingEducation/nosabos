@@ -1,4 +1,4 @@
-import { bakeSmooth, band, blit, brush, oval, randomSeed, rect, surface } from "./pixelArt.js";
+import { bakeSmooth, band, blit, brush, oval, randomSeed, rect, surface, viewW } from "./pixelArt.js";
 import { corn } from "./villagePlanting.js";
 import { home } from "./villageHomes.js";
 import { glowSprite } from "./villageMagic.js";
@@ -10,7 +10,7 @@ import { createQuetzalcoatl } from "./quetzalcoatl.js";
 import { lay, poolSprite, shadowLayer } from "./sceneLight.js";
 import { avocadoTree, beanVine, maguey, nopal, organPipe, quiote, squash } from "./farmPlanting.js";
 import {
-  blade, blob, cosmosFlower, createSmoothTufts, curveThrough, disc, glow, hgrad, leaf, makeNoise, mix, rgba, roundQuad, snap,
+  celFill, blade, blob, cosmosFlower, createSmoothTufts, curveThrough, disc, glow, hgrad, leaf, makeNoise, mix, rgba, roundQuad, snap,
   tau, vgrad,
 } from "./smoothArt.js";
 
@@ -794,7 +794,7 @@ function hummingbird(ctx, x, y, dir, t, i) {
   ctx.ellipse(-0.6, -1.2, 2.6, 0.9 + beat * 0.6, -0.5 - beat * 0.4, 0, tau);
   ctx.fill();
   disc(ctx, "#1f5a48", -2.8, 1.2, 1.4, 0.5, 0.4);
-  disc(ctx, "#2f8f6f", 0, 0.6, 2, 1.2, -0.15);
+  disc(ctx, celFill(ctx, 1, -0.5, 0, 1.6, "#79e2b4", "#2f8f6f", "#205b52"), 0, 0.6, 2, 1.2, -0.15);
   disc(ctx, "#79e2b4", 0.2, 0.1, 1.2, 0.6, -0.15);
   disc(ctx, "#c8325a", 1.3, 1.1, 0.7, 0.5);
   disc(ctx, "#2f8f6f", 1.6, -0.2, 0.9);
@@ -816,7 +816,7 @@ function monarch(ctx, x, y, t, i) {
     ctx.scale(side * open, 1);
     for (const [cx, cy, rx, ry, a] of [[2.2, -1.6, 2.4, 1.8, -0.4], [1.6, 0.6, 1.6, 1.2, 0.4]]) {
       disc(ctx, "#2b1d1a", cx, cy, rx, ry, a);
-      disc(ctx, cy < 0 ? "#f08c2c" : "#d9701e", cx - 0.1, cy, rx * 0.72, ry * 0.66, a);
+      disc(ctx, celFill(ctx, cx, cy - ry, cx, cy + ry, "#ffc168", cy < 0 ? "#f08c2c" : "#d9701e", "#b65b24"), cx - 0.1, cy, rx * 0.72, ry * 0.66, a);
     }
     disc(ctx, "#fff3e0", 3.8, -2.2, 0.3);
     disc(ctx, "#fff3e0", 2.6, 1.3, 0.25);
@@ -895,10 +895,11 @@ export function createFarmWorld() {
   }
 
   // Mist lies in the furrows and opens around the dog as he goes by.
-  function drawMist(ctx, t, playerX, top, bottom, count, strength) {
+  function drawMist(ctx, t, playerX, top, bottom, count, strength, visLeft, visRight) {
     const alpha = strength * mixOf(look, { night: 0.45, dawn: 1, day: 0.35, dusk: 0.7 });
     for (let i = 0; i < many(count); i++) {
       const x = frac(i * 0.618) * (W + 120) - 60 + Math.sin(t * 0.07 + i) * 18;
+      if (x + 34 < visLeft || x - 34 > visRight) continue;
       const y = top + (i % 4) * ((bottom - top) / 4);
       const part = Math.min(1, Math.max(0, (Math.abs(x - playerX) - 14) / 60));
       ctx.globalAlpha = alpha * part * (0.65 + 0.35 * Math.sin(t * 0.3 + i));
@@ -976,33 +977,45 @@ export function createFarmWorld() {
       const weight = (look.from === phase ? 1 - look.mix : 0) + (look.to === phase ? look.mix : 0);
       lay(ctx, shadows[phase], 0, 0, weight);
     }
+    const visLeft = camera - 36;
+    const visRight = camera + viewW(ctx) + 36;
     // The door breathes the village's evening light.
     const { x: dx, base } = doors.farm;
-    stamp(ctx, doorGlow, dx, base - 14, 0.6 + Math.sin(t * 1.1) * 0.15);
-    for (let i = 0; i < 6; i++) {
-      const p = frac(t * 0.12 + i / 6);
-      disc(ctx, rgba(i % 2 ? "#ffcf9a" : "#f3a7c0", Math.sin(p * Math.PI) * 0.8), dx + (i - 2.5) * 3 + p * 14 + Math.sin(t + i) * 2, base - 6 - p * 24, 0.5);
+    if (dx + 36 >= visLeft && dx - 36 <= visRight) {
+      stamp(ctx, doorGlow, dx, base - 14, 0.6 + Math.sin(t * 1.1) * 0.15);
+      for (let i = 0; i < 6; i++) {
+        const p = frac(t * 0.12 + i / 6);
+        disc(ctx, rgba(i % 2 ? "#ffcf9a" : "#f3a7c0", Math.sin(p * Math.PI) * 0.8), dx + (i - 2.5) * 3 + p * 14 + Math.sin(t + i) * 2, base - 6 - p * 24, 0.5);
+      }
     }
-    drawMist(ctx, t, playerX, 244, 262, 22, 0.55);
+    drawMist(ctx, t, playerX, 244, 262, 22, 0.55, visLeft, visRight);
     // Dew lifts off the corn leaves and keeps going up.
-    for (let i = 0; i < many(34); i++) {
-      const p = frac(t * 0.045 + i * 0.137);
-      const x = 306 + frac(i * 0.7548) * 390 + Math.sin(t * 0.8 + i) * 2;
-      const y = 246 - (i % 3) * 7 - p * 150;
-      const fade = Math.sin(p * Math.PI);
-      if (i % 4 === 0) stamp(ctx, dew, x, y, fade * 0.7);
-      disc(ctx, rgba(i % 3 ? "#effcff" : "#fff2c9", fade * 0.9), x, y, 0.45);
+    if (705 >= visLeft && 300 <= visRight) {
+      for (let i = 0; i < many(34); i++) {
+        const p = frac(t * 0.045 + i * 0.137);
+        const x = 306 + frac(i * 0.7548) * 390 + Math.sin(t * 0.8 + i) * 2;
+        if (x < visLeft || x > visRight) continue;
+        const y = 246 - (i % 3) * 7 - p * 150;
+        const fade = Math.sin(p * Math.PI);
+        if (i % 4 === 0) stamp(ctx, dew, x, y, fade * 0.7);
+        disc(ctx, rgba(i % 3 ? "#effcff" : "#fff2c9", fade * 0.9), x, y, 0.45);
+      }
     }
     // Pollen drifts off the tassels while it's light.
     const pollen = mixOf(look, { night: 0, dawn: 1, day: 1, dusk: 0.5 });
-    for (let i = 0; i < many(18) && pollen > 0.02; i++) {
-      const p = frac(t * 0.04 + i * 0.29);
-      disc(ctx, rgba("#ffd76a", Math.sin(p * Math.PI) * 0.8 * pollen), 304 + frac(i * 0.381) * 396 + p * 40, 190 + Math.sin(p * 6 + i) * 4 + p * 30, 0.4);
+    if (pollen > 0.02 && 745 >= visLeft && 300 <= visRight) {
+      for (let i = 0; i < many(18); i++) {
+        const p = frac(t * 0.04 + i * 0.29);
+        const x = 304 + frac(i * 0.381) * 396 + p * 40;
+        if (x < visLeft || x > visRight) continue;
+        disc(ctx, rgba("#ffd76a", Math.sin(p * Math.PI) * 0.8 * pollen), x, 190 + Math.sin(p * 6 + i) * 4 + p * 30, 0.4);
+      }
     }
-    drawHummingbirds(ctx, t);
+    if (QUIOTE_X + 60 >= visLeft && QUIOTE_X - 60 <= visRight) drawHummingbirds(ctx, t);
     // Monarchs sleep in the avocado trees and wake one at a time.
     for (let i = 0; i < many(7); i++) {
       const tree = TREES[i % 2];
+      if (tree + 46 < visLeft || tree - 46 > visRight) continue;
       const a = t * (0.35 + i * 0.05) + i * 2.1;
       monarch(ctx, tree + Math.cos(a) * (24 + i * 3), 210 + Math.sin(a * 1.6) * 14 + (i % 3) * 6, t, i);
     }
@@ -1044,7 +1057,7 @@ export function createFarmWorld() {
   const drawWater = (ctx, camera, t, top, playerX = 0) => {
     ctx.save();
     ctx.translate(-camera, 0);
-    drawMist(ctx, t, playerX, 322, 350, 18, 0.45);
+    drawMist(ctx, t, playerX, 322, 350, 18, 0.45, camera - 36, camera + viewW(ctx) + 36);
     ctx.restore();
     blit(ctx, layers.near(look), -snap(ctx, camera * NEAR), 0);
     blit(ctx, layers.front(look), -snap(ctx, camera * 1.35), 0);

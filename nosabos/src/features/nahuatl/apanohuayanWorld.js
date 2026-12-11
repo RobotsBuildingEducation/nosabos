@@ -1,7 +1,8 @@
-import { band, blit, randomSeed } from "./pixelArt.js";
+import { band, blit, randomSeed, surface, viewW } from "./pixelArt.js";
 import { descents, drawDeepPortal } from "./villageQuestProps.js";
 import { DOWN_PORTAL } from "./mictlanLevels.js";
 import { many } from "./villageDetail.js";
+import { drawRiverSoul, makeRiverSouls } from "./spiritFigures.js";
 import {
   blade, blob, clamp, createSmoothTufts, curveThrough, disc, flame, frac, glow, glowSprite, hgrad, leaf, makeNoise,
   marigoldBloom, mistSprite, mix, paintRange, pawPrint, reflectSmooth, rgba, roundQuad, sampleCurve, snap, spiderLily, stamp,
@@ -9,9 +10,7 @@ import {
 } from "./smoothArt.js";
 
 // Apanohuayan, the river crossing, below Itzcuintlan. The wide river of the
-// dead runs behind the landing, and the dead are carried over it by their
-// own dogs: they swim out from the near bank with a soul on their backs and
-// are lost in the mist by the far shore. The sky above is the river again,
+// dead runs behind the landing, carrying spirits downstream past the candles. The sky above is the river again,
 // nine rivers of light (Chiconahuapan, "nine waters") flowing the same way.
 // Huitzilin sits on a stone at the water's edge, waiting for her dog.
 //
@@ -36,6 +35,9 @@ const PEAKS = 0.18;
 const SHORE = 0.3;
 const RIVER = 0.55;
 const RIVER_W = 760;
+// Ordered by distance from the bank. The IDs also stagger entry along the
+// river and keep the first few travelers spread out at lower detail.
+const RIVER_TRAVELERS = [3, 6, 1, 4, 0, 5, 2];
 // The finest the painted layers are baked (screen pixels per game pixel).
 const MAX_BAKE = 4;
 // The nine rivers of the sky: base height, wave, and color.
@@ -952,82 +954,6 @@ function drawFrontFrame(ctx) {
 // ---------------------------------------------------------------------------
 // Live
 
-// A dog swimming out to the far shore with a soul on its back.
-function swimmer(ctx, sprites, x, y, s, t, i) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(s, s);
-  // Its wake spreads behind it, and a ring of ripples around it.
-  ctx.lineCap = "round";
-  ctx.strokeStyle = rgba("#9fe9dc", 0.35);
-  ctx.lineWidth = 0.45;
-  ctx.beginPath();
-  ctx.moveTo(0, 0.4);
-  ctx.quadraticCurveTo(-9, 1.4, -19, 3);
-  ctx.moveTo(0, -0.2);
-  ctx.quadraticCurveTo(-8, -0.8, -16, -1.4);
-  ctx.stroke();
-  ctx.strokeStyle = rgba("#9fe9dc", 0.22);
-  ctx.beginPath();
-  ctx.ellipse(1, 0.3, 8.5, 1.4, 0, 0, tau);
-  ctx.stroke();
-  // Back and head above the water.
-  ctx.fillStyle = "#15131d";
-  ctx.beginPath();
-  ctx.ellipse(-2, 0, 6, 1.8, 0, Math.PI, tau);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(4.8, -2, 2.5, 2.1, -0.15, 0, tau);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(6, -3);
-  ctx.quadraticCurveTo(8.8, -2.6, 9.4, -1.6);
-  ctx.quadraticCurveTo(8.6, -0.8, 6.2, -0.9);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(3.6, -3.4);
-  ctx.quadraticCurveTo(3.9, -6.4, 4.8, -7.2);
-  ctx.quadraticCurveTo(5.8, -5.4, 5.9, -3.6);
-  ctx.closePath();
-  ctx.fill();
-  // The sky's light along their tops.
-  ctx.strokeStyle = rgba("#7ff5e0", 0.55);
-  ctx.lineWidth = 0.4;
-  ctx.beginPath();
-  ctx.ellipse(-2, 0, 6, 1.8, 0, Math.PI * 1.1, Math.PI * 1.75);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(4.8, -2, 2.5, 2.1, -0.15, Math.PI * 1.05, Math.PI * 1.6);
-  ctx.stroke();
-  disc(ctx, "#7ff5e0", 5.9, -2.4, 0.4);
-  // The soul it carries, sitting up, holding on.
-  const bob = Math.sin(t * 2 + i) * 0.4;
-  ctx.globalCompositeOperation = "lighter";
-  stamp(ctx, sprites.rider, -1, -8 + bob, 0.75);
-  ctx.globalCompositeOperation = "source-over";
-  const g = ctx.createLinearGradient(0, -13.5 + bob, 0, -2.5 + bob);
-  g.addColorStop(0, "#f2fffb");
-  g.addColorStop(1, "rgba(159,233,220,0.55)");
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.moveTo(-3.1, -2.6 + bob);
-  ctx.quadraticCurveTo(-3.3, -8.8 + bob, -0.8, -9.4 + bob);
-  ctx.quadraticCurveTo(1.6, -8.8 + bob, 1.5, -2.6 + bob);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(-0.6, -11.4 + bob, 1.55, 0, tau);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(220,255,248,0.8)";
-  ctx.lineWidth = 0.7;
-  ctx.beginPath();
-  ctx.moveTo(0.8, -7.6 + bob);
-  ctx.quadraticCurveTo(2.8, -6.4 + bob, 3.6, -4.2);
-  ctx.stroke();
-  ctx.restore();
-}
-
 export function createApanohuayanWorld() {
   let layers = null;
   let baked = 0;
@@ -1041,6 +967,7 @@ export function createApanohuayanWorld() {
       sky: band(W, 0, 252, drawSky, Math.min(res, 3)),
       peaks: band(W, 90, 238, drawPeaks, res),
       shore: band(W, 160, 240, drawShore, res),
+      travelers: makeRiverSouls(res),
       river: band(RIVER_W, 226, 272, drawRiver, res),
       landing: band(W, 36, H, drawLanding, res),
       reeds: band(900, 312, H, drawReeds, res),
@@ -1053,10 +980,36 @@ export function createApanohuayanWorld() {
     warm: glowSprite(8, "#ffb35c", 0.75),
     ember: glowSprite(20, "#ff9a4a", 0.45),
     soul: glowSprite(6, "#96f5e1", 0.75),
-    rider: glowSprite(10, "#bfffef", 0.6),
     lantern: glowSprite(16, "#7ff5e0", 0.5),
     temple: glowSprite(18, "#7ff5e0", 0.5),
     mist: mistSprite(170, 26, "#9fd8d8", 0.5),
+    smoke: glowSprite(10, "#cfe8e8", 0.14, 2),
+    lanternBody: surface(8, 9, (c) => {
+      c.translate(4, 0.5);
+      c.beginPath();
+      roundQuad(c, [[-2.3, 1], [2.3, 1], [2.8, 6.4], [-2.8, 6.4]], 1.3);
+      const body = c.createRadialGradient(0, 3.8, 0.3, 0, 3.8, 3.6);
+      body.addColorStop(0, "#f2fffb");
+      body.addColorStop(0.5, "#8ff5e2");
+      body.addColorStop(1, "#2b9c8a");
+      c.fillStyle = body;
+      c.fill();
+      c.strokeStyle = "rgba(20,70,66,0.4)";
+      c.lineWidth = 0.25;
+      c.beginPath();
+      c.moveTo(-1, 1.2);
+      c.lineTo(-1.2, 6.2);
+      c.moveTo(1, 1.2);
+      c.lineTo(1.2, 6.2);
+      c.stroke();
+      c.fillStyle = "#1c2a34";
+      c.beginPath();
+      roundQuad(c, [[-1.9, 0], [1.9, 0], [2.4, 1.3], [-2.4, 1.3]], 0.5);
+      c.fill();
+      c.beginPath();
+      roundQuad(c, [[-2.4, 6.1], [2.4, 6.1], [1.6, 7.2], [-1.6, 7.2]], 0.4);
+      c.fill();
+    }, 4),
   };
   const rand = randomSeed(6151);
   const twinkles = Array.from({ length: 18 }, () => ({
@@ -1081,23 +1034,28 @@ export function createApanohuayanWorld() {
 
   const drawBehindDog = (ctx, camera, t, playerX, facing, visit, clock = t) => {
     ensure(ctx);
+    const vw = viewW(ctx);
     const shift = (k) => -snap(ctx, camera * k);
     const skyX = shift(SKY);
     blit(ctx, layers.sky, skyX, 0);
     ctx.globalCompositeOperation = "lighter";
     for (const s of twinkles) {
+      const sx = s.x + skyX;
+      if (sx < -12 || sx > vw + 12) continue;
       const a = Math.max(0, Math.sin(t * s.speed + s.phase));
-      stamp(ctx, sprites.star, s.x + skyX, s.y, a * 0.7, s.size);
+      stamp(ctx, sprites.star, sx, s.y, a * 0.7, s.size);
     }
     // Lights flow along the nine rivers of the sky, trailing light.
     for (let i = 0; i < many(32); i++) {
       const k = i % 9, r = RIBBONS[k];
       const u = frac(t * (0.012 + (i % 4) * 0.003) + i * 0.137);
       const x = u * (W + 40) - 20;
+      const sx = x + skyX;
+      if (sx < -22 || sx > vw + 22) continue;
       const fade = Math.sin(u * Math.PI);
-      for (let j = 3; j >= 1; j--) stamp(ctx, sprites.flow[k], x - j * 3 + skyX, ribbonY(r, x - j * 3), fade * 0.3 * (1 - j / 4), 0.7);
-      stamp(ctx, sprites.flow[k], x + skyX, ribbonY(r, x), fade * 0.9);
-      disc(ctx, rgba("#ffffff", fade * 0.9), x + skyX, ribbonY(r, x), 0.35);
+      for (let j = 3; j >= 1; j--) stamp(ctx, sprites.flow[k], sx - j * 3, ribbonY(r, x - j * 3), fade * 0.3 * (1 - j / 4), 0.7);
+      stamp(ctx, sprites.flow[k], sx, ribbonY(r, x), fade * 0.9);
+      disc(ctx, rgba("#ffffff", fade * 0.9), sx, ribbonY(r, x), 0.35);
     }
     ctx.globalCompositeOperation = "source-over";
     const peaksX = shift(PEAKS);
@@ -1119,25 +1077,39 @@ export function createApanohuayanWorld() {
     blit(ctx, layers.river, riverX, 0);
     ctx.globalCompositeOperation = "lighter";
     for (const g of glints) {
+      const gx = g.x + riverX;
+      if (gx < -12 || gx > vw + 12) continue;
       const a = Math.max(0, Math.sin(t * g.speed + g.phase)) ** 3;
       if (a > 0.02) {
         ctx.fillStyle = rgba("#d4fff6", a * 0.6);
-        ctx.fillRect(g.x + riverX - 2, g.y, 4, 0.35);
-        stamp(ctx, sprites.flow[4], g.x + riverX, g.y, a * 0.5, 0.5);
+        ctx.fillRect(gx - 2, g.y, 4, 0.35);
+        stamp(ctx, sprites.flow[4], gx, g.y, a * 0.5, 0.5);
       }
     }
     ctx.globalCompositeOperation = "source-over";
-    // The dogs carry their dead across, out into the mist.
-    for (let i = 0; i < many(7); i++) {
-      const p = frac(t / 42 + i * 0.381);
-      const fade = Math.min(1, p * 6) * Math.min(1, (1 - p) * 3);
-      ctx.globalAlpha = fade;
-      swimmer(ctx, sprites, 30 + i * 104 + p * 60 + riverX, 260 - p * 28, 1.6 - p * 0.85, t, i);
+    // Draw the farthest travelers first. Each follows the candle current
+    // in its own lane, passing fully off the river before wrapping.
+    ctx.save();
+    const visibleCount = many(RIVER_TRAVELERS.length);
+    const span = RIVER_W + 64;
+    for (const [lane, i] of RIVER_TRAVELERS.entries()) {
+      if (i >= visibleCount) continue;
+      const depth = (lane + 0.5) / RIVER_TRAVELERS.length;
+      const phase = t * 1.18 + i * 2.4;
+      const flow = (5.2 + 1.3 * depth) * t / span;
+      const slot = (i * 4) % RIVER_TRAVELERS.length;
+      const sx = frac(0.12 + slot / RIVER_TRAVELERS.length + flow) * span - 32 + riverX;
+      if (sx < -24 || sx > vw + 24) continue;
+      const water = 245 + 17 * depth + Math.sin(phase * 0.39) * 0.65;
+      ctx.globalAlpha = 0.68 + 0.21 * depth;
+      const sprite = layers.travelers[slot % layers.travelers.length];
+      drawRiverSoul(ctx, sprite, sx, water, 0.93 + depth * 0.47, phase);
     }
-    ctx.globalAlpha = 1;
+    ctx.restore();
     // Candles on leaves drift downriver.
     for (let i = 0; i < 6; i++) {
       const x = frac(t * 0.008 + i * 0.17) * (RIVER_W + 40) - 20 + riverX;
+      if (x < -16 || x > vw + 16) continue;
       const y = 240 + ((i * 11) % 20);
       ctx.globalCompositeOperation = "lighter";
       stamp(ctx, sprites.warm, x, y - 3, 0.55 + 0.1 * Math.sin(t * 7 + i));
@@ -1154,11 +1126,14 @@ export function createApanohuayanWorld() {
       const x = frac(t * 0.006 * (1 + i * 0.3) + i * 0.23) * (W + 340) - 170 + riverX * 0.6;
       stamp(ctx, sprites.mist, x, 228 + (i % 3) * 6, 0.6);
     }
+    const visLeft = camera - 24;
+    const visRight = camera + vw + 24;
     ctx.save();
     ctx.translate(-camera, 0);
     blit(ctx, layers.landing, 0, 0);
     // Lanterns swing on the posts.
     for (const [i, x] of POSTS.entries()) {
+      if (x + 28 < visLeft || x - 16 > visRight) continue;
       const hx = x + 9, hy = 225.8;
       const swing = Math.sin(t * 1.3 + i) * 0.14;
       const bx = hx + Math.sin(swing) * 4, by = hy + Math.cos(swing) * 4;
@@ -1174,52 +1149,32 @@ export function createApanohuayanWorld() {
       ctx.save();
       ctx.translate(bx, by);
       ctx.rotate(-swing);
-      ctx.beginPath();
-      roundQuad(ctx, [[-2.3, 1], [2.3, 1], [2.8, 6.4], [-2.8, 6.4]], 1.3);
-      const body = ctx.createRadialGradient(0, 3.8, 0.3, 0, 3.8, 3.6);
-      body.addColorStop(0, "#f2fffb");
-      body.addColorStop(0.5, "#8ff5e2");
-      body.addColorStop(1, "#2b9c8a");
-      ctx.fillStyle = body;
-      ctx.fill();
-      ctx.strokeStyle = "rgba(20,70,66,0.4)";
-      ctx.lineWidth = 0.25;
-      ctx.beginPath();
-      ctx.moveTo(-1, 1.2);
-      ctx.lineTo(-1.2, 6.2);
-      ctx.moveTo(1, 1.2);
-      ctx.lineTo(1.2, 6.2);
-      ctx.stroke();
-      ctx.fillStyle = "#1c2a34";
-      ctx.beginPath();
-      roundQuad(ctx, [[-1.9, 0], [1.9, 0], [2.4, 1.3], [-2.4, 1.3]], 0.5);
-      ctx.fill();
-      ctx.beginPath();
-      roundQuad(ctx, [[-2.4, 6.1], [2.4, 6.1], [1.6, 7.2], [-1.6, 7.2]], 0.4);
-      ctx.fill();
+      ctx.drawImage(sprites.lanternBody, -4, -0.5, 8, 9);
       ctx.restore();
     }
     // Copal burns in the brazier: flames, sparks and smoke.
     const { x: bx, y: by } = BRAZIER;
-    ctx.globalCompositeOperation = "lighter";
-    stamp(ctx, sprites.ember, bx, by - 6, 0.75 + Math.sin(t * 7) * 0.08);
-    ctx.globalCompositeOperation = "source-over";
-    for (const [k, [dx, h0]] of [[-2.2, 4], [0, 6.5], [2.2, 4.5]].entries()) {
-      const h = h0 * (0.8 + 0.2 * Math.sin(t * 11 + k * 2) + 0.1 * Math.sin(t * 23 + k));
-      flame(ctx, bx + dx + Math.sin(t * 5 + k) * 0.3, by - 3.2, h, 1.6 - Math.abs(dx) * 0.15);
-    }
-    for (let i = 0; i < 6; i++) {
-      const age = frac(t * 0.6 + i / 6);
-      disc(ctx, rgba("#ffcf7a", (1 - age) * 0.9), bx + Math.sin(i * 3 + age * 5) * 3, by - 6 - age * 22, 0.3);
-    }
-    for (let i = 0; i < 8; i++) {
-      const age = frac(t * 0.1 + i / 8);
-      glow(ctx, bx + Math.sin(age * 6 + i) * 4 + age * 10, by - 10 - age * 58, 2 + age * 7, "#cfe8e8", 0.14 * (1 - age));
+    if (bx + 28 >= visLeft && bx - 28 <= visRight) {
+      ctx.globalCompositeOperation = "lighter";
+      stamp(ctx, sprites.ember, bx, by - 6, 0.75 + Math.sin(t * 7) * 0.08);
+      ctx.globalCompositeOperation = "source-over";
+      for (const [k, [dx, h0]] of [[-2.2, 4], [0, 6.5], [2.2, 4.5]].entries()) {
+        const h = h0 * (0.8 + 0.2 * Math.sin(t * 11 + k * 2) + 0.1 * Math.sin(t * 23 + k));
+        flame(ctx, bx + dx + Math.sin(t * 5 + k) * 0.3, by - 3.2, h, 1.6 - Math.abs(dx) * 0.15);
+      }
+      for (let i = 0; i < 6; i++) {
+        const age = frac(t * 0.6 + i / 6);
+        disc(ctx, rgba("#ffcf7a", (1 - age) * 0.9), bx + Math.sin(i * 3 + age * 5) * 3, by - 6 - age * 22, 0.3);
+      }
+      for (let i = 0; i < 8; i++) {
+        const age = frac(t * 0.1 + i / 8);
+        stamp(ctx, sprites.smoke, bx + Math.sin(age * 6 + i) * 4 + age * 10, by - 10 - age * 58, 1 - age, (2 + age * 7) / 10);
+      }
     }
     // Paw prints glow turquoise behind him.
     for (const print of prints) {
       const age = clock - print.born;
-      if (age > 4.5) continue;
+      if (age > 4.5 || print.x < visLeft || print.x > visRight) continue;
       const fade = 1 - age / 4.5;
       const y = apanohuayan.ground + print.y;
       ctx.globalCompositeOperation = "lighter";
@@ -1231,6 +1186,7 @@ export function createApanohuayanWorld() {
     for (let i = 0; i < many(30); i++) {
       const p = frac(t * (0.025 + (i % 5) * 0.005) + i * 0.137);
       const x = frac(i * 0.618) * W + Math.sin(t * 0.9 + i * 2) * 6;
+      if (x < visLeft || x > visRight) continue;
       const y = -10 + p * 300;
       ctx.globalAlpha = Math.min(1, p * 8) * Math.min(1, (1 - p) * 4) * 0.85;
       leaf(ctx, i % 2 ? "#f49b2a" : "#ffcc4d", x, y, 1.8, 0.6 * Math.abs(Math.sin(t * 1.7 + i)) + 0.15, t * (0.8 + (i % 3) * 0.4) + i);
@@ -1259,11 +1215,14 @@ export function createApanohuayanWorld() {
 
   const drawWater = (ctx, camera, t, top, playerX = 0) => {
     reflectSmooth(ctx, reflectionStrip, t, top, { speed: 1.3, alpha: 0.3 });
+    const visLeft = camera - 16;
+    const visRight = camera + viewW(ctx) + 16;
     ctx.save();
     ctx.translate(-camera, 0);
     // Marigolds float by in the shallows.
     for (let i = 0; i < 8; i++) {
       const x = W + 30 - frac(t * 0.01 + i * 0.127) * (W + 60);
+      if (x < visLeft || x > visRight) continue;
       const y = 318 + ((i * 13) % 34) + Math.sin(t + i) * 0.6;
       disc(ctx, "rgba(10,20,30,0.35)", x, y + 1, 2.4, 0.7);
       marigoldBloom(ctx, x, y, 1.7);

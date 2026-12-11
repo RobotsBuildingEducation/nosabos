@@ -34,6 +34,43 @@ export function mix(a, b, t) {
   return `#${out.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 
+// Three flat tones along a form's local light axis. Paired stops keep the
+// edges crisp at every display scale, including mirrored or moving poses.
+// Cached per context so static local-space fills don't allocate gradients each frame.
+const celCache = new WeakMap();
+export function celFill(ctx, x0, y0, x1, y1, light, base, shade) {
+  let map = celCache.get(ctx);
+  if (!map) {
+    map = new Map();
+    celCache.set(ctx, map);
+  }
+  const key = `${x0}|${y0}|${x1}|${y1}|${light}|${base}|${shade}`;
+  let fill = map.get(key);
+  if (!fill) {
+    if (map.size >= 512) map.clear();
+    fill = ctx.createLinearGradient(x0, y0, x1, y1);
+    fill.addColorStop(0.33, light);
+    fill.addColorStop(0.33, base);
+    fill.addColorStop(0.57, base);
+    fill.addColorStop(0.57, shade);
+    map.set(key, fill);
+  }
+  return fill;
+}
+
+// Local paint shapes turn with the head; clipping keeps the jaw and hairline clean.
+export function paintCelPlanes(ctx, { outline, shadow, light }, base, shade, lit) {
+  ctx.fillStyle = base;
+  ctx.fill(outline);
+  ctx.save();
+  ctx.clip(outline);
+  ctx.fillStyle = shade;
+  ctx.fill(shadow);
+  ctx.fillStyle = lit;
+  ctx.fill(light);
+  ctx.restore();
+}
+
 // A vertical (or horizontal) gradient from [offset, color] stops.
 export function vgrad(ctx, y0, y1, stops, x = 0) {
   const g = ctx.createLinearGradient(x, y0, x, y1);
@@ -208,21 +245,26 @@ export function snap(ctx, v) {
 export function reflectSmooth(ctx, strip, t, top, { speed = 1.3, alpha = 0.3, y0 = 306, depth = 54, squash = 5, amp = 1.6 } = {}) {
   const screen = ctx.canvas;
   const res = screen.res || 1;
-  const width = screen.width;
-  const deep = Math.ceil(depth * res);
+  const viewWidth = screen.width / res;
+  // Water reflections are squashed, rippled and semi-transparent: capping the
+  // scratch strip at 2x and stepping 2 game rows halves strip blits and cuts
+  // copy bandwidth by up to 4x with no visible softness.
+  const stripRes = Math.min(res, 2);
+  const width = Math.max(1, Math.round(viewWidth * stripRes));
+  const deep = Math.ceil(depth * stripRes);
   if (strip.width !== width) strip.width = width;
   if (strip.height !== deep) strip.height = deep;
   const s = strip.getContext("2d");
   s.setTransform(1, 0, 0, -1, 0, deep);
   s.clearRect(0, 0, width, deep);
   s.imageSmoothingEnabled = true;
-  s.drawImage(screen, 0, (y0 - top - depth * squash) * res, width, depth * squash * res, 0, 0, width, deep);
-  const step = 1;
+  s.drawImage(screen, 0, (y0 - top - depth * squash) * res, screen.width, depth * squash * res, 0, 0, width, deep);
+  const step = 2;
   for (let row = 0; row < depth; row += step) {
     const d = row / depth;
     const ripple = Math.sin(t * speed + row * 0.9) * amp * (0.4 + d) + Math.sin(row * 0.37 + t * 0.6) * 0.6;
     ctx.globalAlpha = alpha * (1 - d * 0.75);
-    ctx.drawImage(strip, 0, row * res, width, step * res, ripple, y0 + row, width / res, step);
+    ctx.drawImage(strip, 0, row * stripRes, width, step * stripRes, ripple, y0 + row, viewWidth, step);
   }
   ctx.globalAlpha = 1;
 }
@@ -434,37 +476,94 @@ export function spiderLily(ctx, x, y, h, lean) {
 }
 
 // A cempasuchil head: a round ruffled bloom, lit from the upper left.
-export function marigoldBloom(ctx, x, y, r, color = "#f7a334") {
-  const g = ctx.createRadialGradient(x - r * 0.25, y - r * 0.35, r * 0.1, x, y, r);
-  g.addColorStop(0, "#ffe08a");
-  g.addColorStop(0.55, color);
-  g.addColorStop(1, mix(color, "#8a3416", 0.38));
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, tau);
-  ctx.fill();
-  ctx.strokeStyle = rgba("#a8441a", 0.45);
-  ctx.lineWidth = 0.18;
-  for (let j = 0; j < 2; j++) {
-    ctx.beginPath();
-    ctx.arc(x, y + r * 0.15, r * (0.35 + j * 0.28), Math.PI * 1.1, Math.PI * 1.9);
-    ctx.stroke();
+// Baked once per color at high detail so live crowns and floating blooms stamp
+// without allocating radial gradients every frame.
+const marigoldSprites = new Map();
+function marigoldSprite(color) {
+  let sprite = marigoldSprites.get(color);
+  if (!sprite) {
+    const r = 12, pad = 2, size = (r + pad) * 2;
+    sprite = surface(size, size, (c) => {
+      const cx = size / 2, cy = size / 2;
+      const g = c.createRadialGradient(cx - r * 0.25, cy - r * 0.35, r * 0.1, cx, cy, r);
+      g.addColorStop(0, "#ffe08a");
+      g.addColorStop(0.55, color);
+      g.addColorStop(1, mix(color, "#8a3416", 0.38));
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(cx, cy, r, 0, tau);
+      c.fill();
+      c.strokeStyle = rgba("#a8441a", 0.45);
+      c.lineWidth = 0.18 * (r / 2.2);
+      for (let j = 0; j < 2; j++) {
+        c.beginPath();
+        c.arc(cx, cy + r * 0.15, r * (0.35 + j * 0.28), Math.PI * 1.1, Math.PI * 1.9);
+        c.stroke();
+      }
+    }, 2);
+    marigoldSprites.set(color, sprite);
   }
+  return sprite;
+}
+
+export function marigoldBloom(ctx, x, y, r, color = "#f7a334") {
+  if (r <= 0) return;
+  const sprite = marigoldSprite(color);
+  const size = sprite.w * (r / 12);
+  ctx.drawImage(sprite, x - size / 2, y - size / 2, size, size);
+}
+
+// Overlapping ruffled petals for a flower worn in the hair, seen close up.
+const marigoldRuff = new Path2D("M-1 0 Q-1.15 -.35 -.83 -.48 Q-.96 -.77 -.57 -.8 Q-.52 -1.1 -.24 -.93 Q0 -1.19 .24 -.92 Q.55 -1.03 .6 -.73 Q.96 -.8 .89 -.49 Q1.17 -.34 .96 -.09 Q1.16 .2 .88 .36 Q.94 .67 .61 .7 Q.5 1.06 .22 .88 Q-.04 1.14 -.27 .9 Q-.59 1.01 -.66 .72 Q-.98 .72 -.9 .42 Q-1.18 .29 -1 0Z");
+export function hairMarigold(ctx, x, y, radius) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(radius, radius * 0.92);
+  ctx.fillStyle = "#aa542d";
+  ctx.fill(marigoldRuff);
+  for (const [dx, dy, scale, angle, color] of [
+    [-0.04, -0.14, 0.84, 0.4, "#db8034"],
+    [0.09, -0.24, 0.58, -0.45, "#efab4b"],
+    [-0.02, -0.13, 0.31, 0.3, "#de893a"],
+  ]) {
+    ctx.save();
+    ctx.translate(dx, dy);
+    ctx.rotate(angle);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = color;
+    ctx.fill(marigoldRuff);
+    ctx.restore();
+  }
+  ctx.restore();
 }
 
 // A candle or brazier flame, `h` tall and `w` wide at the base.
+// Baked once at high detail and scaled into place per flicker.
+let flameCanvas = null;
+function getFlameSprite() {
+  if (!flameCanvas) {
+    const w = 10, h = 30, cx = 12, baseY = 33;
+    flameCanvas = surface(24, 40, (c) => {
+      const g = c.createLinearGradient(cx, baseY, cx, baseY - h);
+      g.addColorStop(0, "#fff4c8");
+      g.addColorStop(0.45, "#ffb347");
+      g.addColorStop(1, "rgba(255,106,42,0)");
+      c.fillStyle = g;
+      c.beginPath();
+      c.moveTo(cx - w, baseY);
+      c.quadraticCurveTo(cx - w, baseY - h * 0.5, cx, baseY - h);
+      c.quadraticCurveTo(cx + w, baseY - h * 0.5, cx + w, baseY);
+      c.quadraticCurveTo(cx, baseY + w * 0.6, cx - w, baseY);
+      c.fill();
+    }, 2);
+  }
+  return flameCanvas;
+}
+
 export function flame(ctx, x, y, h, w) {
-  const g = ctx.createLinearGradient(x, y, x, y - h);
-  g.addColorStop(0, "#fff4c8");
-  g.addColorStop(0.45, "#ffb347");
-  g.addColorStop(1, "rgba(255,106,42,0)");
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.moveTo(x - w, y);
-  ctx.quadraticCurveTo(x - w, y - h * 0.5, x, y - h);
-  ctx.quadraticCurveTo(x + w, y - h * 0.5, x + w, y);
-  ctx.quadraticCurveTo(x, y + w * 0.6, x - w, y);
-  ctx.fill();
+  if (h <= 0 || w <= 0) return;
+  const sx = w / 10, sy = h / 30;
+  ctx.drawImage(getFlameSprite(), x - 12 * sx, y - 33 * sy, 24 * sx, 40 * sy);
 }
 
 // A glowing paw print, fading.
@@ -482,6 +581,28 @@ export function pawPrint(ctx, x, y, alpha, color = "#9ff5e4") {
 
 // Papel picado: cut paper flags on a sagging string, a diamond and small
 // holes cut through each, a scalloped hem that flutters.
+let papelFlag = null;
+function getPapelFlag() {
+  if (!papelFlag) {
+    papelFlag = new Path2D();
+    papelFlag.moveTo(0, 0);
+    papelFlag.lineTo(9, 0);
+    papelFlag.lineTo(9, 7.4);
+    for (let k = 0; k < 4; k++) papelFlag.quadraticCurveTo(9 - k * 2.25 - 1.1, 9, 9 - (k + 1) * 2.25, 7.4);
+    papelFlag.closePath();
+    papelFlag.moveTo(4.5, 2.2);
+    papelFlag.lineTo(6.1, 3.9);
+    papelFlag.lineTo(4.5, 5.6);
+    papelFlag.lineTo(2.9, 3.9);
+    papelFlag.closePath();
+    for (const [hx, hy] of [[1.6, 2.2], [7.4, 2.2], [1.6, 5.6], [7.4, 5.6]]) {
+      papelFlag.moveTo(hx + 0.55, hy);
+      papelFlag.arc(hx, hy, 0.55, 0, tau);
+    }
+  }
+  return papelFlag;
+}
+
 export function papelPicado(ctx, x1, y1, x2, y2, t, colors, { spacing = 14, sag = 12, string = "#725860" } = {}) {
   const count = Math.floor((x2 - x1) / spacing);
   const at = (f) => [x1 + (x2 - x1) * f, y1 + (y2 - y1) * f + Math.sin(f * Math.PI) * sag];
@@ -494,26 +615,12 @@ export function papelPicado(ctx, x1, y1, x2, y2, t, colors, { spacing = 14, sag 
     else ctx.lineTo(x, y);
   }
   ctx.stroke();
+  const flag = getPapelFlag();
   for (let i = 1; i < count; i++) {
     const [x, y] = at(i / count);
     ctx.save();
     ctx.translate(x, y);
     ctx.transform(1, 0, Math.sin(t * 2.6 + i) * 0.16, 1, 0, 0);
-    const flag = new Path2D();
-    flag.moveTo(0, 0);
-    flag.lineTo(9, 0);
-    flag.lineTo(9, 7.4);
-    for (let k = 0; k < 4; k++) flag.quadraticCurveTo(9 - k * 2.25 - 1.1, 9, 9 - (k + 1) * 2.25, 7.4);
-    flag.closePath();
-    flag.moveTo(4.5, 2.2);
-    flag.lineTo(6.1, 3.9);
-    flag.lineTo(4.5, 5.6);
-    flag.lineTo(2.9, 3.9);
-    flag.closePath();
-    for (const [hx, hy] of [[1.6, 2.2], [7.4, 2.2], [1.6, 5.6], [7.4, 5.6]]) {
-      flag.moveTo(hx + 0.55, hy);
-      flag.arc(hx, hy, 0.55, 0, tau);
-    }
     ctx.fillStyle = colors[i % colors.length];
     ctx.fill(flag, "evenodd");
     ctx.fillStyle = "rgba(255,255,255,0.3)";

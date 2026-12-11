@@ -1,4 +1,4 @@
-import { bakeSmooth, band, blit, randomSeed } from "./pixelArt.js";
+import { bakeSmooth, band, blit, randomSeed, viewW } from "./pixelArt.js";
 import { agave, corn, jacaranda } from "./villagePlanting.js";
 import { home, jar, kitchenOven } from "./villageHomes.js";
 import { drawCornLights, drawHummingbird, drawShawl } from "./villageVisitors.js";
@@ -9,8 +9,8 @@ import { many } from "./villageDetail.js";
 import { lay, poolSprite, shadowLayer } from "./sceneLight.js";
 import { createHeavens } from "./villageHeavens.js";
 import {
-  blade, blob, clamp, createSmoothTufts, curveThrough, disc, glow, hgrad, leaf, marigoldBloom, mix, papelPicado,
-  reflectSmooth, rgba, roundQuad, snap, tau, vgrad,
+  celFill, blade, blob, clamp, createSmoothTufts, curveThrough, disc, glow, glowSprite, hgrad, leaf, marigoldBloom, mix,
+  papelPicado, reflectSmooth, rgba, roundQuad, snap, stamp, tau, vgrad,
 } from "./smoothArt.js";
 
 // The village, painted smooth at the screen's own resolution. The houses,
@@ -367,10 +367,10 @@ function paintFrontFrame(ctx) {
 // ---------------------------------------------------------------------------
 // Live
 
-function smoke(ctx, x, y, t) {
+function smoke(ctx, x, y, t, puff) {
   for (let i = 0; i < 9; i++) {
     const age = (t * 0.16 + i / 9) % 1;
-    glow(ctx, x + Math.sin(age * 6) * 3 + age * 8, y - age * 34, 2 + age * 7, "#ffd9c2", 0.32 * (1 - age));
+    stamp(ctx, puff, x + Math.sin(age * 6) * 3 + age * 8, y - age * 34, 1 - age, (2 + age * 7) / 12);
   }
 }
 
@@ -382,7 +382,7 @@ function butterfly(ctx, x, y, phase) {
     ctx.save();
     ctx.scale(side * open, 1);
     disc(ctx, "#ed9c41", 1.6, -1.2, 1.9, 1.5, -0.4);
-    disc(ctx, "#ffd25a", 1.4, -1.3, 1.5, 1.15, -0.4);
+    disc(ctx, celFill(ctx, 2, -2.5, 1, -0.3, "#fff29a", "#ffd25a", "#e7a239"), 1.4, -1.3, 1.5, 1.15, -0.4);
     disc(ctx, "#fff29a", 1, 0.6, 1.1, 0.8, 0.3);
     ctx.restore();
   }
@@ -425,6 +425,7 @@ export function createVillageWorld() {
   }
   const { marvels, canal } = bakeSmooth(3, () => ({ marvels: createVillageMarvels(), canal: createCanalMarvels() }));
   const reflectionStrip = document.createElement("canvas");
+  const smokePuff = glowSprite(12, "#ffd9c2", 0.32, 2);
   const pool = poolSprite(40, 7, "255,196,120", 0.55);
   // A soft glow around the sun, laid over the sky and mountains.
   const sunGlow = { dawn: poolSprite(150, 60, "255,214,170", 0.45), day: poolSprite(150, 60, "255,250,225", 0.28) };
@@ -463,22 +464,27 @@ export function createVillageWorld() {
       const flicker = 0.88 + Math.sin(t * 5.3 + i * 1.7) * 0.07 + Math.sin(t * 9.1 + i) * 0.05;
       lay(ctx, pool, px - r, py - r * 0.18, lamps * flicker, r * 2, r * 0.36);
     }
-    papelPicado(ctx, 357, 159, 532, 197, t, PICADO);
-    papelPicado(ctx, 636, 198, 708, 205, t, PICADO);
+    const visLeft = camera - 32;
+    const visRight = camera + viewW(ctx) + 32;
+    if (532 >= visLeft && 357 <= visRight) papelPicado(ctx, 357, 159, 532, 197, t, PICADO);
+    if (708 >= visLeft && 636 <= visRight) papelPicado(ctx, 636, 198, 708, 205, t, PICADO);
     drawShawl(ctx, birdAway);
     if (!birdAway) drawHummingbird(ctx, playerX, facing, t, visit);
     drawCornLights(ctx, t, playerX);
-    smoke(ctx, 140, 240, t);
-    smoke(ctx, 211, 228, t + 2);
+    if (165 >= visLeft && 125 <= visRight) smoke(ctx, 140, 240, t, smokePuff);
+    if (236 >= visLeft && 196 <= visRight) smoke(ctx, 211, 228, t + 2, smokePuff);
     // Everyday gravity is reversed only above the water jar.
-    for (let i = 0; i < many(16); i++) {
-      const age = (i / 16 + t * 0.19) % 1;
-      const px = 467 + Math.sin(age * 9 + i) * age * 10, py = 236 - age * 46;
-      const alpha = Math.sin(age * Math.PI) * 0.9;
-      disc(ctx, rgba("#91c9c9", alpha), px + 0.3, py + 0.4, 0.55, age < 0.6 ? 1.3 : 0.9);
-      disc(ctx, rgba("#e2fbe8", alpha), px, py, 0.4, age < 0.6 ? 1 : 0.7);
+    if (482 >= visLeft && 452 <= visRight) {
+      for (let i = 0; i < many(16); i++) {
+        const age = (i / 16 + t * 0.19) % 1;
+        const px = 467 + Math.sin(age * 9 + i) * age * 10, py = 236 - age * 46;
+        const alpha = Math.sin(age * Math.PI) * 0.9;
+        disc(ctx, rgba("#91c9c9", alpha), px + 0.3, py + 0.4, 0.55, age < 0.6 ? 1.3 : 0.9);
+        disc(ctx, rgba("#e2fbe8", alpha), px, py, 0.4, age < 0.6 ? 1 : 0.7);
+      }
     }
     for (const garden of village.gardens) {
+      if (garden + 28 < visLeft || garden - 18 > visRight) continue;
       // The swarm lifts off the flowers when the xolo comes near.
       const lift = Math.max(0, 1 - Math.abs(playerX - garden) / 68);
       for (let i = 0; i < many(6); i++) {
@@ -486,12 +492,15 @@ export function createVillageWorld() {
         butterfly(ctx, garden + Math.sin(phase * 0.67) * 12 + i * 2, 239 + Math.cos(phase) * 5 - lift * (10 + i * 4) - i * 1.3, phase);
       }
     }
-    for (let i = 0; i < many(24); i++) {
-      const a = (t * 0.08 + i * 0.371) % 1;
-      const px = 292 + ((i * 29) % 129) + Math.sin(a * 9 + i) * 6 + a * 12;
-      leaf(ctx, i % 2 ? "#eeb1bd" : "#d98fae", px, 117 + (i % 3) * 9 + a * 135, 1.8, 0.7 * Math.abs(Math.sin(t * 1.6 + i)) + 0.2, t * (0.7 + (i % 3) * 0.3) + i);
+    if (442 >= visLeft && 284 <= visRight) {
+      for (let i = 0; i < many(24); i++) {
+        const a = (t * 0.08 + i * 0.371) % 1;
+        const px = 292 + ((i * 29) % 129) + Math.sin(a * 9 + i) * 6 + a * 12;
+        if (px < visLeft || px > visRight) continue;
+        leaf(ctx, i % 2 ? "#eeb1bd" : "#d98fae", px, 117 + (i % 3) * 9 + a * 135, 1.8, 0.7 * Math.abs(Math.sin(t * 1.6 + i)) + 0.2, t * (0.7 + (i % 3) * 0.3) + i);
+      }
     }
-    marvels.behind(ctx, t, playerX, village.ground, clock);
+    marvels.behind(ctx, t, playerX, village.ground, clock, camera);
     ctx.restore();
   };
 

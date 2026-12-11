@@ -1,4 +1,5 @@
-import { snap } from "./smoothArt.js";
+import { surface } from "./pixelArt.js";
+import { celFill, disc, glow, snap, vgrad } from "./smoothArt.js";
 import { drawArm, limb } from "./villageArms.js";
 
 // Abuelo, Huitzilin's husband, out in his milpa at dawn. He stands at the
@@ -16,14 +17,14 @@ export const abuelo = {
 // turned toward `facing`. Native game pixels, feet at y = 0, up negative.
 // Taller than she is, a little stooped, in a palm sombrero.
 const skin = "#9a5d41";
-const skinLit = "#b8744f";
-const skinShade = "#774530";
+const skinLit = "#b77b58";
+const skinShade = "#76483a";
 const manta = "#f1e9d6";
-const mantaShade = "#d3c7ab";
+const mantaShade = "#c6b299";
 const mantaDeep = "#b3a68a";
 const straw = "#d6b36a";
-const strawLit = "#eed28d";
-const strawShade = "#a7854a";
+const strawLit = "#edd099";
+const strawShade = "#997948";
 const strawDeep = "#86693c";
 const silver = "#e3ded6";
 const silverShade = "#b9b2a6";
@@ -39,6 +40,40 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 const ease = (u) => u * u * (3 - 2 * u);
 const window01 = (t, start, end, ramp) =>
   ease(clamp((t - start) / ramp, 0, 1)) * ease(clamp((end - t) / ramp, 0, 1));
+
+const faceOutline = new Path2D(
+  "M-2.6 -7.4 C-3 -5.8 -2.8 -2.4 -1.55 -1.05 C-.8 -.25 .2 .18 1.2 .2 "
+  + "C2.45 .45 3.85 -.1 4.2 -.9 Q4.52 -1.38 4.27 -1.72 Q4.88 -2.25 4.62 -2.68 "
+  + "Q4.35 -2.96 4.65 -3.3 C5.45 -3.27 5.96 -3.58 5.85 -4.03 "
+  + "C5.72 -4.58 5.03 -4.6 4.91 -5.55 Q4.85 -8.65 1.4 -9.4 Q-2.4 -9.2 -2.6 -7.4Z"
+);
+let facePainting;
+
+// The brim, weathered cheeks and fine skin folds move together under the animated lids.
+function paintFace(c) {
+  c.translate(3.5, 10);
+  c.clip(faceOutline);
+  c.fillStyle = vgrad(c, -8.1, 0.4, [[0, "#70483c"], [0.35, "#995f46"], [0.66, "#ac7152"], [1, "#88543f"]]);
+  c.fillRect(-3.5, -10, 10, 11);
+  glow(c, 0.85, -3.65, 4.5, "#dfa480", 0.83, 2.7);
+  glow(c, -2.05, -4.5, 3.5, "#624133", 0.83, 4.6);
+  glow(c, 3.0, -5.55, 2.25, "#654135", 0.75, 1.1);
+  glow(c, 4.92, -4.24, 1.34, "#e8b489", 0.95, 1.15);
+  glow(c, 2.95, -0.72, 1.85, "#cc9170", 0.65, 0.75);
+  c.lineCap = "round";
+  // A hooded eye casts a short shadow onto the upper cheek.
+  crease(c, "#865441", 0.18, 1.9, -4.9, 2.85, -4.32, 3.72, -4.67);
+  crease(c, "#c38a66", 0.13, 2.16, -4.68, 2.92, -4.29, 3.56, -4.51);
+  crease(c, "#82533f", 0.15, 1.96, -5.05, 1.48, -5.18, 1.13, -5.46);
+  crease(c, "#915f49", 0.15, 1.85, -4.89, 1.42, -4.76, 1.07, -4.79);
+  crease(c, "#ba8160", 0.17, 4.05, -5.57, 4.21, -4.83, 4.78, -4.42);
+  crease(c, "#693e33", 0.19, 4.28, -3.65, 4.62, -3.91, 4.96, -3.71);
+  crease(c, "#8c5542", 0.18, 3.85, -3.56, 3.12, -3.38, 2.79, -2.64);
+  crease(c, "#bf8461", 0.12, 3.5, -3.43, 3.02, -3.16, 2.92, -2.8);
+  for (const [x, y, r] of [[0.28,-4.23,0.13], [0.64,-4.06,0.09], [0.99,-4.2,0.15], [1.22,-3.81,0.08]]) {
+    disc(c, "#8c594267", x, y, r, r * 0.7);
+  }
+}
 
 function fill(ctx, color, draw) {
   ctx.fillStyle = color;
@@ -88,7 +123,7 @@ function restingMonarch(ctx, x, y, t) {
       ctx.quadraticCurveTo(3.6, 0.4, 1.8, 0.2);
       ctx.closePath();
     });
-    fill(ctx, "#ef9133", () => {
+    fill(ctx, celFill(ctx, 3, -3, 1, -1, "#ffd18a", "#ef9133", "#b75b27"), () => {
       ctx.moveTo(0.5, -0.7);
       ctx.lineTo(2.8, -3);
       ctx.quadraticCurveTo(3.2, -1.5, 2.1, -1);
@@ -202,7 +237,7 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
   dot(ctx, "#7a4a30", -4.7, -2.4, 3.2, 0.6);
 
   // Camisa de manta, bloused over a red sash.
-  fill(ctx, manta, () => {
+  fill(ctx, celFill(ctx, 5, -38, -5, -33, "#fff6df", manta, mantaShade), () => {
     ctx.moveTo(-5.6, -28.6);
     ctx.lineTo(6, -28.8);
     ctx.quadraticCurveTo(...up(7.4, -34), ...up(6.4, -38.8));
@@ -270,88 +305,72 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
   ctx.translate(neckX + 0.4, neckY - 1.6);
   ctx.scale(1.29, 1.25);
   ctx.rotate(-0.2 * skyward - 0.08 * hello + Math.sin(t * 0.8) * 0.02);
-  fill(ctx, silver, () => ctx.ellipse(-0.8, -4.8, 4, 4.2, 0, 0, tau));
-  const face = () => {
-    ctx.moveTo(-2.6, -7.4);
-    ctx.quadraticCurveTo(-3.2, -2.2, -0.8, -0.2);
-    ctx.quadraticCurveTo(1.8, 0.9, 3.6, -0.6);
-    ctx.quadraticCurveTo(4.6, -1.8, 4.6, -3.2);
-    ctx.lineTo(5.9, -4.4);
-    ctx.lineTo(4.9, -5.8);
-    ctx.quadraticCurveTo(4.9, -8.6, 1.4, -9.4);
-    ctx.quadraticCurveTo(-2.4, -9.2, -2.6, -7.4);
-  };
-  fill(ctx, skin, face);
-  // The ear is the face's own tone, with a fold of shade inside.
-  fill(ctx, skin, () => ctx.ellipse(-1.9, -4.8, 1.1, 1.5, 0, 0, tau));
-  crease(ctx, skinShade, 0.4, -2.4, -4.8, -1.8, -5.8, -1.5, -4.7);
-  dot(ctx, silver, -1.4, -7.6, 1.2, 3.2);
-  ctx.strokeStyle = skinShade;
-  ctx.lineWidth = 0.5;
-  for (const [x0, y0, cx, cy, x1, y1] of [
-    [0.8, -7.6, 2.2, -8, 3.8, -7.8],
-    [4.2, -4, 4.4, -2.8, 3.6, -1.6],
-    [1.6, -5.6, 1.2, -5, 1.4, -4.4],
-  ]) {
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.quadraticCurveTo(cx, cy, x1, y1);
-    ctx.stroke();
-  }
-  // Crow's feet and the line from nose to mustache.
-  crease(ctx, skinShade, 0.28, 4.2, -5.6, 4.6, -5.2, 4.9, -5.6);
-  crease(ctx, skinShade, 0.28, 4.1, -4.9, 4.5, -4.5, 4.9, -4.6);
-  crease(ctx, skinShade, 0.3, 3.7, -3.9, 3.2, -3.2, 2.6, -2.6);
-  // Eyes narrowed against the light, open wide when he looks up or greets.
-  const blink = t % 5.3 > 5.16;
-  if ((hello || skyward > 0.5) && !blink) {
-    fill(ctx, ink, () => ctx.ellipse(3.1, -5.4, 0.55, 0.8, 0, 0, tau));
-    dot(ctx, "#fff8ea", 3.2, -6, 0.45, 0.45);
-  } else {
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(2.4, -5.3);
-    ctx.lineTo(3.9, -5.1);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = silver;
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.moveTo(2, -6.6);
-  ctx.lineTo(4.2, -6.8);
-  ctx.stroke();
-  // A white mustache, drooping at the ends.
-  fill(ctx, silver, () => {
-    ctx.moveTo(0.9, -1.8);
-    ctx.quadraticCurveTo(1.4, -3.7, 3.8, -3.7);
-    ctx.quadraticCurveTo(5.8, -4.1, 5.9, -2.4);
-    ctx.lineTo(5.7, -1.9);
-    ctx.quadraticCurveTo(4.8, -2.6, 4, -2.7);
-    ctx.quadraticCurveTo(2.4, -1.5, 0.9, -1.8);
+  // Wisps emerge from the brim and taper down behind the ear.
+  fill(ctx, vgrad(ctx, -8.5, -0.65, [[0, "#8d8077"], [0.48, "#c4bcb0"], [1, "#dbd1be"]]), () => {
+    ctx.moveTo(-4.4, -7.5);
+    ctx.bezierCurveTo(-5.07, -5.9, -4.6, -4.5, -4.82, -3.7);
+    ctx.quadraticCurveTo(-4.37, -3.71, -4.1, -4.1);
+    ctx.quadraticCurveTo(-4.36, -2.6, -3.48, -1.71);
+    ctx.quadraticCurveTo(-3.59, -2.16, -3.42, -2.48);
+    ctx.quadraticCurveTo(-2.9, -1.16, -1.5, -0.79);
+    ctx.quadraticCurveTo(0.85, -3.8, 1, -7.91);
     ctx.closePath();
   });
-  dot(ctx, silverShade, 3.4, -2.2, 2, 0.4);
-  ctx.strokeStyle = "#6a2e2a";
-  ctx.lineWidth = 0.5;
-  ctx.beginPath();
-  if (hello) {
-    ctx.moveTo(3.2, -1.4);
-    ctx.quadraticCurveTo(4, -0.7, 4.8, -1.3);
-  } else {
-    ctx.moveTo(3.4, -1.2);
-    ctx.lineTo(4.4, -1.2);
-  }
-  ctx.stroke();
-  for (const [sx, sy] of [[1.2, -0.6], [2.4, -0.2], [0.2, -1.2], [3.4, -0.3]]) dot(ctx, silverShade, sx, sy, 0.5, 0.5);
+  crease(ctx, "#e0d9cb", 0.17, -4.12, -6.52, -4.53, -4.85, -4.04, -3.7);
+  crease(ctx, "#aaa093", 0.16, -3.62, -6.74, -4.16, -4.27, -3.48, -2.85);
+  facePainting ||= surface(10, 11, paintFace, 22);
+  ctx.drawImage(facePainting, -3.5, -10, 10, 11);
+  ctx.lineCap = "round";
+  // Light catches the helix and the short sideburn above his ear.
+  disc(ctx, "#aa6d50", -1.95, -4.67, 0.93, 1.46, -0.16);
+  crease(ctx, "#c68b66", 0.18, -2.47, -4.38, -2.72, -5.9, -1.92, -5.74);
+  crease(ctx, "#81503e", 0.24, -2.26, -4.95, -1.65, -5.58, -1.65, -4.65);
+  disc(ctx, "#8c5844", -1.82, -4.48, 0.25, 0.36, 0.25);
+  crease(ctx, silverShade, 0.32, -1.11, -7.1, -1.52, -6.09, -1.14, -5.32);
 
-  // The brim's shadow across his brow.
-  within(ctx, face, () => {
-    ctx.fillStyle = "rgba(60,30,20,0.32)";
+  const blink = t % 5.3 > 5.16;
+  const opening = hello || skyward > 0.5 ? 0.75 : 0.43;
+  if (!blink) {
+    ctx.save();
     ctx.beginPath();
-    ctx.ellipse(1.4, -8, 5.4, 1.8, -0.04, 0, tau);
+    ctx.moveTo(1.93, -5.26);
+    ctx.quadraticCurveTo(2.8, -5.4 - opening, 3.98, -5.32);
+    ctx.quadraticCurveTo(3.22, -5.28 + opening, 1.93, -5.26);
+    ctx.fillStyle = "#d9bea0";
     ctx.fill();
+    ctx.clip();
+    disc(ctx, "#543b2f", 3.12, -5.34 - skyward * 0.13, 0.43, 0.5);
+    disc(ctx, "#f0d9b6", 3.25, -5.47 - skyward * 0.13, 0.1);
+    ctx.restore();
+  }
+  crease(ctx, ink, 0.23, 1.93, -5.26, 2.8, blink ? -5.05 : -5.4 - opening, 3.98, -5.32);
+  crease(ctx, "#825646", 0.15, 1.94, -5.63, 2.78, -6.13, 3.83, -5.72);
+  fill(ctx, silverShade, () => {
+    ctx.moveTo(1.64, -6.2);
+    ctx.bezierCurveTo(2.15, -6.75, 3.18, -6.87, 4.05, -6.56);
+    ctx.quadraticCurveTo(3.88, -6.2, 3.18, -6.38);
+    ctx.quadraticCurveTo(2.48, -6.55, 1.64, -6.2);
   });
+  crease(ctx, silver, 0.14, 2.12, -6.48, 2.87, -6.8, 3.65, -6.62);
+
+  // The mouth sits behind two sweeps of silver hair.
+  crease(ctx, "#734539", 0.24, 2.76, -1.47, 3.55, hello ? -0.88 : -1.2, 4.43, -1.54);
+  fill(ctx, "#b7a698", () => {
+    ctx.moveTo(0.74, -1.74);
+    ctx.bezierCurveTo(1.23, -2.33, 1.47, -3.42, 3.18, -3.51);
+    ctx.quadraticCurveTo(3.91, -3.68, 4.12, -3.36);
+    ctx.bezierCurveTo(5.04, -3.85, 5.68, -3.14, 5.61, -2.22);
+    ctx.quadraticCurveTo(5.09, -2.82, 4.02, -2.74);
+    ctx.bezierCurveTo(2.87, -2.84, 2.24, -1.8, 0.74, -1.74);
+  });
+  for (const [x, y, cx, cy, ex, ey] of [
+    [3.79,-3.38,2.86,-3.53,1.52,-2.24], [3.83,-3.13,2.91,-3.11,2.11,-2.39],
+    [4.25,-3.37,5.07,-3.62,5.43,-2.72],
+  ]) crease(ctx, silver, 0.18, x, y, cx, cy, ex, ey);
+  for (const [sx, sy] of [[1.2,-0.71], [2.18,-0.44], [0.48,-1.17], [3.02,-0.62]]) {
+    crease(ctx, "#bca08a", 0.12, sx, sy - 0.18, sx + 0.05, sy, sx + 0.13, sy + 0.13);
+  }
+
   // Palm sombrero: a wide brim, a dented crown, a dark band.
   fill(ctx, strawDeep, () => {
     ctx.moveTo(-9.5, -9.7);
@@ -373,12 +392,21 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
   };
   fill(ctx, straw, crown);
   within(ctx, crown, () => {
-    fill(ctx, strawShade, () => ctx.ellipse(-3, -12, 2.6, 5, 0.38, 0, tau));
-    fill(ctx, strawLit, () => ctx.ellipse(4.8, -13, 1.6, 4, -0.32, 0, tau));
+    fill(ctx, strawShade, () => {
+      ctx.moveTo(-5, -16);
+      ctx.quadraticCurveTo(-2.9, -13.5, -0.7, -13.1);
+      ctx.quadraticCurveTo(1.1, -13.15, 2.8, -14.4);
+      ctx.quadraticCurveTo(0.9, -12.2, -1.45, -12.25);
+      ctx.quadraticCurveTo(-2.2, -10.9, -2.35, -8);
+      ctx.lineTo(-5, -7);
+    });
+    ctx.globalAlpha = 0.58;
     for (let row = 0; row < 4; row++) {
-      const yy = -14.2 + row * 1.15;
-      crease(ctx, strawShade, 0.35, -4, yy, 0.5, yy + 1.3, 6.2, yy - 0.6);
-      for (let xx = -3.6 + (row % 2) * 0.65; xx < 6; xx += 1.6) dot(ctx, strawLit, xx, yy, 0.55, 0.4);
+      const yy = -14 + row * 1.03;
+      for (let xx = -4 + (row % 2) * 0.7; xx < 6.5; xx += 1.5) {
+        const weaveY = yy + 0.52 - (xx - 0.4) ** 2 * 0.025;
+        crease(ctx, strawLit, 0.22, xx, weaveY, xx + 0.29, weaveY + 0.15, xx + 0.64, weaveY - 0.09);
+      }
     }
   });
   fill(ctx, "#5c3328", () => {

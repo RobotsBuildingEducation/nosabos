@@ -1,16 +1,23 @@
 import { bakeSmooth, band, blit, line, oval, polygon, randomSeed, rect, surface, viewH, viewW } from "./pixelArt.js";
-import { createSmoothTufts, flame as smoothFlame, glow, leaf, mix, reflectSmooth, rgba, snap, vgrad } from "./smoothArt.js";
+import {
+  createSmoothTufts, disc, flame as smoothFlame, glow, leaf, mix, reflectSmooth, rgba, snap, vgrad,
+} from "./smoothArt.js";
 import { glowSprite } from "./villageMagic.js";
 import { drawDeepPortal } from "./villageQuestProps.js";
 import { many } from "./villageDetail.js";
-import { UP_PORTAL } from "./mictlanLevels.js";
+import { UP_PORTAL, groundLine } from "./mictlanLevels.js";
+import { CLIMB_FRONT_TOP, ITZ_FOOT, ITZ_KNIVES, knifePoint } from "./itztepetlClimb.js";
+import { WIND_SUN, createWindWalls, drawWindFar, windStrength } from "./windValley.js";
 import { wordX } from "./levelTrials.js";
 import { drawJaguar } from "./jaguar.js";
 import {
-  ARCH, CANDLES, CENSER, CRADLE, DRUM_X, FLAG_POLES, FRONT_W, MESAS, PALETTES as LEVEL_PALETTES, RESTING, TEMPLE, flagLineY,
-  paintFar, paintFront, paintLane, paintReeds, paintSky, shade,
+  ARCH, CANDLES, CENSER, CRADLE, DRUM_X, FLAG_POLES, FRONT_W, LAKE, MESAS, PALETTES as LEVEL_PALETTES, SPIRAL,
+  flagLineY, paintFar, paintFront, paintLane, paintReeds, paintSky, paintSpiral, shade,
 } from "./levelScenery.js";
+import { RESTING, bowHeight, drawArcher, drawDrummer, drawRestingSoul, drawRisingSoul, drawWindSoul, makeRestingSouls } from "./spiritFigures.js";
+import { drawWindCrop } from "./windCrops.js";
 import { lay, poolSprite } from "./sceneLight.js";
+import { BACK, FRONT, FRONT_CROWN, drawForegroundTerrain, tepemeSprites } from "./tepemeClash.js";
 
 // The levels of Mictlan below Apanohuayan, painted the way Itzcuintlan is:
 // a sky, a far shape, the stone road the dog walks, the bank and the dark
@@ -29,531 +36,86 @@ const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 // The finest the levels' layers are baked (screen pixels per game pixel).
 const LEVEL_RES = 3;
 
-// Tepeme Monamictlan: two mountains far behind the road, as big as the ones
-// over Itzcuintlan, that slam together along one jagged seam. They sit at
-// MOUNT parallax, lined up so the seam is over the pass while the dog is in
-// it. The seam leans, so the west mountain overhangs it like a fang and the
-// east one slopes away under it; their teeth match, so they shut flush.
-const MOUNT = 0.55;
-const MOUNT_BASE = 262;
-const SEAM_TOP = 26;
-const RIGHT_TOP = 44;
+// Tepeme Monamictiyan: one mountain behind the road and one in front of it
+// (tepemeClash.js paints them) that slam together on the road over the
+// pass, so the dog has to cross between them. `half` (from clashPose) is how
+// far they are from meeting: OPEN apart, below 0 shut. They pull back a
+// little first, and meet this far into the danger (the trial knocks the dog
+// back from about the same moment). The front one stands on the road at
+// FRONT_FOOT when they meet.
 const OPEN = 52;
-// They pull back before they slam, and meet this far into the danger (the
-// trial knocks the dog back from about the same moment).
 const WINDUP = 9;
 const CONTACT = 0.11;
-const SEAM_JAG = [
-  [26, 0], [40, -5], [58, 3], [80, -4], [104, 5], [128, -2], [150, 4], [176, -5], [200, 2], [224, -3], [246, 3], [262, 0],
-];
-const LEFT_W = 384;
-const LEFT_FOOT = 340;
-const RIGHT_W = 392;
-const RIGHT_FOOT = 10;
+const FRONT_FOOT = 306;
+// When it meets the back one the front mountain stands square over the
+// pass, as wide and as tall as the back one. (FRONT_FLAT can squash it
+// lower than it is wide.)
+const FRONT_SHUT = 1.12;
+const FRONT_FLAT = 1;
 
-function seamX(y) {
-  let k = 1;
-  while (k < SEAM_JAG.length - 1 && SEAM_JAG[k][0] < y) k++;
-  const [y0, j0] = SEAM_JAG[k - 1];
-  const [y1, j1] = SEAM_JAG[k];
-  const u = clamp((y - y0) / (y1 - y0), 0, 1);
-  return Math.round((MOUNT_BASE - y) * 0.12 + j0 + (j1 - j0) * u);
+function arrow(ctx) {
+  line(ctx, "#59342e", -14, 0, -2, 0, 0.95);
+  line(ctx, "#f3c58c", -13.8, -0.24, -2.1, -0.24, 0.34);
+  polygon(ctx, "#241b2a", [0, 0, -3.8, -1.5, -3, 0, -3.8, 1.5]);
+  line(ctx, "#b9c9cf", -3.5, -1.2, -0.3, 0, 0.36);
+  for (const [side, color] of [[-1, "#fff1ce"], [1, "#d3513c"]]) {
+    polygon(ctx, color, [-10.2, 0, -13.8, side * 1.7, -15.5, side * 1.8, -14, 0]);
+  }
 }
 
-// One of the two mountains, baked once. Big knapped facets of dark stone;
-// ledges lit by the moon on top, with marigolds that the crossing dead have
-// dropped; fissures; and the faces toward the pass washed in the warm light
-// that pours through it, in dithered bands, strongest low down where the
-// sun is. Scarred along the seam where the two have ground together.
-const PASS_WARM = ["#4a2a4a", "#6e3a50", "#9a5058", "#c87060", "#f0a070"];
-const STONE = ["#140b1c", "#1a0f24", "#21142c", "#291934", "#321f3e", "#3c2648"];
-function mountainSprite(side) {
-  const width = side < 0 ? LEFT_W : RIGHT_W;
-  const foot = side < 0 ? LEFT_FOOT : RIGHT_FOOT;
-  return surface(width, MOUNT_BASE, (ctx) => {
-    const rand = randomSeed(side < 0 ? 52011 : 52027);
-    const seam = [];
-    for (let y = side < 0 ? SEAM_TOP : RIGHT_TOP; y <= MOUNT_BASE; y += 2) seam.push([foot + seamX(y), y]);
-    const ridge = side < 0
-      ? [[0, 206], [28, 194], [60, 176], [92, 162], [122, 142], [154, 124], [186, 102], [214, 86], [240, 68], [266, 54],
-        [290, 42], [312, 34], [332, 24], [350, 13], [362, 17]]
-      : [[46, 30], [62, 18], [74, 7], [90, 13], [114, 28], [142, 46], [174, 68], [206, 90], [238, 108], [272, 128],
-        [306, 146], [340, 164], [RIGHT_W, 182]];
-    const outline = side < 0
-      ? [[0, MOUNT_BASE], ...ridge, ...seam]
-      : [...[...seam].reverse(), ...ridge, [RIGHT_W, MOUNT_BASE]];
-    const path = new Path2D();
-    outline.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)));
-    path.closePath();
-    ctx.fillStyle = STONE[1];
-    ctx.fill(path);
-    ctx.save();
-    ctx.clip(path);
-    // How near the pass a point is, 0 far out to 1 at the seam.
-    const toPass = (x, y) => clamp(1 - Math.abs(x - (foot + seamX(clamp(y, SEAM_TOP, MOUNT_BASE)))) / 150, 0, 1);
-    const top = side < 0 ? SEAM_TOP : RIGHT_TOP;
-    const dither = (x, y, f) => f * 16 > BAYER[(y & 3) * 4 + (Math.round(x) & 3)] + 0.5;
-    if (ctx.canvas.smooth) {
-      // Smooth: the stone lightens toward the pass, and the pass's light
-      // lies on the faces toward it, strongest low down, as gradients.
-      const warmAt = (u) => {
-        const v = clamp(u, 0, 1) * PASS_WARM.length;
-        if (v < 1) return rgba(PASS_WARM[0], v);
-        const k = Math.min(PASS_WARM.length - 2, Math.floor(v - 1));
-        return mix(PASS_WARM[k], PASS_WARM[k + 1], clamp(v - 1 - k, 0, 1));
-      };
-      for (let y = 0; y < MOUNT_BASE; y += 2) {
-        const seamAt = foot + seamX(clamp(y, top, MOUNT_BASE));
-        const span = width + 20, far = seamAt + side * span;
-        const tone = ctx.createLinearGradient(seamAt, 0, far, 0);
-        tone.addColorStop(0, STONE[3]);
-        tone.addColorStop(90 / span, STONE[2]);
-        tone.addColorStop(200 / span, STONE[1]);
-        tone.addColorStop(1, STONE[1]);
-        ctx.fillStyle = tone;
-        ctx.fillRect(Math.min(seamAt, far), y, span, 2.1);
-        const low = 0.12 + 0.88 * (y / MOUNT_BASE) ** 1.5;
-        const end = seamAt + side * 84;
-        const warm = ctx.createLinearGradient(seamAt, 0, end, 0);
-        for (let k = 0; k <= 8; k++) warm.addColorStop(k / 8, warmAt((1 - k / 8) ** 1.6 * low));
-        ctx.fillStyle = warm;
-        ctx.fillRect(Math.min(seamAt, end), y, 84, 2.1);
-      }
-    }
-    // Broad tone: lighter toward the pass, darker out on the far slope,
-    // stepping in dithered bands.
-    const BANDS = [[0, 3], [90, 2], [200, 1]];
-    for (let y = 0; y < MOUNT_BASE && !ctx.canvas.smooth; y++) {
-      const seamAt = foot + seamX(clamp(y, top, MOUNT_BASE));
-      for (let d = 0; d < width + 20; d += 1) {
-        const x = seamAt + side * (d + 1);
-        if (x < -1 || x > width) break;
-        let tone = BANDS[0][1];
-        for (let k = 1; k < BANDS.length; k++) {
-          const edge = BANDS[k][0];
-          if (d >= edge + 10) tone = BANDS[k][1];
-          else if (d >= edge - 10 && dither(x, y, (d - edge + 10) / 20)) tone = BANDS[k][1];
-        }
-        if (tone !== 1) rect(ctx, STONE[tone], x, y, 1, 1);
-      }
-    }
-    // The light through the pass, in dithered bands on the faces toward it,
-    // strongest low down where the sun is, fading up the mountain.
-    for (let y = 0; y < MOUNT_BASE && !ctx.canvas.smooth; y++) {
-      const seamAt = foot + seamX(clamp(y, top, MOUNT_BASE));
-      const low = 0.12 + 0.88 * (y / MOUNT_BASE) ** 1.5;
-      for (let d = 0; d < 84; d++) {
-        const x = seamAt + side * (d + 1);
-        if (x < 0 || x >= width) break;
-        const band = (1 - d / 84) ** 1.6 * low * PASS_WARM.length;
-        const k = Math.floor(band);
-        const level = dither(x, y, band - k) ? k : k - 1;
-        if (level >= 0) rect(ctx, PASS_WARM[Math.min(level, PASS_WARM.length - 1)], x, y, 1, 1);
-      }
-    }
-    // Spurs running down from the crest: each fold has a face toward the
-    // pass catching light and a face turned away in shadow, with a gully
-    // between, so the mountain has folds instead of a flat side.
-    const ridgeAt = (u) => {
-      const i = Math.min(ridge.length - 2, Math.floor(u * (ridge.length - 1)));
-      const f = u * (ridge.length - 1) - i;
-      return [ridge[i][0] + (ridge[i + 1][0] - ridge[i][0]) * f, ridge[i][1] + (ridge[i + 1][1] - ridge[i][1]) * f];
+// All shot times are relative to the danger phase, from 0 to 1. The first
+// arrows climb during the drumroll and reach the road as the danger begins.
+const SHOT_INTERVAL = 0.295;
+const ARCHERS = [
+  [30, 56, 82, 108], [210, 250], [344, 376, 408, 440, 472],
+].flatMap((xs, mesa) => xs.map((x, k) => ({ x, y: 246 - MESAS[mesa].h, kneel: k % 2 === 1 })));
+const VOLLEYS = ARCHERS.map((archer, i) => {
+  const shots = Array.from({ length: 4 }, (_, wave) => {
+    const release = -0.27 + frac(i * 0.618) * 0.09 + wave * SHOT_INTERVAL;
+    return {
+      release, duration: 0.28 + frac(i * 0.41) * 0.018,
+      // Each rank covers its part of the road, changing aim between shots.
+      target: (i + 0.12 + 0.76 * frac(i * 0.713 + wave * 0.618)) / ARCHERS.length,
+      ground: 275 + frac(i * 0.382 + wave * 0.27) * 20,
+      arc: 36 + frac(i * 0.313 + wave * 0.16) * 19,
     };
-    for (let k = 0; k < 11; k++) {
-      let [x, y] = ridgeAt((k + rand(0.15, 0.85)) / 11);
-      const pts = [[x, y]];
-      const drift = rand(0.25, 0.7);
-      while (y < MOUNT_BASE + 4) {
-        y += rand(3, 6);
-        x += side * drift * rand(0.2, 1.8) + rand(-1.2, 1.2);
-        pts.push([x, y]);
-      }
-      const w = rand(6, 16);
-      const near = toPass(pts[0][0], pts[0][1]);
-      const shadow = near > 0.55 ? "#2e1a34" : STONE[near > 0.3 ? 1 : 0];
-      polygon(ctx, shadow, [...pts.flat(), ...[...pts].reverse().flatMap(([px, py], i) => [px + side * w * (0.4 + (i / pts.length) * 0.8), py])]);
-      for (let i = 1; i < pts.length; i++) {
-        const lit = toPass(pts[i][0], pts[i][1]) * (0.3 + 0.7 * pts[i][1] / MOUNT_BASE);
-        if (lit > 0.2 || i % 2) {
-          line(ctx, lit > 0.5 ? "#c87060" : lit > 0.3 ? "#7a4256" : STONE[3], pts[i - 1][0] - side, pts[i - 1][1], pts[i][0] - side, pts[i][1]);
-        }
-        if (i % 3 === 0) line(ctx, STONE[0], pts[i][0] + side * 2, pts[i][1], pts[i][0] + side * (2 + rand(2, 6)), pts[i][1] + 0.3, 0.6);
-      }
-    }
-    // Scree streaks running down the slopes.
-    for (let i = 0; i < 160; i++) {
-      const x = rand(0, width);
-      const y = rand(20, MOUNT_BASE);
-      const length = rand(3, 8);
-      line(ctx, i % 3 ? STONE[0] : STONE[4], x, y, x + side * length * 0.5, y + length);
-    }
-    // Scars where they've ground against each other, just inside the seam.
-    for (let i = 0; i < 30; i++) {
-      const y = rand(RIGHT_TOP + 4, MOUNT_BASE - 8);
-      const x = foot + seamX(y) + side * rand(3, 30);
-      line(ctx, i % 3 ? "#8a4a5a" : "#f0a070", x, y, x + side * rand(3, 9), y + rand(-2, 2));
-    }
-    // Scree piled at the foot.
-    for (let i = 0; i < 60; i++) {
-      const x = rand(0, width);
-      const y = MOUNT_BASE - rand(0, 14);
-      const r = rand(1.5, 4);
-      oval(ctx, STONE[0], x, y + 1, r + 1, r * 0.6);
-      oval(ctx, STONE[3], x, y, r, r * 0.6);
-      oval(ctx, toPass(x, y) > 0.6 ? "#c87060" : "#5a3a66", x - r * 0.3, y - r * 0.45, r * 0.4, r * 0.18);
-    }
-    ctx.restore();
-    // Moonlight along the summit ridge, two pixels deep.
-    for (let i = 1; i < ridge.length; i++) {
-      line(ctx, "#8a6a9a", ...ridge[i - 1], ...ridge[i]);
-      line(ctx, "#4a3058", ridge[i - 1][0], ridge[i - 1][1] + 1, ridge[i][0], ridge[i][1] + 1);
-    }
-    // The rim of the face toward the pass burns in its light, fading down.
-    const rim = ctx.createLinearGradient(0, seam[0][1], 0, MOUNT_BASE);
-    rim.addColorStop(0, "#ffd8b0");
-    rim.addColorStop(0.4, "#f0a070");
-    rim.addColorStop(1, "rgba(240,160,112,0)");
-    for (const [width, alpha] of [[4, 0.25], [0.9, 1]]) {
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = rim;
-      ctx.lineWidth = width;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      seam.forEach(([x, y], k) => (k ? ctx.lineTo(x + (side < 0 ? -0.5 : 0.5), y) : ctx.moveTo(x + (side < 0 ? -0.5 : 0.5), y)));
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-    const [sx, sy] = side < 0 ? ridge[13] : ridge[2];
-    glow(ctx, sx + 1, sy + 1.4, 3, "#ffe8d0", 0.8);
   });
+  return { ...archer, size: 1.2, shots };
+});
+
+function volleyTime(view, clock) {
+  if (!view || clock - view.clock >= 0.25) return null;
+  const { state, spec } = view;
+  if (state.phase === "warn") return (state.warn - 1) * spec.warn / spec.volley;
+  return state.phase === "danger" ? state.u : null;
 }
 
-function arrow(ctx, x, y, dir) {
-  // A reed shaft, an obsidian head, fletching of white and red feathers.
-  ctx.strokeStyle = "#6a4428";
-  ctx.lineWidth = 0.6;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(x, y + 0.5);
-  ctx.lineTo(x - dir * 12, y + 0.5);
-  ctx.stroke();
-  ctx.fillStyle = "#0c0a14";
-  ctx.beginPath();
-  ctx.moveTo(x + dir * 2.8, y + 0.5);
-  ctx.lineTo(x - dir * 0.4, y - 0.9);
-  ctx.lineTo(x - dir * 0.4, y + 1.9);
-  ctx.closePath();
-  ctx.fill();
-  for (const [dy, color] of [[-1, "#e8dcc4"], [2, "#b23a2e"]]) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(x - dir * 9.5, y + 0.5);
-    ctx.quadraticCurveTo(x - dir * 11.5, y + 0.5 + dy * 0.5, x - dir * 13.6, y + 0.5 + dy * 0.9);
-    ctx.lineTo(x - dir * 12.4, y + 0.5);
-    ctx.closePath();
-    ctx.fill();
-  }
-}
-
-// Icons for the words the wind carries in the fifth level: the crops of the milpa.
-function cropIcon(ctx, item, x, y) {
-  if (item === "corn") {
-    leaf(ctx, "#8f9a5a", x - 1, y + 4, 6, 1.4, -Math.PI * 0.62);
-    ctx.fillStyle = vgrad(ctx, y - 4, y + 4, [[0, "#ffe08a"], [1, "#e0a030"]]);
-    ctx.beginPath();
-    ctx.ellipse(x, y, 2, 4, 0, 0, tau);
-    ctx.fill();
-    ctx.fillStyle = "rgba(160,110,30,0.45)";
-    for (let k = -2; k <= 2; k++) for (const dx of [-0.7, 0.7]) {
-      ctx.beginPath();
-      ctx.arc(x + dx, y + k * 1.3, 0.35, 0, tau);
-      ctx.fill();
-    }
-  } else if (item === "bean") {
-    ctx.strokeStyle = "#5f8f4a";
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(x - 4, y - 3);
-    ctx.quadraticCurveTo(x, y - 4.4, x + 4, y - 3);
-    ctx.stroke();
-    for (const [bx, by] of [[x - 2, y], [x + 2, y + 1]]) {
-      ctx.fillStyle = "#7a2e40";
-      ctx.beginPath();
-      ctx.ellipse(bx, by, 2, 1.5, 0.3, 0, tau);
-      ctx.fill();
-      ctx.fillStyle = "rgba(255,200,210,0.45)";
-      ctx.beginPath();
-      ctx.ellipse(bx - 0.6, by - 0.5, 0.7, 0.35, 0.3, 0, tau);
-      ctx.fill();
-    }
-  } else if (item === "squash") {
-    ctx.fillStyle = vgrad(ctx, y - 2, y + 4, [[0, "#f6b44a"], [1, "#c86a1a"]]);
-    ctx.beginPath();
-    ctx.ellipse(x, y + 1, 4, 3, 0, 0, tau);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(140,70,20,0.5)";
-    ctx.lineWidth = 0.35;
-    for (const dx of [-1.6, 0, 1.6]) {
-      ctx.beginPath();
-      ctx.ellipse(x + dx * 0.4, y + 1, Math.abs(dx) + 0.6, 2.8, 0, -Math.PI / 2, Math.PI / 2, dx < 0);
-      ctx.stroke();
-    }
-    ctx.strokeStyle = "#5f8f4a";
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.moveTo(x, y - 1.6);
-    ctx.quadraticCurveTo(x + 0.4, y - 3, x + 1.2, y - 3.8);
-    ctx.stroke();
-  } else {
-    ctx.fillStyle = vgrad(ctx, y - 4, y + 4, [[0, "#ff4a3a"], [1, "#b01818"]]);
-    ctx.beginPath();
-    ctx.moveTo(x - 1.2, y - 3.6);
-    ctx.quadraticCurveTo(x + 2.4, y - 3.2, x + 1.2, y + 1);
-    ctx.quadraticCurveTo(x + 0.4, y + 3.6, x - 1, y + 4.4);
-    ctx.quadraticCurveTo(x - 0.2, y + 1.4, x - 1.4, y - 1);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = "#5f8f4a";
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.moveTo(x - 1, y - 3.6);
-    ctx.quadraticCurveTo(x - 0.6, y - 5, x + 0.6, y - 5.4);
-    ctx.stroke();
-  }
-}
-
-// What the pass looks out on, baked once: the sun going down between far
-// ridges rimmed in its light, mist in the hollows, and a few of the dead
-// walking toward it. Drawn behind the mountains, so only the gap shows it.
-const VISTA_W = 220;
-function vistaSprite() {
-  return surface(VISTA_W, MOUNT_BASE, (ctx) => {
-    const rand = randomSeed(52061);
-    const cx = VISTA_W / 2;
-    // The glow around the sun, in soft steps (one soft glow, smooth).
-    if (ctx.canvas.smooth) {
-      glow(ctx, cx, 222, 96, "#f0a070", 0.55, 77);
-    } else {
-      for (const [r, alpha] of [[90, 0.1], [64, 0.12], [44, 0.16]]) {
-        ctx.globalAlpha = alpha;
-        oval(ctx, "#f0a070", cx, 222, r, r * 0.8);
-      }
-      ctx.globalAlpha = 1;
-    }
-    for (const [r, color] of [[17, "#e8865a"], [14, "#f6aa6e"], [11, "#ffc890"], [7, "#ffe2b8"]]) oval(ctx, color, cx, 220, r, r);
-    const layers = [
-      { base: 230, amp: 12, body: "#7a3e56", rim: "#ffc890" },
-      { base: 238, amp: 8, body: "#55304c", rim: "#f0a070" },
-      { base: 246, amp: 6, body: "#341c38", rim: "#b8606a" },
-    ];
-    for (const layer of layers) {
-      let y = layer.base - rand(0, layer.amp);
-      let prev = y;
-      for (let x = 0; x < VISTA_W; x++) {
-        y = clamp(y + rand(-1.4, 1.4), layer.base - layer.amp, layer.base);
-        const ry = Math.round(y);
-        rect(ctx, layer.body, x, ry, 1, MOUNT_BASE - ry);
-        if (ry <= prev) rect(ctx, layer.rim, x, ry, 1, 1);
-        prev = ry;
-      }
-      ctx.globalAlpha = 0.25;
-      rect(ctx, "#f6aa6e", 0, layer.base + 2, VISTA_W, 2);
-      ctx.globalAlpha = 1;
-    }
-    // The dead walking out toward the light, small and pale.
-    for (const [x, y] of [[cx - 30, 246], [cx - 22, 247], [cx - 9, 245], [cx + 14, 246], [cx + 26, 248]]) {
-      rect(ctx, "#ffe2b8", x, y - 4, 1, 1);
-      rect(ctx, "#e8b8a0", x - 1, y - 3, 3, 3);
-    }
-  });
-}
-
-// The light that spills from the pass onto the meadow and road, dithered,
-// widening toward the viewer.
-function shaftSprite() {
-  const w = OPEN * 2 + 120;
-  return surface(w, 60, (ctx) => {
-    for (let y = 0; y < 60; y++) {
-      const u = y / 60;
-      const half = OPEN * 0.8 + u * 60;
-      const light = ctx.createLinearGradient(w / 2 - half, 0, w / 2 + half, 0);
-      light.addColorStop(0, "rgba(246,170,110,0)");
-      light.addColorStop(0.5, `rgba(255,200,144,${(0.32 * (1 - u) ** 0.9).toFixed(3)})`);
-      light.addColorStop(1, "rgba(246,170,110,0)");
-      ctx.fillStyle = light;
-      ctx.fillRect(w / 2 - half, y, half * 2, 1);
-    }
-  });
-}
-
-// A soul hanging from the long line by two pins, a cut-paper hem, its face
-// turned to the road, rippling in the wind that blows the crops along.
-function hangingSoul(ctx, x, top, t, i) {
-  const color = i % 3 === 0 ? "#d9c6ff" : "#e8f2f0";
-  const sway = (r) => Math.sin(t * 2.6 + i * 1.3 - r * 0.35) * r * 0.22 + r * 0.12;
-  const narrow = (r) => (r > 8 ? (r - 8) * 0.5 : 0);
-  const cloth = new Path2D();
-  cloth.moveTo(x - 3.4 + sway(0), top);
-  for (let r = 1; r <= 10; r++) cloth.lineTo(x - 3.4 + sway(r) + narrow(r), top + r);
-  for (let k = 0; k < 4; k++) {
-    const hx = x - 3.4 + sway(10) + narrow(10) + k * 1.7;
-    cloth.quadraticCurveTo(hx + 0.85, top + 12, hx + 1.7, top + 10);
-  }
-  for (let r = 10; r >= 0; r--) cloth.lineTo(x + 3.4 + sway(r) - narrow(r), top + r);
-  cloth.closePath();
-  const fill = ctx.createLinearGradient(0, top, 0, top + 12);
-  fill.addColorStop(0, `${color}d0`);
-  fill.addColorStop(1, `${color}80`);
-  ctx.fillStyle = fill;
-  ctx.fill(cloth);
-  // Its face, turned to the road.
-  const face = Math.sin(t * 2.6 + i * 1.3 - 1.4) * 0.9 + 0.5 + sway(5);
-  ctx.fillStyle = "rgba(58,42,58,0.85)";
-  for (const dx of [-1.4, 1.4]) {
-    ctx.beginPath();
-    ctx.ellipse(x + dx + face, top + 4.8, 0.55, 0.95, 0, 0, tau);
-    ctx.fill();
-  }
-  ctx.beginPath();
-  ctx.ellipse(x + face, top + 7.4, 0.5, 0.6, 0, 0, tau);
-  ctx.fill();
-  // The two pins.
-  ctx.fillStyle = "#6a5040";
-  for (const dx of [-3, 3]) {
-    ctx.beginPath();
-    ctx.ellipse(x + dx, top - 0.2, 0.5, 1, 0, 0, tau);
-    ctx.fill();
-  }
-}
-
-// A far archer of the dead on a mesa top: a skull, a dark body and a bow
-// that comes up at the drum and looses with the volley.
-function archer(ctx, x, y, dir, phase, amount, warn, t, i) {
-  const pull = phase === "danger" ? 1 : phase === "warn" ? Math.min(1, warn * 1.6) : 0;
-  ctx.fillStyle = "#1a0605";
-  ctx.beginPath();
-  ctx.moveTo(x - 1.1, y - 6);
-  ctx.quadraticCurveTo(x, y - 6.8, x + 1.1, y - 6);
-  ctx.lineTo(x + 0.9, y - 1.6);
-  ctx.lineTo(x - 0.9, y - 1.6);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = "#1a0605";
-  ctx.lineWidth = 0.6;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(x - 0.5, y - 1.8);
-  ctx.lineTo(x - 0.9, y);
-  ctx.moveTo(x + 0.5, y - 1.8);
-  ctx.lineTo(x + 0.9, y);
-  ctx.stroke();
-  ctx.fillStyle = "#d8c8a8";
-  ctx.beginPath();
-  ctx.arc(x, y - 7.6, 1.1, 0, tau);
-  ctx.fill();
-  const bx = x + dir * 2.2, by = y - 5 - pull * 2;
-  ctx.strokeStyle = "#3a1a10";
-  ctx.lineWidth = 0.5;
-  ctx.beginPath();
-  if (pull > 0.2) {
-    ctx.moveTo(x, y - 5);
-    ctx.lineTo(bx, by);
-    ctx.moveTo(bx, by - 3);
-    ctx.quadraticCurveTo(bx + dir * 1.6, by, bx, by + 3);
-  } else {
-    ctx.moveTo(x + dir * 0.8, y - 5.4);
-    ctx.quadraticCurveTo(x + dir * 2.2, y - 3.4, x + dir * 1.6, y - 1.2);
-  }
-  ctx.stroke();
-  if (phase === "danger" && amount > 0.5 && (Math.floor(t * 6) + i) % 4 === 0) {
-    ctx.fillStyle = "rgba(255,213,138,0.9)";
-    ctx.beginPath();
-    ctx.arc(bx + dir * 2, by, 0.6, 0, tau);
-    ctx.fill();
-  }
-}
-
-// The drummer of the dead behind his teponaztli, beating the warning.
-function drummer(ctx, x, t, beating) {
-  const base = 252;
-  const sway = Math.sin(t * 1.2) * 0.8;
-  // Body: a dark torso with its ribs and spine showing, a red loincloth.
-  ctx.fillStyle = "#2a120c";
-  ctx.beginPath();
-  ctx.moveTo(x - 1.6, base - 16);
-  ctx.quadraticCurveTo(x + 0.5, base - 17, x + 2.4, base - 16);
-  ctx.lineTo(x + 1.8, base - 6.5);
-  ctx.lineTo(x - 1.2, base - 6.5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = "#e8dcc4";
-  ctx.lineCap = "round";
-  ctx.lineWidth = 0.55;
-  for (let k = 0; k < 3; k++) {
-    ctx.beginPath();
-    ctx.moveTo(x - 1.6, base - 14.6 + k * 2);
-    ctx.quadraticCurveTo(x + 0.5, base - 13.6 + k * 2, x + 2.6, base - 14.6 + k * 2);
-    ctx.stroke();
-  }
-  ctx.beginPath();
-  ctx.moveTo(x + 0.5, base - 16);
-  ctx.lineTo(x + 0.5, base - 7.4);
-  ctx.stroke();
-  ctx.fillStyle = "#b23a2e";
-  ctx.beginPath();
-  ctx.moveTo(x - 2, base - 7);
-  ctx.lineTo(x + 3, base - 7);
-  ctx.lineTo(x + 1.8, base - 3.6);
-  ctx.lineTo(x - 0.8, base - 3.6);
-  ctx.closePath();
-  ctx.fill();
-  // Skull with a red band and a single feather.
-  ctx.fillStyle = "#f1e8d6";
-  ctx.beginPath();
-  ctx.ellipse(x + 0.5 + sway, base - 19.6, 2.6, 2.5, 0, 0, tau);
-  ctx.fill();
-  ctx.fillStyle = "#1a0805";
-  for (const dx of [-0.6, 1.6]) {
-    ctx.beginPath();
-    ctx.ellipse(x + dx + sway, base - 19.4, 0.55, 0.7, 0, 0, tau);
-    ctx.fill();
-  }
-  ctx.strokeStyle = "#b23a2e";
-  ctx.lineWidth = 0.8;
-  ctx.beginPath();
-  ctx.arc(x + 0.5 + sway, base - 19.6, 2.5, Math.PI * 1.1, Math.PI * 1.9);
-  ctx.stroke();
-  leaf(ctx, "#3ba39a", x + 2.6 + sway, base - 21.6, 5, 0.9, -Math.PI / 2 + 0.5);
-  // Arms with mallets: up and down in turn while he beats.
-  for (const side of [-1, 1]) {
-    const hit = beating ? Math.max(0, Math.sin(t * 18 + (side > 0 ? Math.PI : 0))) : 0.2;
-    const hx = x + 0.5 + side * 5, hy = base - 6 - hit * 6;
-    ctx.strokeStyle = "#e8dcc4";
-    ctx.lineWidth = 0.6;
-    ctx.beginPath();
-    ctx.moveTo(x + 0.5 + side, base - 14);
-    ctx.quadraticCurveTo(x + 0.5 + side * 4, base - 12, hx, hy);
-    ctx.stroke();
-    ctx.strokeStyle = "#5a2a18";
-    ctx.beginPath();
-    ctx.moveTo(hx, hy);
-    ctx.lineTo(hx + side, hy - 3);
-    ctx.stroke();
-    ctx.fillStyle = "#e8dcc4";
-    ctx.beginPath();
-    ctx.arc(hx + side, hy - 3.4, 1, 0, tau);
-    ctx.fill();
-    if (beating && hit < 0.15) glow(ctx, hx, base - 0.6, 3, "#ffd58a", 0.8, 1.2);
-  }
+function archerPose(time, shots, warn) {
+  if (time === null) return {};
+  const elapsed = time - shots[0].release;
+  if (elapsed < 0) return { lift: clamp(warn * 4, 0, 1), draw: clamp(warn * 3.5 - 0.6, 0, 1) };
+  const wave = Math.min(shots.length - 1, Math.floor(elapsed / SHOT_INTERVAL));
+  const since = time - shots[wave].release;
+  const final = wave === shots.length - 1;
+  return {
+    lift: final ? 1 - clamp((since - 0.08) / 0.19, 0, 1) : 1,
+    draw: final ? 0 : clamp((since - 0.065) / (SHOT_INTERVAL - 0.09), 0, 1),
+    recoil: clamp(1 - since / 0.065, 0, 1),
+  };
 }
 
 export function createLevelWorld(level) {
   const id = level.id;
   const p = LEVEL_PALETTES[id];
+  // Where the dog's feet go (Itztepetl's road climbs; `climb`).
+  const groundAt = groundLine(level);
+  const climb = Boolean(level.climb);
+  // Itzehecayan's walls across the valley, drawn in perspective each frame.
+  const windWalls = id === "itzehecayan" ? createWindWalls(level.trial) : null;
   // The level's layers are painted smooth at the screen's detail the first
   // time they are drawn (the old pixel painters, baked fine with
   // `bakeSmooth`), and again only if the screen gets finer.
-  let sky, far, lane, reeds, front;
+  let sky, far, lane, reeds, front, spiral, restingSouls;
   let baked = 0;
   function ensure(ctx) {
     const res = clamp(Math.min(ctx.canvas.res || 2, LEVEL_RES), 2, LEVEL_RES);
@@ -563,13 +125,14 @@ export function createLevelWorld(level) {
       sky = band(W, 0, 262, (c) => paintSky(c, id, p), Math.min(res, 2.5));
       far = surface(W, H, (c) => paintFar(c, id, p));
       lane = surface(W, H, (c) => paintLane(c, level, p));
-      reeds = band(900, 312, H, (c) => paintReeds(c, p));
-      front = band(FRONT_W, 280, H, (c) => paintFront(c, id), Math.max(1, res * 0.5));
-      if (id === "tepeme") {
-        mountains = [mountainSprite(-1), mountainSprite(1)];
-        vista = vistaSprite();
-        shaft = shaftSprite();
+      // No reeds under the cliff of the climb; its front knives stand tall.
+      reeds = climb ? null : band(900, 312, H, (c) => paintReeds(c, p));
+      front = band(FRONT_W, climb ? CLIMB_FRONT_TOP : 280, H, (c) => paintFront(c, id), Math.max(1, res * 0.5));
+      if (id === "chicunamictlan") {
+        spiral = surface(SPIRAL.radius * 2, SPIRAL.radius * 2, paintSpiral, Math.min(res, 2));
+        restingSouls = makeRestingSouls(res);
       }
+      if (id === "tepeme") mountains = tepemeSprites();
     });
   }
   const flame = glowSprite(6, "255,190,90", 0.6);
@@ -584,41 +147,29 @@ export function createLevelWorld(level) {
   const candlePool = poolSprite(30, 5, "255,196,120", 0.5);
   const moonPool = poolSprite(36, 6, id === "teocoyocualoyan" ? "190,240,200" : "205,195,255", 0.45);
   const fogLamp = id === "apochcalolca" ? glowSprite(46, "255,200,130", 0.4) : null;
-  const archGlow = id === "chicunamictlan" ? glowSprite(64, "255,190,110", 0.35) : null;
+  const archGlow = id === "chicunamictlan" ? glowSprite(104, "255,190,110", 0.32) : null;
+  // The ninth level's sky turns: its rivers flow in toward their meeting,
+  // carrying lights, and its stars breathe. Radians a second.
+  const SPIN = 0.016;
+  const mote = id === "chicunamictlan" ? glowSprite(3, "255,246,216", 0.9) : null;
+  const fogBank = id === "chicunamictlan" ? poolSprite(80, 9, "176,166,232", 0.3) : null;
+  const twinkles = [];
+  if (id === "chicunamictlan") {
+    const rand = randomSeed(9191);
+    for (let i = 0; i < 40; i++) twinkles.push([rand(0, W), 200 * rand() ** 1.2, rand(0, tau), rand(0.8, 2.2)]);
+  }
   // A soft glow of the sun spread over the sky and far shapes (no hard
   // beams: their straight edges read as triangles on a narrow screen):
   // [sprite, sky x, y, width, height].
   const sunGlow = {
-    itzehecayan: [poolSprite(150, 60, "255,255,255", 0.32), 168, 70, 700, 260],
+    itzehecayan: [poolSprite(150, 60, "255,255,255", 0.32), WIND_SUN.x, WIND_SUN.y, 700, 260],
     timiminaloyan: [poolSprite(150, 44, "255,150,90", 0.45), 176, 206, 900, 170],
     paniecatacoyan: [poolSprite(150, 44, "255,214,160", 0.42), 210, 244, 900, 190],
   }[id] ?? null;
 
   // Light laid on the road, in world coordinates.
-  function drawLaneLight(ctx, t, camera, farShift) {
-    if (id === "iztepetl") {
-      // The mountain's mirror throws the moon down onto the glass field.
-      const top = 212 + farShift + camera;
-      const foot = 350;
-      const beam = ctx.createLinearGradient(0, 96, 0, 292);
-      beam.addColorStop(0, "rgba(220,210,255,0.05)");
-      beam.addColorStop(0.6, "rgba(205,195,255,0.16)");
-      beam.addColorStop(1, "rgba(205,195,255,0.26)");
-      ctx.fillStyle = beam;
-      ctx.beginPath();
-      ctx.moveTo(top - 5, 96);
-      ctx.lineTo(top + 7, 96);
-      ctx.lineTo(foot + 30, 292);
-      ctx.lineTo(foot - 30, 292);
-      ctx.closePath();
-      ctx.fill();
-      lay(ctx, moonPool, foot - 36, 280, 0.9);
-      for (let i = 0; i < many(12); i++) {
-        const gx = foot + Math.sin(i * 2.7) * 26;
-        const gy = 272 + (i * 7) % 20;
-        if (Math.sin(t * 3 + i * 1.9) > 0.55) rect(ctx, "#ffffff", gx, gy, 1, 1);
-      }
-    } else if (id === "teocoyocualoyan") {
+  function drawLaneLight(ctx, t) {
+    if (id === "teocoyocualoyan") {
       // Moonlight comes down through the canopy onto the path.
       for (const [i, x] of [140, 330, 520].entries()) {
         const sway = Math.sin(t * 0.3 + i) * 3;
@@ -645,19 +196,33 @@ export function createLevelWorld(level) {
     } else if (id === "chicunamictlan") {
       // Her arch of marigolds glows like a hearth, and candlelight pools on
       // the road at its foot.
-      stamp(ctx, archGlow, ARCH.x, ARCH.cy - 14, 0.8 + Math.sin(t * 0.9) * 0.1);
+      stamp(ctx, archGlow, ARCH.x, ARCH.cy - 26, 0.8 + Math.sin(t * 0.9) * 0.1);
       for (const side of [-1, 1]) {
-        lay(ctx, candlePool, ARCH.x + side * 54 - 30, 263, 1);
+        lay(ctx, candlePool, ARCH.x + side * (ARCH.rx + 21) - 30, 263, 1);
       }
-      lay(ctx, candlePool, ARCH.x - 30, 279, 1, 60, 12);
+      lay(ctx, candlePool, ARCH.x - 48, 279, 1, 96, 14);
     }
   }
 
   const smokeTint = id === "iztepetl" ? ["#1c1836", "#3a3466"] : ["#b8b6d0", "#e8e6f4"];
   const soul = glowSprite(5, "150,245,225", 0.7);
+  // The resting dead's own light, and the motes of them that rise.
+  const restGlow = id === "chicunamictlan" ? glowSprite(9, "205,222,255", 0.5) : null;
+  const restMote = id === "chicunamictlan" ? glowSprite(2, "226,238,255", 0.95) : null;
   const ember = glowSprite(10, "255,200,110", 0.5);
   const fogHole = document.createElement("canvas");
   const fogCtx = fogHole.getContext("2d");
+  const fogWisp = id === "apochcalolca" ? surface(68, 10, (c) => {
+    c.save();
+    c.translate(34, 5);
+    c.scale(1, 0.12);
+    const wisp = c.createRadialGradient(0, 0, 0, 0, 0, 34);
+    wisp.addColorStop(0, "rgba(200,198,212,0.22)");
+    wisp.addColorStop(1, "rgba(200,198,212,0)");
+    c.fillStyle = wisp;
+    c.fillRect(-34, -34, 68, 68);
+    c.restore();
+  }, 1.5) : null;
   const prints = [];
   const reflectionStrip = document.createElement("canvas");
   reflectionStrip.height = 54;
@@ -666,9 +231,11 @@ export function createLevelWorld(level) {
   // when they meet (sparks on the seam, rocks onto the road, a wall of dust).
   let mountains = null;
   const passGlow = id === "tepeme" ? glowSprite(46, "246,170,110", 0.5) : null;
-  let vista = null;
-  let shaft = null;
-  let passShown = { gx: 0, half: 0 };
+  const roadLight = id === "tepeme" ? poolSprite(70, 12, "246,170,110", 0.42) : null;
+  // How near the road the two mountains are (0 apart, 1 shut on it), and
+  // how they tremble.
+  let closeness = 0;
+  let shaking = 0;
   let shownHalf = OPEN;
   let lastDraw = null;
   let now = 0;
@@ -678,10 +245,25 @@ export function createLevelWorld(level) {
   let sparks = [];
   let rocks = [];
   let puffs = [];
+  // Also from the clash: chunks of rock blown out toward the viewer, cracks
+  // run up the back mountain from where the front one's crest strikes it,
+  // and dust boiling up off the crest.
+  let chunks = [];
+  let cracks = [];
+  let crestDust = [];
+  const dustPuff = id === "tepeme" ? glowSprite(14, "150,126,146", 0.7) : null;
   // The jungle: which way each jaguar faces and how tense it is, and the
   // beat of the dog's heart.
   const stalk = id === "teocoyocualoyan" ? level.trial : null;
   const cats = stalk ? stalk.jaguars.map(() => ({ facing: -1, crouch: 0 })) : [];
+  // No two alike: an old scarred male lying low in the grass, a slighter
+  // pale female sitting up on the temple stone like its guardian, and a
+  // black jaguar, Tezcatlipoca's own, draped along the ceiba's branch.
+  const JAGUAR_LOOKS = {
+    grass: { coat: "gold", build: 0.9, size: 1.08, scar: true, seed: 11 },
+    stone: { coat: "pale", build: -0.7, size: 0.93, seed: 23 },
+    branch: { coat: "black", build: 0.25, size: 1.02, seed: 37 },
+  };
   const eyeshine = stalk ? glowSprite(4, "230,255,120", 0.75) : null;
   const firefly = stalk ? glowSprite(4, "200,255,120", 0.55) : null;
   let heartPhase = 0;
@@ -717,41 +299,164 @@ export function createLevelWorld(level) {
     }
   }
 
+  // A baked light at (x, y), not rounded to whole pixels, so slow things
+  // glide.
+  function soft(ctx, sprite, x, y, alpha, scale = 1) {
+    if (alpha <= 0.01) return;
+    ctx.globalAlpha = Math.min(1, alpha);
+    ctx.drawImage(sprite, x - (sprite.w * scale) / 2, y - (sprite.h * scale) / 2, sprite.w * scale, sprite.h * scale);
+    ctx.globalAlpha = 1;
+  }
+
+  // The ninth level's sky: the nine rivers turning about their meeting so
+  // they flow in toward it, lights riding them in, the meeting pulsing, and
+  // the stars breathing.
+  function drawTurningSky(ctx, camera, t) {
+    const cx = SPIRAL.x - camera * 0.1;
+    const spin = t * SPIN;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const [x, y, phase, speed] of twinkles.slice(0, many(40))) {
+      soft(ctx, mote, x - camera * 0.1, y, 0.5 * Math.max(0, Math.sin(t * speed + phase)) ** 3, 0.8);
+    }
+    if (spiral) {
+      ctx.save();
+      ctx.translate(cx, SPIRAL.y);
+      ctx.scale(1, SPIRAL.tilt);
+      ctx.rotate(spin);
+      ctx.drawImage(spiral, -SPIRAL.radius, -SPIRAL.radius, SPIRAL.radius * 2, SPIRAL.radius * 2);
+      ctx.restore();
+    }
+    for (let m = 0; m < many(27); m++) {
+      const u = frac(t * 0.018 + m * 0.37);
+      const a = (m % 9) * (tau / 9) + u * 4.2 + spin;
+      const r = (160 * (1 - u) + 6) * 1.6;
+      soft(ctx, mote, cx + Math.cos(a) * r, SPIRAL.y + Math.sin(a) * r * SPIRAL.tilt, Math.sin(u * Math.PI) * 0.75, 0.6 + u * 0.5);
+    }
+    ctx.restore();
+    stamp(ctx, ember, cx, SPIRAL.y, 0.5 + Math.sin(t) * 0.2);
+  }
+
+  // One of the dead rising from the lake, drawn about the small light it
+  // carried down through the levels and holds in its cupped hands at (x, y),
+  // `s` times its size; `body` thins it away to nothing but that light as it
+  // nears the sky. The figure itself is in spiritFigures.js.
+  const carried = id === "chicunamictlan" ? [glowSprite(4, "255,204,110", 0.85), glowSprite(4, "160,250,230", 0.85)] : null;
+  function risingDead(ctx, x, y, s, t, i, alpha, body) {
+    drawRisingSoul(ctx, x, y, s, t, i, alpha, body);
+    soft(ctx, carried[i % 3 === 0 ? 0 : 1], x, y - 0.2 * s, alpha, s * 0.85);
+    disc(ctx, rgba("#ffffff", alpha * 0.9), x, y - 0.2 * s, 0.32 * s);
+  }
+
+  const lakeSpeed = depth => (W + 120) * (0.014 + depth * 0.04);
+
+  function drawDriftingFamilies(ctx, camera, t) {
+    const span = W + 100;
+    const shift = snap(ctx, camera * 0.78);
+    for (const [i, spot] of RESTING.entries()) {
+      const phase = t * (1.65 + (i % 3) * 0.12) + i * 2.4;
+      const x = frac((i + 0.63) / RESTING.length + t * lakeSpeed(0.68) * 0.36 / span) * span - 50 - shift;
+      if (x < -26 || x > viewW(ctx) + 26) continue;
+      const water = spot.y - 9;
+      const chest = drawRestingSoul(ctx, spot, restingSouls[i], x, water, phase);
+      soft(ctx, restGlow, x, chest, 0.1 + 0.05 * Math.sin(phase), 1.2);
+      for (let k = 0; k < many(2); k++) {
+        const u = frac(t / 8 + k * 0.5 + i * 0.37);
+        soft(ctx, restMote, x - 5 * u + Math.sin(phase + k) * 2, chest + 2 - u * 30, Math.sin(u * Math.PI) * 0.65, 1 - u * 0.4);
+      }
+    }
+  }
+
+  // The dead come up out of the lake one at a time, the hood first, and
+  // rise swaying toward the sky where the rivers meet, the water dripping
+  // off them; rings spread where each one broke the surface, and the lake
+  // holds each one upside down while it is low. As they climb they thin
+  // away until only the light each carried is left, going on up. Nearer
+  // ones start lower on the lake and are larger.
+  function risingSouls(ctx, farShift, t) {
+    for (let i = 0; i < many(14); i++) {
+      const period = 18 + (i % 5) * 2.5;
+      const u = frac(t / period + i * 0.618);
+      const near = (i % 3) / 2;
+      const s = 0.95 + near * 0.5;
+      const x0 = 24 + frac(i * 0.618 + 0.21) * (W - 48);
+      const water = LAKE.foot + 3 + near * 14;
+      const climb = Math.max(0, (u - 0.1) / 0.9) ** 1.25;
+      const surfacing = Math.min(1, u / 0.1);
+      const current = Math.min(u, 0.19) * period * lakeSpeed(near) * 0.4;
+      const x = x0 + current * (1 - climb) + (LAKE.bowl - x0) * climb * 0.4 + Math.sin(t * 0.6 + i * 2.3) * 4 * climb + farShift;
+      const y = water + 8 * s - surfacing * 11 * s - climb * (140 + near * 30);
+      const alpha = Math.min(1, u * 30) * (1 - Math.max(0, (climb - 0.82) / 0.18));
+      const body = 1 - clamp((climb - 0.42) / 0.4, 0, 1);
+      // Rings on the water where it came up.
+      if (u < 0.22) {
+        const r = u / 0.22;
+        ctx.globalAlpha = (1 - r) * 0.55;
+        ctx.strokeStyle = "#c8fff0";
+        ctx.lineWidth = 0.4;
+        ctx.beginPath();
+        for (const k of [1, 0.55]) {
+          ctx.moveTo(x + (1 + r * 9 * k) * s * 1.2, water + 0.5);
+          ctx.ellipse(x, water + 0.5, (1 + r * 9 * k) * s * 1.2, (0.3 + r * 2 * k) * s, 0, 0, tau);
+        }
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      // Drips falling back off its hem.
+      if (u > 0.06 && u < 0.3) {
+        for (let d = 0; d < 2; d++) {
+          const f = frac(u * 9 + d * 0.5);
+          const dy = y + (9 + f * 10) * s;
+          if (dy < water) disc(ctx, rgba("#c8fff0", (1 - f) * 0.7), x + (d ? 0.9 : -0.6) * s, dy, 0.22 * s, 0.32 * s);
+        }
+      }
+      // Its reflection, while it is low enough for the lake to hold it.
+      if (y + 12 * s > water - 30) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x - 20, water, 40, 30);
+        ctx.clip();
+        ctx.translate(0, water * 2);
+        ctx.scale(1, -1);
+        risingDead(ctx, x, y, s, t, i, alpha * 0.3 * clamp((y - (water - 40)) / 30, 0, 1), body);
+        ctx.restore();
+      }
+      // Above the water only, while it is still coming up through it.
+      const under = y + 12 * s > water;
+      if (under) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x - 20, water - 60, 40, 60);
+        ctx.clip();
+      }
+      soft(ctx, soul, x, y - 2 * s, alpha * (0.25 + body * 0.35), s * 1.9);
+      risingDead(ctx, x, y, s, t, i, alpha, body);
+      if (under) ctx.restore();
+    }
+  }
+
   // Things that move in the far layer, at its parallax.
   function drawFarLife(ctx, farShift, t) {
     if (id === "iztepetl") {
-      // The mountain smokes like the mirror of the old god, and its own
-      // mirror catches a passing glint.
+      // The mountain smokes like the mirror of the old god.
       smoke(ctx, 206 + farShift, 48, t, many(9), 60, 40, 4);
-      const glint = frac(t * 0.08);
-      if (glint < 0.25) {
-        const u = glint / 0.25;
-        glow(ctx, 202 + farShift + u * 22 - 1.5, 86 + u * 18 + 2, 4, "#ffffff", Math.sin(u * Math.PI) * 0.8, 2);
-      }
+    } else if (id === "itzehecayan") {
+      drawWindFar(ctx, farShift, t, windStrength(view));
     } else if (id === "paniecatacoyan") {
       for (let i = 0; i < many(soulSpots.length); i++) {
         const x = soulSpots[i];
-        hangingSoul(ctx, x + farShift, flagLineY(x) + 1, t, i);
+        drawWindSoul(ctx, x + farShift, flagLineY(x) + 0.5, t, i);
       }
     } else if (id === "timiminaloyan") {
-      const live = view && now - view.clock < 0.25;
-      const phase = live ? view.state.phase : "calm";
-      const amount = live ? view.state.amount : 0;
-      const warn = live ? view.state.warn : 0;
-      const squads = [[MESAS[0], [30, 56, 82, 108], 1], [MESAS[1], [210, 250], 1], [MESAS[2], [344, 376, 408, 440, 472], -1]];
-      let i = 0;
-      for (const [mesa, xs, dir] of squads) {
-        for (const ax of xs) archer(ctx, ax + farShift, 246 - mesa.h, dir, phase, amount, warn, t, i++);
-      }
+      const time = volleyTime(view, now);
+      VOLLEYS.forEach(({ x, y, kneel, size, shots }, i) => {
+        drawArcher(ctx, x + farShift, y, { ...archerPose(time, shots, view?.state.warn), kneel, size, i });
+      });
     } else if (id === "chicunamictlan") {
-      for (const [bx, by] of TEMPLE.braziers) {
-        stamp(ctx, flame, bx + farShift, by - 2, 0.55 + Math.sin(t * 7 + bx) * 0.2);
-        smoothFlame(ctx, bx + farShift, by - 1, 2.6 + Math.sin(t * 11 + bx) * 0.5, 0.9);
-      }
       // The spiral's light lies on the lake in a broken path.
-      for (let y = TEMPLE.foot + 2; y < TEMPLE.foot + 24; y += 2) {
-        const w = 2 + ((y - TEMPLE.foot) / 22) * 8 + Math.sin(t * 2 + y) * 2;
-        ctx.globalAlpha = 0.5 - (y - TEMPLE.foot) / 60;
+      for (let y = LAKE.foot + 2; y < LAKE.foot + 24; y += 2) {
+        const w = 2 + ((y - LAKE.foot) / 22) * 8 + Math.sin(t * 2 + y) * 2;
+        ctx.globalAlpha = 0.5 - (y - LAKE.foot) / 60;
         const lx = 210 + farShift - w / 2 + Math.sin(t * 1.3 + y * 0.7) * 2;
         ctx.strokeStyle = y % 4 ? "#fff6d8" : "#7ff5e0";
         ctx.lineWidth = 0.7;
@@ -762,14 +467,35 @@ export function createLevelWorld(level) {
         ctx.stroke();
       }
       ctx.globalAlpha = 1;
-      // The dead walking the causeway out to the temple.
-      for (let i = 0; i < 5; i++) {
-        const u = frac(t * 0.015 + i / 5);
-        ctx.globalAlpha = Math.sin(u * Math.PI) * 0.9;
-        glow(ctx, 122.5 + u * 66 + farShift, TEMPLE.foot + 10.5, 2.4, "#d4fff6", 0.5);
-        oval(ctx, "#e8fffa", 122.2 + u * 66 + farShift, TEMPLE.foot + 10.6, 0.5, 1);
+      // The lake flows: long glints of the rivers' light and dark currents
+      // drift east along it, slower far out and faster near the shore.
+      ctx.lineCap = "round";
+      const span = W + 120;
+      for (let i = 0; i < many(120); i++) {
+        const depth = frac(i * 0.381);
+        const y = LAKE.foot + 1.5 + depth * 26;
+        const length = 5 + depth * 18 + (i % 5) * 2;
+        const x = frac(i * 0.618 + t * lakeSpeed(depth) / span) * span - 60 + farShift;
+        const flicker = 0.6 + 0.4 * Math.sin(t * 1.9 + i * 2.3);
+        if (i % 4 === 0) {
+          ctx.strokeStyle = rgba("#060418", 0.6);
+          ctx.lineWidth = 0.7 + depth * 0.8;
+        } else {
+          ctx.strokeStyle = rgba(i % 7 === 1 ? "#ffe08a" : i % 3 === 0 ? "#7ff5e0" : "#c8bff8", (0.3 + depth * 0.4) * flicker);
+          ctx.lineWidth = 0.45 + depth * 0.6;
+        }
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.quadraticCurveTo(x + length / 2, y - 0.25 * Math.sin(t * 2 + i), x + length, y);
+        ctx.stroke();
       }
-      ctx.globalAlpha = 1;
+      // Fog banks drift along the foot of the levels, across the lake.
+      for (let i = 0; i < many(5); i++) {
+        const u = frac(t * (0.006 + i * 0.0015) + i * 0.29);
+        const x = -170 + u * (W + 340) + farShift;
+        lay(ctx, fogBank, x - 85, LAKE.foot - 22 + (i % 3) * 7, Math.sin(u * Math.PI) * 0.9, 170, 18);
+      }
+      risingSouls(ctx, farShift, t);
     }
   }
 
@@ -777,7 +503,7 @@ export function createLevelWorld(level) {
   function drawLaneLife(ctx, t) {
     if (id === "timiminaloyan") {
       const live = view && now - view.clock < 0.25;
-      drummer(ctx, DRUM_X, t, live && view.state.phase === "warn");
+      drawDrummer(ctx, DRUM_X, 253, t, live && view.state.phase === "warn" ? view.state.warn : null);
     } else if (id === "apochcalolca") {
       // Her rebozo, tied into a cradle, still swinging from the tree.
       const ax = CRADLE.x - 4;
@@ -829,25 +555,108 @@ export function createLevelWorld(level) {
         stamp(ctx, flame, cx, base - h - 2, flicker * 0.55);
         smoothFlame(ctx, cx, base - h - 0.6, 2 + flicker * 1.2, 0.7);
       }
-      for (const [i, [x, y]] of RESTING.entries()) {
-        const pulse = 0.5 + 0.5 * Math.sin(t * 0.8 + i * 2.1);
-        stamp(ctx, soul, x, y - 4, pulse * 0.5);
-        stamp(ctx, flame, x + 4, y - 5, 0.3 + 0.15 * Math.sin(t * 8 + i));
+      // The candles they keep (two old friends share one).
+      for (const [i, { candle, y, h }] of RESTING.entries()) {
+        if (RESTING.findIndex((spot) => spot.candle === candle) !== i) continue;
+        const flicker = 0.6 + 0.4 * Math.sin(t * 9 + candle * 1.7);
+        const top = y + 1.2 - h;
+        stamp(ctx, flame, candle, top - 2, flicker * 0.55);
+        smoothFlame(ctx, candle, top - 0.7, 1.8 + flicker * 1.1, 0.65);
       }
       smoke(ctx, CENSER.x, CENSER.y, t, many(7), 46, 14, 2.5);
       // Her arch breathes a little light.
-      stamp(ctx, flame, ARCH.x, ARCH.cy - ARCH.ry - 4, 0.35 + Math.sin(t * 1.3) * 0.1);
+      stamp(ctx, flame, ARCH.x, ARCH.cy - ARCH.ry - 6, 0.35 + Math.sin(t * 1.3) * 0.1);
     } else if (id === "iztepetl" && crackX !== null && crackPounce > 0.02) {
       // The glass cracks under a dog who ran: a star of fractures.
       const grow = Math.min(1, (1 - crackPounce) * 5);
       ctx.globalAlpha = crackPounce;
+      // It spreads along the slope he was on.
+      const cy = groundAt(crackX) + 3;
       for (let k = 0; k < 7; k++) {
         const a = Math.PI + (k / 6) * Math.PI + Math.sin(k * 3.1) * 0.2;
         const length = (5 + (k % 3) * 4) * grow;
-        line(ctx, k % 2 ? "#b9a6ff" : "#e6dcff", crackX, 287, crackX + Math.cos(a) * length * 1.6, 287 + Math.sin(a) * length * 0.5, 0.6);
-        glow(ctx, crackX + Math.cos(a) * length * 1.6, 287 + Math.sin(a) * length * 0.5, 2, "#ffffff", 0.7);
+        const ex = crackX + Math.cos(a) * length * 1.6;
+        const ey = groundAt(ex) + 3 + Math.sin(a) * length * 0.5;
+        line(ctx, k % 2 ? "#b9a6ff" : "#e6dcff", crackX, cy, ex, ey, 0.6);
+        glow(ctx, ex, ey, 2, "#ffffff", 0.7);
       }
       ctx.globalAlpha = 1;
+    }
+  }
+
+  // Itztepetl's knives: now and then the moon runs down a razor edge from
+  // the tip, and rags the knives tore off the dead flutter on them.
+  const mistBank = climb ? poolSprite(90, 10, "120,110,190", 0.3) : null;
+  function drawKnifeLife(ctx, t) {
+    ctx.globalCompositeOperation = "lighter";
+    ctx.lineCap = "round";
+    for (const k of ITZ_KNIVES) {
+      if (k.dim > 0.3) continue;
+      const period = 4.5 + (k.seed % 5) * 1.3;
+      const u = (frac(t / period + k.seed * 0.37) * period) / 0.9;
+      if (u >= 1) continue;
+      const at = 1 - u * 0.72;
+      const [x, y] = knifePoint(k, at, 1);
+      const [tx, ty] = knifePoint(k, Math.min(1, at + 0.14), 1);
+      const alpha = Math.sin(u * Math.PI);
+      const trail = ctx.createLinearGradient(x, y, tx, ty);
+      trail.addColorStop(0, rgba("#ffffff", 0.9 * alpha));
+      trail.addColorStop(1, rgba("#b9a6ff", 0));
+      ctx.strokeStyle = trail;
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      glow(ctx, x, y, 4.5, "#d9c6ff", 0.55 * alpha);
+      disc(ctx, rgba("#ffffff", alpha), x, y, 0.5);
+    }
+    ctx.globalCompositeOperation = "source-over";
+    for (const k of ITZ_KNIVES) {
+      if (!k.rag) continue;
+      // Streaming east in the wind off the summit, torn at the end.
+      const [ax, ay] = knifePoint(k, k.rag.u, 1);
+      const length = 11 + (k.seed % 3) * 3;
+      const top = [], bottom = [];
+      for (let i = 0; i <= 7; i++) {
+        const s = i / 7;
+        const wave = Math.sin(t * 4.2 - s * 4 + k.seed) * s * 2.4 + Math.sin(t * 7.3 - s * 6 + k.seed * 2) * s * 0.7;
+        const x = ax + s * length * 0.92 + Math.sin(t * 1.7 + k.seed) * s * 1.5;
+        const y = ay + s * length * 0.42 + wave;
+        const half = (1 - s * 0.5) * 1.4;
+        top.push([x, y - half]);
+        bottom.push([x - (i === 7 ? 1.6 : 0), y + half]);
+      }
+      const cloth = mix(k.rag.color, "#14122a", 0.4);
+      const fill = ctx.createLinearGradient(ax, ay, top[7][0], top[7][1]);
+      fill.addColorStop(0, mix(cloth, "#d9c6ff", 0.15));
+      fill.addColorStop(1, mix(cloth, "#07060e", 0.35));
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      for (let i = 7; i >= 0; i--) ctx.lineTo(bottom[i][0], bottom[i][1]);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = rgba(mix(k.rag.color, "#ffffff", 0.35), 0.5);
+      ctx.lineWidth = 0.3;
+      ctx.beginPath();
+      top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+      // Threads hanging off the torn end, and the knot it's caught by.
+      const [ex, ey] = top[7];
+      ctx.strokeStyle = rgba(cloth, 0.9);
+      for (const d of [0.8, 2]) {
+        ctx.beginPath();
+        ctx.moveTo(ex - d, ey + d);
+        ctx.lineTo(ex - d + 2.5 + Math.sin(t * 6 + d) * 0.8, ey + d + 2.5);
+        ctx.stroke();
+      }
+      disc(ctx, mix(cloth, "#07060e", 0.3), ax, ay, 1.1, 0.9);
+    }
+    // Mist drifting along the foot of the cliff.
+    for (let i = 0; i < many(5); i++) {
+      const u = frac(t * (0.008 + i * 0.002) + i * 0.29);
+      lay(ctx, mistBank, -180 + u * (W + 360) - 90, 306 + (i % 3) * 15, Math.sin(u * Math.PI), 180, 20);
     }
   }
 
@@ -856,14 +665,48 @@ export function createLevelWorld(level) {
     if (prints.length > 36) prints.shift();
   }
 
-  // Where the seam is on screen: the mountains are at MOUNT parallax, lined
-  // up with the pass for the camera that has the dog in its middle.
-  function seamAnchor(ctx, camera) {
+  // Where something at parallax `par` stands on screen so that it is over
+  // the pass when the camera has the dog in its middle (at parallax 1,
+  // exactly over it, wherever the camera is).
+  function passAnchor(ctx, camera, par) {
     const spec = level.trial;
     const mid = (spec.from + spec.to) / 2;
     const width = viewW(ctx);
     const centered = clamp(mid - width / 2, 0, Math.max(0, W - width));
-    return Math.round(mid - centered - (camera - centered) * MOUNT);
+    return mid - centered - (camera - centered) * par;
+  }
+  const toward = (a, b, k) => a + (b - a) * k;
+  // Where each mountain stands for a closeness `k`. The back one comes
+  // forward from behind the meadow: it grows, its foot comes down to the
+  // road, and it moves more and more with the road. The front one goes back
+  // from beside the viewer: it shrinks, its crest rises up over the road,
+  // and it moves less and less fast past. At 1 both stand on the road.
+  function backPlace(ctx, camera, k) {
+    return { x: passAnchor(ctx, camera, toward(0.5, 1, clamp(k, 0, 1))), s: toward(0.74, 1.06, k), base: toward(262, 300, k) };
+  }
+  function frontPlace(ctx, camera, k) {
+    const shut = clamp(k, 0, 1), windup = Math.max(0, -k);
+    const s = toward(2.15, FRONT_SHUT, shut) + windup * 0.22;
+    // Apart, it lies low in the foreground to the right, only its crown
+    // showing below the road, so the dog can be seen all the way across
+    // the pass; it erupts up from there, its crest tracking up and left, and
+    // stands square over the pass when it meets the back one.
+    const aside = 93 + Math.min(72, viewW(ctx) * 0.24);
+    const x = passAnchor(ctx, camera, toward(1.26, 1, shut)) + aside * (1 - shut) + aside * windup * 0.2;
+    const top = toward(292, FRONT_FOOT - FRONT.h * FRONT_SHUT * FRONT_FLAT, shut) + windup * 30;
+    return { x, s, flat: FRONT_FLAT, base: top + FRONT.h * s * FRONT_FLAT };
+  }
+  function placed(ctx, sprite, spec, { x, s, base, flat = 1 }, dx = 0) {
+    ctx.drawImage(sprite, x + dx - (spec.w / 2) * s, base - spec.h * s * flat, spec.w * s, (spec.h + 2) * s * flat);
+  }
+  // The front mountain's crest where it stands now, on screen.
+  const crestOf = (front, dx = 0) => FRONT_CROWN.map(([cx, cy]) => [front.x + dx + cx * front.s, front.base + cy * front.s * front.flat]);
+  // The back mountain's outline where it stands now, on screen.
+  function backOutline(back, dx = 0) {
+    const path = new Path2D();
+    BACK.outline.forEach(([ox, oy], i) => (i ? path.lineTo : path.moveTo).call(path, back.x + dx + ox * back.s, back.base + oy * back.s));
+    path.closePath();
+    return path;
   }
 
   // How far each mountain stands from the seam, and how it trembles. While
@@ -876,14 +719,14 @@ export function createLevelWorld(level) {
     const live = view && clock - view.clock < 0.25;
     if (!live) {
       shownHalf += (OPEN - shownHalf) * (1 - Math.exp(-dt * 3));
-      return { half: Math.round(shownHalf), tremble: 0 };
+      return { half: shownHalf, tremble: 0 };
     }
     const { state, spec } = view;
     let half = OPEN;
     let tremble = 0;
     if (state.phase === "warn") {
       half = OPEN + WINDUP * (1 - (1 - state.warn) ** 2);
-      tremble = Math.round(Math.sin(clock * 38) * state.warn * 1.4);
+      tremble = Math.sin(clock * 38) * state.warn ** 1.4 * 2.6;
     } else if (state.phase === "danger") {
       const u = state.u;
       if (u < CONTACT) {
@@ -891,98 +734,262 @@ export function createLevelWorld(level) {
         half = (OPEN + WINDUP) * (1 - k) - k;
       } else if (u < 0.8) {
         const s = (u - CONTACT) * spec.closed;
-        half = -1 + 7 * Math.exp(-s * 8) * Math.abs(Math.sin(s * 26));
-        tremble = Math.round(Math.sin(clock * 47) * 0.6);
+        // They rebound off each other hard, then grind.
+        half = -1 + 12 * Math.exp(-s * 7) * Math.abs(Math.sin(s * 22));
+        tremble = Math.sin(clock * 47) * 1.1;
       } else {
         const k = (u - 0.8) / 0.2;
         half = -1 + (OPEN + 1) * k * k * (3 - 2 * k);
       }
     }
     shownHalf = half;
-    return { half: Math.round(half), tremble };
+    return { half, tremble };
   }
 
-  // The moment they meet: sparks up the seam, rocks thrown onto the road and
-  // a wall of dust rolling out along it.
-  function burstAt(gx, camera) {
+  // The moment they meet, in world coordinates: sparks off the front
+  // mountain's crest where it strikes the back one, chunks of rock blown out
+  // toward the viewer, cracks up the back one's face, dust boiling off the
+  // crest, rocks thrown out onto the road either side and dust squeezed out
+  // along it both ways.
+  function burstAt(ctx, camera) {
     const born = now;
-    sparks = Array.from({ length: many(34) }, () => {
-      const y = SEAM_TOP + 18 + Math.random() ** 1.6 * 200;
+    const shutFront = frontPlace(ctx, camera, 1);
+    const crest = crestOf(shutFront, camera);
+    const mid = shutFront.x + camera;
+    const pick = () => crest[Math.floor(Math.random() * crest.length)];
+    const side = (x) => (Math.abs(x - mid) < 4 ? (Math.random() < 0.5 ? -1 : 1) : Math.sign(x - mid));
+    sparks = Array.from({ length: many(80) }, () => {
+      const [x, y] = pick();
       return {
-        x: seamX(y), y, vx: (Math.random() < 0.5 ? -1 : 1) * (30 + Math.random() * 110), vy: -20 - Math.random() * 90,
-        born, life: 0.45 + Math.random() * 0.45, color: ["#fff0c4", "#ffcc4d", "#f49b2a"][Math.floor(Math.random() * 3)],
+        x: x + (Math.random() - 0.5) * 8, y, vx: side(x) * (30 + Math.random() * 170) * (Math.random() < 0.25 ? -0.5 : 1), vy: -40 - Math.random() * 170,
+        born, life: 0.5 + Math.random() * 0.8, color: ["#fff0c4", "#ffcc4d", "#f49b2a"][Math.floor(Math.random() * 3)],
       };
     });
-    rocks = Array.from({ length: many(16) }, () => {
-      const y = 70 + Math.random() * 160;
+    chunks = Array.from({ length: many(16) }, () => {
+      const [x, y] = pick();
       return {
-        x: gx + camera + seamX(y), y, vx: (Math.random() < 0.5 ? -1 : 1) * (12 + Math.random() * 70), vy: -10 - Math.random() * 60,
-        land: 271 + Math.random() * 20, size: 3 + Math.random() * 3, born, tone: Math.floor(Math.random() * 4),
+        x, y, vx: side(x) * (20 + Math.random() * 80), vy: -30 - Math.random() * 110, born: born + Math.random() * 0.08,
+        life: 0.7 + Math.random() * 0.5, size: 2.6 + Math.random() * 2.8, spin: (Math.random() - 0.5) * 9, turn: Math.random() * tau,
       };
     });
-    const foot = gx + camera + seamX(250);
-    puffs = Array.from({ length: many(22) }, (_, i) => ({
-      x: foot + (Math.random() - 0.5) * 16, y: 262 + Math.random() * 28, dir: i % 2 ? 1 : -1,
-      speed: 70 + Math.random() * 110, size: 2 + Math.random() * 3, born: born + Math.random() * 0.12,
-    }));
+    cracks = crest.filter((_, i) => i % 2 === 0).map(([x, y]) => {
+      const pts = [[x, y + 2]];
+      let cx = x, cy = y + 2;
+      for (let k = 0; k < 6; k++) {
+        cx += (Math.random() - 0.5) * 9;
+        cy -= 5 + Math.random() * 9;
+        pts.push([cx, cy]);
+      }
+      const fork = pts[2 + Math.floor(Math.random() * 2)];
+      const branch = [fork, [fork[0] + (Math.random() - 0.5) * 18, fork[1] - 8 - Math.random() * 10]];
+      return [pts, branch];
+    });
+    crestDust = Array.from({ length: many(30) }, () => {
+      const [x, y] = pick();
+      return { x: x + (Math.random() - 0.5) * 10, y, vx: (Math.random() - 0.5) * 30, vy: -14 - Math.random() * 26, size: 5 + Math.random() * 6, born: born + Math.random() * 0.2 };
+    });
+    rocks = Array.from({ length: many(22) }, () => {
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      return {
+        x: mid + dir * (FRONT.w * 0.42 + Math.random() * 20), y: FRONT_FOOT - 40 - Math.random() * 120, vx: dir * (20 + Math.random() * 90),
+        vy: -20 - Math.random() * 80, land: 271 + Math.random() * 20, size: 3 + Math.random() * 3.5, born, tone: Math.floor(Math.random() * 4),
+      };
+    });
+    puffs = Array.from({ length: many(40) }, (_, i) => {
+      const dir = i % 2 ? 1 : -1;
+      return {
+        x: mid + dir * (FRONT.w * 0.45 + Math.random() * 14), y: 258 + Math.random() * 34, dir,
+        speed: 110 + Math.random() * 170, size: 3 + Math.random() * 4, born: born + Math.random() * 0.15,
+      };
+    });
   }
 
-  // The mountains themselves, behind the road, and the light of the pass.
+  // The sun going down low in the west behind the back mountain, and its
+  // glow: the mountain puts it out as it comes forward.
+  function drawSunset(ctx, camera) {
+    const open = clamp(1 - closeness, 0, 1);
+    if (open < 0.01) return;
+    const x = passAnchor(ctx, camera, 0.35) - 118, y = 228;
+    ctx.globalAlpha = open * 0.9;
+    ctx.drawImage(passGlow, x - passGlow.w * 1.2, y - passGlow.h * 1.2, passGlow.w * 2.4, passGlow.h * 2.4);
+    ctx.globalAlpha = open;
+    for (const [r, color] of [[15, "#e8865a"], [12, "#f6aa6e"], [9, "#ffc890"], [5.5, "#ffe2b8"]]) disc(ctx, color, x, y, r);
+    ctx.globalAlpha = 1;
+  }
+
+  // The back mountain, behind the road (the front one is drawn last of all,
+  // in drawClashFront).
   function drawClash(ctx, camera) {
-    const gx = seamAnchor(ctx, camera);
-    const { half, tremble } = clashPose(now);
+    const pose = clashPose(now);
+    closeness = clamp(1 - pose.half / OPEN, -0.35, 1.05);
+    shaking = pose.tremble;
     if (burst) {
       burst = false;
-      burstAt(gx, camera);
+      burstAt(ctx, camera);
     }
-    passShown = { gx, half };
-    if (half > 0) {
-      // The sun going down beyond the pass, and its glow.
-      blit(ctx, vista, Math.round(gx + seamX(230) - VISTA_W / 2), 0);
-      stamp(ctx, passGlow, gx + seamX(238), 232, Math.min(1, half / OPEN) * 0.8);
+    const open = clamp(1 - closeness, 0, 1);
+    const back = backPlace(ctx, camera, closeness);
+    placed(ctx, mountains.back, BACK, back, shaking);
+    if (open > 0.02) {
+      // Hazed by distance while it stands back.
+      ctx.globalAlpha = open * 0.42;
+      placed(ctx, mountains.haze, BACK, back, shaking);
+      ctx.globalAlpha = 1;
     }
-    const [west, east] = mountains;
-    blit(ctx, west, gx - half - LEFT_FOOT - tremble, 0);
-    blit(ctx, east, gx + half - RIGHT_FOOT + tremble, 0);
-    // Pebbles shaken loose down both faces before the slam.
-    if (view && view.state.phase === "warn" && half > 0) {
-      for (let i = 0; i < many(10); i++) {
-        const y = SEAM_TOP + 30 + frac(now * (1.1 + (i % 3) * 0.3) + i * 0.37) * 200;
-        const x = gx + seamX(y) + (i % 2 ? -half + 2 : half - 2);
-        rect(ctx, i % 3 ? "#a08a98" : "#d8b0c8", x, y, 1, 2);
-      }
-    }
-    // The seam flares white where they meet, then the sparks fly.
+    // Cracks run up its face from where the front one's crest strikes it:
+    // white-hot at first, then dark; they close as the two part.
     const age = now - impactAt;
-    if (age >= 0 && age < 0.32) {
-      ctx.globalAlpha = 1 - age / 0.32;
-      const seam = [];
-      for (let y = RIGHT_TOP; y < 250; y += 2) seam.push([gx + seamX(y), y]);
-      for (const [width, color] of [[7, "rgba(255,204,77,0.35)"], [2.2, "#fff6dc"]]) {
+    if (cracks.length && closeness > 0.5 && age >= 0) {
+      const shown = clamp((closeness - 0.5) / 0.4, 0, 1);
+      ctx.save();
+      ctx.clip(backOutline(back, shaking));
+      ctx.translate(-camera, 0);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      const heat = clamp(1 - age / 0.9, 0, 1);
+      for (const [width, color] of [[2.4, "#0e0814"], [0.9, heat > 0 ? mix("#7a3a3a", "#fff0c4", heat) : "#5a3040"]]) {
         ctx.strokeStyle = color;
         ctx.lineWidth = width;
-        ctx.lineCap = "round";
+        ctx.globalAlpha = shown * (width > 2 ? 0.85 : 0.9);
+        for (const branches of cracks) {
+          for (const pts of branches) {
+            ctx.beginPath();
+            pts.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
+      if (heat > 0) for (const [[[x, y]]] of cracks) glow(ctx, x, y - 6, 9, "#ffc86e", heat * 0.7 * shown);
+      ctx.restore();
+    }
+    // Pebbles shaken loose down its face before the slam.
+    if (view && view.state.phase === "warn") {
+      for (let i = 0; i < many(12); i++) {
+        const u = frac(now * (1.1 + (i % 3) * 0.3) + i * 0.37);
+        const x = back.x + (frac(i * 0.618) - 0.5) * 150 * back.s;
+        ctx.globalAlpha = Math.sin(u * Math.PI);
+        disc(ctx, i % 3 ? "#a08a98" : "#d8b0c8", x, back.base - 200 * back.s + u * 190 * back.s, 0.6, 0.9);
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // The front mountain: nearer than everything while it stands apart, then
+  // on the road in front of the dog. As they meet its crest burns where it
+  // strikes the back one and cools while they grind; chunks of rock blow
+  // out toward the viewer, dust boils up off the crest, a ring of the blow
+  // goes out across the sky, and sparks fly.
+  function drawClashFront(ctx, camera) {
+    const front = frontPlace(ctx, camera, closeness);
+    placed(ctx, mountains.front, FRONT, front, -shaking);
+    drawForegroundTerrain(ctx, mountains.terrain, front, viewW(ctx) / 2, shaking);
+    const age = now - impactAt;
+    const crest = crestOf(front, -shaking);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    if (age >= 0 && age < 1.6 && closeness > 0.6) {
+      const heat = (1 - age / 1.6) ** 1.4;
+      const color = age < 0.3 ? "#fff6dc" : age < 0.8 ? "#ffcc4d" : "#f0703a";
+      ctx.globalCompositeOperation = "lighter";
+      for (const [width, alpha] of [[9, 0.25], [2.6, 0.95]]) {
+        ctx.strokeStyle = rgba(color, alpha * heat);
+        ctx.lineWidth = width;
         ctx.beginPath();
-        seam.forEach(([sx, sy], k) => (k ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy)));
+        crest.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.stroke();
+      }
+      for (const [x, y] of crest.filter((_, k) => k % 2 === 0)) glow(ctx, x, y, 12, "#ffc86e", heat * 0.8);
+      ctx.globalCompositeOperation = "source-over";
+    }
+    // Grinding: sparks keep spitting off the crest while they are jammed.
+    if (view && view.state.phase === "danger" && closeness > 0.9 && age > 0.25) {
+      ctx.globalCompositeOperation = "lighter";
+      for (let i = 0; i < many(12); i++) {
+        const u = frac(now * 2.6 + i * 0.37);
+        const [x, y] = crest[(i * 5) % crest.length];
+        const dir = i % 2 ? 1 : -1;
+        ctx.globalAlpha = 1 - u;
+        ctx.strokeStyle = i % 3 ? "#ffcc4d" : "#fff0c4";
+        ctx.lineWidth = 0.6;
+        ctx.beginPath();
+        ctx.moveTo(x + dir * u * 14, y - u * 10 + u * u * 14);
+        ctx.lineTo(x + dir * (u * 14 - 2.4), y - u * 10 + u * u * 14 + 1.6);
         ctx.stroke();
       }
       ctx.globalAlpha = 1;
-      for (let y = RIGHT_TOP + 10; y < 250; y += 48) stamp(ctx, ember, gx + seamX(y), y, 1 - age / 0.32);
+      ctx.globalCompositeOperation = "source-over";
     }
+    ctx.save();
+    ctx.translate(-camera, 0);
+    // Dust boiling up off the crest.
+    for (const d of crestDust) {
+      const t = now - d.born;
+      if (t < 0 || t > 2.6) continue;
+      const grow = 1 - Math.exp(-1.8 * t);
+      const r = d.size + 18 * grow;
+      ctx.globalAlpha = 0.85 * (1 - t / 2.6) ** 1.3;
+      ctx.drawImage(dustPuff, d.x + d.vx * grow - r, d.y + d.vy * grow * 1.6 - r, r * 2, r * 2);
+    }
+    ctx.globalAlpha = 1;
+    // Chunks of rock blown out toward the viewer: growing as they come,
+    // spreading out from where they broke, and gone past.
+    const [cx0, cy0] = crest[Math.floor(crest.length / 2)];
+    for (const chunk of chunks) {
+      const t = now - chunk.born;
+      if (t < 0 || t > chunk.life) continue;
+      const near = 1 / Math.max(0.14, 1 - t / chunk.life);
+      const px = chunk.x + chunk.vx * t, py = chunk.y + chunk.vy * t + 140 * t * t;
+      const x = cx0 + camera + (px - cx0 - camera) * near, y = cy0 + (py - cy0) * near;
+      const r = chunk.size * near;
+      ctx.globalAlpha = clamp((chunk.life - t) / 0.15, 0, 1);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(chunk.turn + chunk.spin * t);
+      ctx.fillStyle = near > 3 ? "#0e0814" : "#1e1226";
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * tau, rr = r * (0.7 + ((k * 7) % 5) * 0.09);
+        (k ? ctx.lineTo : ctx.moveTo).call(ctx, Math.cos(a) * rr, Math.sin(a) * rr * 0.8);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = rgba("#f0a070", 0.8);
+      ctx.lineWidth = Math.max(0.4, r * 0.12);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.75, Math.PI * 1.05, Math.PI * 1.6);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    // The ring of the blow going out across the sky.
+    for (const [delay, strength] of [[0, 1], [0.12, 0.55]]) {
+      const u = (age - delay) / 0.75;
+      if (u < 0 || u > 1) continue;
+      const r = 14 + u * 360;
+      ctx.strokeStyle = rgba("#ffe2c0", 0.6 * strength * (1 - u) ** 2);
+      ctx.lineWidth = 5 * (1 - u) + 0.6;
+      ctx.beginPath();
+      ctx.ellipse(cx0 + camera, cy0, r, r * 0.5, 0, 0, tau);
+      ctx.stroke();
+    }
+    // Sparks.
+    ctx.globalCompositeOperation = "lighter";
     for (const spark of sparks) {
       const t = now - spark.born;
       if (t < 0 || t > spark.life) continue;
       ctx.globalAlpha = 1 - t / spark.life;
-      const sx = gx + spark.x + spark.vx * t, sy = spark.y + spark.vy * t + 170 * t * t;
+      const sx = spark.x + spark.vx * t, sy = spark.y + spark.vy * t + 170 * t * t;
       ctx.strokeStyle = spark.color;
-      ctx.lineWidth = 0.6;
-      ctx.lineCap = "round";
+      ctx.lineWidth = 0.8;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
-      ctx.lineTo(sx - spark.vx * 0.02, sy - (spark.vy + 340 * t) * 0.02);
+      ctx.lineTo(sx - spark.vx * 0.035, sy - (spark.vy + 340 * t) * 0.035);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "source-over";
+    ctx.restore();
   }
 
   // Rocks thrown from the seam tumble onto the road and lie there a moment.
@@ -1011,7 +1018,7 @@ export function createLevelWorld(level) {
       const t = now - puff.born;
       if (t < 0 || t > 1.5) continue;
       const x = puff.x + puff.dir * puff.speed * (1 - Math.exp(-2.4 * t)) / 2.4;
-      const size = puff.size + 12 * (1 - Math.exp(-2.2 * t));
+      const size = puff.size + 20 * (1 - Math.exp(-2.2 * t));
       ctx.globalAlpha = 0.6 * (1 - t / 1.5);
       oval(ctx, "#8a7586", x, puff.y - 8 * t, size, size * 0.62);
       oval(ctx, "#a8949e", x - size * 0.2, puff.y - 8 * t - size * 0.25, size * 0.6, size * 0.38);
@@ -1032,30 +1039,57 @@ export function createLevelWorld(level) {
     const leap = view?.leap;
     stalk.jaguars.forEach((spot, i) => {
       const cat = cats[i];
+      const who = JAGUAR_LOOKS[spot.perch] || JAGUAR_LOOKS.grass;
       const near = 1 - clamp(Math.abs(spot.x - playerX) / 170, 0, 1);
       const target = clamp((heart - 0.3) / 0.5, 0, 1) * (0.45 + 0.55 * near);
       cat.crouch += (target - cat.crouch) * (1 - Math.exp(-dt * 5));
-      if (playerX > spot.x + 18) cat.facing = 1;
-      else if (playerX < spot.x - 18) cat.facing = -1;
-      const look = clamp((playerX - spot.x) / 90, -1, 1) * cat.facing;
       const dangle = spot.perch === "branch" ? 1 : 0;
+      // Lying along the branch it can't turn round; it only follows him
+      // with its eyes.
+      if (!dangle && playerX > spot.x + 18) cat.facing = 1;
+      else if (!dangle && playerX < spot.x - 18) cat.facing = -1;
+      const look = clamp((playerX - spot.x) / 90, -1, 1) * cat.facing;
+      const calm = clamp(1 - cat.crouch * 3, 0, 1);
       if (leap && leap.jaguar === i) {
         const age = now - leap.at;
         const land = [leap.x, GROUND];
         const dir = Math.sign(leap.x - spot.x) || 1;
+        const flight = (u) => [spot.x + (land[0] - spot.x) * u, spot.y + (land[1] - spot.y) * u - Math.sin(u * Math.PI) * 30];
         if (age < 0.5) {
           const u = age / 0.5;
-          const x = spot.x + (land[0] - spot.x) * u;
-          const y = spot.y + (land[1] - spot.y) * u - Math.sin(u * Math.PI) * 30;
+          // A streak of itself trails behind it through the air.
+          for (const [k, back] of [[2, 0.16], [1, 0.08]].entries()) {
+            const [gx, gy] = flight(Math.max(0, u - back));
+            ctx.save();
+            ctx.globalAlpha = 0.18 - k * 0.07;
+            ctx.translate(gx, gy);
+            ctx.rotate(dir * (u - back - 0.5) * 0.7);
+            drawJaguar(ctx, 0, 0, dir, now, { ...who, leap: 1, snarl: 1 }, null);
+            ctx.restore();
+          }
+          const [x, y] = flight(u);
           ctx.save();
-          ctx.translate(Math.round(x), Math.round(y));
+          ctx.translate(x, y);
           ctx.rotate(dir * (u - 0.5) * 0.7);
-          drawJaguar(ctx, 0, 0, dir, now, { leap: 1, snarl: 1, seed: i }, eyeshine);
+          drawJaguar(ctx, 0, 0, dir, now, { ...who, leap: 1, snarl: 1 }, eyeshine);
           ctx.restore();
           return;
         }
         if (age < 1.5) {
-          drawJaguar(ctx, land[0], land[1], -1, now, { crouch: 1, snarl: 1, seed: i }, eyeshine);
+          drawJaguar(ctx, land[0], land[1], -1, now, { ...who, crouch: 1, snarl: 1 }, eyeshine);
+          // Leaves and dust thrown up where it landed.
+          const burst = age - 0.5;
+          if (burst < 0.7) {
+            for (let k = 0; k < 9; k++) {
+              const a = -Math.PI * (0.1 + (k / 8) * 0.8);
+              const d = burst * (26 + (k % 3) * 8);
+              const lx = land[0] + Math.cos(a) * d, ly = land[1] - 2 + Math.sin(a) * d * 0.6 + burst * burst * 30;
+              ctx.globalAlpha = 1 - burst / 0.7;
+              leaf(ctx, k % 2 ? "#1e5a36" : "#2f6a3e", lx, ly, 2.6, 0.9, burst * 9 + k);
+            }
+            glow(ctx, land[0], land[1] - 1, 18 + burst * 20, "#8a9a7a", 0.35 * (1 - burst / 0.7), 4);
+            ctx.globalAlpha = 1;
+          }
           return;
         }
         if (age < 2.1) {
@@ -1063,21 +1097,38 @@ export function createLevelWorld(level) {
           const x = land[0] + (spot.x - land[0]) * u;
           const y = land[1] + (spot.y - land[1]) * u - Math.sin(u * Math.PI) * 26;
           ctx.save();
-          ctx.translate(Math.round(x), Math.round(y));
-          drawJaguar(ctx, 0, 0, -dir, now, { leap: 1, seed: i }, eyeshine);
+          ctx.translate(x, y);
+          drawJaguar(ctx, 0, 0, -dir, now, { ...who, leap: 1 }, eyeshine);
           ctx.restore();
           return;
         }
       }
-      drawJaguar(ctx, spot.x, spot.y, cat.facing, now, { crouch: cat.crouch * (1 - dangle * 0.6), dangle, look, seed: i },
-        eyeshine);
+      // Each at ease in its own way: the old male yawns now and then, the
+      // female sits up tall, the black one dozes with its chin on the
+      // branch. A racing heart brings them all down into a crouch.
+      const pose = { ...who, crouch: cat.crouch * (1 - dangle * 0.6), look };
+      if (spot.perch === "grass") {
+        const u = ((now + 7) % 13) / 2.4;
+        pose.yawn = u < 1 ? calm * clamp(u / 0.3, 0, 1) * clamp((1 - u) / 0.3, 0, 1) : 0;
+      } else if (spot.perch === "stone") {
+        pose.sit = 1;
+      } else if (dangle) {
+        pose.dangle = 1;
+        pose.rest = clamp(1 - cat.crouch * 2.5, 0, 1);
+      }
+      drawJaguar(ctx, spot.x, spot.y, cat.facing, now, pose, eyeshine);
       if (spot.perch === "grass") {
         // Tall grass hides the one on the ground, all but its back and eyes.
-        for (let k = 0; k < 26; k++) {
-          const gx = spot.x - 26 + k * 2;
-          const h = 7 + ((k * 7) % 6) + Math.sin(k * 1.7) * 2;
-          const sway = Math.sin(now * 1.2 + k * 0.5) * 1.2;
-          line(ctx, k % 3 ? "#143622" : "#1e4a2e", gx, spot.y + 4, gx + sway, spot.y + 4 - h);
+        for (let k = 0; k < 40; k++) {
+          const gx = spot.x - 36 + k * 1.8 + Math.sin(k * 2.3) * 0.8;
+          const h = 8 + ((k * 7) % 7) + Math.sin(k * 1.7) * 2.4;
+          const sway = Math.sin(now * 1.2 + k * 0.5) * 1.4;
+          ctx.fillStyle = k % 3 ? "#143622" : "#1e4a2e";
+          ctx.beginPath();
+          ctx.moveTo(gx - 0.7, spot.y + 4);
+          ctx.quadraticCurveTo(gx + sway * 0.3, spot.y + 4 - h * 0.6, gx + sway, spot.y + 4 - h);
+          ctx.quadraticCurveTo(gx + sway * 0.3 + 0.3, spot.y + 4 - h * 0.6, gx + 0.7, spot.y + 4);
+          ctx.fill();
         }
       }
     });
@@ -1092,11 +1143,16 @@ export function createLevelWorld(level) {
         y = rand(196, 240);
       const open = Math.sin(now * (0.25 + (i % 4) * 0.07) + i * 2.3) + heart * 1.4 - 0.2;
       if (open <= 0) continue;
-      ctx.globalAlpha = Math.min(1, open) * 0.85;
-      rect(ctx, "#d8ff7a", x, y, 1, 1);
-      rect(ctx, "#d8ff7a", x + 3, y, 1, 1);
+      // A pair of eyes catching the moon: soft glows, almond-shaped.
+      const alpha = Math.min(1, open) * 0.85;
+      glow(ctx, x + 1.5, y + 0.3, 5, "#c8ff6a", alpha * 0.35, 2.4);
+      for (const dx of [0, 3]) {
+        ctx.fillStyle = rgba("#e4ff8a", alpha);
+        ctx.beginPath();
+        ctx.ellipse(x + dx + 0.4, y + 0.4, 0.75, 0.42 * Math.min(1, open), -0.15, 0, tau);
+        ctx.fill();
+      }
     }
-    ctx.globalAlpha = 1;
   }
 
   function drawFireflies(ctx) {
@@ -1154,6 +1210,45 @@ export function createLevelWorld(level) {
     ctx.globalAlpha = 1;
   }
 
+  function drawVolley(ctx, camera, foreground) {
+    const time = volleyTime(view, now);
+    if (time === null) return;
+    const { from, to } = view.spec;
+    const farShift = -snap(ctx, camera * 0.25);
+    for (const { x, y, size, kneel, shots } of VOLLEYS) {
+      const startX = x + farShift, startY = y + size * bowHeight(kneel);
+      for (const shot of shots) {
+        const age = (time - shot.release) / shot.duration;
+        if (age < 0 || age > 1.2) continue;
+        const u = Math.min(1, age), depth = u * (0.55 + 0.45 * u);
+        const dx = from + (to - from) * shot.target - camera - startX;
+        const dy = shot.ground - startY;
+        const px = startX + dx * depth;
+        const py = startY + dy * depth - 4 * shot.arc * u * (1 - u);
+        if ((py >= GROUND) !== foreground) continue;
+        const speed = 0.55 + 0.9 * u;
+        const vx = dx * speed, vy = dy * speed - 4 * shot.arc * (1 - 2 * u);
+        ctx.save();
+        ctx.translate(px, py);
+        if (age > 1) {
+          const impact = (age - 1) * 5;
+          ctx.globalAlpha *= 1 - impact;
+          for (const side of [-1, 1]) disc(ctx, "#ffcb84", side * (1 + 4 * impact), -Math.sin(impact * Math.PI) * 2.2, 0.85, 0.44);
+        }
+        ctx.rotate(Math.atan2(vy, vx));
+        const scale = 0.27 + 0.96 * depth;
+        // Seen nearly point-on at the crest, the shaft lengthens on descent.
+        ctx.scale(scale * Math.min(1, 0.25 + Math.hypot(vx, vy) / 160), scale);
+        if (age < 1) {
+          const length = 15 + 12 * depth;
+          line(ctx, "rgba(255,205,148,0.34)", -length, 0, -12, 0, 0.65);
+        }
+        arrow(ctx);
+        ctx.restore();
+      }
+    }
+  }
+
   const drawBehindDog = (ctx, camera, t, playerX, facing, visit, clock = t) => {
     ensure(ctx);
     now = clock;
@@ -1161,36 +1256,38 @@ export function createLevelWorld(level) {
     if (sunGlow) {
       // The sun's light spread through the air, behind the far shapes.
       const [sprite, sx, sy, w, h] = sunGlow;
-      lay(ctx, sprite, sx - camera * 0.1 - w / 2, sy - h / 2, 1, w, h);
+      // (Itzehecayan's sun is in its far layer, framed by the arch.)
+      const drift = id === "itzehecayan" ? 0.25 : 0.1;
+      lay(ctx, sprite, sx - camera * drift - w / 2, sy - h / 2, 1, w, h);
     }
-    if (id === "chicunamictlan") {
-      // The meeting of the rivers glows.
-      stamp(ctx, ember, 210 - camera * 0.1, 96, 0.5 + Math.sin(t) * 0.2);
-    }
+    if (id === "chicunamictlan") drawTurningSky(ctx, camera, t);
+    if (mountains) drawSunset(ctx, camera);
     const farShift = -snap(ctx, camera * 0.25);
     blit(ctx, far, farShift, 0);
     if (stalk) drawJungleLife(ctx, farShift);
     drawFarLife(ctx, farShift, t);
+    if (restingSouls) drawDriftingFamilies(ctx, camera, t);
     if (mountains) drawClash(ctx, camera);
     ctx.save();
     ctx.translate(-camera, 0);
     blit(ctx, lane, 0, 0);
-    drawLaneLight(ctx, t, camera, farShift);
-    if (shaft && passShown.half > 0) {
-      // The pass's light falls across the meadow and the road.
-      ctx.globalAlpha = Math.min(1, passShown.half / OPEN);
-      blit(ctx, shaft, Math.round(passShown.gx + camera + seamX(250) - shaft.w / 2), 250);
-      ctx.globalAlpha = 1;
-      // Dust turning in the light.
+    drawLaneLight(ctx, t);
+    if (mountains && closeness < 0.98) {
+      // While the mountains stand apart the sunset lies along the road
+      // between them, with dust turning in it; it goes as they close.
+      const open = clamp(1 - closeness, 0, 1);
+      const mid = (level.trial.from + level.trial.to) / 2;
+      lay(ctx, roadLight, mid - 110, 254, open, 220, 44);
       for (let i = 0; i < many(14); i++) {
         const u = frac(t * 0.03 + i * 0.618);
-        const px = passShown.gx + camera + Math.sin(t * 0.5 + i * 2.3) * (passShown.half + u * 30);
-        ctx.globalAlpha = Math.sin(u * Math.PI) * 0.8;
-        rect(ctx, i % 3 ? "#ffe2b8" : "#ffffff", px, 300 - u * 80, 1, 1);
+        ctx.globalAlpha = Math.sin(u * Math.PI) * 0.8 * open;
+        disc(ctx, i % 3 ? "#ffe2b8" : "#ffffff", mid + Math.sin(t * 0.5 + i * 2.3) * (50 + u * 30), 300 - u * 80, 0.45);
       }
       ctx.globalAlpha = 1;
     }
     drawLaneLife(ctx, t);
+    if (climb) drawKnifeLife(ctx, t);
+    if (windWalls) windWalls.drawBehind(ctx, camera, t, view, playerX);
     if (mountains) drawRocks(ctx);
     if (stalk) {
       drawFireflies(ctx);
@@ -1201,20 +1298,17 @@ export function createLevelWorld(level) {
         // The glass glints under his feet.
         for (let i = 0; i < 6; i++) {
           const gx = playerX + Math.sin(t * 2 + i * 2.3) * 16;
-          if (gx > view.spec.from && gx < view.spec.to && Math.sin(t * 5 + i) > 0.6) rect(ctx, "#ffffff", gx, 282 + (i % 3) * 3, 1, 1);
+          if (gx > view.spec.from && gx < view.spec.to && Math.sin(t * 5 + i) > 0.6) rect(ctx, "#ffffff", gx, groundAt(gx) - 2 + (i % 3) * 3, 1, 1);
         }
       }
       if (id === "paniecatacoyan") {
         view.spec.words.forEach((word, i) => {
           if (view.caught.has(i)) return;
           const x = wordX(word, i, t);
-          const y = 262 + Math.sin(t * 2 + i) * 3;
-          stamp(ctx, ember, x, y, 0.7);
-          // Each word rides in a small amate disc, so it reads at a glance.
-          oval(ctx, "#5a3a22", x, y + 1, 6, 5);
-          oval(ctx, "#f4ead8", x, y, 6, 5);
-          oval(ctx, "#e6d6b8", x + 1, y + 2, 4, 2);
-          cropIcon(ctx, word.item, x, y);
+          const y = 260 + Math.sin(t * 2 + i) * 3;
+          // The wind has the milpa's last crops: each spins in its own
+          // whirl of torn leaves and petals for him to catch.
+          drawWindCrop(ctx, word.item, x, y, t, i);
         });
       }
     }
@@ -1222,24 +1316,27 @@ export function createLevelWorld(level) {
       const age = clock - print.born;
       if (age > 4.5) continue;
       const fade = 1 - age / 4.5;
-      const y = GROUND + print.y;
+      const y = groundAt(print.x) + print.y;
       stamp(ctx, soul, print.x, y, fade * 0.6);
       ctx.globalAlpha = fade;
       rect(ctx, "#7ff5e0", print.x - 1, y - 1, 1, 1);
       ctx.globalAlpha = 1;
     }
-    // Petals fall slowly through every level.
-    for (let i = 0; i < many(24); i++) {
+    // Petals fall slowly through every level (but not through the snow of
+    // the wind's level).
+    for (let i = 0; i < (windWalls ? 0 : many(24)); i++) {
       const fall = frac(t * (0.02 + (i % 5) * 0.004) + i * 0.137);
       ctx.globalAlpha = Math.min(1, fall * 8) * Math.min(1, (1 - fall) * 4) * 0.7;
       rect(ctx, i % 2 ? "#f49b2a" : "#ffcc4d", frac(i * 0.618) * W + Math.sin(t + i) * 5, -10 + fall * 300, 2, 1);
     }
     ctx.globalAlpha = 1;
     ctx.restore();
+    if (id === "timiminaloyan") drawVolley(ctx, camera, false);
   };
 
   const drawFront = (ctx, camera, t, playerX) => {
-    tufts(ctx, camera, t, playerX);
+    // (The climb's edge is glass, not grass.)
+    if (!climb) tufts(ctx, camera, t, playerX);
     if (stalk) {
       // Vines hang in front, nearer than the road.
       for (const [i, vx] of [40, 170, 300, 430, 560, 700, 820].entries()) {
@@ -1278,39 +1375,18 @@ export function createLevelWorld(level) {
       ctx.restore();
       // A flash as they meet.
       const age = now - impactAt;
-      if (age >= 0 && age < 0.14) {
-        ctx.globalAlpha = 0.22 * (1 - age / 0.14);
+      if (age >= 0 && age < 0.28) {
+        ctx.globalCompositeOperation = "lighter";
+        ctx.globalAlpha = 0.5 * (1 - age / 0.28) ** 2;
         rect(ctx, "#fff0c4", 0, -H, viewW(ctx), H * 3);
         ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = "source-over";
       }
     }
     if (!view) return;
-    const { spec, state } = view;
-    ctx.save();
-    ctx.translate(-camera, 0);
-    if (id === "itzehecayan") {
-      // Wind full of obsidian: a few streaks, then a gust.
-      const strength = state.phase === "danger" ? state.amount : state.phase === "warn" ? 0.15 : 0.05;
-      for (let i = 0; i < many(Math.round(10 + strength * 70)); i++) {
-        const u = frac(t * (1.6 + (i % 5) * 0.3) + i * 0.137);
-        const x = camera + 520 - u * 620;
-        const y = 150 + ((i * 53) % 140);
-        ctx.globalAlpha = Math.sin(u * Math.PI) * (0.3 + strength * 0.6);
-        if (i % 4 === 0) polygon(ctx, "#0c0a14", [x, y, x + 3, y - 2, x + 4, y + 1]);
-        else line(ctx, "#ffffff", x, y, x + 6 + strength * 14, y + 0.4, 0.6);
-      }
-      ctx.globalAlpha = 1;
-    } else if (id === "timiminaloyan") {
-      if (state.phase === "danger") {
-        for (let i = 0; i < many(18); i++) {
-          const dir = i % 2 ? 1 : -1;
-          const u = frac(state.u * 1.7 + i * 0.13);
-          const x = dir > 0 ? spec.from - 60 + u * (spec.to - spec.from + 120) : spec.to + 60 - u * (spec.to - spec.from + 120);
-          arrow(ctx, x, 252 + ((i * 11) % 30), dir);
-        }
-      }
-    }
-    ctx.restore();
+    const { state } = view;
+    if (id === "timiminaloyan") drawVolley(ctx, camera, true);
+    // (Itzehecayan's wind is drawn over everything, in drawWater.)
     // A warning anyone can see: the mountains' rumble, the drum before
     // arrows, the wind's whistle.
     if ((id === "timiminaloyan" || id === "itzehecayan" || id === "tepeme") && state.phase === "warn") {
@@ -1325,16 +1401,20 @@ export function createLevelWorld(level) {
     }
     if (id === "apochcalolca") {
       // Fog with no way out. It thins around the dog, and more the closer he
-      // is to her memory.
+      // is to her memory. Painted at <=1.5x because soft fog scales smoothly
+      // with far less fill-rate than a 4x screen-sized backing canvas.
       const screen = ctx.canvas;
       const res = screen.res || 1;
       const vw = viewW(ctx);
       const vh = viewH(ctx);
-      if (fogHole.width !== screen.width || fogHole.height !== screen.height) {
-        fogHole.width = screen.width;
-        fogHole.height = screen.height;
+      const fogRes = screen.smooth ? Math.max(1, Math.min(res * 0.5, 1.5)) : res;
+      const fogW = Math.max(1, Math.round(vw * fogRes));
+      const fogH = Math.max(1, Math.round(vh * fogRes));
+      if (fogHole.width !== fogW || fogHole.height !== fogH) {
+        fogHole.width = fogW;
+        fogHole.height = fogH;
       }
-      fogCtx.setTransform(res, 0, 0, res, 0, 0);
+      fogCtx.setTransform(fogRes, 0, 0, fogRes, 0, 0);
       const warmth = clamp(1 - view.distance / 320, 0, 1);
       const cx = playerX - camera;
       const cy = GROUND - 20 - (H - vh) * 0.7;
@@ -1372,15 +1452,7 @@ export function createLevelWorld(level) {
       for (let i = 0; i < 10; i++) {
         const wx = frac(t * 0.01 + i * 0.13) * vw * 1.4 - 40, wy = (i * 37) % vh;
         if (screen.smooth) {
-          fogCtx.save();
-          fogCtx.translate(wx + 30, wy + 1.5);
-          fogCtx.scale(1, 0.12);
-          const wisp = fogCtx.createRadialGradient(0, 0, 0, 0, 0, 34);
-          wisp.addColorStop(0, "rgba(200,198,212,0.22)");
-          wisp.addColorStop(1, "rgba(200,198,212,0)");
-          fogCtx.fillStyle = wisp;
-          fogCtx.fillRect(-34, -34, 68, 68);
-          fogCtx.restore();
+          fogCtx.drawImage(fogWisp, wx - 4, wy - 3.5, 68, 10);
           continue;
         }
         fogCtx.globalAlpha = 0.12;
@@ -1400,6 +1472,16 @@ export function createLevelWorld(level) {
   };
 
   const drawWater = (ctx, camera, t, top, playerX = 0) => {
+    if (climb) {
+      // On the climb the water is only at the mountain's foot.
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(-camera - 40, 290);
+      for (const [x, y] of ITZ_FOOT) ctx.lineTo(x - camera, y);
+      ctx.lineTo(-camera - 40, H + 10);
+      ctx.closePath();
+      ctx.clip();
+    }
     reflectSmooth(ctx, reflectionStrip, t, top, { speed: 1.4, alpha: 0.28 });
     ctx.save();
     ctx.translate(-camera, 0);
@@ -1407,10 +1489,18 @@ export function createLevelWorld(level) {
       const x = W + 30 - frac(t * 0.01 + i * 0.17) * (W + 60);
       oval(ctx, "#d9771f", x, 318 + ((i * 13) % 34), 2, 1);
     }
-    drawDeepPortal(ctx, UP_PORTAL.x, UP_PORTAL.y, t, clamp(1 - Math.abs(playerX - UP_PORTAL.x) / 60, 0, 1), 1);
     ctx.restore();
-    blit(ctx, reeds, -snap(ctx, camera * 1.15), 0);
+    if (climb) ctx.restore();
+    ctx.save();
+    ctx.translate(-camera, 0);
+    drawDeepPortal(ctx, UP_PORTAL.x, UP_PORTAL.y, t, clamp(1 - Math.abs(playerX - UP_PORTAL.x) / 60, 0, 1), 1);
+    // The walls' low stretches in front of the road, out into the water.
+    if (windWalls) windWalls.drawFront(ctx, camera);
+    ctx.restore();
+    if (reeds) blit(ctx, reeds, -snap(ctx, camera * 1.15), 0);
     blit(ctx, front, -snap(ctx, camera * 1.35), 0);
+    if (mountains) drawClashFront(ctx, camera);
+    if (windWalls) windWalls.drawGale(ctx, camera, t, view);
   };
 
   return {
@@ -1442,12 +1532,16 @@ export function createLevelWorld(level) {
     quake(clock) {
       if (!mountains || !view) return null;
       const age = clock - impactAt;
-      if (age >= 0 && age < 0.6) {
-        const decay = (1 - age / 0.6) ** 2;
-        return [Math.round(Math.sin(age * 73) * 3.5 * decay), Math.round(Math.cos(age * 61) * 2.5 * decay)];
+      if (age >= 0 && age < 0.85) {
+        const decay = (1 - age / 0.85) ** 2;
+        return [Math.round(Math.sin(age * 73) * 6 * decay), Math.round(Math.cos(age * 61) * 4.5 * decay)];
       }
       if (view.state.phase === "warn" && clock - view.clock < 0.25) {
-        return [0, Math.round(Math.sin(clock * 41) * 0.7 * view.state.warn)];
+        const w = view.state.warn;
+        return [Math.round(Math.sin(clock * 53) * 1.3 * w * w), Math.round(Math.sin(clock * 41) * 1.4 * w)];
+      }
+      if (view.state.phase === "danger" && clock - view.clock < 0.25 && view.state.u < 0.8) {
+        return [Math.round(Math.sin(clock * 37) * 0.8), 0];
       }
       return null;
     },

@@ -143,17 +143,29 @@ export function gradeColor(color, steps) {
 }
 
 // Maps a color to how it looks in the look on screen (mixing the two looks
-// it fades across).
+// it fades across). Cached by `look` identity so callers don't rebuild the
+// color map every frame.
+const tintCache = new WeakMap();
 export function lookTint(look, grades) {
-  const seen = new Map();
-  return (color) => {
-    if (!seen.has(color)) {
-      const a = toRgb(gradeColor(color, grades[look.from]));
-      const b = toRgb(gradeColor(color, grades[look.to]));
-      seen.set(color, toHex(a.map((v, i) => v + (b[i] - v) * look.mix)));
-    }
-    return seen.get(color);
-  };
+  let byGrades = tintCache.get(look);
+  if (!byGrades) {
+    byGrades = new WeakMap();
+    tintCache.set(look, byGrades);
+  }
+  let fn = byGrades.get(grades);
+  if (!fn) {
+    const seen = new Map();
+    fn = (color) => {
+      if (!seen.has(color)) {
+        const a = toRgb(gradeColor(color, grades[look.from]));
+        const b = toRgb(gradeColor(color, grades[look.to]));
+        seen.set(color, toHex(a.map((v, i) => v + (b[i] - v) * look.mix)));
+      }
+      return seen.get(color);
+    };
+    byGrades.set(grades, fn);
+  }
+  return fn;
 }
 
 export function graded(source, steps) {

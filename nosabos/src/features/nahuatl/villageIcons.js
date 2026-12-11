@@ -3,16 +3,21 @@ import { jar } from "./villageHomes.js";
 import { createEagle } from "./villageMagic.js";
 import { corn, marigolds } from "./villagePlanting.js";
 import { fishSprite } from "./villageSky.js";
-import { drawHummingbird, moonHare } from "./villageVisitors.js";
+import { drawStitchedHummingbird, moonHare } from "./villageVisitors.js";
+import { drawJaguar } from "./jaguar.js";
 import { createXolo } from "./xolo.js";
 import { XOLOTL_LOOK } from "./xolotl.js";
 import { drawXochitl } from "./xochitl.js";
 import { drawAbuelo } from "./abuelo.js";
 import { createHuitzilin } from "./huitzilin.js";
-import { drawMictecacihuatl } from "./mictecacihuatl.js";
+import { createMictecacihuatl } from "./mictecacihuatl.js";
 
-// Her portrait has its own figure, so its pose doesn't touch the one in the scene.
+// Portraits have their own figures, so their poses don't touch the ones in
+// the scene.
+const portraitDog = createXolo();
+const portraitXolotl = createXolo(XOLOTL_LOOK);
 const portraitHuitzilin = createHuitzilin();
+const portraitMictecacihuatl = createMictecacihuatl();
 
 /* ----------------------------------------------------------- HUD icons -- */
 
@@ -369,17 +374,21 @@ function fillShape(ctx, color, points) {
   ctx.fill();
 }
 
-// Each lesson is illustrated with the village's own art, drawn small.
-let fish = null;
-const art = {
+// Portraits use the scene painters in a 32-unit frame, rendered at higher resolution.
+const portraits = {
   dog(ctx) {
     ctx.scale(0.7, 0.7);
-    createXolo()(ctx, 21, 44, 1, { gait: 0, time: 0.4 });
+    portraitDog(ctx, 21, 44, 1, { gait: 0, time: 0.4 });
   },
   itskwintsin(ctx) {
     ctx.translate(16, 16);
     ctx.scale(1.12, 1.12);
-    createXolo()(ctx, -15, 28, 1, { time: 0.4 });
+    portraitDog(ctx, -15, 28, 1, { time: 0.4 });
+  },
+  xolotl(ctx) {
+    ctx.translate(16, 16);
+    ctx.scale(1.12, 1.12);
+    portraitXolotl(ctx, -15, 28, 1, { time: 0.4 });
   },
   xochitl(ctx) {
     ctx.translate(16, 16);
@@ -391,11 +400,29 @@ const art = {
     ctx.scale(1.03, 1.03);
     drawAbuelo(ctx, 6, 49, -1, 0.4, false);
   },
+  huitzilin(ctx) {
+    ctx.translate(16, 16);
+    ctx.scale(1.36, 1.36);
+    portraitHuitzilin(ctx, 2, 40.5, -1, 0.4, false, { standing: true, still: true });
+  },
   mictecacihuatl(ctx) {
     ctx.translate(16, 16);
-    ctx.scale(1.4, 1.4);
-    drawMictecacihuatl(ctx, 0, 41, -1, 0.4, false);
+    ctx.scale(0.72, 0.72);
+    portraitMictecacihuatl(ctx, 2, 118, -1, 0.4, false, { still: true });
   },
+  hummingbird(ctx) {
+    ctx.translate(14, 19);
+    ctx.scale(1.5, 1.5);
+    drawStitchedHummingbird(ctx, 0, 0, 1, 0, 1);
+  },
+  jaguar(ctx) {
+    drawJaguar(ctx, -11, 46, 1, 0.4, { stand: 1, size: 1.1 });
+  },
+};
+
+// Each lesson is illustrated with the village's own art, drawn small.
+let fish = null;
+const art = {
   // The levels of Mictlan, for the quest log.
   mountains(ctx) {
     fillShape(ctx, "#4a2c48", [2, 29, 10, 6, 15, 29]);
@@ -432,19 +459,6 @@ const art = {
     ctx.fillStyle = "#b23a2e";
     for (const y of [9, 16, 23]) ctx.fillRect(4, y - 1, 2, 3);
   },
-  jaguar(ctx) {
-    ctx.fillStyle = "#c8902a";
-    ctx.beginPath();
-    ctx.ellipse(16, 18, 12, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(6, 7, 5, 6);
-    ctx.fillRect(21, 7, 5, 6);
-    ctx.fillStyle = "#1a1408";
-    for (const [x, y] of [[9, 15], [21, 15], [15, 11], [12, 23], [20, 23]]) ctx.fillRect(x, y, 2, 2);
-    ctx.fillStyle = "#ffd23a";
-    ctx.fillRect(11, 16, 3, 2);
-    ctx.fillRect(18, 16, 3, 2);
-  },
   fog(ctx) {
     for (let i = 0; i < 5; i++) {
       ctx.fillStyle = i % 2 ? "#a6a4b0" : "#7a7886";
@@ -476,16 +490,6 @@ const art = {
     ctx.fillStyle = "#9fe9dc";
     ctx.fillRect(6, 22, 20, 1);
   },
-  huitzilin(ctx) {
-    ctx.translate(16, 16);
-    ctx.scale(1.5, 1.5);
-    portraitHuitzilin(ctx, 2.5, 39.5, -1, 0.4, false, { standing: true, still: true });
-  },
-  xolotl(ctx) {
-    ctx.translate(16, 16);
-    ctx.scale(1.12, 1.12);
-    createXolo(XOLOTL_LOOK)(ctx, -15, 28, 1, { time: 0.4 });
-  },
   bone(ctx) {
     // Drawn diagonally, the way a bone lies in the codex margins.
     ctx.translate(16, 16);
@@ -511,12 +515,6 @@ const art = {
       ctx.fillStyle = "#91c9c9";
       ctx.fillRect(x, y, 1, 2);
     }
-  },
-  hummingbird(ctx) {
-    ctx.translate(16, 17);
-    ctx.scale(1.6, 1.6);
-    ctx.translate(-510, -203);
-    drawHummingbird(ctx, 0, 1, 0, 0);
   },
   fish(ctx) {
     fish ||= fishSprite();
@@ -609,12 +607,18 @@ const art = {
 };
 
 export function paintCodexIcon(canvas, kind, locked) {
-  canvas.width = 32;
-  canvas.height = 32;
+  const portrait = portraits[kind];
+  // Eight samples per unit keeps the 44–72 CSS-pixel frames sharp on high-DPI displays.
+  const res = portrait ? 8 : 1;
+  canvas.width = canvas.height = 32 * res;
+  canvas.smooth = Boolean(portrait);
+  canvas.res = res;
+  canvas.classList.toggle("is-smooth", canvas.smooth);
   const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingEnabled = canvas.smooth;
+  ctx.setTransform(res, 0, 0, res, 0, 0);
   ctx.save();
-  art[kind]?.(ctx);
+  (portrait || art[kind])?.(ctx);
   ctx.restore();
   if (locked) {
     // Not yet learned: only the ink outline of the thing.

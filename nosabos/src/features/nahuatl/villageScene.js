@@ -15,7 +15,7 @@ import {
   villageBone,
 } from "./villageQuestProps.js";
 import {
-  DOWN_PORTAL, LEVELS, NOTE_Y, UP_PORTAL, currentLevel, isLevel, levelById, levelLayout, noteXOf, notesHome,
+  DOWN_PORTAL, LEVELS, UP_PORTAL, currentLevel, isLevel, levelById, levelLayout, noteXOf, noteYOf, notesHome,
   restoredSet,
 } from "./mictlanLevels.js";
 import { createLevelWorld } from "./levelWorld.js";
@@ -154,10 +154,18 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
   const rimCtx = rimLayer.getContext("2d");
   const rimTint = document.createElement("canvas");
   const tintCtx = rimTint.getContext("2d");
-  function drawDog(sx, ground, pose) {
+  // On a slope he leans with it, turning about his feet (`tilt` radians).
+  function drawDog(sx, ground, pose, tilt = 0) {
     const rim = world?.rimLight;
+    if (tilt) {
+      ctx.save();
+      ctx.translate(sx, ground);
+      ctx.rotate(tilt);
+      ctx.translate(-sx, -ground);
+    }
     if (!rim) {
       dog(ctx, sx, ground, facing, pose);
+      if (tilt) ctx.restore();
       return;
     }
     // The rim layers follow the canvas's resolution.
@@ -190,11 +198,13 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     ctx.drawImage(rimTint, ox, oy - edge, RIM_W, RIM_H);
     ctx.globalAlpha = 1;
     ctx.drawImage(rimLayer, ox, oy, RIM_W, RIM_H);
+    if (tilt) ctx.restore();
   }
   const worlds = new Map();
   const held = new Map();
   const shownTargets = new Map();
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const coarsePointer = window.matchMedia("(pointer: coarse)");
   const saved = restore();
   let placeId;
   let layout;
@@ -218,6 +228,8 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
   let lastTime = 0;
   let idleTime = 0;
   let birdVisit = 0;
+  // The dog has sat still near the courtyard hummingbird: it comes to him.
+  let birdGreets = false;
   let request = 0;
   let lastLocation;
   let greeting = false;
@@ -263,6 +275,12 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2)) setSceneDetail(0.5);
 
   const top = () => Math.round((HEIGHT - canvas.h) * 0.7);
+  // Where his feet go here, how the road tips under him (averaged over his
+  // length, so he leans into a pitch rather than snapping at each edge),
+  // and how much of his stride carries him across rather than up.
+  const groundAt = (px) => (layout.groundAt ? layout.groundAt(px) : layout.ground);
+  const tiltAt = (px) => (layout.groundAt ? clamp(Math.atan2(groundAt(px + 10) - groundAt(px - 10), 20), -0.5, 0.5) : 0);
+  const paceAt = (px) => Math.cos(tiltAt(px));
   const lookAhead = () => facing * Math.min(64, canvas.w * 0.14) * (0.55 + 0.45 * Math.min(1, Math.abs(velocity) / RUN));
   const cameraTarget = () => clamp(x - canvas.w / 2 + lookAhead(), 0, Math.max(0, layout.width - canvas.w));
   const boneVisible = () => boneOnLane && placeId === "village";
@@ -273,11 +291,12 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
   // onto the first level whose memory isn't home yet.
   const downTo = () => (birdStage === "learned" ? currentLevel(levelStages).id : null);
   const levelHere = () => levelById[placeId];
-  // The level's trial and memory are live until he has the note.
-  const trialLive = () => {
-    const level = levelHere();
-    return Boolean(level && trial && ["locked", "active"].includes(levelStages[level.id] || "locked"));
-  };
+  // The level's trial runs until the note is delivered: on the way back with
+  // it too. The memory lies on the ground only until he has it.
+  const stageHere = () => levelStages[levelHere()?.id] || "locked";
+  const trialLive = () => Boolean(levelHere() && trial && ["locked", "active", "carrying"].includes(stageHere()));
+  const homeward = () => stageHere() === "carrying";
+  const noteLive = () => trialLive() && !homeward();
 
   function enter(id, arrival, via = null) {
     const place = PLACES[id];
@@ -297,6 +316,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     trial = level ? createTrial(level) : null;
     if (trial && levelStages[level.id] === "learned") trial = null;
     if (trial && levelAnswered && level.trial.kind === "answer") trial.setAnswered();
+    if (trial && levelStages[level.id] === "carrying") trial.setCarried();
     pickedUp = false;
     knock = null;
     world.setTrial?.(trial ? trial.view() : null);
@@ -308,6 +328,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     x = clamp(x, EDGE, layout.width - EDGE);
     velocity = 0;
     birdVisit = 0;
+    birdGreets = false;
     // Starting beside something isn't arriving at it, so no cue on arrival.
     near = new Map(
       [...layout.hotspots, ...Object.entries(exits).map(([name, exit]) => ({ id: name, x: exit.x, reach: 30 }))].map((spot) => {
@@ -442,7 +463,9 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     const carry = noteCarried ? "note"
       : placeId === "farm" && cornCarried ? "corn" : carrying ? "bone" : cornCarried ? "corn" : false;
     const pose = { phase, stride, gait, trot, time, attention: birdVisit, idle: idleTime, carry };
-    world.setBirdAway?.(shawlIsEmpty(birdStage, guide));
+    // With reduced motion it stays stitched on the shawl instead of flitting.
+    const birdStill = reducedMotion.matches && guide.gardening();
+    world.setBirdAway?.(shawlIsEmpty(birdStage, guide) && !birdStill);
     // A world can jolt the whole picture (the clashing mountains do).
     const [quakeX, quakeY] = (!reducedMotion.matches && world.quake?.(elapsed)) || [0, 0];
     // Everything is drawn in game pixels onto a canvas `res` times finer.
@@ -456,13 +479,14 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     world.drawBehindDog(ctx, left, time, x, facing, birdVisit, elapsed);
     ctx.save();
     ctx.translate(-left, 0);
+    if (!birdStill) guide.drawGarden(ctx, time);
     for (const { spot, glow } of near.values()) {
       if (spot.y && glow > 0.01) drawHotspot(ctx, spot.x, spot.y, time, glow);
     }
     if (boneVisible()) drawGroundBone(ctx, villageBone.x, villageBone.y, time);
     if (placeId === "farm") for (const i of earsLeft) drawGroundCorn(ctx, farmEars[i].x, farmEars[i].y, time, i);
     drawRestored(ctx, placeId, restored, time, xochitl.x);
-    if (trialLive() && trial.ready()) drawGroundNote(ctx, noteXOf(levelHere()), NOTE_Y, time);
+    if (noteLive() && trial.ready()) drawGroundNote(ctx, noteXOf(levelHere()), noteYOf(levelHere()), time);
     if (placeId === "apanohuayan" && !finale) {
       const left = endingStage !== "locked" ? 0 : 1 - notesHome(levelStages) / LEVELS.length;
       drawBundle(ctx, huitzilin.x - 22, layout.ground - 4, birdStage === "learned" ? left : 1);
@@ -482,11 +506,11 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     }
     world.drawNear?.(ctx, left, time, x);
     if (finale) drawFinale(ctx, left, time);
-    else drawDog(x - left, layout.ground, pose);
+    else drawDog(x - left, groundAt(x), pose, tiltAt(x));
     ctx.save();
     ctx.translate(-left, 0);
     if (!finale && !gone) guide.draw(ctx, time);
-    if (trialLive() && trial.ready()) drawHotspot(ctx, noteXOf(levelHere()), NOTE_Y - 22, time, 0.9);
+    if (noteLive() && trial.ready()) drawHotspot(ctx, noteXOf(levelHere()), noteYOf(levelHere()) - 22, time, 0.9);
     ctx.restore();
     world.drawFront(ctx, left, time, x, facing);
     world.drawWater(ctx, left, time, lift, x, idleTime);
@@ -539,8 +563,12 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     if (!width || !height) return false;
     const scale = Math.max(height / HEIGHT, width / 700);
     const smooth = Boolean(layout?.smooth);
-    // A device that struggles (see measuredPaint) gets a coarser canvas.
-    const cap = sceneDetail() >= 1 ? MAX_RES : sceneDetail() > 0.4 ? 3 : 2.5;
+    // Phones cap at 3x (still Retina-sharp in portrait & landscape while
+    // saving 44% fill-rate and 4x baked layer memory). A device that struggles
+    // (see measuredPaint) steps down further.
+    const cap = coarsePointer.matches
+      ? (sceneDetail() >= 1 ? 3 : sceneDetail() > 0.4 ? 2.5 : 2)
+      : (sceneDetail() >= 1 ? MAX_RES : sceneDetail() > 0.4 ? 3 : 2.5);
     const res = smooth ? clamp(Math.ceil(scale * (window.devicePixelRatio || 1) * 2) / 2, RES, cap) : RES;
     canvas.w = Math.max(1, Math.round(width / scale));
     canvas.h = Math.max(1, Math.round(height / scale));
@@ -550,7 +578,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     canvas.height = Math.round(canvas.h * res);
     canvas.classList.toggle("is-smooth", smooth);
     ctx.imageSmoothingEnabled = smooth;
-    ctx.imageSmoothingQuality = "high";
+    ctx.imageSmoothingQuality = "medium";
     return true;
   }
 
@@ -648,18 +676,21 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     velocity += (target - velocity) * (1 - Math.exp(-rate * dt));
     if (!target && Math.abs(velocity) < 0.4) velocity = 0;
     const previous = x;
-    x = clamp(x + velocity * dt, EDGE, layout.width - EDGE);
+    // Up or down a pitch, the same stride carries him less far across.
+    const pace = paceAt(x);
+    x = clamp(x + velocity * pace * dt, EDGE, layout.width - EDGE);
     // Pushed back by a trial: he slides to where it starts.
     if (knock) {
       knock.t += dt;
       const k = Math.min(1, knock.t / KNOCK_TIME);
       x = knock.from + (knock.to - knock.from) * (1 - (1 - k) * (1 - k));
       velocity = 0;
-      facing = 1;
+      // He lands facing the trial again: east on the way in, west on the way back.
+      facing = knock.to < knock.from ? 1 : -1;
       if (k >= 1) knock = null;
     }
     const moved = x - previous;
-    if (dt && Math.abs(moved) + 1e-6 < Math.abs(velocity * dt)) velocity = moved / dt;
+    if (dt && Math.abs(moved) + 1e-6 < Math.abs(velocity * pace * dt)) velocity = moved / (dt * pace);
 
     // Gait follows speed: an amble with short steps, a walk, then a trot
     // whose stride lengthens as it picks up pace.
@@ -669,32 +700,37 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     const trotStride = 30 + 14 * clamp((speed - 60) / (RUN - 60), 0, 1);
     stride = walkStride + (trotStride - walkStride) * trot;
     const before = phase;
-    phase += (moved * facing) / stride;
+    phase += (moved * facing) / pace / stride;
     gait = clamp(speed / 12, 0, 1);
     for (const step of footfalls(before, phase, stride, gait, trot)) {
       if (gait > 0.6) world.footstep(x + facing * step.x, step.far, elapsed);
     }
     idleTime = gait > 0.05 ? 0 : idleTime + dt;
 
+    birdGreets = false;
     if (placeId === "village") {
-      const home = !shawlIsEmpty(birdStage, guide);
-      const greet = home && !reducedMotion.matches && Math.abs(x - 497) < 85 && idleTime % 12 > 1 && idleTime % 12 < 7;
+      const home = guide.gardening();
+      birdGreets = home && !reducedMotion.matches && Math.abs(x - guide.x()) < 110 && idleTime % 12 > 1 && idleTime % 12 < 7;
       const visit = birdVisit;
-      birdVisit = clamp(birdVisit + (greet ? 0.48 : -0.74) * dt, 0, 1);
+      birdVisit = clamp(birdVisit + (birdGreets ? 0.48 : -0.74) * dt, 0, 1);
       if (visit < 0.97 && birdVisit >= 0.97) onInteract?.({ type: "visit", id: "huitzilin" });
     }
     checkHotspots(dt);
     // The level's trial: a knock back, the wind, words caught, the memory.
     if (trialLive() && !finale) {
-      const result = trial.update(dt, elapsed, { x, velocity: knock ? 0 : velocity });
+      const result = trial.update(dt, elapsed, { x, velocity: knock ? 0 : velocity, homeward: homeward() });
       if (result.knock !== undefined && !knock) {
         knock = { from: x, to: result.knock, t: 0 };
         autopilot = null;
         onInteract?.({ type: "trial", id: "knock", level: placeId });
       }
       if (result.drift && !knock) {
-        x = clamp(x + result.drift * dt, levelHere().trial.from - 12, layout.width - EDGE);
-        if (velocity > 0) velocity *= 1 - Math.min(1, dt * 6);
+        // The wind can't blow him out past either end of the trial.
+        const { from, to } = levelHere().trial;
+        x = result.drift < 0
+          ? clamp(x + result.drift * dt, from - 12, layout.width - EDGE)
+          : clamp(x + result.drift * dt, EDGE, to + 12);
+        if (velocity * result.drift < 0) velocity *= 1 - Math.min(1, dt * 6);
       }
       for (const event of result.events) {
         if (event === "hint") onInteract?.({ type: "trial", id: "hint", level: placeId });
@@ -702,7 +738,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
         else if (event?.type === "word") onInteract?.({ type: "trial", id: "word", level: placeId, ...event });
       }
       world.setTrial?.(trial.view());
-      if (!pickedUp && trial.ready() && Math.abs(x - noteXOf(levelHere())) < 9) {
+      if (noteLive() && !pickedUp && trial.ready() && Math.abs(x - noteXOf(levelHere())) < 9) {
         pickedUp = true;
         onInteract?.({ type: "pickup", id: "memory", level: placeId });
       }
@@ -726,7 +762,9 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       }
     }
     if (placeId === "mictlan") world.setDescent?.(descentAmount);
-    for (const event of guide.update(dt, elapsed, { dogX: x, descentOpen: descentAmount })) {
+    for (const event of guide.update(dt, elapsed, {
+      dogX: x, facing, greet: birdGreets, still: reducedMotion.matches, descentOpen: descentAmount,
+    })) {
       if (event === "arrive") {
         descentOpening = true;
         onInteract?.({ type: "guide", id: "open" });
@@ -950,6 +988,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
         if (levelStages[level.id] === "learned") trial = null;
         else if (!trial) trial = createTrial(level);
         if (answered && trial) trial.setAnswered();
+        if (trial && levelStages[level.id] === "carrying") trial.setCarried();
         // A note given back (a reset) can be picked up again.
         if (was[level.id] !== levelStages[level.id] && ["locked", "active"].includes(levelStages[level.id])) pickedUp = false;
         world.setTrial?.(trial ? trial.view() : null);

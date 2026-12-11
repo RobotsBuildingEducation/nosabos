@@ -198,7 +198,6 @@
 .nahuatl-village .village-xp-portrait canvas {
   width: 100%;
   height: 100%;
-  image-rendering: pixelated;
 }
 /* The level, struck on a brass tab at the portrait's corner. */
 .village-xp-badge {
@@ -1351,7 +1350,6 @@
   border-radius: 9px;
   background: #9fcbd2;
   box-shadow: inset 0 0 0 2px var(--codex-gesso-lit), 2px 2px 0 var(--codex-ink);
-  image-rendering: pixelated;
 }
 .village-welcome-portraits canvas + canvas { background: #f3d99a; }
 .village-welcome-actions {
@@ -1491,7 +1489,6 @@
   border-radius: 50%;
   corner-shape: round;
   background: #9fcbd2;
-  image-rendering: pixelated;
 }
 .village-story-ring + .village-story-ring canvas { background: #f3d99a; }
 .village-onboarding .codex-action { margin: 0; }
@@ -1604,7 +1601,6 @@
   display: block;
   width: 100%;
   height: 100%;
-  image-rendering: pixelated;
 }
 .village-name-plate {
   min-width: 120px;
@@ -2122,7 +2118,6 @@
   border-radius: 9px;
   background: #9fcbd2;
   box-shadow: inset 0 0 0 2px var(--codex-gesso-lit), 2px 2px 0 var(--codex-ink);
-  image-rendering: pixelated;
 }
 .village-quest-line {
   display: flex;
@@ -2397,7 +2392,6 @@
   width: 72px;
   height: 72px;
   margin-top: -6px;
-  image-rendering: pixelated;
   /* Signed once the last letter settles. */
   animation: codex-fade .6s ease var(--sign-delay, 3.6s) both;
 }
@@ -2488,6 +2482,10 @@
   justify-content: center;
   gap: 10px;
   margin: 6px 0 10px;
+}
+.village-ending-portraits canvas.village-speaker-portrait {
+  width: 56px;
+  height: 56px;
 }
 .village-ending .village-ending-body {
   text-align: center;
