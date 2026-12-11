@@ -1,743 +1,620 @@
-// Procedural, animated RPG NPCs drawn on the WORLD pixel grid: 16 texels per
-// tile, same as the floor and props, so characters, furniture and terrain
-// share one pixel size (classic top-down RPG look: ~2-tile-tall characters,
-// dark outlines, 3–4 tone shading lit from the upper left).
-//
-// Same five character ids as before (hamster, frog, purple-girl, cat,
-// yachiru) so names, voices and personalities hold. The hamster, frog and cat
-// are real animals; the girl and Yachiru are people. Moods: idle (breathing,
-// blinks, glances), talk (mouth), wave (greeting arm). Facings down/up/left/
-// right (right mirrors left).
-//
-// Cell: 24×36 texels = 1.5×2.25 tiles; feet rest on y≈33.
-
+// One character cell on the lesson map's native pixel grid. Each letter in
+// a stamp is one texel. Dots leave the underlying layer visible.
 export const RPG_NPC_TEXELS_PER_TILE = 16;
 export const RPG_NPC_SPRITE = { width: 24, height: 36, footY: 33 };
 export const RPG_NPC_IDS = ["hamster", "frog", "purple-girl", "cat", "yachiru"];
 
-// Top of each character's head in cell texels (animals are shorter than
-// people), so the talk indicator floats just above whoever it belongs to.
-const HEAD_TOP_TEXELS = { hamster: 10, frog: 14, cat: 6, "purple-girl": 6, yachiru: 5 };
-// People are chibi like their source art: full-size head on a short body.
-// The head is drawn this many texels lower than its authored position.
-const CHIBI_HEAD_DROP = 4;
+const { width, height, footY } = RPG_NPC_SPRITE;
+const headTop = { hamster: 9, frog: 10, "purple-girl": 1, cat: 7, yachiru: 2 };
+
 export function rpgNpcIndicatorLift(npcId) {
-  const top = HEAD_TOP_TEXELS[npcId] ?? 2;
-  return (RPG_NPC_SPRITE.height - top) / RPG_NPC_TEXELS_PER_TILE + 0.3;
+  // Six pixels below the bubble center, one for the mesh offset, one of air.
+  return (height - (headTop[npcId] ?? 1) + 8) / RPG_NPC_TEXELS_PER_TILE;
 }
 
-const OUTLINE = [0x24, 0x1a, 0x2a];
-
-function hexToRgb(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-function mix(hex, target, amt) {
-  const [r, g, b] = hexToRgb(hex);
-  const [tr, tg, tb] = target;
-  const c = (v, t) => Math.round(v + (t - v) * amt).toString(16).padStart(2, "0");
-  return `#${c(r, tr)}${c(g, tg)}${c(b, tb)}`;
-}
-// Hue-shifted shading: shadows lean cool/purple, highlights warm.
-const lo = (hex, a = 0.24) => mix(hex, [40, 24, 70], a);
-const hi = (hex, a = 0.22) => mix(hex, [255, 248, 225], a);
-
-// Smooth rounded silhouette as row spans [x0, x1], centered on the cell's
-// middle (between texels 11 and 12). `pTop`/`pBottom` are superellipse
-// exponents: 2 = round, higher = fuller; `bias` widens the bottom (pear).
-// Shapes built from this read round instead of boxy runs of equal rows.
-function blob(rx, h, { pTop = 2, pBottom = 2, bias = 0 } = {}) {
-  const rows = [];
-  for (let i = 0; i < h; i++) {
-    const v = ((i + 0.5) / h) * 2 - 1;
-    const pw = v < 0 ? pTop : pBottom;
-    const hw = rx * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(v), pw)), 1 / pw) * (1 + bias * v);
-    const half = Math.max(1, Math.round(hw));
-    rows.push([12 - half, 11 + half]);
-  }
-  return rows;
-}
-
-function tones(base) {
-  return { hi: hi(base), base, lo: lo(base), lo2: lo(base, 0.45) };
-}
-
-const CHARACTERS = {
-  hamster: {
-    kind: "hamster",
-    fur: tones("#f4ece0"),
-    belly: tones("#fffaf2"),
-    crown: tones("#b8a6cc"),
-    earInner: "#f09ab0",
-    cheek: "#f4a0b6",
-    eye: "#2b2140",
-    nose: "#e0708a",
-    paw: tones("#f6b8c6"),
-    mouth: "#8a3a4a",
-  },
-  frog: {
-    kind: "frog",
-    skin: tones("#78c257"),
-    belly: tones("#d4ecaa"),
-    leg: tones("#5ea544"),
-    spot: "#5a9a3e",
-    eye: "#1f2a1a",
-    mouth: "#7a2f3a",
-    cheek: "#f08c9a",
-  },
-  "purple-girl": {
-    kind: "human",
-    skin: tones("#b5734f"),
-    hair: tones("#7144aa"),
-    eye: "#2a1240",
-    iris: "#c46ad8",
-    top: tones("#3f3175"),
-    trim: "#e0559a",
-    bottom: tones("#2c2252"),
-    legs: tones("#3b2e4c"),
-    shoes: tones("#1f1b2c"),
-    phones: tones("#e0559a"),
-    mouth: "#5a2030",
-    cheek: "#cf7a6a",
-    hairStyle: "bob",
-  },
-  cat: {
-    kind: "cat",
-    fur: tones("#faf2e6"),
-    patch: tones("#ee9c48"),
-    dark: "#3f322c",
-    earInner: "#f09ab0",
-    cheek: "#f4a0b6",
-    eye: "#2b2140",
-    iris: "#58a8c8",
-    nose: "#e8788c",
-    mouth: "#8a3a4a",
-    whisker: "#b8aa9c",
-  },
-  yachiru: {
-    kind: "human",
-    skin: tones("#ffdcc8"),
-    hair: tones("#4a8ef0"),
-    eye: "#23306e",
-    iris: "#6aa8ff",
-    top: tones("#f27bb0"),
-    trim: "#ffffff",
-    bottom: tones("#8a5cc8"),
-    legs: tones("#ffffff"),
-    shoes: tones("#5a3a6a"),
-    mouth: "#9a3a4a",
-    cheek: "#f59ab0",
-    hairStyle: "buns",
-  },
+const ink = "#2a1b32";
+const common = {
+  k: ink, w: "#fffdf1", r: "#f57683", m: "#772e46", g: "#ffbc51", G: "#fff39b",
 };
 
-function motionFor(frame, mood) {
-  const t = frame % 12;
-  const talking = mood === "talk";
-  // "walk": quick alternating steps while an NPC wanders between tiles.
-  const walking = mood === "walk";
+// Build the silhouette from the final pose, including moving hands and
+// hair. Working in palette indices avoids reading pixels back from canvas.
+function painter(ctx, palette, flip) {
+  const pixels = Array(width * height);
+  function stamp(x, y, rows) {
+    for (const row of rows) {
+      for (let i = 0; i < row.length; i++) {
+        if (row[i] !== ".") pixels[y * width + x + i] = row[i];
+      }
+      y++;
+    }
+  }
+
+  function paint(shadowWidth, airborne = false) {
+    const span = (color, x, y, length) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(flip ? width - x - length : x, y, length, 1);
+    };
+    const left = (width - shadowWidth) / 2;
+    span("#33183338", left, footY, shadowWidth);
+    span("#33183327", left + 2, footY + 1, shadowWidth - 4);
+    if (!airborne) span("#32173349", left + 2, footY, shadowWidth - 4);
+
+    for (let y = 0; y < height; y++) {
+      let start = 0;
+      let last;
+      for (let x = 0; x <= width; x++) {
+        const i = y * width + x;
+        let color;
+        if (x < width) {
+          if (pixels[i]) color = palette[pixels[i]];
+          else if (
+            (x > 0 && pixels[i - 1]) || (x + 1 < width && pixels[i + 1]) ||
+            pixels[i - width] || pixels[i + width]
+          ) color = ink;
+        }
+        if (color === last) continue;
+        if (last) span(last, start, y, x - start);
+        last = color;
+        start = x;
+      }
+    }
+  }
+  return { stamp, paint };
+}
+
+// The walk clock ticks four times during one tile crossing. The two
+// passing poses keep the feet on the ground between opposite strides.
+function motion(frame, mood) {
+  const wave = mood === "wave";
+  const talk = mood === "talk";
+  const walk = mood === "walk";
+  const step = walk ? [0, 1, 0, -1][frame % 4] : 0;
+  const idle = frame % 32;
   return {
-    t,
-    walking,
-    step: t % 2 ? 1 : -1,
-    bob: walking ? t % 2 : talking ? (t % 4 < 2 ? 0 : 1) : t % 6 < 3 ? 0 : 1,
-    blink: !talking && !walking && (frame % 26 === 0 || frame % 61 === 30),
-    look: mood === "idle" ? (frame % 52 >= 20 && frame % 52 < 27 ? -1 : frame % 52 >= 34 && frame % 52 < 41 ? 1 : 0) : 0,
-    mouthOpen: talking && t % 4 < 2,
-    smile: mood === "wave",
-    waving: mood === "wave",
-    waveUp: t % 4 < 2,
-    twitch: t === 7,
-    sway: [0, 0, 1, 1, 1, 0, 0, 0, -1, -1, -1, 0][t],
+    wave,
+    high: wave && frame % 4 < 2,
+    open: talk && frame % 4 < 2,
+    blink: !talk && !walk && !wave && (frame % 29 === 17 || frame % 67 === 38),
+    look: mood === "idle" ? (idle >= 10 && idle < 14 ? -1 : idle >= 24 && idle < 28 ? 1 : 0) : 0,
+    bob: walk ? Math.abs(step) : talk ? Number(frame % 4 >= 2) : Number(frame % 10 >= 6),
+    step,
+    twitch: frame % 19 === 8,
+    sway: [0, 0, 1, 1, 1, 0, 0, 0, -1, -1, -1, 0][frame % 12],
   };
 }
 
-function painter(ctx) {
-  const R = (c, x, y, w = 1, h = 1) => {
-    if (!c || w <= 0 || h <= 0) return;
-    ctx.fillStyle = c;
-    ctx.fillRect(x, y, w, h);
-  };
-  // Shaded block lit from the upper left: highlight top row + left column,
-  // shadow on the right column and bottom row.
-  const block = (t, x, y, w, h, { top = true, left = true, right = true, bottom = true } = {}) => {
-    R(t.base, x, y, w, h);
-    if (top && h > 1) R(t.hi, x, y, w, 1);
-    if (left && w > 2) R(t.hi, x, y + (top ? 1 : 0), 1, h - (top ? 1 : 0));
-    if (right && w > 1) R(t.lo, x + w - 1, y, 1, h);
-    if (bottom && h > 2) R(t.lo, x, y + h - 1, w, 1);
-  };
-  // Rounded blob from per-row [x0, x1] spans (relative to oy).
-  const rows = (c, oy, spans) => spans.forEach(([a, b], i) => R(c, a, oy + i, b - a + 1, 1));
-  return { R, block, rows, ctx };
-}
+// Hair runs from highlight H through h, a, b to the deep shadow d.
+// s/t/u are skin, L/p/q are the light, mid and dark fabric tones.
+const yoruichi = {
+  ...common,
+  H: "#cf84da", h: "#9258a9", a: "#644078", b: "#462958", d: "#331e46",
+  s: "#ec9c70", t: "#cc7156", u: "#95434b", c: "#f27569", i: "#d884f0",
+  P: "#ffb7cb", f: "#e569ab", F: "#a24085",
+  L: "#9674cc", p: "#62459f", q: "#3e2c71", v: "#322342",
+  l: "#62517b", n: "#413352", o: "#af5c44", O: "#73374a",
+};
 
-function outlineAndShadow(src, dst) {
-  const sctx = src.getContext("2d");
-  const { width: w, height: h } = src;
-  const img = sctx.getImageData(0, 0, w, h);
-  const d = img.data;
-  const solid = (x, y) => x >= 0 && y >= 0 && x < w && y < h && d[(y * w + x) * 4 + 3] > 100;
-  const marks = [];
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (d[(y * w + x) * 4 + 3] > 0) continue;
-      if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1)) marks.push((y * w + x) * 4);
-    }
-  }
-  marks.forEach((i) => {
-    d[i] = OUTLINE[0];
-    d[i + 1] = OUTLINE[1];
-    d[i + 2] = OUTLINE[2];
-    d[i + 3] = 255;
-  });
-  sctx.putImageData(img, 0, 0);
-  // contact shadow under the feet
-  dst.fillStyle = "rgba(20, 12, 24, 0.26)";
-  dst.fillRect(7, 33, 10, 2);
-  dst.fillRect(6, 34, 12, 1);
-  dst.fillStyle = "rgba(20, 12, 24, 0.14)";
-  dst.fillRect(5, 33, 1, 1);
-  dst.fillRect(18, 33, 1, 1);
-}
+const yachiru = {
+  ...common,
+  H: "#9ef1fa", h: "#60bcf3", a: "#4888de", b: "#385bb0", d: "#31347b",
+  s: "#ffc29c", t: "#fc937b", u: "#cb5d65", c: "#ff796b", j: "#a55058",
+  e: "#493452", i: "#497fda", z: "#324272",
+  P: "#ffb2cd", f: "#f7619f", F: "#cb3e7d",
+  L: "#ffbbcb", p: "#ff80aa", q: "#cd4b83", v: "#713570",
+  l: "#fff0d8", n: "#cbabcc", o: "#ac5381", O: "#673762",
+};
 
-// ─── Body (shared by every character) ───────────────────────────────────────
-function drawLegs(p, C, dir, m) {
-  const shoes = C.shoes;
-  const legs = C.legs || C.pants || C.overalls;
-  if (dir === "left") {
-    // walking: the far leg swings forward/back past the near one
-    const s = m.walking ? (m.step > 0 ? 1 : -2) : m.sway > 0 ? 1 : 0;
-    p.block(legs, 10, 28, 2, 3, { top: false });
-    p.block(legs, 12 + s, 28, 2, 3, { top: false });
-    p.rows(shoes.base, 31, [[9, 11], [8, 11]]);
-    p.rows(shoes.base, 31, [[12 + s, 14 + s], [12 + s, 15 + s]]);
-    p.R(shoes.hi, 9, 31, 2, 1);
-    return;
-  }
-  // walking: one foot lifts a texel each beat, alternating
-  const liftL = m.walking && m.step > 0 ? 1 : 0;
-  const liftR = m.walking && m.step < 0 ? 1 : 0;
-  p.block(legs, 9, 28, 2, 3 - liftL, { top: false });
-  p.block(legs, 13, 28, 2, 3 - liftR, { top: false });
-  p.rows(shoes.base, 31 - liftL, [[8, 10], [8, 11]]);
-  p.rows(shoes.base, 31 - liftR, [[13, 15], [12, 15]]);
-  p.R(shoes.hi, 8, 31 - liftL, 2, 1);
-  p.R(shoes.hi, 13, 31 - liftR, 2, 1);
-}
-
-function drawTorso(p, C, dir, m) {
-  const y = 21 + m.bob;
-  const top = C.top || C.shirt || C.jacket;
-  const w = dir === "left" ? 8 : 10;
-  const x = dir === "left" ? 8 : 7;
-  // Shoulders slope gently out from the neck, then taper to the waist.
-  const shift = dir === "left" ? 1 : 0;
-  mass(p, top, y, [[9, 14], [8, 15], [7, 16], [8, 15], [8, 15]].map(([a, b]) => [a + shift, b - shift]));
-  // A-line skirt / hips flaring out with rounded hem corners
-  const b = C.bottom || C.pants || C.overalls || C.legs;
-  const skirt = dir === "left" ? [[8, 15], [7, 16], [7, 16]] : [[8, 15], [7, 16], [6, 17]];
-  mass(p, b, y + 4, skirt);
-  p.R(b.lo2, skirt[2][0] + 1, y + 6, skirt[2][1] - skirt[2][0] - 1, 1);
-  return { x, y, w };
-}
-
-function drawArm(p, sleeve, skin, x, y, len = 6, inward = 0) {
-  // Upper arm hangs from the shoulder, forearm angles toward the hip
-  // (A-pose) so arms read as limbs instead of widening the torso box.
-  const upper = Math.ceil((len - 1) / 2);
-  p.block(sleeve, x, y, 2, upper, { left: false });
-  p.block(sleeve, x + inward, y + upper, 2, len - 1 - upper, { left: false, top: false });
-  p.R(skin.base, x + inward, y + len - 1, 2, 2);
-  p.R(skin.lo, x + inward + 1, y + len, 1, 1);
-}
-
-function drawArms(p, C, dir, m, torso) {
-  const sleeve = C.top || C.shirt || C.jacket;
-  const skin = C.skin || C.fur;
-  const y = torso.y + 1;
-  if (dir === "left") {
-    if (m.waving) return;
-    drawArm(p, sleeve, skin, 11, y + 1, 4);
-    return;
-  }
-  drawArm(p, sleeve, skin, torso.x - 1, y, 5, 1);
-  if (!(m.waving && dir === "down")) drawArm(p, sleeve, skin, torso.x + torso.w - 1, y, 5, -1);
-}
-
-// Greeting arm, drawn last so it reads beside the head.
-function drawWaveArm(p, C, dir, m) {
-  if (!m.waving || (dir !== "down" && dir !== "left")) return;
-  const sleeve = C.top || C.shirt || C.jacket;
-  const skin = C.skin || C.fur;
-  const y = 21 + m.bob;
-  if (dir === "left") {
-    p.block(sleeve, 6, y - 2, 2, 5, { left: false });
-    p.R(skin.base, m.waveUp ? 5 : 6, y - 5, 2, 3);
-    p.R(skin.lo, m.waveUp ? 6 : 7, y - 3, 1, 1);
-    return;
-  }
-  p.block(sleeve, 17, y - 1, 2, 4, { left: false });
-  p.block(sleeve, 18, y - 4, 2, 4, { left: false });
-  p.R(skin.base, m.waveUp ? 19 : 18, y - 7, 2, 3);
-  p.R(skin.lo, m.waveUp ? 20 : 19, y - 5, 1, 1);
-}
-
-// ─── Faces ───────────────────────────────────────────────────────────────────
-function drawEyes(p, C, dir, m, y, xs) {
-  const yy = y + m.bob;
-  xs.forEach((x0) => {
-    const x = x0 + m.look;
-    if (m.blink) {
-      p.R(C.eye, x, yy + 1, 2, 1);
-      return;
-    }
-    if (m.smile) {
-      p.R(C.eye, x, yy, 2, 1);
-      p.R(C.eye, x - 1, yy + 1, 1, 1);
-      p.R(C.eye, x + 2, yy + 1, 1, 1);
-      return;
-    }
-    p.R(C.eye, x, yy - 1, 2, 3);
-    p.R(C.iris || C.eye, x, yy, 1, 2);
-    p.R("#ffffff", x + 1, yy, 1, 1);
-  });
-}
-
-function drawMouth(p, C, m, x, y) {
-  const yy = y + m.bob;
-  if (m.mouthOpen) {
-    p.R(C.mouth, x, yy, 2, 2);
-    p.R("#e8768d", x, yy + 1, 2, 1);
-  } else if (m.smile) {
-    p.R(C.mouth, x - 1, yy, 1, 1);
-    p.R(C.mouth, x, yy + 1, 2, 1);
-    p.R(C.mouth, x + 2, yy, 1, 1);
-  } else {
-    p.R(C.mouth, x, yy, 2, 1);
-  }
-}
-
-// Rounded head silhouette rows, 12 wide at most (x 6..17), y0 = top.
-// Round chibi head: big for the body, but no wider than the shoulders.
-const HEAD_ROWS = blob(6, 11, { pTop: 2, pBottom: 2.2 });
-
-function shadeHead(p, t, y0, rows = HEAD_ROWS) {
-  p.rows(t.base, y0, rows);
-  // lit upper-left, shadow along right + jaw
-  rows.forEach(([a, b], i) => {
-    p.R(t.lo, b, y0 + i, 1, 1);
-    if (i < 3) p.R(t.hi, a + 1, y0 + i, Math.max(1, Math.floor((b - a) / 2)), 1);
-  });
-  const last = rows[rows.length - 1];
-  p.R(t.lo, last[0], y0 + rows.length - 1, last[1] - last[0] + 1, 1);
-}
-
-function drawHumanHead(p, C, dir, m) {
-  const y0 = 5 + m.bob;
-  const H = C.hair;
-  const S = C.skin;
-  // hair mass behind the face
-  if (C.hairStyle === "buns") {
-    const bunY = y0 - 4 + (m.t % 6 === 3 ? 1 : 0);
-    const buns = dir === "left" ? [[6, bunY + 1], [12, bunY]] : [[4, bunY + 1], [15, bunY + 1]];
-    buns.forEach(([x, y]) => {
-      p.rows(H.base, y, [[x + 1, x + 3], [x, x + 4], [x, x + 4], [x, x + 4], [x + 1, x + 3]]);
-      p.R(H.hi, x + 1, y + 1, 2, 1);
-      p.R(H.lo, x + 4, y + 2, 1, 2);
-      p.R(H.lo, x + 2, y + 4, 2, 1);
-    });
-  }
-  // hair volume behind the head, one texel proud of it all round
-  p.rows(H.lo, y0 - 1, HEAD_ROWS.map(([a, b], i) =>
-    i === HEAD_ROWS.length - 1 && C.hairStyle !== "bob" ? [a, b] : [a - 1, b + 1],
-  ));
-  if (dir === "up") {
-    shadeHead(p, H, y0, HEAD_ROWS);
-    p.R(H.hi, 8, y0 + 1, 5, 1);
-    p.R(H.hi, 7, y0 + 2, 3, 1);
-    p.R(H.lo2, 9, y0 + 9, 6, 1);
-  } else {
-    // face
-    const fx = dir === "left" ? -1 : 0;
-    shadeHead(p, S, y0, HEAD_ROWS.map(([a, b]) => [a + fx, b + fx]));
-    // hair cap + bangs
-    p.rows(H.base, y0 - 1, [[9, 14], [7, 16], [6, 17], [6, 17]]);
-    p.R(H.hi, 8, y0, 5, 1);
-    p.R(H.hi, 7, y0 + 1, 3, 1);
-    const fringe = dir === "left" ? [5, 7, 9, 11] : [7, 9, 11, 13, 15];
-    fringe.forEach((x, i) => p.R(H.base, x, y0 + 3, 2, i % 2 ? 2 : 1));
-    fringe.forEach((x, i) => i % 2 && p.R(H.lo, x + 1, y0 + 2, 1, 2));
-    p.R(H.hi, dir === "left" ? 8 : 11, y0 + 1, 2, 1);
-    if (dir === "left") {
-      p.rows(H.base, y0, [[12, 16], [12, 17], [12, 18], [13, 18], [13, 18], [14, 18], [14, 17], [15, 17]]);
-      p.R(H.lo, 17, y0 + 3, 1, 4);
-    } else {
-      p.R(H.base, 5, y0 + 2, 2, C.hairStyle === "bob" ? 7 : 5);
-      p.R(H.base, 17, y0 + 2, 2, C.hairStyle === "bob" ? 7 : 5);
-      p.R(H.lo, 18, y0 + 2, 1, C.hairStyle === "bob" ? 7 : 5);
-    }
-    const ex = dir === "left" ? [7] : [8, 14];
-    drawEyes(p, C, dir, m, 10, ex);
-    if (dir === "left") p.R(C.cheek, 7, 13 + m.bob, 2, 1);
+function eyes(stamp, m, y, xs, round = false) {
+  for (const x of xs) {
+    if (m.wave) stamp(x, y + 1, [".k.", "k.k"]);
+    else if (m.blink) stamp(x, y + 1, ["kkk"]);
     else {
-      p.R(C.cheek, 7, 13 + m.bob, 2, 1);
-      p.R(C.cheek, 15, 13 + m.bob, 2, 1);
+      const pupil = m.look < 0 ? ["kkw", "ik."] : m.look > 0 ? ["wkk", ".ki"] : ["wkk", "kik"];
+      stamp(x, y, [round ? (x < 12 ? ".kk" : "kk.") : "kkk", ...pupil]);
     }
-    drawMouth(p, C, m, dir === "left" ? 7 : 11, 14);
-  }
-  if (C.phones) {
-    const P = C.phones;
-    p.R(P.base, 8, y0 - 2, 8, 1);
-    p.R(P.hi, 9, y0 - 2, 3, 1);
-    const cups = dir === "left" ? [14] : [4, 18];
-    cups.forEach((x) => {
-      p.block(P, x, y0 + 5, 2, 4);
-    });
   }
 }
 
-// ─── Animals ─────────────────────────────────────────────────────────────────
-// The hamster, frog and cat are drawn as the animals they are (no clothes,
-// no human body): chibi, front-heavy, sitting on the same ground line.
-function mass(p, t, y0, spans) {
-  p.rows(t.base, y0, spans);
-  spans.forEach(([a, b], i) => {
-    p.R(t.lo, b, y0 + i, 1, 1);
-    if (i < 2) p.R(t.hi, a + 1, y0 + i, Math.max(1, Math.floor((b - a) / 2)), 1);
-    else if (i < spans.length - 2) p.R(t.hi, a, y0 + i, 1, 1);
-  });
-  const [la, lb] = spans[spans.length - 1];
-  p.R(t.lo, la, y0 + spans.length - 1, lb - la + 1, 1);
+function drawYoruichiFace(stamp, m, side) {
+  const y = 11 + m.bob;
+  eyes(stamp, m, y, side ? [7] : [8, 13]);
+  if (side) {
+    stamp(8, y + 3, ["cc"]);
+    stamp(6, y + 3, m.open || m.wave ? ["mm", "r."] : ["m"]);
+  } else {
+    stamp(8, y + 3, ["cc....cc"]);
+    const smile = ["...k", "mmm."];
+    stamp(10, y + 3, m.open || m.wave ? ["kkkk", "mrrm", ".rr."] : smile);
+  }
 }
-const mirror = (spans) => spans.map(([a, b]) => [23 - b, 23 - a]);
-// Breathing: drop one middle row so the top settles while feet stay planted.
-const breathe = (spans, bob, at) => (bob ? spans.filter((_, i) => i !== at) : spans);
 
-// Egg-shaped: round crown, fuller sitting bottom.
-const HAMSTER_BODY = blob(8, 17, { pTop: 2, pBottom: 2.6, bias: 0.14 });
+function drawHeadphones(stamp, m, dir) {
+  const y = 3 + m.bob;
+  stamp(12 + m.sway, y - 1, [".hhaa", "..ba", "..b"]);
+  if (dir === "left") {
+    stamp(5, y, [
+      "......aa",
+      "....ahhhha.a",
+      "..ahhaaabakfa",
+      ".ahHhaaafkPab",
+      ".hhaaahPkhaaab",
+      "ahHaahfkaahhab",
+      "aaabbfkbaaaabb",
+      "abttbFkkkbbabb",
+      ".sssstkPffkbbb",
+      ".sssstkPfhFkbb",
+      "ssssstkPffFkbb",
+      ".sssstkfFFkbbd",
+      "..tttubkkkbbbd",
+      "...uubbabbabddb",
+      ".....dbbbdbbdb",
+      "......ddb..ddb",
+    ]);
+    return;
+  }
+  stamp(4, y, [
+    "......ahaa",
+    ".a..ahhhhaab..a",
+    ".afkahaaaabkafb",
+    ".aPkffPPPPffkPb",
+    ".akfahhhhhaafkb",
+    "akfHHhaaahHhafkb",
+    "akfaabhaaaabbfkb",
+    "kPfkbtbaabttbkfk",
+    "kPfkssstbassskfk",
+    "kPfksssstbssskFk",
+    "kffkssssssssskFk",
+    ".bFbsssssssstFb",
+    "..bbtsssssstbb",
+    "..bdbttttttbdb",
+    "..bbdduuuuddbb",
+    "..dbb......bbdb",
+    ".bb.........db",
+  ]);
+  if (dir === "up") {
+    stamp(7, y + 6, [
+      "aahaaaaaab", "ahaaaaahab", "ahaaaabaab", "aaaabaaaab",
+      "aababaaabb", "baabbababb", "babbbabbdb", "bbabbbdbbb",
+      "dbbbdbbbdd", ".dbdddbdd",
+    ]);
+  }
+}
 
-function drawHamster(p, C, dir, m) {
-  const b = m.bob;
-  const y0 = 15 + b;
-  const tw = m.twitch ? 1 : 0;
+function drawYachiruFace(stamp, m, side) {
+  const y = 11 + m.bob;
+  const open = m.open || m.wave;
+  for (const x of side ? [7] : [8, 13]) {
+    if (m.wave) stamp(x, y, [".e.", "e.e"]);
+    else if (m.blink) stamp(x, y + 1, ["eee"]);
+    else {
+      // Keep a light pixel beside the blue iris in every gaze direction.
+      const centered = side || x > 12 ? "iiw" : "wii";
+      const iris = m.look < 0 ? "izw" : m.look > 0 ? "wzi" : centered;
+      stamp(x, y, [x < 12 ? ".ee" : "ee.", iris]);
+    }
+  }
+  if (side) {
+    stamp(8, y + 2, ["cc"]);
+    stamp(6, y + 3, open ? ["m", "r"] : ["m"]);
+  } else {
+    stamp(7, y + 2, ["cc......cc"]);
+    stamp(11, y + 3, open ? ["mm", "rr"] : ["..u", "mm."]);
+  }
+}
+
+function drawBuns(stamp, m, dir) {
+  const y = 4 + m.bob;
   const side = dir === "left";
-  // ears
-  const earL = side ? [[10, 11], [9, 12], [9, 12], [9, 12]] : [[6, 7], [5, 8], [5, 8], [5, 8]];
-  const earR = side ? [[14, 15], [13, 16], [13, 16], [13, 16]] : mirror([[6, 7], [5, 8], [5, 8], [5, 8]]);
-  p.rows(C.crown.base, y0 - 3 - tw, earL);
-  p.rows(side ? C.crown.lo : C.crown.base, y0 - 3, earR);
-  if (dir !== "up") {
-    p.R(C.earInner, earL[1][0] + 1, y0 - 2 - tw, 2, 2);
-    if (!side) p.R(C.earInner, earR[1][0] + 1, y0 - 2, 2, 2);
+  // Tuck the buns behind the crown, with a ribbon at each join.
+  for (const x of side ? [14] : [5, 14]) {
+    stamp(x, y - 1 + Number(m.twitch), [
+      ".hha.", "hHHab", "haabb", "abbbd", ".Pfb.",
+    ]);
   }
-  // feet
-  const feet = side ? [[4, 7], [12, 15]] : [[6, 9], [14, 17]];
-  feet.forEach(([x0, x1], i) => {
-    const lift = m.walking && (i === 0) === (m.step > 0) ? 1 : 0;
-    p.block(C.paw, x0, 31 - lift, x1 - x0 + 1, 2, { left: false });
-  });
-  // body
-  const body = breathe(HAMSTER_BODY, b, 8);
-  mass(p, C.fur, y0, body);
-  if (side) p.R(C.fur.base, 3, y0 + 7, 1, 3);
-  if (dir === "up") {
-    mass(p, C.crown, y0, body.slice(0, 12).map(([x0, x1]) => [x0 + 1, x1 - 1]));
-    p.R(C.paw.base, 11, 29, 2, 1);
+  if (side) {
+    stamp(5, y, [
+      ".....hhhaa",
+      "...hHHhhaaab",
+      "..hHhhaaaaabb",
+      ".hhhaahaahPPf",
+      ".hhaabhhaaahab",
+      "ahabbthhaaahab",
+      "abttsshaaaabab",
+      ".tsssshaabstbb",
+      ".ssssshaabttbb",
+      "sssssshaabubbd",
+      ".ssssshaabdbb",
+      "..sssthaabdb",
+      "...jjjahabd",
+      "......hab",
+      ".......ab",
+    ]);
     return;
   }
-  // lilac crown + back stripe
-  const cx = side ? 3 : 0;
-  p.rows(C.crown.base, y0, [[9 + cx, 14 + cx], [7 + cx, 16 + cx], [8 + cx, 15 + cx], [9 + cx, 14 + cx], [10 + cx, 13 + cx]]);
-  p.R(C.crown.hi, 9 + cx, y0, 3, 1);
-  if (side) p.rows(C.crown.base, y0 + 5, [[15, 19], [16, 19], [16, 19], [17, 19], [17, 19], [18, 19]]);
-  // belly
-  p.rows(C.belly.base, y0 + 11, side ? [[6, 11], [5, 12], [5, 12], [5, 12], [6, 11]] : [[9, 14], [8, 15], [8, 15], [8, 15], [8, 15], [9, 14]]);
-  // face
-  drawEyes(p, C, dir, m, 20, side ? [6] : [7, 15]);
-  if (side) {
-    p.R(C.cheek, 5, 22 + b, 3, 2);
-    p.R(C.nose, 3, 21 + b, 2, 1);
-    if (m.mouthOpen) p.R(C.mouth, 4, 23 + b, 2, 2);
-    else p.R(C.mouth, 4, 23 + b, 2, 1);
-    p.block(C.paw, 6, 26 + b, 2, 2, { left: false });
-  } else {
-    p.R(C.cheek, 4, 22 + b, 3, 2);
-    p.R(C.cheek, 17, 22 + b, 3, 2);
-    p.R(C.nose, 11, 22 + b, 2, 1);
-    if (m.mouthOpen) {
-      p.R(C.mouth, 11, 23 + b, 2, 2);
-      p.R("#e8768d", 11, 24 + b, 2, 1);
-    } else {
-      // little "w" smile under the nose
-      p.R(C.mouth, 10, 23 + b, 1, 1);
-      p.R(C.mouth, 11, 24 + b, 2, 1);
-      p.R(C.mouth, 13, 23 + b, 1, 1);
-    }
-    // tiny paws held at the chest (one waves beside the cheek)
-    p.block(C.paw, 8, 25 + b, 2, 2, { left: false });
-    if (m.waving) {
-      p.R(C.fur.base, 18, 19 + b, 2, 5);
-      p.block(C.paw, m.waveUp ? 19 : 18, 17 + b, 3, 2, { left: false });
-    } else {
-      p.block(C.paw, 14, 25 + b, 2, 2, { left: false });
-    }
+  stamp(5, y, [
+    "....hhhhaa",
+    "...hhHHhaab",
+    "..PHHhaaaafb",
+    ".Phhhaabahaaf",
+    "ahHhaabtbaahab",
+    "hPPabtstsbbaPb",
+    "haatssssssttab",
+    "haassssssssabb",
+    "hassssssssssab",
+    "hassssssssssab",
+    ".atsssssssstb",
+    ".abtsssssstbb",
+    "..abussssubb",
+    "...bdjjjjdb",
+    "...b......b",
+  ]);
+  if (dir === "up") {
+    stamp(7, y + 4, [
+      "hhaaaaaaah", "hhahaaahab", "ahaaaahaab", "ahaaabaabb",
+      "aaaabababb", "aaabbabaab", "baabbababb", "babbdbabbb",
+      "dbbbdbbbdd", ".dbddbbdd",
+    ]);
   }
 }
 
-// Squat dome with a flat, sitting base.
-const FROG_BODY = blob(9, 13, { pTop: 2, pBottom: 4 });
+// The feet stay planted while the upper body settles over the knees.
+function drawBoots(stamp, m, side, back, closeStance) {
+  if (side) {
+    // Offset the darker far boot even at rest so the heels stay distinct.
+    for (const sign of [-1, 1]) {
+      const stride = sign * m.step;
+      const x = 9 + (m.step ? stride * 2 : sign);
+      stamp(x, 25 - Number(stride < 0), sign < 0
+        ? ["..nn", "..nn", "..nn", "..nn", "..OO", "..OO", ".OOO", "OOOk"]
+        : ["..nn", "..ln", "..ln", "..ln", "..oO", "..oO", ".ooO", "oOOk"]);
+    }
+    return;
+  }
+  for (const sign of [-1, 1]) {
+    const lift = Number(sign * m.step > 0);
+    const inset = closeStance || lift ? 1 : 0;
+    const x = sign < 0 ? 8 + inset : 14 - inset;
+    stamp(x, 25 - lift, ["nn", "ln", "ln", "ln", "oO", "OO", "oO"]);
+    const toe = Number(!back && sign < 0);
+    stamp(x - toe, 32 - lift, [back ? "OO" : sign < 0 ? "ooO" : "Ooo"]);
+  }
+}
 
-function drawFrog(p, C, dir, m) {
-  const hop = (m.waving && m.waveUp) || (m.walking && m.t % 2) ? 2 : 0;
-  const b = m.bob;
-  const y0 = 19 + b - hop;
+function drawHuman(stamp, dir, m, blue) {
   const side = dir === "left";
-  // haunches (folded back legs) + front legs + webbed toes
+  const back = dir === "up";
+  const y = 17 + m.bob;
+  drawBoots(stamp, m, side, back, blue);
   if (side) {
-    mass(p, C.leg, 25 - hop, [[15, 19], [14, 20], [14, 21], [14, 21], [15, 21], [16, 20]]);
-    p.block(C.leg, 6, 28 - hop, 2, 4, { top: false });
-    p.R(C.leg.lo, 4, 31 - hop, 5, 1);
-    p.R(C.leg.lo, 15, 31 - hop, 6, 1);
-  } else {
-    mass(p, C.leg, 26 - hop, [[3, 5], [2, 5], [2, 5], [2, 5], [3, 5]]);
-    mass(p, C.leg, 26 - hop, mirror([[3, 5], [2, 5], [2, 5], [2, 5], [3, 5]]));
-    p.R(C.leg.lo, 1, 31 - hop, 5, 1);
-    p.R(C.leg.lo, 18, 31 - hop, 5, 1);
-  }
-  // body
-  const body = breathe(side ? FROG_BODY.map(([x0, x1]) => [x0 - 1, x1 - 2]) : FROG_BODY, b, 5);
-  // eye domes on top of the head
-  const domes = side ? [[5, 10], [10, 15]] : [[4, 9], [14, 19]];
-  domes.forEach(([x0, x1], i) => {
-    const t = side && i === 1 ? { ...C.skin, base: C.skin.lo } : C.skin;
-    mass(p, t, y0 - 4, [[x0 + 1, x1 - 1], [x0, x1], [x0, x1], [x0, x1], [x0, x1]]);
-  });
-  mass(p, C.skin, y0, body);
-  if (dir === "up") {
-    p.R(C.spot, 8, y0 + 4, 2, 2);
-    p.R(C.spot, 13, y0 + 6, 2, 1);
-    p.R(C.spot, 10, y0 + 9, 2, 1);
-    return;
-  }
-  // front legs in front of the belly
-  if (!side) {
-    p.rows(C.belly.base, y0 + 6, [[8, 15], [7, 16], [7, 16], [7, 16], [8, 15], [9, 14]].slice(0, body.length - 6));
-    p.block(C.leg, 6, 28 - hop, 2, 4, { top: false });
-    p.block(C.leg, 16, 28 - hop, 2, 4, { top: false });
-    p.R(C.leg.lo, 5, 31 - hop, 4, 1);
-    p.R(C.leg.lo, 15, 31 - hop, 4, 1);
-    // throat puff while idling
-    if (!m.mouthOpen && !m.waving && m.t >= 4 && m.t <= 6) p.rows(C.belly.hi, y0 + 5, [[9, 14], [8, 15]]);
-  } else {
-    p.rows(C.belly.base, y0 + 7, [[3, 9], [3, 10], [4, 10], [5, 10]]);
-  }
-  // eyes in the domes
-  const eyeXs = side ? [6] : [5, 15];
-  eyeXs.forEach((x) => {
-    const y = y0 - 3;
-    if (m.blink) {
-      p.R(C.skin.lo, x, y, 4, 2);
-      p.R(C.eye, x, y + 2, 4, 1);
-      return;
+    stamp(9, y, [
+      "..tt", ".Lpqq", "Lppppq", "Lpppqq", ".ppqq", ".gOOF", ".Lppqq",
+      blue ? "Lpqpqqv" : "llpnnq", blue ? "Lpqppqpv" : "llnnnq", blue ? "wlwlwlnn" : ".lnnn",
+    ]);
+    if (!m.wave) {
+      // Only the forearm swings. The shoulder stays anchored under the hair.
+      stamp(11, y + 2, blue ? ["Lp", "Lpq", "wf"] : ["Lp", "Lpq", "pq"]);
+      stamp(11 - m.step, y + 5, blue ? ["st", "st"] : ["pq", "Lf"]);
+      stamp(11 - 2 * m.step, y + 7, ["st", "tu"]);
     }
-    p.R("#ffffff", x, y, 4, 3);
-    if (m.smile) {
-      p.R(C.eye, x, y + 1, 4, 1);
-      p.R("#ffffff", x + 1, y + 1, 2, 1);
-      p.R(C.eye, x + 1, y, 2, 1);
+  } else {
+    stamp(8, y, [
+      "...tt", ".LLttLp", "Lppppppq", "Lpppppqq", ".ppppqq", ".FOggOF", ".Lpppqq",
+    ]);
+    if (blue) {
+      stamp(7, y + 7, [".LpqpLppq", "LpqpLppqpq", "wlwlwlwlnn"]);
     } else {
-      p.R(C.eye, x + 1 + m.look, y + 1, 2, 2);
-      p.R("#ffffff", x + 1 + m.look, y + 1, 1, 1);
+      stamp(8, y + 7, ["lppqqppn", "llnnnlnn", "lnn..lnn"]);
     }
-  });
-  // face: nostrils, cheeks, wide mouth
-  const my = y0 + 4;
-  if (side) {
-    p.R(C.skin.lo2, 3, y0 + 2, 1, 1);
-    p.R(C.cheek, 6, y0 + 3, 2, 1);
-    if (m.mouthOpen) {
-      p.R(C.mouth, 2, my, 7, 2);
-      p.R("#f06f88", 3, my + 1, 3, 1);
-    } else p.R(C.mouth, 2, my, 8, 1);
-    return;
+    if (!back) stamp(9, y + 1, blue ? ["wwffww", ".fGgf.", ".F..F."] : ["ffPPff", ".Lgfq.", "..Gg.."]);
+    else stamp(9, y + 5, ["FFffff", ".F..F."]);
+
+    stamp(5, y + 2 + Number(m.step > 0), blue
+      ? ["..L", ".Lp", ".Lp", ".wf", ".st", ".st", ".tu"]
+      : ["..L", ".Lp", ".pq", "pq", "Lf", ".st", ".tu"]);
+    if (!m.wave) stamp(16, y + 2 + Number(m.step < 0), blue
+      ? ["p", "pq", "pq", "fw", "st", "st", "tu"]
+      : ["p", "pq", "pq", ".qq", ".fL", "st", "tu"]);
   }
-  p.R(C.skin.lo2, 10, y0 + 2, 1, 1);
-  p.R(C.skin.lo2, 13, y0 + 2, 1, 1);
-  p.R(C.cheek, 4, y0 + 3, 2, 1);
-  p.R(C.cheek, 18, y0 + 3, 2, 1);
-  if (m.mouthOpen) {
-    p.R(C.mouth, 7, my, 10, 3);
-    p.R("#f06f88", 9, my + 1, 6, 2);
+  if (blue) {
+    drawBuns(stamp, m, dir);
+    if (!back) drawYachiruFace(stamp, m, side);
   } else {
-    p.R(C.mouth, 5, my - 1, 1, 1);
-    p.R(C.mouth, 6, my, 12, 1);
-    p.R(C.mouth, 18, my - 1, 1, 1);
+    drawHeadphones(stamp, m, dir);
+    if (!back) drawYoruichiFace(stamp, m, side);
+  }
+  if (m.wave) {
+    const x = side ? 1 : 16;
+    if (blue) {
+      // Short sleeve, bent elbow and a straight forearm under the waving hand.
+      stamp(x, y, side
+        ? [".st", ".st", ".st.....LLp", ".sttttwfLpq", "..uuuuffpq"]
+        : ["...st", "...st", "Lpfst", "pqrst", ".ftu"]);
+    } else {
+      stamp(x, y, side
+        ? [".fL", ".Lp", "..Lp", "...Lpp", ".....Lpp", ".......Lpp", ".........pq"]
+        : ["...Lf", "...pq", "..Lpq", ".Lpq", "Lpq"]);
+    }
+    const handX = side ? x : x + 2 + Number(m.high);
+    stamp(handX, y - 4 + Number(!m.high), [".s", "ss", "st", ".tu"]);
   }
 }
 
-// Round, slightly wide cat head; pear-shaped sitting body.
-const CAT_HEAD = blob(8, 12, { pTop: 2.2, pBottom: 2 });
-const CAT_BODY = blob(6, 11, { pTop: 2, pBottom: 3.5, bias: 0.16 });
+const hamster = {
+  ...common,
+  H: "#eee4f4", h: "#d1c8e4", a: "#b4a7cc", b: "#9382a8", d: "#645078",
+  s: "#fff3ef", t: "#f2d5d8", u: "#c49fad", c: "#ff9b97", i: "#895277",
+  p: "#ffb1ac", q: "#d16d82",
+};
 
-function drawCat(p, C, dir, m) {
-  const b = m.bob;
+const cat = {
+  ...common,
+  H: "#ffdfa3", h: "#ffbf76", a: "#f69a5b", b: "#d96e49", d: "#994348",
+  s: "#fff7e8", t: "#fcdad2", u: "#d69fa3", c: "#ff9980", i: "#984f3d",
+  p: "#ffaba2", q: "#d16d82",
+};
+
+function muzzle(stamp, m, x, y, teeth = false) {
+  if (m.open || m.wave) {
+    stamp(x, y, [".mm.", teeth ? "mwwm" : "mmmm", "mrrm", ".rr."]);
+  } else {
+    stamp(x, y, ["..q..", "m.m.m", ".m.m."]);
+  }
+}
+
+function drawHamster(stamp, dir, m) {
+  const y = 14 + m.bob;
   const side = dir === "left";
-  const s = m.sway;
-  const tw = m.twitch ? 1 : 0;
-  // tail curling around the side (behind the body)
-  if (dir === "up") {
-    p.R(C.fur.base, 11, 26, 2, 6);
-    p.R(C.fur.base, 11 + s, 22, 2, 4);
-    p.R(C.patch.base, 11 + s, 20, 2, 2);
-  } else if (side) {
-    p.R(C.fur.base, 19, 30, 3, 2);
-    p.R(C.fur.base, 21, 26 + Math.max(0, s), 2, 4);
-    p.R(C.patch.base, 21 + s, 24, 2, 2);
-  } else {
-    p.R(C.fur.base, 17, 30, 4, 2);
-    p.R(C.fur.base, 20, 26, 2, 4);
-    p.R(C.patch.base, 20 + s, 24, 2, 2);
-    p.R(C.patch.lo, 21 + s, 25, 1, 1);
-  }
-  // sitting body
-  const body = side ? CAT_BODY.map(([x0, x1]) => [x0 + 2, x1 + 2]) : CAT_BODY;
-  mass(p, C.fur, 22, body);
-  if (dir !== "up") {
-    p.rows(C.fur.hi, 23, side ? [[8, 11], [8, 11], [8, 10]] : [[10, 13], [9, 14], [9, 14], [10, 13]]);
-    // orange flank patch
-    p.rows(C.patch.base, 25, side ? [[13, 17], [12, 18], [12, 18], [13, 17]] : [[15, 16], [15, 17], [15, 17], [16, 17]]);
-  } else {
-    p.rows(C.patch.base, 24, [[8, 12], [7, 13], [8, 12]]);
-  }
-  // front legs + paws
-  if (dir !== "up") {
-    const legs = side ? [[7, 8]] : m.waving ? [[9, 10]] : [[9, 10], [13, 14]];
-    legs.forEach(([x0], i) => {
-      const lift = m.walking && (i === 0) === (m.step > 0) ? 1 : 0;
-      p.R(C.fur.base, x0, 27, 2, 5 - lift);
-      p.R(C.fur.lo, x0 + 1, 27, 1, 5 - lift);
-      p.R(C.fur.hi, x0 - 1, 31 - lift, 3, 1);
-    });
-  }
-  // head
-  const hy = 10 + b;
-  const hx = side ? -2 : 0;
-  // ears
-  const earL = side ? [[7, 7], [7, 8], [7, 9], [7, 10]] : [[5, 5], [5, 6], [5, 7], [5, 8]];
-  const earR = side ? [[13, 13], [12, 13], [11, 13], [10, 13]] : mirror([[5, 5], [5, 6], [5, 7], [5, 8]]);
-  p.rows(C.patch.base, hy - 3 + tw, earL);
-  p.rows(C.fur.base, hy - 3, earR);
-  if (dir !== "up") {
-    p.R(C.earInner, earL[0][0] + (side ? 0 : 1), hy - 1 + tw, 1, 2);
-    if (!side) p.R(C.earInner, earR[3][1] - 2, hy - 1, 1, 2);
-  }
-  mass(p, C.fur, hy, CAT_HEAD.map(([x0, x1]) => [x0 + hx, x1 + hx]));
-  // calico patch over one side of the head
-  p.rows(C.patch.base, hy, side ? [[9, 13], [9, 15], [10, 16], [11, 17]] : [[8, 11], [6, 11], [5, 10], [4, 9], [4, 7]]);
-  p.R(C.patch.hi, side ? 10 : 8, hy, 2, 1);
-  if (dir === "up") {
-    p.rows(C.patch.base, hy + 4, [[12, 16], [12, 17], [13, 16]]);
+  const back = dir === "up";
+  stamp(5 + m.step, 31 - Number(m.step < 0), ["pppp", "pqpq"]);
+  stamp(15 - m.step, 31 - Number(m.step > 0), ["pppp", "pqpq"]);
+  stamp(5, 25, [
+    ".wsssssssssst", "wsssssssssssst", "wsssssssssssst", "wssssssssssstt",
+    "wssssssssssstt", "tssssssssssttu", ".ttttttttttuu",
+  ]);
+  if (side) {
+    stamp(5, y - 1, [".hh.", "haab", "habb", ".bb."]);
+    stamp(2, y, [
+      "......hhhhha",
+      "....hhHHhhaaaa",
+      "...hHHhhaaaaaab",
+      "..hhhhbaaaaabbab",
+      ".hhhaaaaaaaaababb",
+      ".hhaaaaaaahaaabba",
+      ".aaaaaasssshaaabbb",
+      "aaasssssssssaaaabb",
+      "wssssssssssssaabbbb",
+      "wsssssssssssssabbbb",
+      "wssssssssssssstabb",
+      ".sssssssssssssttabb",
+      "..tttsssssssssttbbb",
+      "...ssssssssssssttab",
+      "...ssssssssssssttu",
+      "...tsssssssssstttu",
+      "....ttttttttttuuu",
+    ]);
+    stamp(12, y - 2 - Number(m.twitch), [".hhh.", "hHab.", "hdpab", "abqab", ".aab"]);
+    eyes(stamp, m, y + 5, [5]);
+    stamp(2, y + 8, ["q....cc", "m"]);
+    if (m.open || m.wave) stamp(2, y + 9, ["mm", "rr"]);
+    stamp(6, y + 12, [".uu.", "dwsp", "uspp", ".uqt"]);
+    if (m.wave) stamp(2, y + (m.high ? 10 : 11), [".pp.", "pqqp", "uppu", ".sst", "..st"]);
     return;
   }
-  // face
-  drawEyes(p, C, dir, m, 15, side ? [3] : [7, 15]);
-  if (side) {
-    p.R(C.nose, 2, hy + 7, 1, 1);
-    if (m.mouthOpen) p.R(C.mouth, 2, hy + 8, 2, 2);
-    else p.R(C.dark, 3, hy + 9, 2, 1);
-    p.R(C.cheek, 4, hy + 8, 2, 1);
-    p.R(C.whisker, 0, hy + 7, 2, 1);
-    p.R(C.whisker, 0, hy + 9, 2, 1);
+  stamp(2, y, [
+    ".......hhhhhh",
+    ".....hHHHhbbhha",
+    "...hHHhhhhabaaaaa",
+    "..hHhhhhaaabaaaaab",
+    "..hhhaabahabaaaaab",
+    ".hhaabbaaaaahbbaaab",
+    ".haaaaaaaaaaaaaaaab",
+    ".aaaaaaaassaaaaaaab",
+    "haaaaassssssssaaaaab",
+    "wsssssssssssssssssst",
+    "wsssssssssssssssssst",
+    "wssssssssssssssssstt",
+    ".wssssssssssssssstt",
+    "..ttsssssssssssttu",
+    "....utttssssttuu",
+  ]);
+  for (const x of [3, 16]) {
+    stamp(x, y - 3 - Number(m.twitch && x === 3), back
+      ? [".hhh.", "hHhab", "hhaab", "aaabb", ".aaa."]
+      : [".hhh.", "hHhab", "hdpab", "aqpab", ".aaa."]);
+  }
+  if (back) {
+    stamp(3, y + 6, [
+      "hhhaaaaabbaaaaaaab", "hhaaaaaaabbaaaaabb", "haaaaaaaabbaaaaabb",
+      "haaaaaaaabaaaaabbb", "aaaaaaaaaaaaaaabbb", "baaaaaaaaaaaaabbbb",
+      ".baaaaaaaaaaabbbb", "..bbbaaaaabbbbb", "...ttbbbbbbttu",
+    ]);
+    stamp(10, 28, [".uu.", "uwst", "uttt", ".uu."]);
+    return;
+  }
+  eyes(stamp, m, y + 6, [6, 15], true);
+  stamp(4, y + 9, ["ccc..........ccc"]);
+  muzzle(stamp, m, 10, y + 9, true);
+  const paw = [".dd.", "dwsp", "uspp", ".uqt"];
+  stamp(7, y + 13 - Number(m.twitch), paw);
+  if (m.wave) {
+    stamp(17, y + (m.high ? 8 : 10), [".ppp.", "pqrqp", "pqppq", ".sstu", "wsst", "sstu", "ttu"]);
+  } else stamp(13, y + 13, paw);
+}
+
+const frog = {
+  ...common,
+  k: "#112f2b", i: "#196049", H: "#e1f99a", h: "#b4eb69", a: "#82cc50",
+  b: "#55a34b", d: "#337245", s: "#fffde6", t: "#c2e6ab", u: "#85bf89",
+  c: "#fa486b",
+};
+
+function frogEye(stamp, x, y, m, back) {
+  stamp(x, y, [".hhha.", "hHhaab", "hhaaab", "haaaab", "aaaabb", ".aaab"]);
+  if (back) return;
+  if (m.blink || m.wave) {
+    stamp(x + 1, y + 2, m.wave ? [".kk.", "k..k"] : ["kkkk"]);
   } else {
-    p.R(C.nose, 11, hy + 7, 2, 1);
-    if (m.mouthOpen) {
-      p.R(C.mouth, 11, hy + 8, 2, 2);
-      p.R("#e8768d", 11, hy + 9, 2, 1);
-    } else {
-      p.R(C.dark, 10, hy + 8, 1, 1);
-      p.R(C.dark, 11, hy + 9, 1, 1);
-      p.R(C.dark, 12, hy + 9, 1, 1);
-      p.R(C.dark, 13, hy + 8, 1, 1);
-    }
-    p.R(C.cheek, 5, hy + 8, 2, 1);
-    p.R(C.cheek, 17, hy + 8, 2, 1);
-    p.R(C.whisker, 1, hy + 7, 3, 1);
-    p.R(C.whisker, 1, hy + 9, 3, 1);
-    p.R(C.whisker, 20, hy + 7, 3, 1);
-    p.R(C.whisker, 20, hy + 9, 3, 1);
-    // beckoning paw (maneki-neko wave)
-    if (m.waving) {
-      p.R(C.fur.base, 14, 22 + b, 2, 4);
-      p.R(C.fur.lo, 15, 22 + b, 1, 4);
-      p.block(C.fur, 14, (m.waveUp ? 19 : 20) + b, 3, 3, { left: false });
-      p.R(C.earInner, 15, (m.waveUp ? 20 : 21) + b, 1, 1);
-    }
+    stamp(x + 1, y + 1, [".kk.", m.look < 0 ? "wkkk" : m.look ? "kkwk" : "kwkk", "kkki", ".ki."]);
   }
 }
 
-// ─── Characters ──────────────────────────────────────────────────────────────
-function drawCharacter(p, id, dir, m) {
-  const C = CHARACTERS[id] || CHARACTERS.hamster;
-  if (C.kind === "hamster") return drawHamster(p, C, dir, m);
-  if (C.kind === "frog") return drawFrog(p, C, dir, m);
-  if (C.kind === "cat") return drawCat(p, C, dir, m);
-  drawLegs(p, C, dir, m);
-  const torso = drawTorso(p, C, dir, m);
-  if (dir !== "up") {
-    if (id === "purple-girl") {
-      p.R(C.trim, torso.x + 3, torso.y + 1, 1, 2);
-      p.R(C.trim, torso.x + torso.w - 4, torso.y + 1, 1, 2);
-      p.R(C.top.lo2, torso.x + 2, torso.y + 3, torso.w - 4, 1);
-    } else {
-      p.R(C.trim, torso.x + 3, torso.y, torso.w - 6, 1);
-      p.R(C.top.hi, torso.x + 4, torso.y + 1, 2, 1);
-      p.R("#ffd166", torso.x + Math.floor(torso.w / 2) - 1, torso.y + 2, 2, 2);
-    }
-  } else if (C.hairStyle === "bob") {
-    p.R(C.top.lo, torso.x + 2, torso.y, torso.w - 4, 2);
+function drawFrog(stamp, dir, m) {
+  const side = dir === "left";
+  const back = dir === "up";
+  const hop = m.high || m.step ? 3 : 0;
+  const y = 18 - hop + (hop ? 0 : m.bob);
+  const foot = 32 - hop;
+  if (side) {
+    stamp(2, y, [
+      "......hhhaaaaa",
+      "....hhHhhaaaaabb",
+      "..hhHhhaaaaaababb",
+      ".hHhaaaaaaaabbbabb",
+      "hhaaaaaaaaaaaaabbb",
+      "haaaaaaaaaabababbb",
+      "aaaaaaaaaaaaaaaabbb",
+      "sssssttaaaaaaaaaabb",
+      "wsssssttaaaaaaaabbb",
+      ".sssssstaabaaaabbbb",
+      ".tsssssttabbbbbbbbb",
+      "..tttttuubbbbbbddd",
+      "...uuuubbbddddddd",
+    ]);
+    frogEye(stamp, 12, y - 2, m, true);
+    frogEye(stamp, 5, y - 4, m, false);
+    stamp(2, y + 4, ["..d...ccc"]);
+    stamp(2, y + 6, m.open || m.wave ? ["mmmmm", "rrrm"] : ["kkk"]);
+    stamp(13, foot - 7, [
+      "..hhhaa", ".hHaaabb", "haaaabab", "haaabbabb",
+      "aaabbbbbb", "bbddbbbdb", ".baaaabb", "hhabhabab",
+    ]);
+    stamp(6, foot - 5, [".hab", ".hab", ".aab", ".abb", "hhabb", "aba.ab"]);
+    return;
   }
-  drawArms(p, C, dir, m, torso);
-  // neck + chibi head (authored higher; dropped onto the short body)
-  p.R(C.skin.lo, 11, 19 + m.bob, 2, 2);
-  p.ctx.save();
-  p.ctx.translate(0, CHIBI_HEAD_DROP);
-  drawHumanHead(p, C, dir, m);
-  p.ctx.restore();
-  drawWaveArm(p, C, dir, m);
-  return undefined;
+  for (const x of [1, 17]) {
+    stamp(x, foot - 6, [".hhaa", "hHaabb", "haabbb", "aabbbb", ".abbd", ".abb", "haabb"]);
+  }
+  stamp(3, y, [
+    "...hhhhhhhhhaaa",
+    "..hhHHhhaaaaaaaa",
+    ".hhhaaaaaaaaaaaab",
+    ".haaaaaaaaaaaaaab",
+    "hhaaaaaaaaaaaaaaab",
+    "haaaaaaaaaaaaaaabb",
+    "aaaaattssssttaaabb",
+    "aaaatwwwwwwwstaabb",
+    "baatwwwwwwwwsstbbb",
+    "baatwssssssssttabb",
+    ".batsssssssssttbb",
+    ".bbtsssssssstttbb",
+    "..bbtttttttttubb",
+    "...bbuuuuuuuubb",
+  ]);
+  stamp(7, y - 2, ["...hhhh...", ".hhhhhaaab"]);
+  for (const x of [3, 15]) frogEye(stamp, x, y - 4, m, back);
+  if (back) {
+    stamp(5, y + 4, [
+      "haaaaaaaaaaabb", "aaabaaaaabbaab", "aabbaaaaabbaab",
+      "aaaaaaaaaaaaab", "aaaaabbaaaabab", "abaaaabbaaaabb",
+      "baaaaaaaaaabbb", "baaaaaaaababbb", "abbbbbbbbbbbbd", ".bbddddddddbb",
+    ]);
+    return;
+  }
+  stamp(4, y + 2, ["ccc..........ccc"]);
+  stamp(9, y + 3, m.open || m.wave ? [".kkkk.", ".kmmk.", ".mrrm.", "..rr.."] : ["k.kk.k", ".k..k."]);
+  stamp(5, foot - 6, [".ha.", "dhha", "dhad", "baad", "babd", "hhab", "ab.aa"]);
+  stamp(14, foot - 6, ["..ha", ".dhha", ".dhab", ".daab", ".dabb", ".hhab", "aa.ab"]);
 }
 
-let scratch = null;
-function scratchCanvas() {
-  if (!scratch) {
-    scratch = document.createElement("canvas");
-    scratch.width = RPG_NPC_SPRITE.width;
-    scratch.height = RPG_NPC_SPRITE.height;
+function drawCat(stamp, dir, m) {
+  const side = dir === "left";
+  const back = dir === "up";
+  const y = 9 + m.bob;
+  const x = side ? 1 : 3;
+  const tail = () => {
+    const tx = back ? 11 : 16;
+    stamp(tx, 27, [".....st", ".....st", "....hat", "...haab", ".ssaab", "tttab"]);
+    stamp(tx + 3, 24 + m.sway, [".ha", "haa", ".aab", "..st", "..st"]);
+  };
+  if (!back) tail();
+  stamp(5, 21, [
+    "....tttttt", "...ssssssst", "..wsssssssst", "..swsssssaaab",
+    ".swsssssshhab", ".wsssssssaabb", "wssssssssssat",
+    "wsssssssssstt", "wsssssssssstt", "tsssssssssttu", ".ttttttttttu",
+  ]);
+  for (const px of side ? [6, 14] : [7, 13]) {
+    if (m.wave && dir === "down" && px === 13) continue;
+    stamp(px, 27 - Number(m.step === (px < 12 ? 1 : -1)),
+      ["ssst", "ssst", "sssu", "sssu", "wwst", "ttut"]);
   }
-  const ctx = scratch.getContext("2d", { willReadFrequently: true });
-  ctx.clearRect(0, 0, scratch.width, scratch.height);
-  return scratch;
+  if (back) {
+    stamp(7, 24, ["hhhhhhha", "hhaaaaab", ".aaabb", "..bb"]);
+    tail();
+  }
+  stamp(x + (side ? 4 : 2), y - Number(m.twitch), ["h", "ha", "hHa", "hqpa", "hqpaa", "hhaaaa"]);
+  stamp(x + (side ? 8 : 10), y, [".....w", "....ws", "...wst", "..wqpt", ".wqppt", "wstttt"]);
+  stamp(x, y + 3, side ? [
+    "......hhhaaass",
+    "....hHHhaaaaws",
+    "...hhhhaaaaswss",
+    "..hhhaaaasssssst",
+    "..hhaaaassssssst",
+    ".hhaaaassssssssst",
+    ".aaaaasssssssssst",
+    "waaasssssssssssst",
+    "wssssssssssssssst",
+    "wsssssssssssssstt",
+    ".ssssssssssssstt",
+    "..tsssssssssstt",
+    "....tttttttttu",
+  ] : [
+    ".....hhhaasss",
+    "...hHHhaaaswwss",
+    "..hHhhaaaaswwsss",
+    ".hhhaaaaaasssssst",
+    ".hhaaaaaassssssst",
+    "hhaaaaaassssssssst",
+    "haaaaaasssssssssst",
+    "haaassssssssssssst",
+    "wsssssssssssssssst",
+    "wssssssssssssssstt",
+    ".sssssssssssssstt",
+    "..tssssssssssstt",
+    "....tttttttttu",
+  ]);
+  if (back) {
+    stamp(10, y + 7, [".aaasssss", "aaaasssss", "aaahaaass", "aahaassss", "aaassssss", "sssss"]);
+    return;
+  }
+  eyes(stamp, m, y + 8, side ? [5] : [6, 15], true);
+  stamp(x + 1, y + 11, side ? ["...ccc"] : ["ccc..........ccc"]);
+  if (side) {
+    stamp(1, y + 11, m.open ? ["q", "mm", "rr"] : ["q", "m"]);
+    stamp(8, y + 11, ["uu", "...", ".uu"]);
+  } else {
+    stamp(2, y + 11, ["uu................uu", ".uu..............uu"]);
+    muzzle(stamp, m, 10, y + 11);
+  }
+  if (m.wave) {
+    stamp(side ? 2 : 14, 22 - Number(m.high), [
+      ".hhh.", "hphph", "hqrqa", "hrrra", "haaaa", "haabt", ".aabt", ".sstt", ".sstt",
+    ]);
+  }
 }
 
-/**
- * Draw one NPC frame into a 24×36 cell (world texels). dir: down|up|left|
- * right. mood: idle | talk | wave. frame: steady clock (~150ms per tick).
- */
+const colors = { hamster, frog, "purple-girl": yoruichi, cat, yachiru };
+
+/** Draw one 24×36 world-grid frame. The caller clears the cell between poses. */
 export function drawRpgNpcFrame(ctx, npcId, { dir = "down", frame = 0, mood = "idle" } = {}) {
-  const m = motionFor(frame, mood);
+  const m = motion(frame, mood);
+  const human = npcId === "purple-girl" || npcId === "yachiru";
   const facing = dir === "right" ? "left" : dir;
-  const cell = scratchCanvas();
-  const p = painter(cell.getContext("2d"));
-  drawCharacter(p, npcId, facing, m);
-  outlineAndShadow(cell, ctx);
-  if (dir === "right") {
-    ctx.save();
-    ctx.translate(RPG_NPC_SPRITE.width, 0);
-    ctx.scale(-1, 1);
-    ctx.drawImage(cell, 0, 0);
-    ctx.restore();
-  } else {
-    ctx.drawImage(cell, 0, 0);
-  }
+  const { stamp, paint } = painter(ctx, colors[npcId] ?? hamster, dir === "right");
+  if (npcId === "frog") drawFrog(stamp, facing, m);
+  else if (npcId === "cat") drawCat(stamp, facing, m);
+  else if (human) drawHuman(stamp, facing, m, npcId === "yachiru");
+  else drawHamster(stamp, facing, m);
+  const shadowWidth = npcId === "frog" ? 20 : human ? 12 : 16;
+  paint(shadowWidth, npcId === "frog" && (m.high || m.step));
 }
