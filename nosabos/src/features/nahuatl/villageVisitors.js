@@ -26,7 +26,7 @@ export const shawlBird = { x: shawlX, y: shawlY + 8 };
 export function drawShawl(ctx, empty = false) {
   ctx.save();
   ctx.translate(shawlX, shawlY);
-  ctx.fillStyle = "#8c4c63";
+  ctx.fillStyle = celFill(ctx, -11, 0, 12, 5, "#b4556a", "#8c4c63", "#683650");
   ctx.fill(shawl);
   for (let i = 0; i < 9; i++) {
     const x = -10 + i * 2.4;

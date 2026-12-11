@@ -1,4 +1,5 @@
 import { brush, line, oval, polygon, rect } from "./pixelArt.js";
+import { celFill, paintCrown } from "./smoothArt.js";
 
 export function agave(ctx, x, y, size) {
   for (let i = -4; i <= 4; i++) {
@@ -25,12 +26,15 @@ export function marigolds(ctx, x, y, width, count, rand) {
 
 export function corn(ctx, x, y, h, rand) {
   const tilt = rand(-3, 3);
-  line(ctx, "#5b7755", x, y, x + tilt, y - h, 2);
+  line(ctx, "#355448", x, y, x + tilt, y - h, 2);
+  line(ctx, "#aec063", x, y, x + tilt, y - h, 0.7);
   for (let i = 0; i < 5; i++) {
     const side = i % 2 ? 1 : -1;
     const cy = y - h * (0.13 + i * 0.145);
     const reach = rand(7, 13) * side;
-    polygon(ctx, i % 2 ? "#709571" : "#487862", [
+    const green = celFill(ctx, x + reach, cy - 11, x, cy + 3,
+      side > 0 ? "#a7c56c" : "#86b76b", side > 0 ? "#69924e" : "#42795a", "#2c5844");
+    polygon(ctx, green, [
       x,
       cy + 2,
       x + reach * 0.55,
@@ -45,7 +49,7 @@ export function corn(ctx, x, y, h, rand) {
       cy + 5,
     ]);
     if (i === 2) {
-      oval(ctx, "#b29453", x + 3, cy - 3, 2, 4);
+      oval(ctx, celFill(ctx, x + 1, cy - 6, x + 5, cy - 3, "#ffdf75", "#e7aa43", "#9e632e"), x + 3, cy - 3, 2, 4);
       line(ctx, "#f2c56e", x + 3, cy - 5, x + 3, cy - 2);
     }
   }
@@ -60,7 +64,7 @@ export function jacaranda(ctx, x, ground, scale, rand) {
   const bark = "#584052",
     lit = "#a47774";
   const limb = (points, ridge) => {
-    polygon(ctx, bark, points);
+    polygon(ctx, celFill(ctx, -8, -35, 11, -28, "#89576a", bark, "#382a46"), points);
     polygon(ctx, lit, ridge);
   };
   limb(
@@ -102,20 +106,24 @@ export function jacaranda(ctx, x, ground, scale, rand) {
     [8, -128, 22, 14],
   ];
   for (const [cx, cy, rx, ry] of crowns) {
-    oval(ctx, "#543f69", cx, cy + 4, rx, ry);
+    // A shared light plane across a spray keeps the small blossoms
+    // together as one volume, even where they break the silhouette.
+    paintCrown(ctx, cx, cy + 2, rx * 1.07, ry * 1.17, "#ff9ec0", "#d84c96", "#582058");
     for (let i = 0; i < 72; i++) {
       const a = rand(0, Math.PI * 2),
         r = Math.sqrt(rand());
       const dx = Math.cos(a) * r,
         dy = Math.sin(a) * r;
-      const palette =
-        dy + dx * 0.28 < -0.24 ? ["#db8fae", "#eaa1b3", "#c780a4"] : ["#9a6896", "#865987", "#b777a0"];
-      const c = palette[Math.floor(rand(0, 3))];
+      const light = dy + dx * 0.35;
+      const accent = rand() < 0.24;
+      const c = light < -0.4 ? (accent ? "#ffe5cd" : "#ff9ec0")
+        : light < 0.38 ? (accent ? "#ff7b97" : "#d84c96") : (accent ? "#9f3576" : "#582058");
       const bx = cx + dx * rx,
         by = cy + dy * ry;
-      brush(ctx, c, bx - 4, by + 1, rand(4, 12), rand(-5, 2), rand(3, 7), rand(-3, 2));
-      if (i % 4 === 0) brush(ctx, "#efabbb", bx - 3, by - 1, 4, -2, 1.5, -0.7);
-      if (i % 3 === 0) rect(ctx, "#f5b7bb", bx - 2, by - 2, 2);
+      const length = rand(4, 12), lift = rand(-5, 2), breadth = rand(3, 7), bend = rand(-3, 2);
+      if (r > 0.89 || accent) brush(ctx, c, bx - 4, by + 1, length, lift, breadth, bend);
+      if (i % 4 === 0 && light < 0) brush(ctx, "#efabbb", bx - 3, by - 1, 4, -2, 1.5, -0.7);
+      if (i % 5 === 0 && light < 0.25) rect(ctx, "#ffd0bd", bx - 2, by - 2, 2);
     }
     for (let i = 0; i < 5; i++) {
       const bx = cx + rand(-rx * 0.65, rx * 0.65),

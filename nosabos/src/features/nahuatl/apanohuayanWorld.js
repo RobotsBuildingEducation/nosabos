@@ -1,12 +1,13 @@
+import { inkScenery } from "./celScenery.js";
 import { band, blit, randomSeed, surface, viewW } from "./pixelArt.js";
 import { descents, drawDeepPortal } from "./villageQuestProps.js";
 import { DOWN_PORTAL } from "./mictlanLevels.js";
 import { many } from "./villageDetail.js";
 import { drawRiverSoul, makeRiverSouls } from "./spiritFigures.js";
 import {
-  blade, blob, clamp, createSmoothTufts, curveThrough, disc, flame, frac, glow, glowSprite, hgrad, leaf, makeNoise,
-  marigoldBloom, mistSprite, mix, paintRange, pawPrint, reflectSmooth, rgba, roundQuad, sampleCurve, snap, spiderLily, stamp,
-  taper, tau, vgrad,
+  bankStone, blade, blob, celBands, celFill, clamp, createSmoothTufts, curveThrough, disc, flame, frac, glow, glowSprite,
+  horizontalCel, leaf, makeNoise, marigoldBloom, mistSprite, mix, paintCelSky, paintCelWater, paintRange,
+  pawPrint, reflectSmooth, rgba, roundQuad, sampleCurve, snap, spiderLily, stamp, taper, tau, verticalCel, vgrad,
 } from "./smoothArt.js";
 
 // Apanohuayan, the river crossing, below Itzcuintlan. The wide river of the
@@ -84,8 +85,7 @@ function alongRibbon(ctx, k, color, alpha) {
 
 function drawSky(ctx) {
   const rand = randomSeed(90211);
-  ctx.fillStyle = vgrad(ctx, 0, 252, [[0, "#03061a"], [0.28, "#09153a"], [0.55, "#112e52"], [0.8, "#1b4c66"], [1, "#2c6d76"]]);
-  ctx.fillRect(0, 0, W, 252);
+  paintCelSky(ctx, W, 252, ["#030324", "#0d1860", "#164b81", "#088b99", "#4cdabe"], 3.2);
   // Clouds of faint color behind the rivers.
   ctx.globalCompositeOperation = "screen";
   for (const [x, y, rx, ry, color, alpha] of [
@@ -194,7 +194,7 @@ function drawTemple(ctx) {
     const inset = 1.6;
     ctx.beginPath();
     roundQuad(ctx, [[x - half + inset, y0], [x + half - inset, y0], [x + half, y1], [x - half, y1]], 0.6);
-    ctx.fillStyle = vgrad(ctx, y0, y1, [[0, "#22394d"], [1, "#132536"]]);
+    ctx.fillStyle = verticalCel(ctx, y0, y1, [[0, "#22394d"], [1, "#132536"]]);
     ctx.fill();
     // The east end turns away into shadow.
     ctx.beginPath();
@@ -214,7 +214,7 @@ function drawTemple(ctx) {
   ctx.lineTo(x + 4, base - 40);
   ctx.lineTo(x + 6.5, base);
   ctx.closePath();
-  ctx.fillStyle = vgrad(ctx, base - 40, base, [[0, "#2c4a5e"], [1, "#1c3446"]]);
+  ctx.fillStyle = verticalCel(ctx, base - 40, base, [[0, "#2c4a5e"], [1, "#1c3446"]]);
   ctx.fill();
   for (let y = base - 39; y < base; y += 1.6) {
     const half = 4 + ((y - (base - 40)) / 40) * 2.5;
@@ -227,7 +227,7 @@ function drawTemple(ctx) {
   const top = base - 40;
   ctx.beginPath();
   roundQuad(ctx, [[x - 8, top - 10], [x + 8, top - 10], [x + 9, top], [x - 9, top]], 0.5);
-  ctx.fillStyle = vgrad(ctx, top - 10, top, [[0, "#22394d"], [1, "#152838"]]);
+  ctx.fillStyle = verticalCel(ctx, top - 10, top, [[0, "#22394d"], [1, "#152838"]]);
   ctx.fill();
   ctx.beginPath();
   roundQuad(ctx, [[x - 10, top - 13], [x + 10, top - 13], [x + 10.5, top - 10], [x - 10.5, top - 10]], 0.8);
@@ -237,7 +237,7 @@ function drawTemple(ctx) {
   ctx.fillRect(x - 9.6, top - 13, 19.2, 0.5);
   ctx.beginPath();
   roundQuad(ctx, [[x - 2.4, top - 7.5], [x + 2.4, top - 7.5], [x + 2.4, top], [x - 2.4, top]], 1.2);
-  ctx.fillStyle = vgrad(ctx, top - 7.5, top, [[0, "#e8fff8"], [0.5, "#9ff5e4"], [1, "#4fd8c0"]]);
+  ctx.fillStyle = verticalCel(ctx, top - 7.5, top, [[0, "#e8fff8"], [0.5, "#9ff5e4"], [1, "#4fd8c0"]]);
   ctx.fill();
   ctx.globalCompositeOperation = "lighter";
   glow(ctx, x, top - 4, 14, "#7ff5e0", 0.4);
@@ -265,7 +265,7 @@ function drawCeiba(ctx, rand) {
   ctx.lineTo(x + 2.6, base - 22);
   ctx.bezierCurveTo(x + 3.4, base - 10, x + 4.5, base - 2, x + 10, base);
   ctx.closePath();
-  ctx.fillStyle = hgrad(ctx, x - 9, x + 10, [[0, "#1d3446"], [0.4, "#0f1f2e"], [1, "#0a1622"]]);
+  ctx.fillStyle = horizontalCel(ctx, x - 9, x + 10, [[0, "#1d3446"], [0.4, "#0f1f2e"], [1, "#0a1622"]]);
   ctx.fill();
   ctx.strokeStyle = "#0e1d2c";
   ctx.lineCap = "round";
@@ -302,7 +302,7 @@ function drawShore(ctx) {
   for (const [x, y] of hills) ctx.lineTo(x, y + noise(x / 6) * 1.2);
   ctx.lineTo(720, 232);
   ctx.closePath();
-  ctx.fillStyle = vgrad(ctx, 210, 232, [[0, "#0f2234"], [1, "#163644"]]);
+  ctx.fillStyle = verticalCel(ctx, 210, 232, [[0, "#0f2234"], [1, "#163644"]]);
   ctx.fill();
   for (let i = 0; i < 150; i++) {
     const x = rand(-10, 710);
@@ -360,10 +360,9 @@ function drawShore(ctx) {
 
 function drawRiver(ctx) {
   const rand = randomSeed(51210);
-  ctx.fillStyle = vgrad(ctx, 229, 272, [[0, "#2f6470"], [0.1, "#21495a"], [0.45, "#143149"], [1, "#0b1d31"]]);
-  ctx.fillRect(0, 229, RIVER_W, 43);
+  paintCelWater(ctx, RIVER_W, 229, 272, ["#2f6470", "#21495a", "#143149", "#0b1d31"], "#52ddcf");
   // The far bank lies dark on the water.
-  ctx.fillStyle = vgrad(ctx, 229.5, 237, [[0, rgba("#0b1b2a", 0.55)], [1, rgba("#0b1b2a", 0)]]);
+  ctx.fillStyle = verticalCel(ctx, 229.5, 237, [[0, rgba("#0b1b2a", 0.55)], [1, rgba("#0b1b2a", 0)]]);
   ctx.fillRect(0, 229.5, RIVER_W, 8);
   ctx.globalCompositeOperation = "lighter";
   // Broad soft bands of the sky's light.
@@ -461,7 +460,7 @@ function drawAhuehuete(ctx) {
   ctx.bezierCurveTo(tx + 10, base - 88, tx + 9, base - 60, tx + 10.5, base - 34);
   ctx.bezierCurveTo(tx + 11.5, base - 14, tx + 19, base - 2, tx + 33, base + 1);
   ctx.closePath();
-  ctx.fillStyle = hgrad(ctx, tx - 20, tx + 20, [[0, "#3c5d62"], [0.25, "#24383f"], [0.6, "#17252e"], [1, "#0e1920"]]);
+  ctx.fillStyle = horizontalCel(ctx, tx - 20, tx + 20, [[0, "#3c5d62"], [0.25, "#24383f"], [0.6, "#17252e"], [1, "#0e1920"]]);
   ctx.fill();
   ctx.clip();
   // Fluting: furrows and ridges that follow the trunk down into the roots.
@@ -533,7 +532,7 @@ function foliage(ctx, rand, x, y, size, far) {
     const r = rand(0.66, 0.94);
     body.push([x + Math.cos(a) * size * r, y + Math.sin(a) * size * 0.52 * r + (Math.sin(a) > 0 ? size * 0.12 : 0)]);
   }
-  blob(ctx, vgrad(ctx, y - size * 0.5, y + size * 0.6, [[0, pal.mid], [0.55, pal.dark], [1, mix(pal.dark, "#050c10", 0.4)]]), body);
+  blob(ctx, verticalCel(ctx, y - size * 0.5, y + size * 0.6, [[0, pal.mid], [0.55, pal.dark], [1, mix(pal.dark, "#050c10", 0.4)]]), body);
   const count = Math.round(size * size * 0.55);
   for (let i = 0; i < count; i++) {
     const u = rand(-1, 1), v = rand(-1, 1);
@@ -568,10 +567,12 @@ function drawStele(ctx, rand) {
   ctx.save();
   ctx.beginPath();
   roundQuad(ctx, slab, 2.4);
-  ctx.fillStyle = hgrad(ctx, x - 10.5, x + 10.5, [[0, "#6c8697"], [0.16, "#566e7f"], [0.72, "#3c5061"], [1, "#27374a"]]);
+  ctx.fillStyle = horizontalCel(ctx, x - 10.5, x + 10.5, [
+    [0, "#6c8697"], [0.16, "#566e7f"], [0.72, "#3c5061"], [1, "#27374a"]
+  ]);
   ctx.fill();
   ctx.clip();
-  ctx.fillStyle = vgrad(ctx, top, top + 10, [[0, rgba("#bfe6ea", 0.35)], [1, rgba("#bfe6ea", 0)]]);
+  ctx.fillStyle = verticalCel(ctx, top, top + 10, [[0, rgba("#bfe6ea", 0.35)], [1, rgba("#bfe6ea", 0)]]);
   ctx.fillRect(x - 12, top, 24, 10);
   for (let i = 0; i < 110; i++) {
     disc(ctx, rgba(i % 2 ? "#24323e" : "#8aa3b0", rand(0.12, 0.32)), rand(x - 10, x + 10), rand(top, bottom), rand(0.15, 0.5));
@@ -585,7 +586,7 @@ function drawStele(ctx, rand) {
   const panel = [[x - 6.5, top + 5], [x + 6.5, top + 5.2], [x + 7, bottom - 7], [x - 7, bottom - 7]];
   ctx.beginPath();
   roundQuad(ctx, panel, 1.6);
-  ctx.fillStyle = vgrad(ctx, top + 5, bottom - 7, [[0, "#1d2a36"], [1, "#2c3c4a"]]);
+  ctx.fillStyle = verticalCel(ctx, top + 5, bottom - 7, [[0, "#1d2a36"], [1, "#2c3c4a"]]);
   ctx.fill();
   ctx.strokeStyle = rgba("#a9c4cf", 0.3);
   ctx.lineWidth = 0.45;
@@ -633,7 +634,7 @@ function drawPost(ctx, x) {
   glow(ctx, x + 1.5, 268, 7, "#000000", 0.35, 1.6);
   ctx.beginPath();
   roundQuad(ctx, [[x, 225], [x + 2.8, 225], [x + 3.4, 268.5], [x - 0.4, 268.5]], 0.6);
-  ctx.fillStyle = hgrad(ctx, x - 0.4, x + 3.4, [[0, "#557080"], [0.3, "#2f4352"], [1, "#152230"]]);
+  ctx.fillStyle = horizontalCel(ctx, x - 0.4, x + 3.4, [[0, "#557080"], [0.3, "#2f4352"], [1, "#152230"]]);
   ctx.fill();
   ctx.strokeStyle = rgba("#0d1820", 0.5);
   ctx.lineWidth = 0.25;
@@ -677,7 +678,7 @@ function drawBrazier(ctx) {
   ctx.beginPath();
   ctx.ellipse(x, y - 3, 6.2, 4.4, 0, 0, Math.PI);
   ctx.closePath();
-  ctx.fillStyle = hgrad(ctx, x - 6, x + 6, [[0, "#b8744a"], [0.35, "#8a4a30"], [1, "#46220f"]]);
+  ctx.fillStyle = horizontalCel(ctx, x - 6, x + 6, [[0, "#b8744a"], [0.35, "#8a4a30"], [1, "#46220f"]]);
   ctx.fill();
   ctx.strokeStyle = rgba("#e8b07a", 0.55);
   ctx.lineWidth = 0.35;
@@ -694,7 +695,7 @@ function drawBrazier(ctx) {
 // seams, smaller and paler toward the water, and a curb along its front.
 function drawFlagstones(ctx, rand) {
   const noise = makeNoise(9071);
-  ctx.fillStyle = vgrad(ctx, 264, 300, [[0, "#2a3946"], [1, "#1c2833"]]);
+  ctx.fillStyle = verticalCel(ctx, 264, 300, [[0, "#2a3946"], [1, "#1c2833"]]);
   ctx.fillRect(0, 264, W, 36);
   const rows = [264.6, 268.6, 273.4, 279.2, 286, 293.4];
   const seam = (j, x) => rows[j] + (j > 0 && j < rows.length - 1 ? noise(x / 9 + j * 13) * 0.9 : 0);
@@ -720,7 +721,7 @@ function drawFlagstones(ctx, rand) {
       }
       const y0 = rows[j], y1 = rows[j + 1];
       const tone = mix(tones[Math.floor(rand(0, tones.length))], "#7f97a4", 0.18 * (1 - depth));
-      const fill = vgrad(ctx, y0, y1, [[0, mix(tone, "#a9c3cf", 0.16)], [0.5, tone], [1, mix(tone, "#22303c", 0.22)]]);
+      const fill = verticalCel(ctx, y0, y1, [[0, mix(tone, "#a9c3cf", 0.16)], [0.5, tone], [1, mix(tone, "#22303c", 0.22)]]);
       ctx.beginPath();
       ctx.moveTo(pts[0][0], pts[0][1]);
       for (const [px, py] of pts) ctx.lineTo(px, py);
@@ -771,7 +772,7 @@ function drawFlagstones(ctx, rand) {
     const w = rand(14, 26);
     ctx.beginPath();
     roundQuad(ctx, [[x + 0.5, 293.6], [x + w - 0.5, 293.6], [x + w - 0.3, 300.5], [x + 0.3, 300.5]], 0.9);
-    ctx.fillStyle = vgrad(ctx, 293.6, 300.5, [[0, "#3e5263"], [0.25, "#2c3d4c"], [1, "#16212c"]]);
+    ctx.fillStyle = verticalCel(ctx, 293.6, 300.5, [[0, "#3e5263"], [0.25, "#2c3d4c"], [1, "#16212c"]]);
     ctx.fill();
     ctx.fillStyle = rgba("#c6e2ea", 0.3);
     ctx.fillRect(x + 1.2, 293.7, w - 2.4, 0.4);
@@ -791,7 +792,7 @@ function drawBank(ctx, rand) {
         [x + w, cy + h * 0.2], [x + w * 0.7, cy + h * 0.6], [x + w * 0.25, cy + h * 0.6],
       ];
       const tone = (row ? ["#2a3b4e", "#31445a", "#26364a"] : ["#3a4f64", "#43586e", "#354a5e"])[Math.floor(rand(0, 3))];
-      blob(ctx, vgrad(ctx, cy - h * 0.6, cy + h * 0.6, [[0, mix(tone, "#8fb0c0", 0.35)], [0.45, tone], [1, mix(tone, "#0a1420", 0.55)]]), pts);
+      bankStone(ctx, pts, mix(tone, "#8fb0c0", 0.35), tone, mix(tone, "#0a1420", 0.55));
       ctx.strokeStyle = rgba("#bfe0ea", 0.3);
       ctx.lineWidth = 0.45;
       ctx.beginPath();
@@ -811,7 +812,7 @@ function drawBank(ctx, rand) {
 function drawLanding(ctx) {
   const rand = randomSeed(30917);
   // The meadow, sloping to the river behind, its far edge a ragged fringe.
-  ctx.fillStyle = vgrad(ctx, 256, 272, [[0, "#1c4043"], [1, "#11292f"]]);
+  ctx.fillStyle = verticalCel(ctx, 256, 272, [[0, "#1c4043"], [1, "#11292f"]]);
   ctx.fillRect(0, 259.5, W, 13);
   for (let i = 0; i < 1100; i++) {
     const x = rand(-2, W + 2), y = 261 + rand(-0.5, 1.5);
@@ -854,8 +855,7 @@ function drawLanding(ctx) {
   }
   ctx.globalCompositeOperation = "source-over";
   // The shallows, and the bank of stones down to them.
-  ctx.fillStyle = vgrad(ctx, 302, H, [[0, "#12324a"], [0.4, "#0b2236"], [1, "#040d1a"]]);
-  ctx.fillRect(0, 302, W, H - 302);
+  paintCelWater(ctx, W, 302, H, ["#12324a", "#0b2236", "#040d1a"], "#69dcec");
   ctx.globalCompositeOperation = "lighter";
   for (let i = 0; i < 420; i++) {
     const y = rand(308, H);
@@ -882,7 +882,7 @@ function lilyPad(ctx, rand, x, y, w) {
   ctx.moveTo(x, y);
   ctx.ellipse(x, y, w, w * 0.32, 0, 0.35, tau - 0.1);
   ctx.closePath();
-  ctx.fillStyle = vgrad(ctx, y - w * 0.32, y + w * 0.32, [[0, "#2a5a5e"], [1, "#11303a"]]);
+  ctx.fillStyle = verticalCel(ctx, y - w * 0.32, y + w * 0.32, [[0, "#2a5a5e"], [1, "#11303a"]]);
   ctx.fill();
   ctx.strokeStyle = rgba("#7fc8c0", 0.3);
   ctx.lineWidth = 0.35;
@@ -918,7 +918,7 @@ function drawReeds(ctx) {
   }
 }
 
-// The nearest layer, at 1.35× the camera and baked soft as if out of focus:
+// The nearest layer, at 1.35× the camera with crisp silhouettes:
 // tall dark reeds and a drowned log along the bottom edge, spirit lilies
 // glowing on it, framing the picture.
 function drawFrontFrame(ctx) {
@@ -928,9 +928,10 @@ function drawFrontFrame(ctx) {
       const px = x + rand(-26, 26);
       const h = rand(24, 56);
       const tip = px + rand(-12, 12);
-      blade(ctx, i % 2 ? "#040b14" : "#07121d", px, H + 3, tip, H - h, rand(2.4, 4), rand(-4, 4));
+      const reed = celFill(ctx, tip, H - h, px, H, "#164050", "#0a202b", "#040b14");
+      blade(ctx, reed, px, H + 3, tip, H - h, rand(2.4, 4), rand(-4, 4));
       if (i % 5 === 0) {
-        ctx.fillStyle = "#1c120d";
+        ctx.fillStyle = celFill(ctx, tip - 1, 0, tip + 2, 0, "#624234", "#35212a", "#1c120d");
         ctx.beginPath();
         ctx.ellipse(tip, H - h - 4, 1.4, 4, 0, 0, tau);
         ctx.fill();
@@ -938,7 +939,7 @@ function drawFrontFrame(ctx) {
     }
   }
   const log = [[430, H + 3], [434, H - 12], [470, H - 17], [520, H - 19], [558, H - 13], [566, H + 3]];
-  blob(ctx, vgrad(ctx, H - 19, H, [[0, "#0d1c28"], [1, "#050b12"]]), log);
+  blob(ctx, verticalCel(ctx, H - 19, H, [[0, "#0d1c28"], [1, "#050b12"]]), log);
   ctx.strokeStyle = rgba("#3f7a84", 0.45);
   ctx.lineWidth = 0.7;
   ctx.beginPath();
@@ -965,13 +966,13 @@ export function createApanohuayanWorld() {
     baked = res;
     layers = {
       sky: band(W, 0, 252, drawSky, Math.min(res, 3)),
-      peaks: band(W, 90, 238, drawPeaks, res),
-      shore: band(W, 160, 240, drawShore, res),
+      peaks: inkScenery(band(W, 90, 238, drawPeaks, res), "far"),
+      shore: inkScenery(band(W, 160, 240, drawShore, res), "far"),
       travelers: makeRiverSouls(res),
       river: band(RIVER_W, 226, 272, drawRiver, res),
-      landing: band(W, 36, H, drawLanding, res),
-      reeds: band(900, 312, H, drawReeds, res),
-      front: band(1100, 290, H, drawFrontFrame, Math.max(1, res * 0.45)),
+      landing: inkScenery(band(W, 36, H, drawLanding, res), "lane"),
+      reeds: inkScenery(band(900, 312, H, drawReeds, res), "front"),
+      front: inkScenery(band(1100, 290, H, drawFrontFrame, Math.min(res, 2)), "front"),
     };
   }
   const sprites = {
@@ -988,11 +989,9 @@ export function createApanohuayanWorld() {
       c.translate(4, 0.5);
       c.beginPath();
       roundQuad(c, [[-2.3, 1], [2.3, 1], [2.8, 6.4], [-2.8, 6.4]], 1.3);
-      const body = c.createRadialGradient(0, 3.8, 0.3, 0, 3.8, 3.6);
-      body.addColorStop(0, "#f2fffb");
-      body.addColorStop(0.5, "#8ff5e2");
-      body.addColorStop(1, "#2b9c8a");
-      c.fillStyle = body;
+      c.fillStyle = celBands(c.createRadialGradient(0, 3.8, 0.3, 0, 3.8, 3.6), [
+        [0, "#f2fffb"], [0.5, "#8ff5e2"], [1, "#2b9c8a"]
+      ]);
       c.fill();
       c.strokeStyle = "rgba(20,70,66,0.4)";
       c.lineWidth = 0.25;

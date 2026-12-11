@@ -1,3 +1,4 @@
+import { celBands, celFill, horizontalCel } from "./smoothArt.js";
 import { door, glowSprite } from "./villageMagic.js";
 import { blit, line, oval, polygon, rect, viewH, viewW } from "./pixelArt.js";
 
@@ -32,8 +33,8 @@ function trace(ctx, points) {
   ctx.closePath();
 }
 
-// Walking through the lone door turns the scene like a page of a codex. The
-// place being left (`page`, a picture of the last frame) peels away from the
+// Every crossing (door, portal, teleport) turns the scene like a page of a
+// codex. The place being left (`page`, a picture of the last frame) peels away from the
 // side the dog is heading, corner first, its gesso back showing as it folds
 // over, and the new place lies underneath.
 export function drawPageTurn(ctx, page, amount, heading, plain) {
@@ -106,11 +107,9 @@ export function drawPageTurn(ctx, page, amount, heading, plain) {
     trace(ctx, flap);
     ctx.clip();
     const mid = [(A[0] + B[0]) / 2, height / 2];
-    const shade = ctx.createLinearGradient(mid[0], mid[1], mid[0] - uy * width * 0.6, mid[1] + ux * width * 0.6);
-    shade.addColorStop(0, "#cdbb95");
-    shade.addColorStop(0.18, "#e9dcc0");
-    shade.addColorStop(1, "#fbf4e4");
-    ctx.fillStyle = shade;
+    ctx.fillStyle = celBands(ctx.createLinearGradient(mid[0], mid[1], mid[0] - uy * width * 0.6, mid[1] + ux * width * 0.6), [
+      [0, "#cdbb95"], [0.18, "#e9dcc0"], [1, "#fbf4e4"]
+    ]);
     ctx.fillRect(-width, 0, width * 3, height);
     // The picture shows faintly through the paper, reversed.
     ctx.save();
@@ -371,11 +370,9 @@ function smoothDeepPortal(ctx, x, y, t, near, s) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(1, 0.31);
-  const deep = ctx.createRadialGradient(0, 0, 0, 0, 0, 14 * s);
-  deep.addColorStop(0, "#020a10");
-  deep.addColorStop(0.7, "#05161e");
-  deep.addColorStop(1, "#0f4a4c");
-  ctx.fillStyle = deep;
+  ctx.fillStyle = celBands(ctx.createRadialGradient(0, 0, 0, 0, 0, 14 * s), [
+    [0, "#020a10"], [0.7, "#05161e"], [1, "#0f4a4c"]
+  ]);
   ctx.beginPath();
   ctx.arc(0, 0, 14 * s, 0, tau);
   ctx.fill();
@@ -405,12 +402,9 @@ function smoothDeepPortal(ctx, x, y, t, near, s) {
   }
   ctx.globalAlpha = 1;
   // The rim, gold where the light falls on it and jade in the shadow.
-  const rim = ctx.createLinearGradient(x - 14 * s, y, x + 14 * s, y);
-  rim.addColorStop(0, "#3fe0b0");
-  rim.addColorStop(0.35, "#ffe4a0");
-  rim.addColorStop(0.65, "#f6c66b");
-  rim.addColorStop(1, "#1fa58a");
-  ctx.strokeStyle = rim;
+  ctx.strokeStyle = horizontalCel(ctx, x - 14 * s, x + 14 * s, [
+    [0, "#3fe0b0"], [0.35, "#ffe4a0"], [0.65, "#f6c66b"], [1, "#1fa58a"]
+  ]);
   ctx.lineWidth = 0.7;
   ellipse(14 * s, 4.4 * s);
   ctx.stroke();
@@ -471,7 +465,8 @@ export function drawGroundNote(ctx, x, y, t) {
   ctx.globalAlpha = 1;
   rect(ctx, "#5c4a4a66", x - 6, y + 1, 13, 1);
   rect(ctx, "#a67647", x - 5, y - 7 + lift, 11, 8);
-  rect(ctx, "#cda16b", x - 5, y - 8 + lift, 11, 8);
+  const paper = celFill(ctx, x - 5, y - 8 + lift, x + 6, y + lift, "#f6db9e", "#e2bb85", "#c69259");
+  rect(ctx, paper, x - 5, y - 8 + lift, 11, 8);
   rect(ctx, "#e2bb85", x - 5, y - 4 + lift, 11, 1);
   for (const [dx, dy, w] of [[-3, -6, 4], [2, -6, 2], [-3, -3, 6]]) rect(ctx, "#2a1d17", x + dx, y + dy + lift, w, 1);
   rect(ctx, "#2f8a6a", x + 1, y - 2 + lift, 2, 1);
@@ -507,47 +502,4 @@ export function drawGroundCorn(ctx, x, y, t, i = 0) {
     rect(ctx, "#fffbe8", gx, y - 4, 1, 3);
     rect(ctx, "#fffbe8", gx - 1, y - 3, 3, 1);
   }
-}
-
-// Crossing over: the water closes over the screen from the portal, then
-// opens again from the other portal.
-export function drawCrossing(ctx, cx, cy, amount, closing, t, plain) {
-  const { width, height } = ctx.canvas;
-  const reach = Math.hypot(Math.max(cx, width - cx), Math.max(cy, height - cy)) + 8;
-  if (plain) {
-    ctx.globalAlpha = closing ? amount : 1 - amount;
-    ctx.fillStyle = "#120b22";
-    ctx.fillRect(0, 0, width, height);
-    ctx.globalAlpha = 1;
-    return;
-  }
-  const eased = amount * amount * (3 - 2 * amount);
-  const radius = closing ? eased * reach : (1 - eased) * reach;
-  ctx.save();
-  ctx.fillStyle = "#120b22";
-  ctx.beginPath();
-  if (closing) {
-    ctx.ellipse(cx, cy, radius, radius * 0.82, 0, 0, Math.PI * 2);
-  } else {
-    // The dark recedes into the arriving portal.
-    ctx.rect(0, 0, width, height);
-    ctx.ellipse(cx, cy, Math.max(0, reach - radius), Math.max(0, (reach - radius) * 0.82), 0, 0, Math.PI * 2);
-  }
-  ctx.fill(closing ? "nonzero" : "evenodd");
-  // Ripples ride the edge of the dark.
-  const edge = closing ? radius : reach - radius;
-  for (let k = 0; k < 3; k++) {
-    const r = edge + k * 5 * (closing ? -1 : 1);
-    if (r <= 0) continue;
-    ctx.globalAlpha = 0.7 - k * 0.2;
-    ring(ctx, cx, cy, r, r * 0.82, k % 2 ? ["#c9a6ff", "#7fb8e8"] : ["#f6c66b", "#b9f3ff"]);
-  }
-  ctx.globalAlpha = 1;
-  // A few petals tumble through.
-  for (let i = 0; i < 14; i++) {
-    const a = i * 2.4 + t * 1.5;
-    const r = edge * (0.3 + ((i * 37) % 60) / 100);
-    rect(ctx, i % 2 ? "#f49b2a" : "#ffcc4d", cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.82, 2, 1);
-  }
-  ctx.restore();
 }

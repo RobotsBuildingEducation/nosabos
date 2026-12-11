@@ -1,9 +1,11 @@
+import { inkScenery } from "./celScenery.js";
 import { band, blit, randomSeed, surface, viewW } from "./pixelArt.js";
 import { descents, drawDeepPortal, drawRipplePortal, portals } from "./villageQuestProps.js";
 import { many } from "./villageDetail.js";
 import {
-  celFill, blade, blob, clamp, createSmoothTufts, curveThrough, disc, flame, frac, glow, glowSprite, hgrad, leaf, makeNoise,
-  marigoldBloom, mix, papelPicado, pawPrint, reflectSmooth, rgba, roundQuad, snap, spiderLily, stamp, taper, tau, vgrad,
+  bankStone, blade, blob, celBands, celFill, clamp, createSmoothTufts, curveThrough, disc, flame, frac, glow, glowSprite,
+  horizontalCel, leaf, makeNoise, marigoldBloom, mix, paintCelSky, paintCelWater, papelPicado, pawPrint,
+  reflectSmooth, rgba, roundQuad, snap, spiderLily, stamp, taper, tau, verticalCel,
 } from "./smoothArt.js";
 
 // Itzcuintlan, the place of the dogs, in Mictlan under the village. It is
@@ -56,8 +58,7 @@ const dustY = (u) => 176 - u * 150 + Math.sin(u * 6.2) * 18;
 
 function paintSky(ctx) {
   const rand = randomSeed(61203);
-  ctx.fillStyle = vgrad(ctx, 0, 250, [[0, "#0c0a1e"], [0.42, "#21163f"], [0.78, "#48295c"], [1, "#7a3d5c"]]);
-  ctx.fillRect(0, 0, W, 252);
+  paintCelSky(ctx, W, 250, ["#0f052c", "#38166c", "#972e83", "#e85969"], 2.4);
   ctx.globalCompositeOperation = "screen";
   for (const [x, y, rx, ry, color, alpha] of [
     [520, 60, 220, 60, "#3a2a78", 0.3], [260, 150, 260, 50, "#6a2f6a", 0.22], [660, 180, 180, 40, "#8a4060", 0.2],
@@ -109,11 +110,9 @@ function paintSun(ctx) {
   }
   ctx.globalCompositeOperation = "source-over";
   disc(ctx, "#ffe3a0", sx, sy, 20.4);
-  const face = ctx.createRadialGradient(sx - 6, sy - 7, 1, sx, sy, 19);
-  face.addColorStop(0, "#2a1a40");
-  face.addColorStop(0.55, "#120a20");
-  face.addColorStop(1, "#08040f");
-  ctx.fillStyle = face;
+  ctx.fillStyle = celBands(ctx.createRadialGradient(sx - 6, sy - 7, 1, sx, sy, 19), [
+    [0, "#2a1a40"], [0.55, "#120a20"], [1, "#08040f"]
+  ]);
   ctx.beginPath();
   ctx.arc(sx, sy, 18.6, 0, tau);
   ctx.fill();
@@ -161,7 +160,7 @@ function paintMountain(ctx, side) {
   outline.moveTo(...shape[0]);
   for (const p of shape) outline.lineTo(...p);
   outline.closePath();
-  ctx.fillStyle = vgrad(ctx, 60, 262, [[0, "#241c44"], [1, "#151029"]]);
+  ctx.fillStyle = verticalCel(ctx, 60, 262, [[0, "#241c44"], [1, "#151029"]]);
   ctx.fill(outline);
   ctx.save();
   ctx.clip(outline);
@@ -193,19 +192,19 @@ function paintMountain(ctx, side) {
         pts.push([x, y]);
       }
       const near = Math.max(0, 1 - Math.abs(pts[0][0] - GAP) / 110);
-      const w = rand(5, 12);
+      const w = rand(7, 18);
       const face = [...pts, ...pts.slice().reverse().map(([px, py], i) => [px - lit * w * (0.4 + (i / pts.length) * 0.8), py])];
       ctx.beginPath();
       ctx.moveTo(...face[0]);
       for (const p of face) ctx.lineTo(...p);
       ctx.closePath();
-      ctx.fillStyle = rgba(near > 0.4 ? "#2a1e48" : "#120d22", near > 0.4 ? 0.55 : 0.7);
+      ctx.fillStyle = rgba(near > 0.4 ? "#2a1e48" : "#120d22", near > 0.4 ? 0.82 : 0.92);
       ctx.fill();
       ctx.lineCap = "round";
       for (let i = 1; i < pts.length; i++) {
         const glowAt = Math.max(0, 1 - Math.abs(pts[i][0] - GAP) / 110) * Math.max(0.2, 1 - Math.abs(pts[i][1] - 100) / 170);
         ctx.strokeStyle = glowAt > 0.45 ? rgba("#f2b46a", 0.8) : glowAt > 0.2 ? rgba("#a06a84", 0.7) : rgba("#4a3c78", 0.7);
-        ctx.lineWidth = 0.55;
+        ctx.lineWidth = 1.15;
         ctx.beginPath();
         ctx.moveTo(pts[i - 1][0] + lit, pts[i - 1][1]);
         ctx.lineTo(pts[i][0] + lit, pts[i][1]);
@@ -265,7 +264,7 @@ function paintMountain(ctx, side) {
       ctx.globalAlpha = 1 - i * 0.06;
       ctx.beginPath();
       roundQuad(ctx, [[x, y], [x + 11, y], [x + 11, y + 5.6], [x, y + 5.6]], 0.8);
-      ctx.fillStyle = vgrad(ctx, y, y + 5.6, [[0, "#8b77c0"], [0.25, "#4c3d70"], [1, "#2a2142"]]);
+      ctx.fillStyle = verticalCel(ctx, y, y + 5.6, [[0, "#8b77c0"], [0.25, "#4c3d70"], [1, "#2a2142"]]);
       ctx.fill();
       ctx.fillStyle = rgba("#f2b46a", 0.7);
       ctx.fillRect(x + 0.6, y, 2.4, 0.5);
@@ -284,7 +283,7 @@ function paintRise(ctx) {
   for (let x = -2; x <= W + 2; x += 3) ctx.lineTo(x, hill(x));
   ctx.lineTo(W + 2, 268);
   ctx.closePath();
-  ctx.fillStyle = vgrad(ctx, 210, 268, [[0, "#2a2048"], [1, "#1e1836"]]);
+  ctx.fillStyle = verticalCel(ctx, 210, 268, [[0, "#2a2048"], [1, "#1e1836"]]);
   ctx.fill();
   ctx.strokeStyle = rgba("#6a5a9a", 0.7);
   ctx.lineWidth = 0.5;
@@ -337,6 +336,15 @@ function root(ctx, x, length, k, width, body, rim, rand) {
   ctx.closePath();
   ctx.fillStyle = body;
   ctx.fill();
+  // Follow the root's bend with a narrow plane of reflected light.
+  ctx.beginPath();
+  for (const p of left) ctx.lineTo(...p);
+  for (let i = right.length - 1; i >= 0; i--) {
+    const [lx, ly] = left[i];
+    ctx.lineTo(lx + (right[i][0] - lx) * 0.31, ly);
+  }
+  ctx.fillStyle = mix(body, "#9d568a", 0.25);
+  ctx.fill();
   ctx.strokeStyle = rim;
   ctx.lineWidth = 0.5;
   ctx.beginPath();
@@ -379,7 +387,7 @@ function adobe(ctx, x, base, rand) {
   // Lime-plastered walls, lit along the front, the end in shade.
   ctx.beginPath();
   roundQuad(ctx, [[x, base - h], [x + w, base - h], [x + w, base], [x, base]], 0.8);
-  ctx.fillStyle = hgrad(ctx, x, x + w, [[0, "#b6aacb"], [0.72, "#a296bd"], [0.76, "#857aa0"], [1, "#776c94"]]);
+  ctx.fillStyle = horizontalCel(ctx, x, x + w, [[0, "#b6aacb"], [0.72, "#a296bd"], [0.76, "#857aa0"], [1, "#776c94"]]);
   ctx.fill();
   ctx.save();
   ctx.clip();
@@ -420,7 +428,7 @@ function adobe(ctx, x, base, rand) {
   }
   ctx.stroke();
   // Shadow under the eaves.
-  ctx.fillStyle = vgrad(ctx, base - h, base - h + 6, [[0, "rgba(40,30,70,0.6)"], [1, "rgba(40,30,70,0)"]]);
+  ctx.fillStyle = verticalCel(ctx, base - h, base - h + 6, [[0, "rgba(40,30,70,0.6)"], [1, "rgba(40,30,70,0)"]]);
   ctx.fillRect(x, base - h, w, 6);
   ctx.restore();
   // A foundation of rough stones.
@@ -428,7 +436,7 @@ function adobe(ctx, x, base, rand) {
     const sw = rand(4, 8);
     ctx.beginPath();
     roundQuad(ctx, [[sx, base - 4], [sx + sw - 0.8, base - 4.2], [sx + sw - 0.8, base], [sx, base]], 1.2);
-    ctx.fillStyle = vgrad(ctx, base - 4, base, [[0, "#8a80a6"], [0.4, sx % 3 ? "#5a5070" : "#6e6488"], [1, "#463e5c"]]);
+    ctx.fillStyle = verticalCel(ctx, base - 4, base, [[0, "#8a80a6"], [0.4, sx % 3 ? "#5a5070" : "#6e6488"], [1, "#463e5c"]]);
     ctx.fill();
     sx += sw;
   }
@@ -438,7 +446,7 @@ function adobe(ctx, x, base, rand) {
   roof.lineTo(x + w / 2, base - h - 26);
   roof.lineTo(x + w + 8, base - h + 2);
   roof.closePath();
-  ctx.fillStyle = hgrad(ctx, x - 8, x + w + 8, [[0, "#57467a"], [0.5, "#4a3a6a"], [0.5, "#3a2d52"], [1, "#30254a"]]);
+  ctx.fillStyle = horizontalCel(ctx, x - 8, x + w + 8, [[0, "#57467a"], [0.5, "#4a3a6a"], [0.5, "#3a2d52"], [1, "#30254a"]]);
   ctx.fill(roof);
   ctx.save();
   ctx.clip(roof);
@@ -473,7 +481,7 @@ function adobe(ctx, x, base, rand) {
   glow(ctx, x + 20, base - 14, 3, "#bff7ee", 0.9);
   ctx.beginPath();
   roundQuad(ctx, [[x + 11, base - 27.2], [x + 29, base - 27.2], [x + 29, base - 24.2], [x + 11, base - 24.2]], 0.6);
-  ctx.fillStyle = vgrad(ctx, base - 27, base - 24, [[0, "#8a5c46"], [1, "#5a3a2e"]]);
+  ctx.fillStyle = verticalCel(ctx, base - 27, base - 24, [[0, "#8a5c46"], [1, "#5a3a2e"]]);
   ctx.fill();
   for (let k = 0; k <= 8; k++) marigoldBloom(ctx, x + 11 + k * 2.2, base - 23.4 + Math.sin((k / 8) * Math.PI) * 3, 1.25, k % 2 ? "#f49b2a" : "#e07a24");
   // The window shows a summer noon somewhere else, clouds and all.
@@ -481,7 +489,7 @@ function adobe(ctx, x, base, rand) {
   roundQuad(ctx, [[x + 38, base - 31], [x + 54, base - 31], [x + 54, base - 17], [x + 38, base - 17]], 0.8);
   ctx.fillStyle = "#5a4c74";
   ctx.fill();
-  ctx.fillStyle = vgrad(ctx, base - 29, base - 19, [[0, "#c9ecfb"], [0.4, "#9fdcf4"], [1, "#7fc8ea"]]);
+  ctx.fillStyle = verticalCel(ctx, base - 29, base - 19, [[0, "#c9ecfb"], [0.4, "#9fdcf4"], [1, "#7fc8ea"]]);
   ctx.fillRect(x + 40, base - 29, 12, 10);
   disc(ctx, "#ffffff", x + 44, base - 24, 3, 1.1);
   disc(ctx, "#ffffff", x + 48, base - 25, 2, 0.9);
@@ -498,7 +506,7 @@ function adobe(ctx, x, base, rand) {
   // A water olla by the door.
   ctx.beginPath();
   ctx.ellipse(x + 6, base - 4.6, 4, 4.2, 0, 0, tau);
-  ctx.fillStyle = hgrad(ctx, x + 2, x + 10, [[0, "#c06a50"], [0.5, "#8a4a3a"], [1, "#5a2c22"]]);
+  ctx.fillStyle = horizontalCel(ctx, x + 2, x + 10, [[0, "#c06a50"], [0.5, "#8a4a3a"], [1, "#5a2c22"]]);
   ctx.fill();
   disc(ctx, "#6a3428", x + 6, base - 9, 2.4, 0.8);
 }
@@ -509,7 +517,7 @@ function ofrenda(ctx, x, base) {
   for (const [w, h, color] of tiers) {
     ctx.beginPath();
     roundQuad(ctx, [[x - w / 2, top - h], [x + w / 2, top - h], [x + w / 2, top], [x - w / 2, top]], 0.8);
-    ctx.fillStyle = vgrad(ctx, top - h, top, [[0, mix(color, "#c08ab0", 0.25)], [0.3, color], [1, mix(color, "#1a1024", 0.35)]]);
+    ctx.fillStyle = verticalCel(ctx, top - h, top, [[0, mix(color, "#c08ab0", 0.25)], [0.3, color], [1, mix(color, "#1a1024", 0.35)]]);
     ctx.fill();
     // Papel picado hung along each tier's edge.
     for (let i = 0; i < w / 3; i++) {
@@ -542,7 +550,7 @@ function ofrenda(ctx, x, base) {
   // Bread, water, a small sugar skull, and a bone already given.
   ctx.beginPath();
   ctx.ellipse(x - 16, base - 19.6, 4.2, 2.6, 0, Math.PI, tau);
-  ctx.fillStyle = vgrad(ctx, base - 22, base - 19, [[0, "#e8b070"], [1, "#b8783e"]]);
+  ctx.fillStyle = verticalCel(ctx, base - 22, base - 19, [[0, "#e8b070"], [1, "#b8783e"]]);
   ctx.fill();
   ctx.strokeStyle = "#f0c890";
   ctx.lineWidth = 0.6;
@@ -580,7 +588,7 @@ function ofrenda(ctx, x, base) {
 function paintLane(ctx) {
   const rand = randomSeed(48117);
   // The meadow behind the lane: dark grass, spirit lilies, marigold clumps.
-  ctx.fillStyle = vgrad(ctx, 244, 270, [[0, "#2e2a4e"], [1, "#25223f"]]);
+  ctx.fillStyle = verticalCel(ctx, 244, 270, [[0, "#2e2a4e"], [1, "#25223f"]]);
   ctx.fillRect(0, 246, W, 24);
   const grass = ["#3d3a66", "#4b4878", "#35335a", "#565386"];
   for (let i = 0; i < 800; i++) {
@@ -605,18 +613,18 @@ function paintLane(ctx) {
   for (const [x, y] of CANDLES) {
     ctx.beginPath();
     roundQuad(ctx, [[x, y - 4.2], [x + 2, y - 4.2], [x + 2, y + 1], [x, y + 1]], 0.5);
-    ctx.fillStyle = hgrad(ctx, x, x + 2, [[0, "#fbf3dc"], [1, "#c9bba0"]]);
+    ctx.fillStyle = horizontalCel(ctx, x, x + 2, [[0, "#fbf3dc"], [1, "#c9bba0"]]);
     ctx.fill();
   }
   // Poles for the paper flags.
   for (const x of [512, 716]) {
     ctx.beginPath();
     roundQuad(ctx, [[x, 196], [x + 3, 196], [x + 3.6, 257], [x - 0.4, 257]], 0.6);
-    ctx.fillStyle = hgrad(ctx, x - 0.4, x + 3.6, [[0, "#7a6188"], [0.35, "#3d2c44"], [1, "#22182a"]]);
+    ctx.fillStyle = horizontalCel(ctx, x - 0.4, x + 3.6, [[0, "#7a6188"], [0.35, "#3d2c44"], [1, "#22182a"]]);
     ctx.fill();
   }
   // The lane: loose violet cobbles, the marigold trail laid along it.
-  ctx.fillStyle = vgrad(ctx, 264, 296, [[0, "#6f6890"], [1, "#5c5578"]]);
+  ctx.fillStyle = verticalCel(ctx, 264, 296, [[0, "#6f6890"], [1, "#5c5578"]]);
   ctx.fillRect(0, 264.5, W, 32);
   const tones = ["#8d86a6", "#9c95b7", "#857ea0", "#a8a1c2", "#938cb0"];
   const stones = [];
@@ -632,7 +640,7 @@ function paintLane(ctx) {
       pts.push([x + Math.cos(a) * rx * r, y + Math.sin(a + tilt) * ry * r]);
     }
     disc(ctx, rgba("#3f3858", 0.65), x + 0.3, y + ry * 0.45, rx * 1.02, ry * 0.85);
-    blob(ctx, vgrad(ctx, y - ry, y + ry, [[0, mix(tone, "#e2dcf2", 0.42)], [0.5, tone], [1, mix(tone, "#4f4868", 0.35)]]), pts);
+    blob(ctx, verticalCel(ctx, y - ry, y + ry, [[0, mix(tone, "#e2dcf2", 0.42)], [0.5, tone], [1, mix(tone, "#4f4868", 0.35)]]), pts);
   }
   for (let i = 0; i < 1000; i++) {
     const x = rand(60, 660);
@@ -644,8 +652,7 @@ function paintLane(ctx) {
   for (let i = 0; i < 40; i++) glow(ctx, rand(0, W), 274 + rand(-6, 8), rand(8, 20), "#bdb3d3", 0.08, rand(1, 2));
   ctx.globalCompositeOperation = "source-over";
   // The black river, and the bank of stones down to it.
-  ctx.fillStyle = vgrad(ctx, 303, H, [[0, "#1b2244"], [0.5, "#141a38"], [1, "#0a0e24"]]);
-  ctx.fillRect(0, 303, W, H - 303);
+  paintCelWater(ctx, W, 303, H, ["#1b2244", "#141a38", "#0a0e24"], "#ab96f7");
   ctx.globalCompositeOperation = "lighter";
   for (let i = 0; i < 700; i++) {
     const x = rand(0, W), y = rand(307, H);
@@ -666,7 +673,7 @@ function paintLane(ctx) {
         [x + w, cy + h * 0.2], [x + w * 0.7, cy + h * 0.6], [x + w * 0.25, cy + h * 0.6],
       ];
       const tone = (row ? ["#3a3354", "#342e4c", "#2f2947"] : ["#4b4168", "#443c62", "#3a3354"])[Math.floor(rand(0, 3))];
-      blob(ctx, vgrad(ctx, cy - h * 0.6, cy + h * 0.6, [[0, mix(tone, "#a99cd0", 0.38)], [0.45, tone], [1, mix(tone, "#0e0b1c", 0.5)]]), pts);
+      bankStone(ctx, pts, mix(tone, "#a99cd0", 0.38), tone, mix(tone, "#0e0b1c", 0.5));
       ctx.strokeStyle = rgba("#b6a8e0", 0.3);
       ctx.lineWidth = 0.45;
       ctx.beginPath();
@@ -688,7 +695,7 @@ function paintReeds(ctx) {
     ctx.moveTo(x, y);
     ctx.ellipse(x, y, w, w * 0.3, 0, 0.35, tau - 0.1);
     ctx.closePath();
-    ctx.fillStyle = vgrad(ctx, y - w * 0.3, y + w * 0.3, [[0, "#3a5662"], [1, "#1d2a3e"]]);
+    ctx.fillStyle = verticalCel(ctx, y - w * 0.3, y + w * 0.3, [[0, "#3a5662"], [1, "#1d2a3e"]]);
     ctx.fill();
     if (i % 4 === 0) marigoldBloom(ctx, x - w * 0.2, y - 1.2, 1.6);
   }
@@ -706,7 +713,7 @@ function paintReeds(ctx) {
   }
 }
 
-// The nearest layer, at 1.35× the camera and baked soft as if out of focus:
+// The nearest layer, at 1.35× the camera with crisp silhouettes:
 // roots of the world tree hang past the viewer, marigolds rooted on them,
 // and dark marigold bushes crowd the bottom edge, their heads lit.
 function paintFrontFrame(ctx) {
@@ -721,7 +728,11 @@ function paintFrontFrame(ctx) {
     marigoldBloom(ctx, rootX(x, length, k + 3), length + 2, 3.4);
   }
   for (const x of [60, 420, 760, 1120]) {
-    for (let i = 0; i < 14; i++) disc(ctx, "#0a0610", x + rand(-30, 30), H - rand(0, 16) + 4, rand(5, 9), rand(4, 7));
+    for (let i = 0; i < 14; i++) {
+      const px = x + rand(-30, 30), py = H - rand(0, 16) + 4;
+      disc(ctx, celFill(ctx, px - 4, py - 5, px + 3, py + 3, "#392035", "#1c1028", "#0a0610"),
+        px, py, rand(5, 9), rand(4, 7));
+    }
     for (let i = 0; i < 9; i++) marigoldBloom(ctx, x + rand(-26, 26), H - rand(8, 22), rand(2.4, 3.2), "#d9771f");
   }
 }
@@ -805,16 +816,16 @@ export function createMictlanWorld() {
     layers = {
       sky: band(W, 0, 252, paintSky, Math.min(res, 3)),
       sun: surface(170, 170, paintSun, res),
-      west: band(SPLIT_LEFT_W, 40, 268, (c) => paintMountain(c, -1), res),
-      east: band(W - SPLIT_RIGHT_X, 40, 268, (c) => {
+      west: inkScenery(band(SPLIT_LEFT_W, 40, 268, (c) => paintMountain(c, -1), res), "far"),
+      east: inkScenery(band(W - SPLIT_RIGHT_X, 40, 268, (c) => {
         c.translate(-SPLIT_RIGHT_X, 0);
         paintMountain(c, 1);
-      }, res),
-      rise: band(W, 186, 268, paintRise, res),
-      roots: band(W, 0, 210, paintRoots, res),
-      lane: band(W, 186, H, paintLane, res),
-      reeds: band(900, 312, H, paintReeds, res),
-      front: band(1300, 0, H, paintFrontFrame, Math.max(1, res * 0.45)),
+      }, res), "far"),
+      rise: inkScenery(band(W, 186, 268, paintRise, res), "far"),
+      roots: inkScenery(band(W, 0, 210, paintRoots, res), "lane"),
+      lane: inkScenery(band(W, 186, H, paintLane, res), "lane"),
+      reeds: inkScenery(band(900, 312, H, paintReeds, res), "front"),
+      front: inkScenery(band(1300, 0, H, paintFrontFrame, Math.min(res, 2)), "front"),
     };
   }
   // Grass at the road's front edge, in front of the dog, parting as he goes.
@@ -1304,7 +1315,7 @@ export function createMictlanWorld() {
     }
     const bx = -60 + frac(t / 95) * (W + 120), by = 338 + Math.sin(t * 0.9) * 1.5;
     lit(ctx, () => stamp(ctx, sprites.flame, bx + 2.5, by - 14, 0.9, 1.6));
-    ctx.fillStyle = vgrad(ctx, by - 4, by + 1, [[0, "#f4efff"], [1, "#c9c0dc"]]);
+    ctx.fillStyle = verticalCel(ctx, by - 4, by + 1, [[0, "#f4efff"], [1, "#c9c0dc"]]);
     ctx.beginPath();
     ctx.moveTo(bx - 10, by - 4);
     ctx.lineTo(bx + 12, by - 4);

@@ -1,3 +1,4 @@
+import { inkScenery } from "./celScenery.js";
 import { bakeSmooth, band, blit, brush, oval, randomSeed, rect, surface, viewW } from "./pixelArt.js";
 import { corn } from "./villagePlanting.js";
 import { home } from "./villageHomes.js";
@@ -10,8 +11,8 @@ import { createQuetzalcoatl } from "./quetzalcoatl.js";
 import { lay, poolSprite, shadowLayer } from "./sceneLight.js";
 import { avocadoTree, beanVine, maguey, nopal, organPipe, quiote, squash } from "./farmPlanting.js";
 import {
-  celFill, blade, blob, cosmosFlower, createSmoothTufts, curveThrough, disc, glow, hgrad, leaf, makeNoise, mix, rgba, roundQuad, snap,
-  tau, vgrad,
+  blade, blob, celCloud, celFill, clamp, cosmosFlower, createSmoothTufts, curveThrough, disc, glow, horizontalCel, leaf, makeNoise,
+  mix, paintCelSky, rgba, roundQuad, snap, tau, verticalCel, vgrad,
 } from "./smoothArt.js";
 
 // Abuelo's farm, west of the village through the lone door. It keeps the
@@ -60,20 +61,20 @@ const SKIES = {
     clouds: ["#353c6a", "#4f5785", "#3f4574", "#59608e", "#8a90b8"],
   },
   dawn: {
-    air: ["#56769f", "#8dbfc3", "#f4e2b5", "#ffcf93", "#ffb46b"],
+    air: ["#44318d", "#b26aa3", "#ffab76", "#ffcb58", "#ffe1a1"],
     stars: 0.85,
     sun: { y: 206, r: 12, glow: "255,214,150", core: "#fff1c9", hot: "#fffbe8" },
     moon: "crescent",
     clouds: ["#d6a6bc", "#f3c6c2", "#f6a98e", "#ffd2ae", "#fff0d4"],
   },
   day: {
-    air: ["#4c8ecf", "#77b2e0", "#a8d2ec", "#d2e8f0", "#edf3e8"],
+    air: ["#1159bd", "#139bec", "#67d8f9", "#b0eee7", "#fff4c5"],
     stars: 0,
     sun: { y: 64, r: 9, glow: "255,250,222", core: "#fffbe6", hot: "#ffffff" },
     clouds: ["#c4d2e3", "#ffffff", "#d6e2ee", "#ffffff", "#ffffff"],
   },
   dusk: {
-    air: ["#433a74", "#8a6496", "#e08f8c", "#ffb27e", "#ffc98a"],
+    air: ["#352273", "#9b41a5", "#ff647a", "#ff8948", "#ffd973"],
     stars: 0.45,
     sun: { y: 210, r: 13, glow: "255,170,120", core: "#ffd29a", hot: "#fff0c8" },
     clouds: ["#9c6f9c", "#d895a6", "#f08a78", "#ffc09a", "#ffe0b8"],
@@ -89,7 +90,7 @@ const PEAK_GRADES = {
 const LAND_GRADES = {
   night: [["multiply", "#7f89c0"]],
   dawn: null,
-  day: [["multiply", "#f6f1e8"], ["screen", "#fffaf0", 0.16]],
+  day: [["multiply", "#f6f1e8"], ["screen", "#fffaf0", 0.025]],
   dusk: [["multiply", "#f4c9c1"]],
 };
 
@@ -97,10 +98,7 @@ const LAND_GRADES = {
 
 function paintSky(ctx, sky) {
   const rand = randomSeed(30117);
-  const air = ctx.createLinearGradient(0, 0, 0, 236);
-  sky.air.forEach((color, i) => air.addColorStop(i / 4, color));
-  ctx.fillStyle = air;
-  ctx.fillRect(0, 0, W, H);
+  paintCelSky(ctx, W, 236, sky.air, 1.2);
   // Stars, thinning toward the horizon (fewer, fainter, or none by day).
   for (let i = 0; i < 70; i++) {
     const x = rand(0, W),
@@ -154,6 +152,11 @@ function paintSky(ctx, sky) {
       if (rand() < 0.35) rect(ctx, glint, x + k + 2, y - 1, rand(2, 6), 1);
     }
   }
+  // Sunlit cloud banks cresting above the far fields.
+  const cloudRand = randomSeed(7473);
+  for (const [x, y, size] of [[80, 133, 12], [256, 86, 16], [500, 123, 11], [643, 83, 8]]) {
+    celCloud(ctx, x, y, size, { lobes: [coolUnder, warmTop, glint] }, cloudRand);
+  }
   // High, thin mares' tails catch the light long before the land does.
   const high = randomSeed(30127);
   for (let i = 0; i < 12; i++) {
@@ -186,8 +189,8 @@ function paintSky(ctx, sky) {
 // from the sunrise side, with hedgerows along the contours and trees in
 // clumps.
 const FAR_BANDS = [
-  { base: 182, amp: 34, period: 96, seed: 0.6, body: "#a9c4a2", lit: "#d2e6c2", shade: "#8eac89", tree: "#7f9f7c", trees: 70 },
-  { base: 200, amp: 24, period: 68, seed: 2.4, body: "#8db884", lit: "#b8dba6", shade: "#719b6b", tree: "#5f8a5c", trees: 110 },
+  { base: 182, amp: 34, period: 96, seed: 0.6, body: "#65a390", lit: "#cfe795", shade: "#386572", tree: "#7f9f7c", trees: 70 },
+  { base: 200, amp: 24, period: 68, seed: 2.4, body: "#6aa151", lit: "#d5f676", shade: "#29613e", tree: "#5f8a5c", trees: 110 },
 ];
 
 function paintFarHills(ctx) {
@@ -201,23 +204,23 @@ function paintFarHills(ctx) {
     for (let x = -2; x <= W + 2; x += 2) outline.lineTo(x, top(x));
     outline.lineTo(W + 2, H);
     outline.closePath();
-    ctx.fillStyle = vgrad(ctx, base - amp * 1.3, 250, [[0, hill.body], [1, mix(hill.body, "#6f9a68", 0.35)]]);
+    ctx.fillStyle = verticalCel(ctx, base - amp * 1.3, 250, [[0, hill.body], [1, mix(hill.body, "#6f9a68", 0.35)]]);
     ctx.fill(outline);
     ctx.save();
     ctx.clip(outline);
-    // Slopes that face the sunrise (to the left) catch the light; the
-    // others fall into soft shade.
-    ctx.lineCap = "round";
-    for (let x = 0; x <= W; x += 3) {
-      const slope = top(x + 3) - top(x - 3);
-      if (Math.abs(slope) < 0.3) continue;
-      ctx.strokeStyle = rgba(slope < 0 ? hill.lit : hill.shade, Math.min(0.55, Math.abs(slope) * 0.12));
-      ctx.lineWidth = 9;
+    // Trace the sunlit and shaded slopes back along their contours.
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = side < 0 ? hill.lit : hill.shade;
       ctx.beginPath();
-      ctx.moveTo(x - 1.5, top(x - 1.5) + 3);
-      ctx.lineTo(x + 1.5, top(x + 1.5) + 3);
-      ctx.stroke();
+      for (let x = 0; x <= W; x += 2) ctx.lineTo(x, top(x) - 1);
+      for (let x = W; x >= 0; x -= 2) {
+        const slope = (top(x + 3) - top(x - 3)) * side;
+        const drop = clamp(slope * 9, 0, 26);
+        ctx.lineTo(x + drop * 0.36, top(x) + drop);
+      }
+      ctx.fill();
     }
+    ctx.lineCap = "round";
     // Hedgerows following the contours, broken here and there: soft lines
     // of shrubs with a little lumpiness along their tops.
     for (let k = 0; k < 3; k++) {
@@ -250,7 +253,7 @@ function paintFarHills(ctx) {
   }
   // Morning haze lies in the hollows.
   ctx.globalCompositeOperation = "source-atop";
-  ctx.fillStyle = vgrad(ctx, 150, 236, [[0, "rgba(255,236,214,0)"], [1, "rgba(255,236,214,0.55)"]]);
+  ctx.fillStyle = vgrad(ctx, 150, 236, [[0, "rgba(255,236,214,0)"], [1, "rgba(255,236,214,0.25)"]]);
   ctx.fillRect(0, 140, W, 100);
   ctx.globalCompositeOperation = "source-over";
 }
@@ -291,7 +294,7 @@ function paintHills(ctx) {
       const color = fields[Math.floor(rand(0, fields.length))];
       ctx.beginPath();
       roundQuad(ctx, [[x + 2, y], [x + w + 2, y], [x + w, y + 5.2], [x, y + 5.2]], 1);
-      ctx.fillStyle = vgrad(ctx, y, y + 5.2, [[0, mix(color, "#fff2d0", 0.2)], [1, color]]);
+      ctx.fillStyle = verticalCel(ctx, y, y + 5.2, [[0, mix(color, "#fff2d0", 0.2)], [1, color]]);
       ctx.fill();
       // Crop rows run along some fields.
       if (rand() < 0.5) {
@@ -338,7 +341,7 @@ function paintHills(ctx) {
   ctx.fillStyle = "#8a6a58";
   ctx.fillRect(607, 210.6, 1, 2);
   // Mist settles in the low ground.
-  ctx.fillStyle = vgrad(ctx, 214, 252, [[0, "rgba(255,246,236,0)"], [0.55, "rgba(255,246,236,0.55)"], [1, "rgba(255,246,236,0.15)"]]);
+  ctx.fillStyle = vgrad(ctx, 214, 252, [[0, "rgba(255,246,236,0)"], [0.55, "rgba(255,246,236,0.27)"], [1, "rgba(255,246,236,0.15)"]]);
   ctx.fillRect(0, 214, W, 40);
 }
 
@@ -348,7 +351,7 @@ function paintHills(ctx) {
 function paintDoor(ctx, rand) {
   const { x: dx, base } = doors.farm;
   const top = base - 32;
-  ctx.fillStyle = vgrad(ctx, top, base, [[0, "#6b5f93"], [0.55, "#e29a95"], [1, "#f7bb84"]]);
+  ctx.fillStyle = verticalCel(ctx, top, base, [[0, "#6b5f93"], [0.55, "#e29a95"], [1, "#f7bb84"]]);
   ctx.fillRect(dx - 7, top, 14, 32);
   for (let i = 0; i < 22; i++) leaf(ctx, i % 3 ? "#9a6896" : "#db8fae", dx - 7 + rand(0, 8), top + rand(0, 10), 1.8, 0.7, rand(0, tau));
   ctx.beginPath();
@@ -372,13 +375,13 @@ function paintDoor(ctx, rand) {
   ctx.closePath();
   ctx.fill();
   // The painted frame, a fringe of paper flags on the lintel.
-  ctx.fillStyle = hgrad(ctx, dx - 9, dx - 6, [[0, "#4e3238"], [0.5, "#7d5552"], [1, "#4e3238"]]);
+  ctx.fillStyle = horizontalCel(ctx, dx - 9, dx - 6, [[0, "#4e3238"], [0.5, "#7d5552"], [1, "#4e3238"]]);
   ctx.fillRect(dx - 9, top - 1, 3, 33);
-  ctx.fillStyle = hgrad(ctx, dx + 7, dx + 10, [[0, "#4e3238"], [0.5, "#6a4648"], [1, "#3e262c"]]);
+  ctx.fillStyle = horizontalCel(ctx, dx + 7, dx + 10, [[0, "#4e3238"], [0.5, "#6a4648"], [1, "#3e262c"]]);
   ctx.fillRect(dx + 7, top - 1, 3, 33);
   ctx.beginPath();
   roundQuad(ctx, [[dx - 11, top - 5], [dx + 12, top - 5], [dx + 12, top - 1], [dx - 11, top - 1]], 0.8);
-  ctx.fillStyle = vgrad(ctx, top - 5, top - 1, [[0, "#a7735f"], [0.3, "#5e3c42"], [1, "#4e3238"]]);
+  ctx.fillStyle = verticalCel(ctx, top - 5, top - 1, [[0, "#a7735f"], [0.3, "#5e3c42"], [1, "#4e3238"]]);
   ctx.fill();
   for (let i = 0; i < 10; i++) {
     ctx.fillStyle = ["#e4a05f", "#d37d88", "#62a7a1", "#b097b6"][i % 4];
@@ -427,7 +430,7 @@ function stoneWall(ctx, start, end, top, height, rand) {
       const tone = ["#5d5463", "#675d6b", "#544b59", "#6f6470"][Math.floor(rand(0, 4))];
       ctx.beginPath();
       roundQuad(ctx, [[x, y + 0.3], [x + w, y], [x + w - 0.4, y + h - 0.6], [x + 0.4, y + h - 0.6]], 1.6);
-      ctx.fillStyle = vgrad(ctx, y, y + h, [[0, mix(tone, "#c8bcc4", 0.35)], [0.4, tone], [1, mix(tone, "#2a242e", 0.35)]]);
+      ctx.fillStyle = verticalCel(ctx, y, y + h, [[0, mix(tone, "#c8bcc4", 0.35)], [0.4, tone], [1, mix(tone, "#2a242e", 0.35)]]);
       ctx.fill();
       for (let k = 0; k < 3; k++) disc(ctx, rgba("#2a242e", 0.4), x + rand(1, w - 1), y + rand(1, h - 1.5), rand(0.2, 0.45));
       if (rand() < 0.15) blob(ctx, rgba("#7d8a5c", 0.85), [[x + 2, y + 0.4], [x + 4.5, y - 0.2], [x + 6, y + 0.6], [x + 3, y + 1.2]]);
@@ -439,7 +442,7 @@ function stoneWall(ctx, start, end, top, height, rand) {
 function paintGround(ctx, rand) {
   const noise = makeNoise(30149);
   // Plowed earth behind the path, in long soft furrows.
-  ctx.fillStyle = vgrad(ctx, 236, 266, [[0, "#6a4f44"], [1, "#765749"]]);
+  ctx.fillStyle = verticalCel(ctx, 236, 266, [[0, "#6a4f44"], [1, "#765749"]]);
   ctx.fillRect(0, 236, W, 30);
   ctx.lineCap = "round";
   for (let y = 238; y < 264; y += 3) {
@@ -456,12 +459,12 @@ function paintGround(ctx, rand) {
     }
   }
   for (let i = 0; i < 260; i++) disc(ctx, rgba("#a07a64", 0.6), rand(0, W), rand(237, 264), rand(0.3, 0.8), rand(0.2, 0.4));
-  // The path: soft dawn-lit earth, two ruts, a grassy hump between them.
-  ctx.fillStyle = vgrad(ctx, 263, 299, [[0, "#d9ad84"], [1, "#b98a66"]]);
+  // The path: dawn-lit earth, two ruts, a grassy hump between them.
+  ctx.fillStyle = verticalCel(ctx, 263, 299, [[0, "#d9ad84"], [1, "#b98a66"]]);
   ctx.fillRect(0, 263, W, 36);
   for (let i = 0; i < 70; i++) {
     const x = rand(0, W);
-    glow(ctx, x, rand(266, 296), rand(10, 30), i % 2 ? "#f0cfa4" : "#a98262", 0.28, rand(1.5, 3));
+    disc(ctx, rgba(i % 2 ? "#f0cfa4" : "#a98262", 0.3), x, rand(266, 296), rand(10, 30), rand(1, 2));
   }
   for (const y of [276, 291]) {
     for (const [dy, color, width] of [[-0.6, rgba("#ecc9a0", 0.8), 1.1], [0.4, rgba("#a47b5c", 0.85), 1.6]]) {
@@ -509,7 +512,7 @@ function paintGround(ctx, rand) {
   }
   // A dry-stone wall drops to a lower field still in shadow.
   stoneWall(ctx, 0, W, 300, 17, rand);
-  ctx.fillStyle = vgrad(ctx, 317, H, [[0, "#4f3a34"], [1, "#5c4339"]]);
+  ctx.fillStyle = verticalCel(ctx, 317, H, [[0, "#4f3a34"], [1, "#5c4339"]]);
   ctx.fillRect(0, 317, W, H - 317);
   for (let y = 319; y < H; y += 3) {
     ctx.strokeStyle = (y / 3) % 2 ? rgba("#6a4e43", 0.8) : rgba("#45332e", 0.8);
@@ -533,7 +536,7 @@ function paintGround(ctx, rand) {
 // water along the field with the dawn sky in it, rows of young beans and
 // chiles coming up, and stones the plow turned out.
 function paintLowerField(ctx, rand) {
-  ctx.fillStyle = vgrad(ctx, 317, 324, [[0, "rgba(30,22,20,0.5)"], [1, "rgba(30,22,20,0)"]]);
+  ctx.fillStyle = verticalCel(ctx, 317, 324, [[0, "rgba(30,22,20,0.5)"], [1, "rgba(30,22,20,0)"]]);
   ctx.fillRect(0, 317, W, 7);
   const ditch = (x) => 331 + Math.sin(x / 90) * 2 + Math.sin(x / 23) * 0.6;
   const strip = (dy, h, fill) => {
@@ -549,7 +552,7 @@ function paintLowerField(ctx, rand) {
   };
   strip(-3.2, 1.4, "#80604f");
   strip(-2, 1.4, "#3e2c27");
-  strip(-0.8, 4.4, vgrad(ctx, 329, 335, [[0, "#e6b28a"], [0.35, "#d9c0a8"], [0.7, "#a8c2c0"], [1, "#6f9097"]]));
+  strip(-0.8, 4.4, verticalCel(ctx, 329, 335, [[0, "#e6b28a"], [0.35, "#d9c0a8"], [0.7, "#a8c2c0"], [1, "#6f9097"]]));
   strip(3.6, 1.6, "#2e211e");
   ctx.globalCompositeOperation = "lighter";
   for (let i = 0; i < 90; i++) {
@@ -571,12 +574,12 @@ function paintLowerField(ctx, rand) {
     for (const px of [gx - 4, gx + 3]) {
       ctx.beginPath();
       roundQuad(ctx, [[px, y - 6], [px + 2, y - 6], [px + 2, y + 5], [px, y + 5]], 0.5);
-      ctx.fillStyle = hgrad(ctx, px, px + 2, [[0, "#6a4c3a"], [1, "#3e2c22"]]);
+      ctx.fillStyle = horizontalCel(ctx, px, px + 2, [[0, "#6a4c3a"], [1, "#3e2c22"]]);
       ctx.fill();
     }
     ctx.beginPath();
     roundQuad(ctx, [[gx - 3, y - 4], [gx + 4, y - 4], [gx + 4, y], [gx - 3, y]], 0.5);
-    ctx.fillStyle = vgrad(ctx, y - 4, y, [[0, "#b08460"], [0.3, "#8a6448"], [1, "#6a4c38"]]);
+    ctx.fillStyle = verticalCel(ctx, y - 4, y, [[0, "#b08460"], [0.3, "#8a6448"], [1, "#6a4c38"]]);
     ctx.fill();
     ctx.strokeStyle = rgba("#fff4de", 0.7);
     ctx.lineWidth = 0.5;
@@ -628,7 +631,9 @@ function paintPlantings(ctx, rand) {
   for (const [y, low, high, haze] of [[240, 46, 60, 0.2], [250, 50, 64, 0.1], [262, 44, 58, 0]]) {
     const rowLayer = band(W, 150, 272, (layer) => {
       for (let x = 304 + rand(0, 6); x < 700; x += rand(7, 11)) {
-        const h = rand(low, high);
+        // Open the rows around Weyitatah so his face reads against the hills.
+        const clearing = clamp((44 - Math.abs(x - abuelo.x)) / 27, 0, 1);
+        const h = rand(low, high) * (1 - clearing * 0.62);
         corn(layer, x, y, h, rand);
         if (rand() < 0.3) beanVine(layer, x + 1, y, h * rand(0.5, 0.8), rand);
       }
@@ -701,7 +706,8 @@ function paintNear(ctx) {
   for (const x of [40, 270, 520, 760, 1010, 1250]) {
     for (let i = -3; i <= 3; i++) {
       const tipX = x + i * 9 + rand(-3, 3), tipY = 318 + Math.abs(i) * 6 + rand(-4, 4);
-      blade(ctx, "#233d3c", x + i * 3, H + 4, tipX, tipY, 8, rand(-2, 2));
+      const pad = celFill(ctx, tipX, tipY, x + i * 3, H, "#568877", "#315850", "#182f32");
+      blade(ctx, pad, x + i * 3, H + 4, tipX, tipY, 8, rand(-2, 2));
       blade(ctx, rgba("#6f9a92", 0.55), x + i * 3 - 1, H + 4, tipX, tipY + 1, 1.4, rand(-1, 1));
       disc(ctx, "#1a2526", tipX, tipY - 0.4, 0.5, 1);
     }
@@ -710,19 +716,25 @@ function paintNear(ctx) {
     for (const [px, py, rx, ry, tone] of [[x, 346, 9, 13, "#2f5444"], [x + 11, 333, 6, 9, "#3b6650"]]) {
       ctx.beginPath();
       ctx.ellipse(px, py, rx, ry, 0, 0, tau);
-      ctx.fillStyle = hgrad(ctx, px - rx, px + rx, [[0, mix(tone, "#9cc49a", 0.3)], [0.5, tone], [1, "#203a31"]]);
+      ctx.fillStyle = horizontalCel(ctx, px - rx, px + rx, [[0, mix(tone, "#9cc49a", 0.3)], [0.5, tone], [1, "#203a31"]]);
       ctx.fill();
       for (let k = 0; k < 7; k++) disc(ctx, rgba("#e6e0bc", 0.7), px + rand(-rx * 0.6, rx * 0.6), py + rand(-ry * 0.6, ry * 0.6), 0.3);
     }
     disc(ctx, "#8c3048", x + 14, 324.5, 1.4, 1.8);
     disc(ctx, rgba("#d86888", 0.7), x + 13.6, 324, 0.5, 0.7);
   }
-  for (let i = 0; i < 420; i++) {
-    const x = rand(0, NEAR_WIDTH), y = rand(338, 364), h = rand(4, 16);
-    blade(ctx, i % 3 ? "#2c4632" : "#3d5c3c", x, y, x + rand(-4, 4), y - h, rand(0.8, 1.4), rand(-1, 1));
+  // A handful of distinct tufts instead of outlining individual stalks
+  // over the rows of tiny seedlings.
+  for (let x = 0; x < NEAR_WIDTH; x += rand(24, 52)) {
+    const y = rand(359, 364);
+    for (let i = -3; i <= 3; i++) {
+      const tip = x + i * rand(2, 4), top = y - rand(8, 18) + Math.abs(i) * 1.5;
+      const green = celFill(ctx, tip, top, x, y, "#75974d", "#305b41", "#172d29");
+      blade(ctx, green, x + i, y, tip, top, rand(2.4, 4), rand(-1, 1));
+    }
   }
   const petals = ["#e88ab0", "#f4b8cc", "#c8508a", "#ffffff"];
-  for (let i = 0; i < 46; i++) cosmosFlower(ctx, rand(0, NEAR_WIDTH), rand(342, 360), rand(10, 22), petals[i % 4], rand(-3, 3));
+  for (let i = 0; i < 46; i++) cosmosFlower(ctx, rand(0, NEAR_WIDTH), rand(356, 363), rand(13, 24), petals[i % 4], rand(-3, 3));
 }
 
 // What stands on the ground and throws a shadow: [x, base, height, width].
@@ -735,7 +747,7 @@ const CASTERS = [
 ];
 
 
-// The nearest layer, at 1.35× the camera and baked soft as if out of focus:
+// The nearest layer, at 1.35× the camera with crisp silhouettes:
 // long corn leaves arching up from the bottom edge and cosmos on tall stems,
 // framing the picture.
 const FRONT_W = 1500;
@@ -758,7 +770,8 @@ function paintFrontFrame(ctx) {
       for (const p of top) ctx.lineTo(...p);
       for (const p of bottom.reverse()) ctx.lineTo(...p);
       ctx.closePath();
-      ctx.fillStyle = i % 2 ? "#1e3a26" : "#24442c";
+      ctx.fillStyle = celFill(ctx, bx, H - rise, bx + dir * reach * 0.15, H,
+        "#51845a", i % 2 ? "#1e472f" : "#315634", "#122b25");
       ctx.fill();
       ctx.strokeStyle = "#4a7a4e";
       ctx.lineWidth = 0.6;
@@ -845,14 +858,14 @@ export function createFarmWorld() {
     skies.clear();
     bakeSmooth(res, () => {
       layers = {
-        lane: gradedLayer(band(W, 96, H, (c) => {
+        lane: gradedLayer(inkScenery(band(W, 96, H, (c) => {
           blossoms = paintLane(c);
-        }), LAND_GRADES),
-        peaks: gradedLayer(band(W, 100, 245, paintFarHills), PEAK_GRADES),
-        hills: gradedLayer(band(W, 120, 256, paintHills), LAND_GRADES),
-        row: gradedLayer(surface(52, 30, paintAbueloRow), LAND_GRADES),
-        near: gradedLayer(band(NEAR_WIDTH, 300, H, paintNear), LAND_GRADES),
-        front: gradedLayer(band(FRONT_W, 288, H, paintFrontFrame, Math.max(1, res * 0.45)), LAND_GRADES),
+        }), "lane"), LAND_GRADES),
+        peaks: gradedLayer(inkScenery(band(W, 100, 245, paintFarHills), "far"), PEAK_GRADES),
+        hills: gradedLayer(inkScenery(band(W, 120, 256, paintHills), "far"), LAND_GRADES),
+        row: gradedLayer(inkScenery(surface(52, 30, paintAbueloRow), "lane"), LAND_GRADES),
+        near: gradedLayer(inkScenery(band(NEAR_WIDTH, 300, H, paintNear), "front"), LAND_GRADES),
+        front: gradedLayer(inkScenery(band(FRONT_W, 288, H, paintFrontFrame, Math.min(res, 2)), "front"), LAND_GRADES),
       };
     });
   }
@@ -870,7 +883,7 @@ export function createFarmWorld() {
   const shadows = {
     dawn: shadowLayer(W, H, CASTERS, { lean: 0.95, drop: 0.17, color: "rgba(70,40,60,0.32)" }),
     dusk: shadowLayer(W, H, CASTERS, { lean: 1.05, drop: 0.18, color: "rgba(60,30,50,0.34)" }),
-    day: shadowLayer(W, H, CASTERS, { lean: 0.16, drop: 0.1, color: "rgba(40,40,60,0.22)" }),
+    day: shadowLayer(W, H, CASTERS, { lean: 0.28, drop: 0.16, color: "rgba(39,20,59,0.42)" }),
   };
   // A soft glow of the low sun lying across the hills.
   const sunGlow = {

@@ -4264,6 +4264,7 @@ export default function LinksPage() {
         themeControl={themeControl}
         onLaunchSound={handleSubmitActionSound}
         onLaunchEvent={handleLaunchEvent}
+        language={language}
       />
 
       <PrivacyPolicyFooter language={language} isLightTheme={isLightTheme} />

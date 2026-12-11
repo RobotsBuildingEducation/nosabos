@@ -24,7 +24,8 @@ export function lay(ctx, sprite, x, y, alpha, width = sprite.w ?? sprite.width, 
   if (alpha <= 0.01) return;
   const before = ctx.globalAlpha;
   ctx.globalAlpha = before * Math.min(1, alpha);
-  ctx.drawImage(sprite, Math.round(x), Math.round(y), Math.round(width), Math.round(height));
+  // Shadow bands carry their world-space row, just like layers in blit().
+  ctx.drawImage(sprite, Math.round(x), Math.round(y + (sprite.top || 0)), Math.round(width), Math.round(height));
   ctx.globalAlpha = before;
 }
 

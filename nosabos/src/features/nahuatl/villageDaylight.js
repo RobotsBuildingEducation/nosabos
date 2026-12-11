@@ -114,13 +114,13 @@ export function createDaylightClock() {
 export const GROUND_GRADES = {
   night: [["multiply", "#8b95c9"]],
   dawn: [["multiply", "#f6dcdc"]],
-  day: [["screen", "#fff3d6", 0.16]],
+  day: [["screen", "#fff3d6", 0.025]],
   dusk: null,
 };
 export const MOUNTAIN_GRADES = {
   night: [["multiply", "#7a85ba"]],
   dawn: [["multiply", "#f3d3dc"]],
-  day: [["multiply", "#cfdcef"], ["screen", "#a9cdea", 0.32]],
+  day: [["multiply", "#cfdcef"], ["screen", "#a9cdea", 0.17]],
   dusk: null,
 };
 

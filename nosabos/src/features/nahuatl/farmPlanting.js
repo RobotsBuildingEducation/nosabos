@@ -1,4 +1,5 @@
 import { brush, line, oval, polygon, rect } from "./pixelArt.js";
+import { celFill, paintCrown } from "./smoothArt.js";
 
 // Plants for Abuelo's farm. Dawn light comes from the upper left, so the lit
 // side of every leaf and pad is that one. Coordinates are native game pixels.
@@ -54,8 +55,9 @@ export function nopal(ctx, x, y, size, rand) {
     const c = Math.cos(pad.angle),
       s = Math.sin(pad.angle);
     polygon(ctx, "#2f5444", tilted(pad.cx, pad.cy, rx + 1, ry + 1, pad.angle));
-    polygon(ctx, pad.depth % 2 ? "#5b8c5c" : "#548557", tilted(pad.cx, pad.cy, rx, ry, pad.angle));
-    polygon(ctx, "#7fae70", tilted(pad.cx - rx * 0.28, pad.cy - ry * 0.2, rx * 0.55, ry * 0.62, pad.angle));
+    const flesh = celFill(ctx, pad.cx - rx, pad.cy - ry * 0.44, pad.cx + rx, pad.cy + ry * 0.36,
+      "#9ac66c", pad.depth % 2 ? "#609957" : "#548557", "#376146");
+    polygon(ctx, flesh, tilted(pad.cx, pad.cy, rx, ry, pad.angle));
     // Areoles in loose rows, each with a pale tuft of spines.
     for (let i = 0; i < Math.round(pad.length / 2.2); i++) {
       const u = rand(-0.7, 0.7) * rx,
@@ -72,7 +74,7 @@ export function nopal(ctx, x, y, size, rand) {
         ty = pad.cy - Math.cos(rim) * pad.length * 0.5;
       const ripe = rand();
       const [body, lit] = ripe < 0.5 ? ["#a3304f", "#d65f7c"] : ripe < 0.8 ? ["#d9762f", "#f4a24a"] : ["#8fa84e", "#b9cc72"];
-      oval(ctx, body, tx, ty - 1, 1.6, 2.2);
+      oval(ctx, celFill(ctx, tx - 1, ty - 3, tx + 2, ty, lit, body, "#73384a"), tx, ty - 1, 1.6, 2.2);
       rect(ctx, lit, tx - 1, ty - 3, 1, 2);
       if (rand() < 0.25) {
         rect(ctx, "#f2cf4a", tx - 1, ty - 5, 3, 2);
@@ -96,7 +98,7 @@ export function maguey(ctx, x, y, size, rand) {
       my = y + dy * length * 0.42 + Math.abs(dx) * length * 0.05;
     const w = width;
     polygon(ctx, "#284a4b", [x - nx * w, y - ny * w, mx - nx * w * 0.9, my - ny * w * 0.9, tipX, tipY, mx + nx * w * 0.9, my + ny * w * 0.9, x + nx * w, y + ny * w]);
-    polygon(ctx, body, [x - nx * (w - 1), y - ny * (w - 1), mx - nx * (w * 0.9 - 1), my - ny * (w * 0.9 - 1), tipX, tipY, mx, my]);
+    polygon(ctx, celFill(ctx, tipX, tipY, x, y, "#a8cb97", body, "#42726b"), [x - nx * (w - 1), y - ny * (w - 1), mx - nx * (w * 0.9 - 1), my - ny * (w * 0.9 - 1), tipX, tipY, mx, my]);
     line(ctx, angle < 0.2 ? "#b4d1b2" : "#8fb39c", mx - nx * (w * 0.9 - 1), my - ny * (w * 0.9 - 1), tipX, tipY);
     // A few teeth along the margin.
     for (let k = 1; k < 4; k++) {
@@ -197,6 +199,7 @@ export function avocadoTree(ctx, x, ground, scale, rand) {
   ];
   for (const [cx, cy, rx, ry] of lobes) oval(ctx, "#1d3a2a", cx, cy + 3, rx, ry);
   for (const [cx, cy, rx, ry] of lobes) {
+    paintCrown(ctx, cx, cy, rx, ry, "#76af52", "#347248", "#143d30");
     for (let i = 0; i < 70; i++) {
       const a = rand(0, tau),
         r = Math.sqrt(rand());
@@ -212,7 +215,8 @@ export function avocadoTree(ctx, x, ground, scale, rand) {
       const bx = cx + dx * rx,
         by = cy + dy * ry;
       const out = dx === 0 ? 1 : Math.sign(dx);
-      brush(ctx, color, bx, by, out * rand(3, 7), rand(1, 5), rand(1.1, 2), rand(-1, 1));
+      const reach = out * rand(3, 7), drop = rand(1, 5), width = rand(1.1, 2), bend = rand(-1, 1);
+      if (r > 0.78 || i % 4 === 0) brush(ctx, color, bx, by, reach, drop, width, bend);
       if (lit > 0.55 && i % 4 === 0) rect(ctx, "#b4d996", bx, by, 1, 1);
     }
   }
@@ -236,7 +240,7 @@ export function squash(ctx, x, y, spread, rand) {
     const lx = x + rand(-spread, spread),
       ly = y - rand(1, 5);
     oval(ctx, "#2f5a3a", lx, ly + 1, 4, 3);
-    oval(ctx, i % 2 ? "#5a9150" : "#4f8649", lx, ly, 3.5, 2.6);
+    oval(ctx, celFill(ctx, lx - 3, ly - 2, lx + 3, ly + 1, "#88b45c", "#518848", "#35653c"), lx, ly, 3.5, 2.6);
     line(ctx, "#8fbf78", lx - 2, ly - 1, lx + 1, ly);
   }
   for (let i = 0; i < 2; i++) {
@@ -262,7 +266,7 @@ export function squash(ctx, x, y, spread, rand) {
   if (rand() < 0.7) {
     const gx = x + rand(-spread * 0.5, spread * 0.5);
     oval(ctx, "#b4612b", gx, y - 1, 3.5, 2.5);
-    oval(ctx, "#e08a3e", gx - 0.5, y - 1.5, 2.6, 1.8);
+    oval(ctx, celFill(ctx, gx - 2, y - 3, gx + 2, y, "#ffca64", "#e08a3e", "#b4612b"), gx, y - 1.4, 3.4, 2.4);
     rect(ctx, "#f4b46a", gx - 2, y - 3, 1, 1);
     rect(ctx, "#5a4a2a", gx, y - 4, 1, 1);
   }

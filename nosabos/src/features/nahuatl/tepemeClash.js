@@ -1,5 +1,6 @@
+import { inkScenery } from "./celScenery.js";
 import { randomSeed, surface } from "./pixelArt.js";
-import { clamp, glow, marigoldBloom, mix, rgba, vgrad } from "./smoothArt.js";
+import { clamp, glow, marigoldBloom, mix, rgba, verticalCel } from "./smoothArt.js";
 
 // Tepeme Monamictiyan's two mountains, one behind the road and one in front
 // of it, that slam together on the road over the pass (levelWorld moves
@@ -85,7 +86,7 @@ function paintMountain(ctx, spec, look) {
   const rand = randomSeed(look.seed);
   const half = w / 2;
   const path = outlinePath(outline);
-  ctx.fillStyle = vgrad(ctx, -h, 0, [[0, look.top], [0.45, look.mid], [1, look.foot]]);
+  ctx.fillStyle = verticalCel(ctx, -h, 0, [[0, look.top], [0.45, look.mid], [1, look.foot]]);
   ctx.fill(path);
   ctx.save();
   ctx.clip(path);
@@ -126,8 +127,8 @@ function paintMountain(ctx, spec, look) {
       const side = (k + 0.5 - middle) / middle;
       const west = clamp(-side, 0, 1);
       const east = clamp(side, 0, 1);
-      const tone = west > 0 ? mix(look.mid, look.warm, 0.12 + west * 0.42) : mix(look.mid, look.crease, 0.3 + east * 0.5);
-      ctx.fillStyle = vgrad(ctx, y0, 0, [[0, rgba(tone, 0.9)], [0.55, rgba(tone, 0.5)], [1, rgba(tone, 0.1)]]);
+      const tone = west > 0 ? mix(look.mid, look.warm, 0.21 + west * 0.62) : mix(look.mid, look.crease, 0.3 + east * 0.5);
+      ctx.fillStyle = verticalCel(ctx, y0, 0, [[0, tone], [0.55, rgba(tone, 0.82)], [1, rgba(tone, 0.46)]]);
       ctx.beginPath();
       [...a, ...[...b].reverse()].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       ctx.closePath();
@@ -351,9 +352,9 @@ export function tepemeSprites() {
     ctx.fill(outlinePath(spec.outline));
   });
   return {
-    back: make(BACK, (ctx) => paintMountain(ctx, BACK, LOOKS.back)),
+    back: inkScenery(make(BACK, (ctx) => paintMountain(ctx, BACK, LOOKS.back)), "lane"),
     haze: shade(BACK, "#6a3a5a"),
-    front: make(FRONT, (ctx) => paintMountain(ctx, FRONT, LOOKS.front)),
+    front: inkScenery(make(FRONT, (ctx) => paintMountain(ctx, FRONT, LOOKS.front)), "lane"),
     terrain: terrain ??= foregroundTerrain(),
   };
 }

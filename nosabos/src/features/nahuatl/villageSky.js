@@ -29,7 +29,7 @@ export const VILLAGE_RIMS = {
 };
 
 export const DUSK_CLOUD = {
-  lobes: ["#bd8aa9", "#e9b2ac", "#ffd8ae"],
+  lobes: ["#8d4475", "#ff998c", "#ffe5a5"],
   belly: ["#f2b4a3", "#facaac", "#ffe4bc"],
   flecks: ["#f2c7b4", "#ffdfbc"],
 };
@@ -119,11 +119,11 @@ function ridge(ctx, points, shadow, light, rock, rand) {
 // so the suns sit inside that, clear of the jacaranda: dawn's low over the islet.
 export const SKY_LOOKS = {
   dusk: {
-    gradient: ["#213579", "#5963a6", "#c28faf", "#ffb499", "#ffd99f"],
+    gradient: ["#332879", "#8447b1", "#f6789b", "#ff9e53", "#ffe993"],
     stars: 1, moon: 1, gouache: ["#f5c0bb12", "#686a9d18"], cloud: DUSK_CLOUD,
   },
   night: {
-    gradient: ["#070b24", "#111a46", "#1f2a62", "#36407a", "#4f4f86"],
+    gradient: ["#080824", "#111057", "#25237b", "#393990", "#685ab4"],
     stars: 1, moon: 1, gouache: ["#7f95d812", "#05081c1c"],
     cloud: {
       lobes: ["#2c3266", "#3d4479", "#56598c"],
@@ -132,7 +132,7 @@ export const SKY_LOOKS = {
     },
   },
   dawn: {
-    gradient: ["#34478f", "#6f7cbd", "#d79fbb", "#ffb9a0", "#ffe2b0"],
+    gradient: ["#38249c", "#8d63ce", "#f28eab", "#ffab6c", "#fff098"],
     stars: 0.3, moon: 0.5, gouache: ["#ffd0c214", "#7d80c018"],
     sun: { x: 296, y: 92, r: 15, core: "#ffe2a8", lit: "#fff4d6", glow: "#ffb98a", reach: 110 },
     cloud: {
@@ -142,11 +142,11 @@ export const SKY_LOOKS = {
     },
   },
   day: {
-    gradient: ["#3b7bd0", "#5a9ae0", "#86bdea", "#b7dcf1", "#e3f2ec"],
+    gradient: ["#1956c6", "#167fed", "#49c2fc", "#99e3ff", "#fff6bd"],
     stars: 0, moon: 0.28, gouache: ["#ffffff16", "#6aa2dc18"],
     sun: { x: 232, y: 34, r: 13, core: "#fff3cf", lit: "#ffffff", glow: "#fff1c4", reach: 72 },
     cloud: {
-      lobes: ["#a9c3df", "#dbe8f5", "#ffffff"],
+      lobes: ["#719cca", "#b8ecff", "#ffffff"],
       belly: ["#cfdff0", "#ebf3fb", "#ffffff"],
       flecks: ["#e2edf8", "#ffffff"],
     },

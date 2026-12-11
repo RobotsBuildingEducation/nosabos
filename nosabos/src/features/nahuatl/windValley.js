@@ -14,7 +14,9 @@
 
 import { randomSeed, viewH, viewW } from "./pixelArt.js";
 import { many } from "./villageDetail.js";
-import { curveThrough, disc, glow, mix, rgba, sampleCurve, vgrad } from "./smoothArt.js";
+import {
+  curveThrough, disc, glow, glowSprite, horizontalCel, mix, rgba, sampleCurve, stamp, verticalCel,
+} from "./smoothArt.js";
 
 const tau = Math.PI * 2;
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
@@ -147,12 +149,9 @@ function tower(ctx, rand, o) {
     ctx.closePath();
   };
   path();
-  const g = ctx.createLinearGradient(x - w * 1.2, 0, x + w * 1.2, 0);
-  g.addColorStop(0, tone("#dfe8f0"));
-  g.addColorStop(0.16, tone("#94a8bc"));
-  g.addColorStop(0.55, tone("#5c7088"));
-  g.addColorStop(1, tone("#36465c"));
-  ctx.fillStyle = g;
+  ctx.fillStyle = horizontalCel(ctx, x - w * 1.2, x + w * 1.2, [
+    [0, tone("#dfe8f0")], [0.16, tone("#94a8bc")], [0.55, tone("#5c7088")], [1, tone("#36465c")]
+  ]);
   ctx.fill();
   ctx.save();
   path();
@@ -213,7 +212,7 @@ function tower(ctx, rand, o) {
     ctx.lineTo(cap.x + cw, cy - 0.6);
     ctx.quadraticCurveTo(cap.x, cy + 1.8, cap.x - cw, cy);
     ctx.closePath();
-    ctx.fillStyle = vgrad(ctx, cap.y, cy + 2, [[0, tone("#6a7e96")], [1, tone("#2e3c50")]]);
+    ctx.fillStyle = verticalCel(ctx, cap.y, cy + 2, [[0, tone("#6a7e96")], [1, tone("#2e3c50")]]);
     ctx.fill();
     disc(ctx, rgba(tone("#dfe8f0"), 0.7), cap.x - cw * 0.8, cap.y + ct * 0.5, 1, ct * 0.4);
     ctx.fillStyle = tone("#f4f8fb");
@@ -240,7 +239,7 @@ function tower(ctx, rand, o) {
 export function paintWindArch(ctx, rand) {
   for (const o of TOWERS.filter((t) => t.haze)) tower(ctx, rand, o);
   archPath(ctx);
-  ctx.fillStyle = vgrad(ctx, 64, 238, [[0, "#7a8ea4"], [0.3, "#5a6c84"], [0.75, "#44546a"], [1, "#3a4a60"]]);
+  ctx.fillStyle = verticalCel(ctx, 64, 238, [[0, "#7a8ea4"], [0.3, "#5a6c84"], [0.75, "#44546a"], [1, "#3a4a60"]]);
   ctx.fill();
   ctx.save();
   archPath(ctx);
@@ -329,7 +328,7 @@ export function paintWindArch(ctx, rand) {
     const [x, y] = under[k];
     const len = rand(3, 13) * (1 - Math.abs(x - 182) / 90);
     if (len < 2) continue;
-    ctx.fillStyle = vgrad(ctx, y, y + len, [[0, "#ffffff"], [1, rgba("#cfe4f4", 0.4)]]);
+    ctx.fillStyle = verticalCel(ctx, y, y + len, [[0, "#ffffff"], [1, rgba("#cfe4f4", 0.4)]]);
     ctx.beginPath();
     ctx.moveTo(x - 0.9, y - 0.5);
     ctx.lineTo(x + 0.9, y - 0.5);
@@ -388,14 +387,16 @@ export function paintWindArch(ctx, rand) {
 
 // The far layer's live part: snow streaming off the arch and the caps, a
 // veil blowing through the arch, the light through it breathing, and the
-// fire in the temple. `shift` is the far layer's offset.
-export function drawWindFar(ctx, shift, t, strength) {
+// fire in the temple. `shift` is the far layer's offset; `way` the
+// wind's (windWalls.way: -1 west to 1 east, near 0 while it turns round).
+export function drawWindFar(ctx, shift, t, strength, way = -1) {
+  const dir = way < 0 ? -1 : 1, fade = Math.min(1, Math.abs(way));
   for (const [i, [sx, sy, k]] of PLUMES.entries()) {
     for (let n = 0; n < 6; n++) {
       const u = frac(t * (0.35 + strength * 0.5) + n / 6 + i * 0.13);
       const reach = (34 + strength * 50) * k;
-      const x = sx + shift - u * reach, y = sy - u * 4 + Math.sin(t * 2 + n + i) * 1.4 * u;
-      ctx.fillStyle = rgba("#ffffff", (1 - u) * (0.28 + strength * 0.4));
+      const x = sx + shift + dir * u * reach, y = sy - u * 4 + Math.sin(t * 2 + n + i) * 1.4 * u;
+      ctx.fillStyle = rgba("#ffffff", (1 - u) * (0.28 + strength * 0.4) * fade);
       ctx.beginPath();
       ctx.ellipse(x, y, 1 + u * 4, 0.6 + u * 1.6, 0, 0, tau);
       ctx.fill();
@@ -404,12 +405,12 @@ export function drawWindFar(ctx, shift, t, strength) {
   // Veils of snow blowing through the opening and past the towers.
   for (let i = 0; i < 7; i++) {
     const u = frac(t * (0.05 + strength * 0.08) + i * 0.31);
-    const x = 560 - u * 620 + shift, y = 110 + ((i * 37) % 110);
-    ctx.strokeStyle = rgba("#ffffff", Math.sin(u * Math.PI) * (0.06 + strength * 0.12));
+    const x = (dir < 0 ? 560 - u * 620 : 120 + u * 620) + shift, y = 110 + ((i * 37) % 110);
+    ctx.strokeStyle = rgba("#ffffff", Math.sin(u * Math.PI) * (0.06 + strength * 0.12) * fade);
     ctx.lineWidth = 3 + (i % 3) * 2;
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x - 40, y - 4, x - 90, y + 2);
+    ctx.quadraticCurveTo(x + dir * 40, y - 4, x + dir * 90, y + 2);
     ctx.stroke();
   }
   ctx.save();
@@ -438,6 +439,20 @@ const Z_WATER = 56;
 const T = 28;
 const COURSE = 12;
 const FOG = "#c8d4de";
+// The wind's way: across the valley (always against the dog: west while
+// he's going east, east while he's going west, as levelTrials pushes him;
+// it turns round with him) and down it out of the far
+// distance toward the eye, WIND_SLANT (radians) off the road's line. So its
+// streaks come out of a point on the horizon, the way the walls run off
+// into it, and the walls' tall stretches behind the road are upwind of where
+// the dog shelters. WIND_Z is the wind's way in depth: 1 toward the eye,
+// -1 away from it into the valley.
+// That point is D / tan(WIND_SLANT) (439) to the windward side of the
+// screen's middle, out past the edge of the widest view (700, so 350 each
+// way, and the motes' 100 of margin): everything on screen moves downwind,
+// back against the dog, none of it fanning out the other way.
+const WIND_SLANT = 0.6;
+const WIND_Z = 1;
 
 // Each wall's top, [z, h], from far to near: the tall stretch behind the
 // road, crumbling into the snow at its far end, with a pier at the road; and
@@ -508,19 +523,39 @@ function buildWall(X, i) {
   return wall;
 }
 
+// Which way the wind blows: against the dog, whichever way he's going
+// (levelTrials' heading): -1 west, 1 east.
+const blowing = (view) => -(view?.heading ?? (view?.homeward ? -1 : 1));
+
 // How the wind blows now: its strength (a little always, rising before a
-// gust, full in one), the gust's own amount and progress, and which way.
-function gustOf(view) {
+// gust, full in one), the gust's own amount and progress, which way (dir)
+// and how much of it shows (fade: it dies away as it turns round, `way`
+// from -1 to 1).
+function gustOf(view, way = blowing(view)) {
   if (!view?.state) return null;
   const { phase, amount = 0, warn = 0, u = 0 } = view.state;
   const strength = phase === "danger" ? 0.4 + 0.6 * amount : phase === "warn" ? 0.12 + warn * 0.25 : 0.08;
-  return { strength, amount: phase === "danger" ? amount : 0, phase, u, dir: view.homeward ? 1 : -1 };
+  return { strength, amount: phase === "danger" ? amount : 0, phase, u, dir: way < 0 ? -1 : 1, fade: Math.min(1, Math.abs(way)) };
 }
 export const windStrength = (view) => gustOf(view)?.strength ?? 0;
 
 export function createWindWalls(spec) {
   const walls = spec.stones.map((x, i) => buildWall(x, i));
   let X0 = 0;
+  // The wind turns round with the dog: it dies away and rises again from
+  // the other side over about two thirds of a second (by the trial's clock,
+  // which runs even with reduced motion), rather than flipping at once.
+  let way = null, wayAt = null;
+  function steer(view) {
+    const target = blowing(view), at = view?.clock ?? 0;
+    if (way === null || wayAt === null || at < wayAt) way = target;
+    else {
+      const step = (at - wayAt) * 3;
+      way = target > way ? Math.min(target, way + step) : Math.max(target, way - step);
+    }
+    wayAt = at;
+    return way;
+  }
   const P = (x, h, z) => {
     const s = D / (D - z);
     return [X0 + (x - X0) * s, HZ + (EYE - h) * s];
@@ -533,17 +568,51 @@ export function createWindWalls(spec) {
   };
   // 0 at the road, rising into the blowing snow at the far end.
   const hazeAt = (z, extra) => clamp((Z_PIER - z) / 290, 0, 1) * (0.66 + extra * 0.25);
-  // How calm it is here: 0 where the dog shelters (levelTrials: from 2 to
-  // 24 downwind of a wall's middle) and behind the wall itself, opening up
-  // to 1 further downwind.
-  const leeAt = (x, y, dir) => {
-    if (y < 168) return 1;
+  const scaleAt = (z) => D / (D - z);
+  // The world point (x, h) at depth z that shows at (sx, sy) on screen.
+  const unP = (sx, sy, z) => {
+    const s = scaleAt(z);
+    return [X0 + (sx - X0) / s, EYE - (sy - HZ) / s];
+  };
+  // The wind's step in the ground plane, [x, z], one long.
+  const wayOf = (dir) => [dir * Math.cos(WIND_SLANT), WIND_Z * Math.sin(WIND_SLANT)];
+  // A wall's top at depth z (where the road broke through it, its footing).
+  const topOf = (w, z) => (z >= w.far.z0 && z <= w.far.z1 ? heightOn(w.far.profile, z)
+    : z >= w.near.z0 && z <= w.near.z1 ? heightOn(w.near.profile, z) : 0);
+  // How open to the wind a point is: 0 in a wall's lee, opening up from 24
+  // downwind of its middle (the dog shelters from 2 to 24, levelTrials) to
+  // 1 at 94, wherever the air that reaches it crossed the wall's line below
+  // the wall's top (followed back up the wind to that line). Across the
+  // road the pier's lee holds: that's where the dog shelters.
+  const leeAt = (x, h, z, dir) => {
     let open = 1;
+    const back = -WIND_Z * Math.tan(WIND_SLANT);
     for (const w of walls) {
-      const d = (w.X - x) * -dir;
-      if (d > -T / 2 && d < 100) open = Math.min(open, clamp((d - 24) / 70, 0, 1));
+      const d = (x - w.X) * dir;
+      if (d <= -T / 2 || d >= 94) continue;
+      const zw = z + back * Math.max(0, d);
+      const top = zw > w.far.z1 && zw < w.near.z0 ? w.far.profile.at(-1)[1] : topOf(w, zw);
+      if (h < top + 8) open = Math.min(open, clamp((d - 24) / 70, 0, 1));
     }
     return open;
+  };
+  // Is a point hidden from the eye behind a wall? Its sight line crosses
+  // the wall's side toward the eye, or the end of a stretch, under the top.
+  const hidden = (x, h, z) => {
+    for (const w of walls) {
+      const face = X0 < w.xa ? w.xa : X0 > w.xb ? w.xb : null;
+      if (face !== null && (x - face) * (X0 - face) < 0) {
+        const k = (face - X0) / (x - X0);
+        if (EYE + (h - EYE) * k < topOf(w, D + (z - D) * k)) return true;
+      }
+      for (const st of [w.far, w.near]) {
+        if (z >= st.z1) continue;
+        const k = (D - st.z1) / (D - z);
+        const xc = X0 + (x - X0) * k;
+        if (xc > w.xa && xc < w.xb && EYE + (h - EYE) * k < st.profile.at(-1)[1]) return true;
+      }
+    }
+    return false;
   };
 
   // One stretch of wall: its top (where it's below the eye) and its steps
@@ -559,7 +628,7 @@ export function createWindWalls(spec) {
       for (let z = z1; z >= z0 - 0.1; z -= (z1 - z0) / 24) pts.push(P(w.xa - 18 - 8 * Math.sin(z * 0.017 + w.spin), 0, z));
       poly(ctx, pts);
       const [, ya] = P(w.xa, 12, z1), [, yb] = P(w.xa, 0, z1);
-      ctx.fillStyle = vgrad(ctx, ya, yb, [[0, "#f4f8fb"], [1, "#b6c6d4"]]);
+      ctx.fillStyle = verticalCel(ctx, ya, yb, [[0, "#f4f8fb"], [1, "#b6c6d4"]]);
       ctx.fill();
     };
     if (!west && far) drift();
@@ -608,11 +677,8 @@ export function createWindWalls(spec) {
       const face = [P(xs, 0, z0), ...profile.map(([z, h]) => P(xs, h, z)), P(xs, 0, z1)];
       poly(ctx, face);
       const [fx0] = P(xs, 40, z0), [fx1] = P(xs, 40, z1);
-      const g = ctx.createLinearGradient(fx0, 0, fx1, 0);
       // The lee face takes the low sun; the windward face is in shadow.
-      g.addColorStop(0, west ? "#8296ac" : "#3c4c62");
-      g.addColorStop(1, west ? "#a2b4c6" : "#4a5a70");
-      ctx.fillStyle = g;
+      ctx.fillStyle = horizontalCel(ctx, fx0, fx1, [[0, west ? "#8296ac" : "#3c4c62"], [1, west ? "#a2b4c6" : "#4a5a70"]]);
       ctx.fill();
       ctx.save();
       poly(ctx, face);
@@ -728,7 +794,7 @@ export function createWindWalls(spec) {
     ctx.save();
     ctx.translate(ox, oy);
     ctx.scale(s, s);
-    ctx.fillStyle = vgrad(ctx, -h, 0, [[0, "#9aaec2"], [0.5, "#74879c"], [1, "#55677e"]]);
+    ctx.fillStyle = verticalCel(ctx, -h, 0, [[0, "#9aaec2"], [0.5, "#74879c"], [1, "#55677e"]]);
     ctx.fillRect(0, -h, T, h);
     // Fitted blocks, a bevel of light on each one's top edge.
     ctx.beginPath();
@@ -834,13 +900,17 @@ export function createWindWalls(spec) {
     const xs = [P(w.xa, 0, st.z0)[0], P(w.xb, 0, st.z0)[0], P(w.xa, 0, st.z1)[0], P(w.xb, 0, st.z1)[0]];
     return Math.max(...xs) > left - 30 && Math.min(...xs) < right + 30;
   };
+  // The walls run side by side into the distance, so one further out to
+  // the side than another can only be hidden by it, never hide it: paint
+  // the furthest from the eye first and the nearest to it last.
+  const byReach = () => [...walls].sort((a, b) => Math.abs(b.X - X0) - Math.abs(a.X - X0));
 
   // In world coordinates (the caller has translated by -camera).
   function drawBehind(ctx, camera, t, view, playerX) {
     const vw = viewW(ctx);
     X0 = camera + vw / 2;
-    const g = gustOf(view);
-    for (const w of walls) {
+    const g = gustOf(view, steer(view));
+    for (const w of byReach()) {
       if (!onScreen(w, w.far, camera, camera + vw)) continue;
       const lee = g ? (g.dir < 0 ? w.xa - playerX : playerX - w.xb) : 99;
       const glowing = g?.amount > 0 && lee > -12 && lee < 24 ? g.amount : 0;
@@ -876,23 +946,30 @@ export function createWindWalls(spec) {
       ctx.stroke();
     }
     if (!g) return;
-    // Snow snaking along the road ahead of the wind.
-    const left = camera - 90, span = vw + 180;
+    // Snow snaking over the road on the wind, slanting off across it with
+    // the wind's way; each time round somewhere new.
+    const [ux, uz] = wayOf(g.dir);
+    const reach = 260;
     for (let i = 0; i < Math.round(5 + g.strength * 16); i++) {
-      const p = frac(t * (0.16 + hash(i + 900) * 0.12) * (0.6 + g.strength) + hash(i + 901));
-      const x = g.dir < 0 ? left + span - p * span : left + p * span;
-      const y = 260 + hash(i + 902) * 34;
-      const len = 26 + g.strength * 70 + hash(i + 903) * 30;
-      const open = leeAt(x, 300, g.dir);
-      const alpha = (0.1 + g.strength * 0.32) * open * Math.sin(p * Math.PI);
-      if (alpha < 0.01) continue;
+      const n = (t * (70 + hash(i + 900) * 50) * (0.6 + g.strength)) / reach + hash(i + 901);
+      const cycle = Math.floor(n), p = n - cycle, k = i * 7.7 + cycle * 31.3;
+      const zc = -62 + hash(k + 902) * 96;
+      const [cx] = unP(camera - 60 + hash(k + 905) * (vw + 120), HZ, zc);
+      const along = (p - 0.5) * reach;
+      const x = cx + ux * along, z = zc + uz * along;
+      // Only over the road, in front of the walls' tall stretches.
+      const onRoad = clamp(Math.min(z + 70, 40 - z) / 16, 0, 1);
+      const alpha = (0.1 + g.strength * 0.32) * leeAt(x, 1, z, g.dir) * Math.sin(p * Math.PI) * onRoad * g.fade;
+      if (alpha < 0.01 || hidden(x, 1, z)) continue;
+      const len = 20 + g.strength * 54 + hash(k + 903) * 24;
       ctx.strokeStyle = rgba("#ffffff", alpha);
-      ctx.lineWidth = 1 + hash(i + 904) * 2.2;
+      ctx.lineWidth = (1 + hash(k + 904) * 2.2) * scaleAt(z);
       ctx.beginPath();
-      for (let k = 0; k <= 6; k++) {
-        const px = x - g.dir * len * (k / 6);
-        const py = y + Math.sin(px * 0.09 + t * 7 + i) * 1.6 * (k / 6) - k * 0.25;
-        ctx[k ? "lineTo" : "moveTo"](px, py);
+      for (let j = 0; j <= 6; j++) {
+        const back = len * (j / 6);
+        const sway = Math.sin((x - ux * back) * 0.09 + t * 7 + i) * 1.6 * (j / 6);
+        const [px, py] = P(x - ux * back - uz * sway, 0.4 + j * 0.3, z - uz * back + ux * sway);
+        ctx[j ? "lineTo" : "moveTo"](px, py);
       }
       ctx.stroke();
     }
@@ -903,23 +980,27 @@ export function createWindWalls(spec) {
   function drawFront(ctx, camera) {
     const vw = viewW(ctx);
     X0 = camera + vw / 2;
-    for (const w of walls) {
-      if (!onScreen(w, w.near, camera, camera + vw)) continue;
-      // Its reflection: the same stone mirrored under the water line,
-      // dark and broken by ripples.
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(camera - 10, 303, vw + 20, 80);
-      ctx.clip();
-      ctx.globalAlpha = 0.32;
+    const shown = byReach().filter((w) => onScreen(w, w.near, camera, camera + vw));
+    // Their reflections first, all under the stone: the same stone
+    // mirrored under the water line, dark and broken by ripples.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(camera - 10, 303, vw + 20, 80);
+    ctx.clip();
+    ctx.globalAlpha = 0.32;
+    ctx.fillStyle = "#1c2838";
+    for (const w of shown) {
       const { profile, z0, z1 } = w.near;
       const xs = X0 < w.xa ? w.xa : X0 > w.xb ? w.xb : null;
       if (xs !== null) poly(ctx, [P(xs, 0, z0), ...profile.map(([z, h]) => P(xs, -h - 6, z)), P(xs, 0, z1)]);
       else poly(ctx, [P(w.xa, 0, z1), P(w.xb, 0, z1), P(w.xb, -profile.at(-1)[1] - 6, z1), P(w.xa, -profile.at(-1)[1] - 6, z1)]);
-      ctx.fillStyle = "#1c2838";
       ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+    for (const w of shown) {
+      const { z1 } = w.near;
+      const xs = X0 < w.xa ? w.xa : X0 > w.xb ? w.xb : null;
       stretch(ctx, w, w.near, { far: false, glowing: 0, extra: 0 });
       // The water line around its foot.
       const line = xs === null
@@ -933,56 +1014,95 @@ export function createWindWalls(spec) {
     }
   }
 
-  // The wind, drawn last, over everything: a gust front sweeping across,
-  // sheets of blowing snow, streaks, flakes, knives of glass tumbling past
-  // (big ones close by), the air flowing up and over each wall and snow
-  // pouring off its top into the lee, where a few flakes just drift down,
-  // and frost at the edges of the eye. Screen-space view; world inside.
+  // The wind, drawn last, over everything, all of it in the valley's own
+  // space and carried along the wind's way (across the valley and down it
+  // toward the eye), so it comes out of a point on the horizon, small and
+  // slow far off, big and quick as it nears, and goes behind the walls: a gust
+  // front of driven snow, sheets of blowing snow, streaks, flakes, knives of
+  // glass tumbling past (big ones close by), the air flowing up and over
+  // each wall and snow pouring off its top into the lee, where a few flakes
+  // just drift down, and frost at the edges of the eye. Screen-space view;
+  // world inside.
+  let puff = null;
   function drawGale(ctx, camera, t, view) {
-    const g = gustOf(view);
+    const g = gustOf(view, steer(view));
     if (!g) return;
     const vw = viewW(ctx), vh = viewH(ctx);
     const top = -ctx.getTransform().f / (ctx.canvas.res || 1);
     X0 = camera + vw / 2;
     const s = g.strength, dir = g.dir;
+    const [ux, uz] = wayOf(dir);
     ctx.save();
     ctx.translate(-camera, 0);
     ctx.lineCap = "round";
-    const left = camera - 120, span = vw + 240;
-    const across = (rate, i) => {
-      const p = frac(t * rate + hash(i));
-      return [dir < 0 ? left + span - p * span : left + p * span, p];
+    const left = camera - 60, right = camera + vw + 60;
+    // Mote i of a kind on the wind: picked halfway along its way at a spot
+    // on the screen (anywhere across, y0 to y1 down but not under the
+    // ground) at a depth from z0 to z1, and carried `reach` along the wind
+    // at `speed`; each time round it's somewhere new. Where it is now, how
+    // far along (p), and its number for the rest of its looks (k).
+    const mote = (i, speed, reach, y0, y1, z0, z1) => {
+      const n = (t * speed) / reach + hash(i * 3.17 + 0.5);
+      const cycle = Math.floor(n), p = n - cycle, k = i * 17.3 + cycle * 61.7;
+      const zc = z0 + (z1 - z0) * hash(k + 3);
+      const sy = Math.min(y0 + hash(k + 2) * (y1 - y0), HZ + (EYE - 1) * scaleAt(zc));
+      const [cx, ch] = unP(left + hash(k + 1) * (right - left), sy, zc);
+      const along = (p - 0.5) * reach;
+      return { x: cx + ux * along, h: ch, z: zc + uz * along, p, k };
     };
-    // The gust front: a wall of driven snow sweeping across as it hits.
+    // Gone as it comes right up to the eye, and fading into the haze far off.
+    // (And all of it dies away while the wind turns round.)
+    const depthFade = (z) => clamp((D - 40 - z) / 70, 0, 1) * clamp((z + 760) / 360, 0.2, 1) * g.fade;
+    const shown = (px) => px > left - 40 && px < right + 40;
+    // The gust front: a wall of driven snow across the wind's way, rolling
+    // over the valley out of the distance and past the eye as it hits.
     if (g.phase === "danger" && g.u < 0.45) {
       const p = g.u / 0.45;
-      const fx = dir < 0 ? camera + vw * (1.25 - 1.7 * p) : camera + vw * (-0.25 + 1.7 * p);
-      const front = ctx.createLinearGradient(fx + dir * 30, 0, fx - dir * 260, 0);
-      front.addColorStop(0, "rgba(240,246,252,0)");
-      front.addColorStop(0.12, `rgba(240,246,252,${(0.55 * (1 - p * 0.5)).toFixed(3)})`);
-      front.addColorStop(0.5, `rgba(240,246,252,${(0.2 * (1 - p * 0.5)).toFixed(3)})`);
-      front.addColorStop(1, "rgba(240,246,252,0)");
-      ctx.fillStyle = front;
-      ctx.fillRect(Math.min(fx + dir * 30, fx - dir * 260), top, 290, vh);
+      // Along the wind, a = (x - X0)·ux + z·uz; across it, q.
+      const reachOf = (sx, z) => (unP(sx, HZ, z)[0] - X0) * ux + z * uz;
+      const ends = [[left, 240], [right, 240], [left, -560], [right, -560]].map(([sx, z]) => reachOf(sx, z));
+      const a0 = Math.min(...ends), a1 = Math.max(...ends);
+      const af = a0 + (a1 - a0) * p;
+      const strength = 0.3 * (1 - p * 0.5);
+      puff ??= glowSprite(24, "#f0f6fc", 0.9, 2);
+      for (const [back, part] of [[110, 0.3], [50, 0.6], [0, 1]]) {
+        const a = af - back;
+        for (let q = -1400; q <= 1400; q += 34) {
+          const x = X0 + ux * a - uz * q, z = uz * a + ux * q;
+          if (z > D - 40 || z < -620) continue;
+          const sc = scaleAt(z);
+          for (const [h, r, rise] of [[6, 30, 1], [42, 34, 0.75], [88, 38, 0.5]]) {
+            const hh = h + Math.sin(q * 0.05 + t * 2) * 6;
+            const [px, py] = P(x, hh, z);
+            const rr = r * sc;
+            if (px + rr < left || px - rr > right || py + rr < top) continue;
+            const alpha = strength * part * rise * depthFade(z) * (0.35 + 0.65 * leeAt(x, hh, z, dir));
+            stamp(ctx, puff, px, py, alpha, rr / 24);
+          }
+        }
+      }
+      ctx.globalAlpha = 1;
     }
     // Sheets of blowing snow: wide soft ribbons, thick in the middle,
     // thinning to nothing at both ends, rising and falling as they go.
     const sheets = many(Math.round(3 + s * 11));
     for (let i = 0; i < sheets; i++) {
-      const [x, p] = across((0.07 + hash(i + 40) * 0.06) * (0.5 + s * 1.4), i + 40);
-      const y = 130 + hash(i + 41) * 190;
-      const len = 90 + hash(i + 42) * 120 + s * 80;
-      const lift = (hash(i + 43) - 0.5) * 26;
-      const fade = Math.sin(p * Math.PI) * leeAt(x - dir * len * 0.5, y, dir);
-      if (fade < 0.03) continue;
+      const m = mote(i + 40, (150 + hash(i + 40) * 110) * (0.5 + s * 1.4), 760, 130, 320, -320, 150);
+      const len = 90 + hash(m.k + 42) * 120 + s * 80;
+      const lift = (hash(m.k + 43) - 0.5) * 26;
+      const mx = m.x - ux * len * 0.5, mz = m.z - uz * len * 0.5;
+      const fade = Math.sin(m.p * Math.PI) * depthFade(mz) * leeAt(mx, m.h, mz, dir);
+      if (fade < 0.03 || hidden(mx, m.h, mz)) continue;
+      const at = (f, dh) => P(m.x - ux * len * f, m.h + dh, m.z - uz * len * f);
+      const sc = scaleAt(mz);
       for (const [width, alpha, cut] of [[14 + s * 12, 0.05, 0.3], [7 + s * 6, 0.07, 0.15], [2.4, 0.12, 0]]) {
+        const [ax, ay] = at(cut, -lift * cut), [cx, cy] = at(0.5, 8 - lift * 0.5), [bx, by] = at(1 - cut, -lift * (1 - cut));
         ctx.globalAlpha = alpha * fade * (0.5 + s);
         ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = width;
+        ctx.lineWidth = width * sc;
         ctx.beginPath();
-        const a = x - dir * len * cut, b = x - dir * len * (1 - cut);
-        ctx.moveTo(a, y + lift * cut);
-        ctx.quadraticCurveTo((a + b) / 2, y + lift * 0.5 - 8, b, y + lift * (1 - cut));
+        ctx.moveTo(ax, ay);
+        ctx.quadraticCurveTo(cx, cy, bx, by);
         ctx.stroke();
       }
     }
@@ -990,71 +1110,96 @@ export function createWindWalls(spec) {
     // Streaks: a bright head and a fading tail; a few long soft ones close.
     const streaks = many(Math.round(16 + s * 90));
     for (let i = 0; i < streaks; i++) {
-      const [x, p] = across((0.2 + hash(i + 3) * 0.24) * (0.45 + s * 1.3), i);
-      const y = 90 + hash(i + 7) * 250 + Math.sin(t * 1.7 + i) * 2;
       const near = hash(i + 13) > 0.85;
-      const alpha = (0.3 + s * 0.65) * Math.sin(p * Math.PI) * leeAt(x, y, dir) * (near ? 0.5 : 1);
-      if (alpha < 0.03) continue;
-      const len = (14 + s * 70 + hash(i + 11) * 30) * (near ? 1.8 : 1);
-      const width = near ? 3 : 0.7 + hash(i + 17) * 0.9 + s * 0.5;
+      const m = near
+        ? mote(i, (380 + hash(i + 3) * 300) * (0.45 + s * 1.3), 620, 150, 360, 110, 210)
+        : mote(i, (260 + hash(i + 3) * 240) * (0.45 + s * 1.3), 560, 90, 340, -300, 110);
+      const alpha = (0.3 + s * 0.65) * Math.sin(m.p * Math.PI) * depthFade(m.z) * leeAt(m.x, m.h, m.z, dir) * (near ? 0.5 : 1);
+      if (alpha < 0.03 || hidden(m.x, m.h, m.z)) continue;
+      const [hx, hy] = P(m.x, m.h, m.z);
+      if (!shown(hx)) continue;
+      const len = (14 + s * 60 + hash(m.k + 11) * 26) * (near ? 1.6 : 1);
+      const width = (near ? 3 : 0.7 + hash(m.k + 17) * 0.9 + s * 0.5) * Math.min(scaleAt(m.z), 2.4);
       const wave = Math.sin(i * 2.1 + t * 3) * 2.2;
+      const at = (f, dh) => P(m.x - ux * len * f, m.h + dh, m.z - uz * len * f);
+      const [t0x, t0y] = at(0.4, 1), [t1x, t1y] = at(0.7, 1.8), [t2x, t2y] = at(1, -wave);
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = width;
       ctx.globalAlpha = alpha * 0.35;
       ctx.beginPath();
-      ctx.moveTo(x - dir * len * 0.4, y - 1);
-      ctx.quadraticCurveTo(x - dir * len * 0.7, y - 1.8, x - dir * len, y + wave);
+      ctx.moveTo(t0x, t0y);
+      ctx.quadraticCurveTo(t1x, t1y, t2x, t2y);
       ctx.stroke();
+      const [h1x, h1y] = at(0.2, 0.6), [h2x, h2y] = at(0.42, 1);
       ctx.globalAlpha = alpha;
       ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.quadraticCurveTo(x - dir * len * 0.2, y - 0.6, x - dir * len * 0.42, y - 1);
+      ctx.moveTo(hx, hy);
+      ctx.quadraticCurveTo(h1x, h1y, h2x, h2y);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    // Flakes: dashes the harder it blows, bigger ones nearer.
+    // Flakes: dashes along the wind the harder it blows, bigger ones
+    // nearer (stroked by how near: far, middling, close).
     const dash = 1 + s * 12;
-    for (const [n0, size, alpha, low] of [[30, 0.5, 0.85, 80], [8, 1.3, 0.9, 200]]) {
+    const thick = [0.6, 1, 1.8];
+    for (const [n0, size, alpha, low, zNear] of [[30, 0.5, 0.85, 80, 120], [8, 1.3, 0.9, 200, 200]]) {
       const flakes = many(Math.round(n0 + s * n0 * 4));
-      ctx.beginPath();
+      const bands = [[], [], []];
       for (let i = 0; i < flakes; i++) {
-        const k = i + n0 * 31;
-        const [x] = across((0.12 + hash(k) * 0.2) * (0.4 + s * 1.4) * (size > 1 ? 1.4 : 1), k);
-        const y = low + hash(k + 1) * (360 - low) + Math.sin(t * 3 + i) * 5 * (1 - s);
-        if (leeAt(x, y, dir) < hash(k + 2)) continue;
-        const r = size * (0.6 + hash(k + 3) * 0.8);
-        ctx.moveTo(x, y);
-        ctx.lineTo(x - dir * dash * r, y + 0.4 * r);
+        const m = mote(i + n0 * 31, (200 + hash(i + n0 * 31) * 320) * (0.4 + s * 1.4) * (size > 1 ? 1.4 : 1),
+          520, low, 360, -320, zNear);
+        const h = m.h + Math.sin(t * 3 + i) * 4 * (1 - s);
+        if (leeAt(m.x, h, m.z, dir) < hash(m.k + 4) || depthFade(m.z) < hash(m.k + 5) || hidden(m.x, h, m.z)) continue;
+        const r = size * (0.6 + hash(m.k + 6) * 0.8);
+        const a = P(m.x, h, m.z);
+        if (!shown(a[0])) continue;
+        const sc = scaleAt(m.z);
+        bands[sc < 0.75 ? 0 : sc < 1.3 ? 1 : 2].push(a, P(m.x - ux * dash * r, h - 0.4 * r, m.z - uz * dash * r));
       }
-      ctx.strokeStyle = rgba("#ffffff", alpha);
-      ctx.lineWidth = size * 1.4;
-      ctx.stroke();
+      bands.forEach((ends, j) => {
+        if (!ends.length) return;
+        ctx.beginPath();
+        for (let e = 0; e < ends.length; e += 2) {
+          ctx.moveTo(ends[e][0], ends[e][1]);
+          ctx.lineTo(ends[e + 1][0], ends[e + 1][1]);
+        }
+        ctx.strokeStyle = rgba("#ffffff", alpha);
+        ctx.lineWidth = size * 1.4 * thick[j];
+        ctx.stroke();
+      });
     }
     // Knives of glass tumbling on the wind, a few big ones close by with a
     // smear of dark behind them.
     const knives = many(Math.round(4 + s * 26));
     for (let i = 0; i < knives; i++) {
       const big = hash(i + 701) > 0.8;
-      const [x] = across((0.16 + hash(i + 700) * 0.2) * (0.5 + s * 1.4) * (big ? 1.5 : 1), i + 700);
-      const y = big ? 250 + hash(i + 702) * 110 : 100 + hash(i + 702) * 210;
-      const open = leeAt(x, y, dir);
-      if (open < 0.3) continue;
-      const size = big ? 6 + hash(i + 703) * 7 : 1.4 + hash(i + 703) * 2.6;
+      const m = big
+        ? mote(i + 700, (300 + hash(i + 700) * 260) * (0.5 + s * 1.4), 620, 250, 360, 90, 200)
+        : mote(i + 700, (200 + hash(i + 700) * 260) * (0.5 + s * 1.4), 520, 100, 310, -260, 90);
+      const open = leeAt(m.x, m.h, m.z, dir) * depthFade(m.z);
+      if (open < 0.3 || hidden(m.x, m.h, m.z)) continue;
+      const sc = scaleAt(m.z);
+      const reachBack = (big ? 3.5 + hash(m.k + 703) * 3 : 1.4 + hash(m.k + 703) * 2.6) * 7;
+      const size = (reachBack / 7) * sc;
       const spin = t * (3 + hash(i + 704) * 7) * (big ? 0.6 : 1) + i;
-      const bob = Math.sin(t * 5 + i) * 1.5;
+      const bob = Math.sin(t * 5 + i) * 1.5 * sc;
+      const [x, y0] = P(m.x, m.h, m.z);
+      if (!shown(x)) continue;
+      const y = y0 + bob;
       if (big || s > 0.5) {
-        const trail = ctx.createLinearGradient(x, 0, x - dir * size * 7, 0);
+        const [tx, ty] = P(m.x - ux * reachBack, m.h - 0.6, m.z - uz * reachBack);
+        const trail = ctx.createLinearGradient(x, y, tx, ty + bob);
         trail.addColorStop(0, rgba("#0c0a14", 0.28 * open));
         trail.addColorStop(1, rgba("#0c0a14", 0));
         ctx.strokeStyle = trail;
         ctx.lineWidth = size * 0.6;
         ctx.beginPath();
-        ctx.moveTo(x, y + bob);
-        ctx.lineTo(x - dir * size * 7, y + bob + 1);
+        ctx.moveTo(x, y);
+        ctx.lineTo(tx, ty + bob);
         ctx.stroke();
       }
       ctx.save();
-      ctx.translate(x, y + bob);
+      ctx.translate(x, y);
       ctx.rotate(spin);
       ctx.scale(1, 0.45 + 0.55 * Math.abs(Math.cos(spin * 0.7)));
       ctx.globalAlpha = open;
@@ -1081,77 +1226,89 @@ export function createWindWalls(spec) {
         ctx.strokeStyle = rgba("#ffffff", (flash - 0.92) * 10);
         ctx.lineWidth = 0.6;
         ctx.beginPath();
-        ctx.moveTo(x - 5, y + bob);
-        ctx.lineTo(x + 5, y + bob);
-        ctx.moveTo(x, y + bob - 5);
-        ctx.lineTo(x, y + bob + 5);
+        ctx.moveTo(x - 5, y);
+        ctx.lineTo(x + 5, y);
+        ctx.moveTo(x, y - 5);
+        ctx.lineTo(x, y + 5);
         ctx.stroke();
       }
     }
     ctx.globalAlpha = 1;
-    // At each wall: the air flowing up its windward face and over its top,
-    // snow bursting off the windward edge and pouring off the top into the
-    // lee, and in the lee itself a few flakes drifting straight down.
+    // At each wall: the air flowing up its windward face and over its top
+    // a little way back from the road, snow bursting off the windward edge
+    // and pouring off the top into the lee, and in the lee itself a few
+    // flakes drifting straight down. (Whatever's round the far side of a
+    // wall from the eye stays hidden behind it.)
+    const puffAt = (x, h, z, rx, ry, alpha) => {
+      if (alpha * g.fade < 0.01 || h < 0 || z > D - 40 || hidden(x, h, z)) return;
+      const [px, py] = P(x, h, z), sc = scaleAt(z);
+      ctx.fillStyle = rgba("#ffffff", alpha * g.fade);
+      ctx.beginPath();
+      ctx.ellipse(px, py, rx * sc, ry * sc, 0, 0, tau);
+      ctx.fill();
+    };
     for (const w of walls) {
       const h = w.far.profile.at(-1)[1];
       const windward = dir < 0 ? w.xb : w.xa;
       const lee = dir < 0 ? w.xa : w.xb;
-      const [ex, ey] = P(windward, h, Z_PIER);
-      if (ex < camera - 140 || ex > camera + vw + 140) continue;
-      const [, groundY] = P(windward, 0, Z_PIER);
+      const [ex] = P(windward, h, Z_PIER);
+      if (ex < camera - 160 || ex > camera + vw + 160) continue;
       if (s > 0.15) {
         ctx.setLineDash([18 + s * 22, 14 + (1 - s) * 30]);
         for (let k = 0; k < 3; k++) {
-          const y0 = groundY - 10 - k * (groundY - ey) * 0.3;
-          const rise = ey - 5 - k * 5;
-          const x0 = ex + dir * -1 * (120 + k * 16);
+          // Up the face low along the wind, over the top where it stands
+          // at zE, and on downwind, sinking a little.
+          const zE = Z_PIER - 14 - k * 34;
+          const over = topOf(w, zE) + 8 + k * 4;
+          const low = 10 + k * over * 0.3;
+          const from = -(120 + k * 16), to = 150 + k * 20;
           ctx.lineDashOffset = -t * (60 + s * 140) - k * 13;
-          ctx.strokeStyle = rgba("#ffffff", (0.14 + s * 0.3) * (1 - k * 0.15));
-          ctx.lineWidth = 1.2 + s * 1.2 - k * 0.2;
+          ctx.strokeStyle = rgba("#ffffff", (0.14 + s * 0.3) * (1 - k * 0.15) * g.fade);
+          ctx.lineWidth = (1.2 + s * 1.2 - k * 0.2) * scaleAt(zE);
           ctx.beginPath();
-          ctx.moveTo(x0, y0);
-          ctx.bezierCurveTo(ex - dir * 30, y0, ex - dir * 8, rise + 8, ex + dir * 6, rise);
-          ctx.bezierCurveTo(ex + dir * 40, rise - 6, ex + dir * 90, rise - 2, ex + dir * (150 + k * 20), rise + 4 + k * 3);
+          let pen = false;
+          for (let j = 0; j <= 28; j++) {
+            const run = from + ((to - from) * j) / 28;
+            const up = clamp(1 + run / 70, 0, 1);
+            const hh = run < 0
+              ? low + (over - low) * up * up * (3 - 2 * up)
+              : over + 5 * Math.sin((Math.min(1, run / 40) * Math.PI) / 2) - (run / to) ** 2 * (12 + k * 3);
+            const x = windward + ux * run, z = zE + uz * run;
+            if (z > D - 40 || hidden(x, hh, z)) {
+              pen = false;
+              continue;
+            }
+            const [px, py] = P(x, hh, z);
+            ctx[pen ? "lineTo" : "moveTo"](px, py);
+            pen = true;
+          }
           ctx.stroke();
         }
         ctx.setLineDash([]);
         for (let k = 0; k < 8; k++) {
           const p = frac(t * 1.4 + k * 0.125 + w.spin);
-          const y = groundY + (ey - groundY) * (k / 8) - p * 14;
-          ctx.fillStyle = rgba("#ffffff", (1 - p) * 0.45 * s);
-          ctx.beginPath();
-          ctx.ellipse(ex - dir * (2 - p * 3) + dir * p * 6, y, 2 + p * 7, 1.2 + p * 3, 0, 0, tau);
-          ctx.fill();
+          const run = -2 + p * 9;
+          puffAt(windward + ux * run, h * (k / 8) + p * 14, Z_PIER - 6 + uz * run, 2 + p * 7, 1.2 + p * 3, (1 - p) * 0.45 * s);
         }
-        const [lx, ly] = P(lee, h + 2, Z_PIER);
         for (let k = 0; k < 16; k++) {
           const p = frac(t * (0.6 + s * 0.6) + k / 16 + w.spin);
-          const x = lx + dir * p * (50 + s * 60);
-          const y = ly - Math.sin(p * Math.PI) * 8 + p * p * 60;
-          ctx.fillStyle = rgba("#ffffff", (1 - p) * 0.6 * s);
-          ctx.beginPath();
-          ctx.ellipse(x, y, 1.2 + p * 6, 1 + p * 3.4, 0, 0, tau);
-          ctx.fill();
+          const run = p * (50 + s * 60);
+          const hh = h + 2 + Math.sin(p * Math.PI) * 9 - p * p * 72;
+          puffAt(lee + dir + ux * run, hh, Z_PIER - 8 + uz * run, 1.2 + p * 6, 1 + p * 3.4, (1 - p) * 0.6 * s);
         }
-        const nh = w.near.profile[2][1];
-        const [nx, ny] = P(windward, nh, Z_GATE + 14);
+        // Snow bursting off the low stretch in front, over the road.
+        const nz = Z_GATE + 14, nh = topOf(w, nz);
         for (let k = 0; k < 6; k++) {
           const p = frac(t * 1.6 + k / 6 + w.spin);
-          ctx.fillStyle = rgba("#ffffff", (1 - p) * 0.38 * s);
-          ctx.beginPath();
-          ctx.ellipse(nx + dir * (16 * p), ny - p * 18, 2 + p * 8, 1.2 + p * 3, 0, 0, tau);
-          ctx.fill();
+          puffAt(windward + ux * 20 * p, nh + p * 15, nz + uz * 20 * p, 2 + p * 8, 1.2 + p * 3, (1 - p) * 0.38 * s);
         }
       }
       // The calm: big flakes drifting straight down in the lee.
       for (let k = 0; k < 7; k++) {
         const p = frac(t * 0.12 + hash(k + w.X));
-        const x = w.X + dir * (8 + hash(k * 3 + w.X) * 60) + Math.sin(t * 0.9 + k) * 3;
-        const y = 180 + p * 120;
-        ctx.fillStyle = rgba("#ffffff", Math.sin(p * Math.PI) * 0.8);
-        ctx.beginPath();
-        ctx.arc(x, y, 0.9 + hash(k + 5) * 0.8, 0, tau);
-        ctx.fill();
+        const x = w.X + dir * (8 + hash(k * 3 + w.X) * 40) + Math.sin(t * 0.9 + k) * 3;
+        const r = 0.9 + hash(k + 5) * 0.8;
+        puffAt(x, (1 - p) * 116, -40 + hash(k * 5 + w.X) * 70, r, r, Math.sin(p * Math.PI) * 0.8);
       }
     }
     ctx.restore();
@@ -1166,5 +1323,6 @@ export function createWindWalls(spec) {
     }
   }
 
-  return { drawBehind, drawFront, drawGale };
+  // The wind's way now, -1 west to 1 east (for the far layer, drawWindFar).
+  return { drawBehind, drawFront, drawGale, way: steer };
 }

@@ -1,6 +1,8 @@
+import { inkScenery } from "./celScenery.js";
 import { bakeSmooth, band, blit, line, oval, polygon, randomSeed, rect, surface, viewH, viewW } from "./pixelArt.js";
 import {
-  createSmoothTufts, disc, flame as smoothFlame, glow, leaf, mix, reflectSmooth, rgba, snap, vgrad,
+  celBands, createSmoothTufts, disc, flame as smoothFlame, glow, leaf, mix, reflectSmooth, rgba, snap,
+  verticalCel,
 } from "./smoothArt.js";
 import { glowSprite } from "./villageMagic.js";
 import { drawDeepPortal } from "./villageQuestProps.js";
@@ -10,6 +12,7 @@ import { CLIMB_FRONT_TOP, ITZ_FOOT, ITZ_KNIVES, knifePoint } from "./itztepetlCl
 import { WIND_SUN, createWindWalls, drawWindFar, windStrength } from "./windValley.js";
 import { wordX } from "./levelTrials.js";
 import { drawJaguar } from "./jaguar.js";
+import { createJaguarMotion, JAGUAR_LAND } from "./jaguarMotion.js";
 import {
   ARCH, CANDLES, CENSER, CRADLE, DRUM_X, FLAG_POLES, FRONT_W, LAKE, MESAS, PALETTES as LEVEL_PALETTES, SPIRAL,
   flagLineY, paintFar, paintFront, paintLane, paintReeds, paintSky, paintSpiral, shade,
@@ -123,11 +126,11 @@ export function createLevelWorld(level) {
     baked = res;
     bakeSmooth(res, () => {
       sky = band(W, 0, 262, (c) => paintSky(c, id, p), Math.min(res, 2.5));
-      far = surface(W, H, (c) => paintFar(c, id, p));
-      lane = surface(W, H, (c) => paintLane(c, level, p));
+      far = inkScenery(surface(W, H, (c) => paintFar(c, id, p)), "far");
+      lane = inkScenery(surface(W, H, (c) => paintLane(c, level, p)), "lane");
       // No reeds under the cliff of the climb; its front knives stand tall.
-      reeds = climb ? null : band(900, 312, H, (c) => paintReeds(c, p));
-      front = band(FRONT_W, climb ? CLIMB_FRONT_TOP : 280, H, (c) => paintFront(c, id), Math.max(1, res * 0.5));
+      reeds = climb ? null : inkScenery(band(900, 312, H, (c) => paintReeds(c, p)), "front");
+      front = inkScenery(band(FRONT_W, climb ? CLIMB_FRONT_TOP : 280, H, (c) => paintFront(c, id), Math.min(res, 2)), "front");
       if (id === "chicunamictlan") {
         spiral = surface(SPIRAL.radius * 2, SPIRAL.radius * 2, paintSpiral, Math.min(res, 2));
         restingSouls = makeRestingSouls(res);
@@ -255,7 +258,6 @@ export function createLevelWorld(level) {
   // The jungle: which way each jaguar faces and how tense it is, and the
   // beat of the dog's heart.
   const stalk = id === "teocoyocualoyan" ? level.trial : null;
-  const cats = stalk ? stalk.jaguars.map(() => ({ facing: -1, crouch: 0 })) : [];
   // No two alike: an old scarred male lying low in the grass, a slighter
   // pale female sitting up on the temple stone like its guardian, and a
   // black jaguar, Tezcatlipoca's own, draped along the ceiba's branch.
@@ -269,7 +271,8 @@ export function createLevelWorld(level) {
   let heartPhase = 0;
   let heartShown = 0;
   let lastBeat = null;
-  let lastJungle = null;
+  const grassPerch = stalk?.jaguars.find(spot => spot.perch === "grass");
+  const cats = stalk?.jaguars.map(spot => createJaguarMotion(spot, JAGUAR_LOOKS[spot.perch].seed, GROUND));
 
   const stamp = (ctx, sprite, x, y, alpha) => {
     if (alpha <= 0.01) return;
@@ -441,7 +444,7 @@ export function createLevelWorld(level) {
       // The mountain smokes like the mirror of the old god.
       smoke(ctx, 206 + farShift, 48, t, many(9), 60, 40, 4);
     } else if (id === "itzehecayan") {
-      drawWindFar(ctx, farShift, t, windStrength(view));
+      drawWindFar(ctx, farShift, t, windStrength(view), windWalls.way(view));
     } else if (id === "paniecatacoyan") {
       for (let i = 0; i < many(soulSpots.length); i++) {
         const x = soulSpots[i];
@@ -523,7 +526,7 @@ export function createLevelWorld(level) {
       sling.moveTo(cx - 9, cy - 2);
       sling.quadraticCurveTo(cx, cy + 9, cx + 9, cy - 2);
       sling.quadraticCurveTo(cx, cy, cx - 9, cy - 2);
-      ctx.fillStyle = vgrad(ctx, cy - 2, cy + 4, [[0, "#8a9ab0"], [1, "#4a5a7a"]]);
+      ctx.fillStyle = verticalCel(ctx, cy - 2, cy + 4, [[0, "#8a9ab0"], [1, "#4a5a7a"]]);
       ctx.fill(sling);
       ctx.save();
       ctx.clip(sling);
@@ -546,7 +549,7 @@ export function createLevelWorld(level) {
       // A candle someone left burning beneath it.
       const kx = CRADLE.x + 12;
       oval(ctx, "#8a6a4a", kx + 0.5, 267, 2.6, 0.9);
-      ctx.fillStyle = vgrad(ctx, 259, 266, [[0, "#f4ead8"], [1, "#c9bca2"]]);
+      ctx.fillStyle = verticalCel(ctx, 259, 266, [[0, "#f4ead8"], [1, "#c9bca2"]]);
       ctx.fillRect(kx - 1, 259, 3, 7);
       smoothFlame(ctx, kx + 0.5, 259.2, 3 + Math.sin(t * 9) * 0.4, 0.9);
     } else if (id === "chicunamictlan") {
@@ -628,10 +631,9 @@ export function createLevelWorld(level) {
         bottom.push([x - (i === 7 ? 1.6 : 0), y + half]);
       }
       const cloth = mix(k.rag.color, "#14122a", 0.4);
-      const fill = ctx.createLinearGradient(ax, ay, top[7][0], top[7][1]);
-      fill.addColorStop(0, mix(cloth, "#d9c6ff", 0.15));
-      fill.addColorStop(1, mix(cloth, "#07060e", 0.35));
-      ctx.fillStyle = fill;
+      ctx.fillStyle = celBands(ctx.createLinearGradient(ax, ay, top[7][0], top[7][1]), [
+        [0, mix(cloth, "#d9c6ff", 0.15)], [1, mix(cloth, "#07060e", 0.35)]
+      ]);
       ctx.beginPath();
       top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
       for (let i = 7; i >= 0; i--) ctx.lineTo(bottom[i][0], bottom[i][1]);
@@ -1033,95 +1035,41 @@ export function createLevelWorld(level) {
   // races; one springs at a dog whose heart gives him away, lands snarling
   // where he stood, and goes back.
   function drawJaguars(ctx, playerX) {
-    const dt = lastJungle === null ? 0 : clamp(now - lastJungle, 0, 0.1);
-    lastJungle = now;
     const heart = heartNow();
-    const leap = view?.leap;
     stalk.jaguars.forEach((spot, i) => {
-      const cat = cats[i];
-      const who = JAGUAR_LOOKS[spot.perch] || JAGUAR_LOOKS.grass;
-      const near = 1 - clamp(Math.abs(spot.x - playerX) / 170, 0, 1);
-      const target = clamp((heart - 0.3) / 0.5, 0, 1) * (0.45 + 0.55 * near);
-      cat.crouch += (target - cat.crouch) * (1 - Math.exp(-dt * 5));
-      const dangle = spot.perch === "branch" ? 1 : 0;
-      // Lying along the branch it can't turn round; it only follows him
-      // with its eyes.
-      if (!dangle && playerX > spot.x + 18) cat.facing = 1;
-      else if (!dangle && playerX < spot.x - 18) cat.facing = -1;
-      const look = clamp((playerX - spot.x) / 90, -1, 1) * cat.facing;
-      const calm = clamp(1 - cat.crouch * 3, 0, 1);
-      if (leap && leap.jaguar === i) {
-        const age = now - leap.at;
-        const land = [leap.x, GROUND];
-        const dir = Math.sign(leap.x - spot.x) || 1;
-        const flight = (u) => [spot.x + (land[0] - spot.x) * u, spot.y + (land[1] - spot.y) * u - Math.sin(u * Math.PI) * 30];
-        if (age < 0.5) {
-          const u = age / 0.5;
-          // A streak of itself trails behind it through the air.
-          for (const [k, back] of [[2, 0.16], [1, 0.08]].entries()) {
-            const [gx, gy] = flight(Math.max(0, u - back));
-            ctx.save();
-            ctx.globalAlpha = 0.18 - k * 0.07;
-            ctx.translate(gx, gy);
-            ctx.rotate(dir * (u - back - 0.5) * 0.7);
-            drawJaguar(ctx, 0, 0, dir, now, { ...who, leap: 1, snarl: 1 }, null);
-            ctx.restore();
-          }
-          const [x, y] = flight(u);
-          ctx.save();
-          ctx.translate(x, y);
-          ctx.rotate(dir * (u - 0.5) * 0.7);
-          drawJaguar(ctx, 0, 0, dir, now, { ...who, leap: 1, snarl: 1 }, eyeshine);
-          ctx.restore();
-          return;
-        }
-        if (age < 1.5) {
-          drawJaguar(ctx, land[0], land[1], -1, now, { ...who, crouch: 1, snarl: 1 }, eyeshine);
-          // Leaves and dust thrown up where it landed.
-          const burst = age - 0.5;
-          if (burst < 0.7) {
-            for (let k = 0; k < 9; k++) {
-              const a = -Math.PI * (0.1 + (k / 8) * 0.8);
-              const d = burst * (26 + (k % 3) * 8);
-              const lx = land[0] + Math.cos(a) * d, ly = land[1] - 2 + Math.sin(a) * d * 0.6 + burst * burst * 30;
-              ctx.globalAlpha = 1 - burst / 0.7;
-              leaf(ctx, k % 2 ? "#1e5a36" : "#2f6a3e", lx, ly, 2.6, 0.9, burst * 9 + k);
-            }
-            glow(ctx, land[0], land[1] - 1, 18 + burst * 20, "#8a9a7a", 0.35 * (1 - burst / 0.7), 4);
-            ctx.globalAlpha = 1;
-          }
-          return;
-        }
-        if (age < 2.1) {
-          const u = (age - 1.5) / 0.6;
-          const x = land[0] + (spot.x - land[0]) * u;
-          const y = land[1] + (spot.y - land[1]) * u - Math.sin(u * Math.PI) * 26;
-          ctx.save();
-          ctx.translate(x, y);
-          drawJaguar(ctx, 0, 0, -dir, now, { ...who, leap: 1 }, eyeshine);
-          ctx.restore();
-          return;
-        }
+      const leap = view?.leap?.jaguar === i ? view.leap : null;
+      // He's knocked back east (lands east of her) when he was going west.
+      const pose = cats[i](now, playerX, heart, leap, (view?.heading ?? 1) < 0);
+      const age = leap ? now - leap.at : Infinity;
+      if (pose.airborne) {
+        const height = GROUND - pose.y;
+        disc(ctx, rgba("#080c10", 0.44 * Math.exp(-height / 46)), pose.x, GROUND, 21 - height * 0.09, 1.9);
       }
-      // Each at ease in its own way: the old male yawns now and then, the
-      // female sits up tall, the black one dozes with its chin on the
-      // branch. A racing heart brings them all down into a crouch.
-      const pose = { ...who, crouch: cat.crouch * (1 - dangle * 0.6), look };
-      if (spot.perch === "grass") {
-        const u = ((now + 7) % 13) / 2.4;
-        pose.yawn = u < 1 ? calm * clamp(u / 0.3, 0, 1) * clamp((1 - u) / 0.3, 0, 1) : 0;
-      } else if (spot.perch === "stone") {
-        pose.sit = 1;
-      } else if (dangle) {
-        pose.dangle = 1;
-        pose.rest = clamp(1 - cat.crouch * 2.5, 0, 1);
+      ctx.save();
+      ctx.translate(pose.x, pose.y);
+      ctx.rotate(pose.roll);
+      drawJaguar(ctx, 0, 0, pose.facing, now, { ...JAGUAR_LOOKS[spot.perch], ...pose }, eyeshine);
+      ctx.restore();
+
+      // Leaves scatter from the paws at contact.
+      const burst = age - JAGUAR_LAND;
+      if (burst >= 0 && burst < 0.7) {
+        for (let k = 0; k < 12; k++) {
+          const a = -Math.PI * (0.1 + (k / 11) * 0.8);
+          const d = burst * (50 + (k % 3) * 14);
+          const lx = leap.x + Math.cos(a) * (d + 9);
+          const ly = GROUND - 2 + Math.sin(a) * d + burst * burst * 84;
+          ctx.globalAlpha = 1 - burst / 0.7;
+          leaf(ctx, k % 2 ? "#459550" : "#99bd55", lx, ly, 2.6, 0.9, burst * 9 + k);
+        }
+        ctx.globalAlpha = 1;
+        glow(ctx, leap.x, GROUND - 1, 18 + burst * 20, "#c9b67c", 0.35 * (1 - burst / 0.7), 4);
       }
-      drawJaguar(ctx, spot.x, spot.y, cat.facing, now, pose, eyeshine);
-      if (spot.perch === "grass") {
-        // Tall grass hides the one on the ground, all but its back and eyes.
+      if (spot.perch === "grass" && pose.perched) {
+        // Grass in front of the paws at the edge of the clearing.
         for (let k = 0; k < 40; k++) {
           const gx = spot.x - 36 + k * 1.8 + Math.sin(k * 2.3) * 0.8;
-          const h = 8 + ((k * 7) % 7) + Math.sin(k * 1.7) * 2.4;
+          const h = 6 + ((k * 3) % 5) + Math.sin(k * 1.7) * 2.4;
           const sway = Math.sin(now * 1.2 + k * 0.5) * 1.4;
           ctx.fillStyle = k % 3 ? "#143622" : "#1e4a2e";
           ctx.beginPath();
@@ -1181,7 +1129,9 @@ export function createLevelWorld(level) {
     const red = Math.round(196 + heart * 59),
       green = Math.round(96 - heart * 70),
       blue = Math.round(122 - heart * 80);
-    const x = playerX, y = GROUND - 46 - beat * 1.5;
+    // Lift the indicator clear of the low hunter’s face as he passes.
+    const clearance = clamp((78 - Math.abs(playerX - grassPerch.x)) / 42, 0, 1);
+    const x = playerX, y = GROUND - 46 - beat * 1.5 - 22 * clearance * clearance * (3 - 2 * clearance);
     const heartPath = (s) => {
       const path = new Path2D();
       path.moveTo(x, y + 3.6 * s);
@@ -1198,10 +1148,9 @@ export function createLevelWorld(level) {
       ctx.fill(heartPath(1.25));
     }
     ctx.globalAlpha = heartShown;
-    const fill = ctx.createRadialGradient(x - 1.6, y - 2.2, 0.3, x, y, 5);
-    fill.addColorStop(0, `rgb(${Math.min(255, red + 40)},${green + 60},${blue + 60})`);
-    fill.addColorStop(1, color);
-    ctx.fillStyle = fill;
+    ctx.fillStyle = celBands(ctx.createRadialGradient(x - 1.6, y - 2.2, 0.3, x, y, 5), [
+      [0, `rgb(${Math.min(255, red + 40)},${green + 60},${blue + 60})`], [1, color]
+    ]);
     ctx.fill(heartPath(1));
     ctx.fillStyle = "rgba(255,214,222,0.9)";
     ctx.beginPath();

@@ -1216,7 +1216,7 @@ const NAHUASTORY_CHAPTER = {
   emotion: "shockwave",
 };
 
-function nahuaStoryLink(heroCopy) {
+function nahuaStoryLink(heroCopy, language) {
   const free = (heroCopy.nahuaStoryFree || "Free").toLocaleLowerCase();
   return {
     title: `NahuaStory (${free})`,
@@ -1225,7 +1225,7 @@ function nahuaStoryLink(heroCopy) {
     onLaunch: () => window.location.assign("/nahuatl"),
     visual: (
       <Suspense fallback={null}>
-        <NahuaStoryArt />
+        <NahuaStoryArt language={language} />
       </Suspense>
     ),
     fullBleedVisual: true,
@@ -1672,6 +1672,7 @@ function MangaChapter({
 function MangaStories({
   links,
   heroCopy,
+  language,
   isLightTheme,
   pageDirection,
   onLaunchSound,
@@ -1681,7 +1682,7 @@ function MangaStories({
   const paper = isLightTheme ? "#fffcf4" : "#0c0c0f";
 
   const chapters = [
-    { link: nahuaStoryLink(heroCopy), chapter: NAHUASTORY_CHAPTER, verb: heroCopy.nahuaStoryVerb },
+    { link: nahuaStoryLink(heroCopy, language), chapter: NAHUASTORY_CHAPTER, verb: heroCopy.nahuaStoryVerb },
     ...links.map((link, index) => ({ link, chapter: CHAPTERS[index], verb: heroCopy.chapterVerbs?.[index] })),
   ];
 
@@ -1725,6 +1726,7 @@ const MangaLinksExperience = React.memo(function MangaLinksExperience({
   themeControl,
   onLaunchSound,
   onLaunchEvent,
+  language,
 }) {
   const [heroSettled, setHeroSettled] = useState(false);
 
@@ -1767,6 +1769,7 @@ const MangaLinksExperience = React.memo(function MangaLinksExperience({
       <MangaStories
         links={links}
         heroCopy={heroCopy}
+        language={language}
         isLightTheme={isLightTheme}
         pageDirection={pageDirection}
         onLaunchSound={onLaunchSound}

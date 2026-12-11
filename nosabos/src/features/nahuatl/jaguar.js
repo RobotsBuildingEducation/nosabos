@@ -1,5 +1,5 @@
 import { randomSeed } from "./pixelArt.js";
-import { celFill, disc, mix, rgba, snap, taper } from "./smoothArt.js";
+import { celFill, disc, mix, rgba, snap, vgrad } from "./smoothArt.js";
 
 // The jaguars of Teyollocualoyan, "where the hearts are eaten": the ocelotl
 // of the old songs, painted as a real animal, not a cub. A compact, heavy
@@ -29,16 +29,16 @@ const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
 const COATS = {
   gold: {
-    lit: "#ffd179", coat: "#cf8f34", shade: "#7b461a", deep: "#58360f", far: "#714618", belly: "#f3e3c2", spot: "#1a1007",
+    lit: "#ffce65", coat: "#e89530", shade: "#a34f1d", deep: "#552216", far: "#71351b", belly: "#ffedcb", spot: "#211119",
     inside: "#a9662a", rim: "#e8f4cc", rimAlpha: 0.45, sheen: 0.8, nose: "#a8645a", ear: "#221406", iris: ["#f2cf5a", "#a8641a"], hunt: "#fff07a",
   },
   pale: {
-    lit: "#ffe7ad", coat: "#dcae5e", shade: "#896336", deep: "#664a22", far: "#86642e", belly: "#f8f0de", spot: "#22160a",
+    lit: "#ffedb3", coat: "#edba68", shade: "#b4753d", deep: "#633922", far: "#82502e", belly: "#fff7e3", spot: "#261622",
     inside: "#bf8b48", rim: "#eef6d6", rimAlpha: 0.45, sheen: 0.8, nose: "#b8786c", ear: "#2a1a0a", iris: ["#f0dc7a", "#b07a24"], hunt: "#fff490",
   },
   black: {
-    lit: "#716d65", coat: "#2a241f", shade: "#1a1512", deep: "#0b0807", far: "#14100d", belly: "#3a3029", spot: "#060403",
-    inside: "#342a22", rim: "#b4d4ca", rimAlpha: 0.65, sheen: 0.3, nose: "#2e201c", ear: "#080605", iris: ["#e4ec7a", "#7c8a1e"], hunt: "#f4ff9a",
+    lit: "#657695", coat: "#35415c", shade: "#1c2336", deep: "#0c1023", far: "#11172b", belly: "#8492aa", spot: "#0a0d1e",
+    inside: "#2f384e", rim: "#afe9ed", rimAlpha: 0.95, sheen: 0.9, nose: "#615365", ear: "#0b1124", iris: ["#e4ff7a", "#85bf30"], hunt: "#deff68",
   },
   stone: {
     lit: "#c8563a", coat: "#a83a26", shade: "#7a2418", deep: "#4e160e", far: "#6a2014", belly: "#b84a30", spot: "#2a8f86",
@@ -64,15 +64,15 @@ const SIT = {
   tail: [-14.6, -3.4], tailA: [1.4, 0.7, 0.1, -0.05, -0.5],
 };
 const CROUCH = {
-  haunch: [-11, -11, 8.6, 7.2], body: [-1, -9.6, 15, 5.6, 0.18], chest: [9.5, -7.2, 6.6, 6.4], head: [19.5, -8.8], tilt: 0.16,
+  haunch: [-11, -11, 8.6, 7.2], body: [-1, -9.6, 15, 5.6, 0.18], chest: [9.5, -7.2, 6.6, 6.4], head: [19.5, -10.8], tilt: 0.04,
   elbow: [7.6, -4.6], wrist: [12.6, -2.4], paw: [14.4, -1.3],
   knee: [-4.4, -5.6], hock: [-12.4, -2.6], hpaw: [-6.4, -1.3],
   tail: [-18.5, -11.5], tailA: [PI - 0.8, PI - 0.5, PI - 0.15, PI + 0.25, PI + 0.95],
 };
 const LEAP = {
-  haunch: [-12, -9, 7.6, 5.8], body: [0, -9.2, 19, 4.9, 0], chest: [12, -9.6, 6.2, 5.8], head: [23, -12.2], tilt: 0.05,
-  elbow: [20, -8.8], wrist: [28, -7.8], paw: [32.6, -7.2],
-  knee: [-18, -8.2], hock: [-25.4, -6.6], hpaw: [-30.6, -6],
+  haunch: [-12, -9, 7.6, 5.8], body: [0, -9.2, 19, 4.9, 0], chest: [12, -9.6, 6.2, 5.8], head: [22, -14.4], tilt: 0.05,
+  elbow: [18, -4.4], wrist: [27, -3.8], paw: [32.6, -3.2],
+  knee: [-16, -6.2], hock: [-24, -4.8], hpaw: [-29.6, -2.2],
   tail: [-19, -9.5], tailA: [PI + 0.12, PI + 0.06, PI, PI - 0.08, PI - 0.15],
 };
 const STAND = {
@@ -137,12 +137,6 @@ function ellipsePath(path, cx, cy, rx, ry, angle = 0) {
   path.ellipse(cx, cy, Math.max(0.1, rx), Math.max(0.1, ry), angle, 0, tau);
 }
 
-function vgrad(ctx, y0, y1, stops) {
-  const g = ctx.createLinearGradient(0, y0, 0, y1);
-  for (const [at, color] of stops) g.addColorStop(at, color);
-  return g;
-}
-
 // A smooth open line through `pts` (quadratics through the midpoints),
 // continuing `path`.
 function trace(path, pts, move) {
@@ -164,48 +158,82 @@ function rosette(ctx, c, x, y, r, rot, dots, gap) {
     disc(ctx, c.inside, x - r * 0.18, y - r * 0.2, r * 0.22);
     return;
   }
-  disc(ctx, c.inside, x, y, r * 0.78, r * 0.62, rot);
-  ctx.fillStyle = c.spot;
-  for (let k = 0; k < 5; k++) {
-    if (k === gap && r > 1.4) continue;
-    const a = rot + k * 1.257 + ((k * 13) % 5) * 0.06;
-    ctx.beginPath();
-    ctx.ellipse(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.82, r * 0.42, r * 0.19, a + PI / 2, 0, tau);
-    ctx.fill();
+  // Broad, uneven crescents stay legible at game scale.
+  disc(ctx, c.inside, x, y, r * 0.82, r * 0.68);
+  ctx.beginPath();
+  for (let k = 0; k < 3; k++) {
+    const a = rot + k * tau / 3;
+    const end = a + (k === gap % 3 ? 0.86 : 1.72);
+    ctx.moveTo(x + Math.cos(a) * r * 0.85, y + Math.sin(a) * r * 0.72);
+    ctx.ellipse(x, y, r * 0.85, r * 0.72, 0, a, end);
   }
-  if (dots) disc(ctx, c.spot, x + r * 0.12, y - r * 0.05, r * 0.2);
-  if (dots > 1) disc(ctx, c.spot, x - r * 0.22, y + r * 0.18, r * 0.15);
+  ctx.lineCap = "round";
+  ctx.lineWidth = r * 0.48;
+  ctx.strokeStyle = c.spot;
+  ctx.stroke();
+  if (dots) disc(ctx, c.spot, x, y, r * 0.25, r * 0.2, rot);
 }
 
-// A leg as tapering segments through its joints, rounded at each joint,
-// ending in a big round paw with its toes marked.
-function limb(ctx, fill, pts, widths, paw, toes, spotColor, spotShift = -1) {
-  for (let i = 0; i < pts.length - 1; i++) {
-    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
-    const mx = (x0 + x1) / 2 + (y1 - y0) * 0.06, my = (y0 + y1) / 2 - (x1 - x0) * 0.06;
-    taper(ctx, fill, x0, y0, mx, my, x1, y1, widths[i], widths[i + 1]);
-    disc(ctx, fill, x1, y1, widths[i + 1] / 2);
+// One continuous coat over the joints. Each segment winds the same way
+// as its round caps so folded knees and elbows never cut holes in the fur.
+function limb(ctx, c, pts, widths, thick, spotShift, claws = 0) {
+  const near = spotShift !== null;
+  const skin = new Path2D();
+  const radii = widths.map(w => w * thick * 0.5);
+  for (let i = 0; i < pts.length; i++) {
+    const [x, y] = pts[i], r = radii[i];
+    ellipsePath(skin, x, y, r, r);
+    if (!i) continue;
+    const [px, py] = pts[i - 1], pr = radii[i - 1];
+    const angle = Math.atan2(y - py, x - px);
+    const dx = Math.sin(angle), dy = -Math.cos(angle);
+    skin.moveTo(px + dx * pr, py + dy * pr);
+    skin.lineTo(x + dx * r, y + dy * r);
+    skin.lineTo(x - dx * r, y - dy * r);
+    skin.lineTo(px - dx * pr, py - dy * pr);
+    skin.closePath();
   }
   const [px, py] = pts.at(-1);
-  disc(ctx, paw, px + 0.9, py + 0.1, 2.9, 1.55);
-  if (toes) {
-    ctx.strokeStyle = rgba(toes, 0.55);
-    ctx.lineWidth = 0.3;
-    for (const dx of [0.4, 1.5, 2.6]) {
-      ctx.beginPath();
-      ctx.moveTo(px + dx, py + 0.5);
-      ctx.lineTo(px + dx + 0.3, py + 1.4);
-      ctx.stroke();
+  const [sx, sy] = pts[0];
+  const base = near ? c.coat : c.far;
+  ctx.save();
+  ctx.translate(-0.38, 0.42);
+  ctx.fillStyle = rgba(c.deep, 0.82);
+  ctx.fill(skin);
+  ctx.restore();
+  ctx.fillStyle = near ? c.shade : c.deep;
+  ctx.fill(skin);
+  ctx.save();
+  ctx.clip(skin);
+  ctx.translate(1.1, -0.75);
+  ctx.fillStyle = base;
+  ctx.fill(skin);
+  ctx.restore();
+  if (near) {
+    disc(ctx, rgba(c.lit, 0.6), sx + 0.7, sy - 1.45, radii[0] * 0.8, 1.45, -0.42);
+    for (let i = 0; i < 3; i++) {
+      const [x, y] = mixPoint(pts[i], pts[i + 1], 0.45 + spotShift);
+      disc(ctx, c.spot, x + 0.54, y, 0.77 - i * 0.1, 0.56);
+      if (i < 2) disc(ctx, c.spot, x - 1, y - 0.8, 0.54, 0.46);
     }
+    if (!c.stone) rosette(ctx, c, sx, sy - 0.5, 1.36, spotShift * 32, 1, 1);
   }
-  if (spotShift >= 0) {
-    for (const u0 of [0.22, 0.42, 0.66]) {
-      const u = u0 + spotShift;
-      const i = Math.min(pts.length - 2, Math.floor(u * (pts.length - 1)));
-      const f = u * (pts.length - 1) - i;
-      const [sx, sy] = mixPoint(pts[i], pts[i + 1], f);
-      disc(ctx, spotColor, sx + 0.4, sy, 0.55, 0.45);
+  // Rounded knuckles, a light sock and three toes gripping the ground.
+  const sock = near ? mix(c.coat, c.belly, 0.74) : c.shade;
+  disc(ctx, c.deep, px + 1, py + 0.24, 3.15, 1.48);
+  disc(ctx, base, px + 0.84, py - 0.32, 3.02, 1.67);
+  for (let i = 2; i >= 0; i--) {
+    const x = px + 0.2 + i * 1.35, y = py + 0.35 - i * 0.06;
+    if (claws > 0.1) {
+      ctx.fillStyle = "#fff6d3";
+      ctx.beginPath();
+      ctx.moveTo(x + 0.3, y);
+      ctx.quadraticCurveTo(x + 1.6, y, x + 1 + 1.15 * claws, y + 1.5 * claws);
+      ctx.lineTo(x + 0.2, y + 0.8);
+      ctx.fill();
     }
+    disc(ctx, c.deep, x, y, 1.21, 1.17, -0.24);
+    disc(ctx, sock, x - 0.15, y - 0.12, 1.17, 1.09, -0.24);
   }
 }
 
@@ -215,7 +243,7 @@ function limb(ctx, fill, pts, widths, paw, toes, spotColor, spotShift = -1) {
 // Hanging from a branch it swings like a rope; in the air it streams out
 // behind. Lying or sitting, it rests along the ground.
 function drawTail(ctx, c, p, t, { crouch, leap, dangle, seed, alive, grounded, thick }) {
-  const n = 22, length = 21;
+  const n = 22, length = 22 * (1 - 0.82 * p.front);
   const ctrl = p.tailA;
   const angleAt = (u) => {
     const f = u * (ctrl.length - 1);
@@ -223,15 +251,18 @@ function drawTail(ctx, c, p, t, { crouch, leap, dangle, seed, alive, grounded, t
     return lerp(ctrl[i], ctrl[i + 1], f - i);
   };
   const moving = alive * (1 - leap);
-  const freq = lerp(0.8, 2.2, crouch);
-  const amp = moving * lerp(0.16, 0.26, crouch) * (1 - dangle);
-  const reach = lerp(1.5, 2.6, crouch);
-  const period = lerp(4.8 + (seed % 3) * 0.7, 1.6, crouch);
-  const since = ((t + seed * 1.31) % period) / lerp(0.55, 0.35, crouch);
-  const flick = since < 1 ? Math.sin(since * PI) * Math.sin(since * PI) : 0;
+  // Crossfade two clocks. Changing the frequency of an absolute clock
+  // directly would make the tail jump as the heartbeat rises.
+  const wave = (freq, period, duration) => {
+    const since = ((t + seed * 1.31) % period) / duration;
+    const flick = since < 1 ? Math.sin(since * PI) ** 2 : 0;
+    return u => Math.sin(t * freq - u * 2.4 + seed * 1.7) * 0.24 * u ** 1.5 +
+      flick * Math.max(0, (u - 0.48) / 0.52) ** 2;
+  };
+  const calmWave = wave(0.92, 4.8 + (seed % 3) * 0.7, 0.55);
+  const tenseWave = wave(4, 1.3, 0.35);
   const bend = (u) =>
-    Math.sin(t * freq - u * 2.4 + seed * 1.7) * amp * u ** reach +
-    flick * moving * lerp(0.7, 1.1, crouch) * Math.max(0, (u - 0.6) / 0.4) ** 2 +
+    moving * (1 - dangle) * lerp(calmWave(u), tenseWave(u), crouch) +
     dangle * alive * (Math.sin(t * 1.05 + seed) * 0.1 * (0.35 + u) + Math.sin(t * 2.3 + seed * 2) * 0.05 * u * u) +
     leap * alive * Math.sin(t * 8 - u * 4) * 0.05 * u;
   const pts = [[p.tail[0], p.tail[1]]];
@@ -245,7 +276,7 @@ function drawTail(ctx, c, p, t, { crouch, leap, dangle, seed, alive, grounded, t
       // On the ground it lies along the ground instead of going through it.
       const dx = Math.cos(a);
       y = -1.5;
-      x = x0 + (dx < 0 ? -1 : 1) * step * Math.max(Math.abs(dx), 0.8);
+      x = x0 + step * clamp(dx * 2, -1, 1);
     }
     pts.push([x, y]);
   }
@@ -301,9 +332,8 @@ function drawTail(ctx, c, p, t, { crouch, leap, dangle, seed, alive, grounded, t
   ctx.restore();
 }
 
-// pose: { crouch, sit, leap, stand, snarl, yawn, rest, dangle, look, seed,
-// coat, build, scar, stone, size } (0–1 each but look −1..1, build −1..1,
-// seed, coat, and size, a multiplier); glow: a sprite for the eyeshine.
+// Pose weights come from jaguarMotion or a fixed pose for scenery and
+// icons. Pitch is in radians and nod is in the rig’s local coordinates.
 export function drawJaguar(ctx, x, y, facing, t, pose = {}, glow = null) {
   const crouch = clamp(pose.crouch || 0, 0, 1);
   const leapAmount = clamp(pose.leap || 0, 0, 1);
@@ -313,12 +343,21 @@ export function drawJaguar(ctx, x, y, facing, t, pose = {}, glow = null) {
   const yawn = clamp(pose.yawn || 0, 0, 1);
   const rest = clamp(pose.rest || 0, 0, 1);
   const dangle = clamp(pose.dangle || 0, 0, 1);
+  // Lying over the branch, the cat can look around before its hind
+  // feet have pulled up enough to pivot the whole body.
+  const gaze = clamp(pose.front || 0, 0, 1);
+  const front = gaze * (1 - dangle) ** 2;
+  const alert = clamp(pose.alert || 0, 0, 1);
+  const reach = clamp(pose.reach || 0, 0, 1);
+  const swipe = clamp(pose.swipe || 0, 0, 1);
+  const load = clamp(pose.load || 0, 0, 1);
   const build = clamp(pose.build || 0, -1, 1);
   const seed = pose.seed || 0;
   const c = pose.stone ? COATS.stone : COATS[pose.coat] || COATS.gold;
   const alive = c.stone ? 0 : 1;
   const marks = patternFor(seed);
-  let p = blendPose(blendPose(blendPose(blendPose(LYING, STAND, stand), SIT, sit), CROUCH, crouch), LEAP, leapAmount);
+  const base = blendPose(blendPose(LYING, STAND, stand), SIT, sit);
+  let p = blendPose(blendPose(base, CROUCH, crouch), LEAP, leapAmount);
   if (p === LYING) p = { ...LYING };
   if (dangle > 0) {
     // Draped over a branch: the body sags onto it, the near legs hang limp,
@@ -334,6 +373,39 @@ export function drawJaguar(ctx, x, y, facing, t, pose = {}, glow = null) {
       knee: mixPoint(p.knee, [-10.4, 2.6], dangle), hock: mixPoint(p.hock, [-13, 7.8], dangle), hpaw: mixPoint(p.hpaw, [-11.6, 12], dangle),
       tail: mixPoint(p.tail, [-19, -5], dangle), tailA: p.tailA.map((a, i) => lerp(a, HANG_TAIL[i], dangle)),
     };
+  }
+  // Tuck the hocks before the forepaws come down, and drive the
+  // shoulders forward while the rear feet are still planted.
+  const tuck = pose.tuck || 0;
+  p.hpaw = mixPoint(p.hpaw, [-7, -4], tuck);
+  p.hock = mixPoint(p.hock, [-15, -7.5], tuck);
+  p.knee = mixPoint(p.knee, [-4, -8], tuck);
+  const swing = Math.sin(t * 1.85 + seed) * dangle * alive;
+  p.wrist = [p.wrist[0] + reach * 2 + swing, p.wrist[1] - reach * 2];
+  p.paw = [p.paw[0] + reach * 4 + swing * 2, p.paw[1] - reach * 3.8];
+  p.hpaw[0] += swing * 1.1;
+  p.chest = [p.chest[0] - load * 2, p.chest[1] + load * 1.4, ...p.chest.slice(2)];
+  p.haunch = [p.haunch[0] - load * 1.4, p.haunch[1] + load * 2.1, ...p.haunch.slice(2)];
+  p.tail = [p.tail[0] - load, p.tail[1] + load * 2];
+  p.head = [p.head[0] - load * 2.6, p.head[1] + load * 1.6 - alert * 1.6 - snarl * 1.5 + (pose.nod || 0)];
+  p.tilt += (pose.pitch || 0) - snarl * 0.19;
+  // Rotate through a chest-on stance as the dog passes underneath.
+  p.front = front;
+  if (front) {
+    p.chest[0] *= 1 - front;
+    p.haunch[0] *= 1 - front;
+    p.body = [...p.body];
+    p.body[0] *= 1 - front;
+    p.body[2] = lerp(p.body[2], 6, front);
+    p.body[4] *= 1 - front;
+    p.head[0] *= 1 - front;
+    p.tail[0] *= 1 - front;
+    p.elbow = mixPoint(p.elbow, [4.4 + 1.8 * leapAmount, p.elbow[1]], front);
+    p.wrist = mixPoint(p.wrist, [4 + 3.2 * leapAmount, p.wrist[1]], front);
+    p.paw = mixPoint(p.paw, [3.1 + 5.2 * leapAmount, p.paw[1] + 1.8 * leapAmount], front);
+    p.knee = mixPoint(p.knee, [-5.7, p.knee[1]], front);
+    p.hock = mixPoint(p.hock, [-6, p.hock[1]], front);
+    p.hpaw = mixPoint(p.hpaw, [-6, p.hpaw[1] - 1.2], front);
   }
   // Resting, the chin sinks and the eyes half close; yawning, the head
   // lifts.
@@ -351,17 +423,17 @@ export function drawJaguar(ctx, x, y, facing, t, pose = {}, glow = null) {
   const [hx0, hy0, hrx, hry] = p.haunch;
   const [cx0, cy0, crx, cry] = p.chest;
   const cy = cy0 - breath * 0.5;
-  const shoulder = [cx0 + 0.4, cy - cry * 0.2];
-  const hip = [hx0 + 0.6, hy0 + 0.4];
+  const shoulder = [cx0 + 0.4 + front * 3, cy - cry * 0.2];
+  const hip = [hx0 + 0.6 - front * 4, hy0 + 0.4];
   const head = [p.head[0], p.head[1] - breath * 0.6];
-  const tailInFront = sit * (1 - crouch) * (1 - leapAmount) > 0.5;
+  const tailInFront = sit * (1 - crouch) * (1 - leapAmount) > 0.5 && front < 0.5;
   const tailArgs = { crouch, leap: leapAmount, dangle, seed, alive, grounded: dangle < 0.5 && leapAmount < 0.5, thick };
 
   ctx.save();
   ctx.translate(snap(ctx, x), snap(ctx, y));
   const size = SIZE * (pose.size || 1);
   ctx.scale(facing * size, size);
-  if (dangle < 0.5 && leapAmount < 0.5) {
+  if (dangle < 0.5 && !pose.airborne && leapAmount < 0.5) {
     const shadow = ctx.createRadialGradient(0, 0.6, 0, 0, 0.6, 24);
     shadow.addColorStop(0, "rgba(2,8,4,0.55)");
     shadow.addColorStop(1, "rgba(2,8,4,0)");
@@ -375,33 +447,48 @@ export function drawJaguar(ctx, x, y, facing, t, pose = {}, glow = null) {
   }
 
   // Far legs in shadow, behind everything.
-  const farShift = [-3.2, 0.2];
-  const shiftAll = (pts) => pts.map(([px, py]) => [px + farShift[0], py + farShift[1]]);
-  if (dangle < 0.5) {
-    limb(ctx, c.far, shiftAll([shoulder, p.elbow, p.wrist, p.paw]), [5.6, 3.8, 2.6, 2.6].map((w) => w * thick), c.far, null, c.deep);
-    limb(ctx, c.far, shiftAll([hip, p.knee, p.hock, p.hpaw]), [6.6, 4.4, 2.6, 2.5].map((w) => w * thick), c.far, null, c.deep);
+  const arm = [shoulder, p.elbow, p.wrist, p.paw];
+  const farFore = arm.map(([x, y], i) => [
+    lerp(x + i * (1.8 - 3.8 * leapAmount - 3.3 * reach), -4.6, front),
+    y - i * (0.24 + leapAmount * 0.85) + reach * i * 1.25,
+  ]);
+  const farHind = [hip, p.knee, p.hock, p.hpaw].map(([x, y], i) => [
+    lerp(x - i * (1.85 - 4.8 * leapAmount), 5, front), y - i * (0.26 + leapAmount * 0.8),
+  ]);
+  // The far paws stay on the branch as the near ones hang over its edge.
+  if (dangle) {
+    for (const leg of [farFore, farHind]) {
+      for (const joint of leg) joint[1] = lerp(joint[1], Math.min(-2, joint[1]), dangle);
+    }
   }
+  limb(ctx, c, farHind, [6.6, 4.6, 3.1, 2.8], thick, null);
+  if (front <= 0.54) limb(ctx, c, farFore, [5.8, 4.2, 3, 2.8], thick, null, leapAmount);
   if (!tailInFront) drawTail(ctx, c, p, t, tailArgs);
 
-  // The body as one silhouette: haunch, barrel, chest and thick neck.
-  const neckTop = [head[0] - 4.2, head[1] - 2.4 - build * 0.4];
-  const neckLow = [head[0] - 1.4, head[1] + 4.2 + build * 0.6];
+  // The crown, nape and throat share the same contour as the torso.
+  const face = headAndNeck(head, p.tilt, gaze, build, yawn, cx0, cy, crx, cry, hx0, hy0 - hry);
   const sil = new Path2D();
   ellipsePath(sil, hx0, hy0, hrx, hry);
   ellipsePath(sil, bx, by, brx, bry, bangle);
   ellipsePath(sil, cx0, cy, crx, cry);
-  sil.moveTo(cx0 - crx * 0.4, cy - cry * 0.85);
-  sil.quadraticCurveTo(cx0 + 1, cy - cry - 1.4, neckTop[0], neckTop[1]);
-  sil.lineTo(neckLow[0], neckLow[1]);
-  sil.quadraticCurveTo(cx0 + crx * 0.9, cy + 1, cx0 + crx * 0.5, cy + cry * 0.7);
+  // Connect the hips and shoulder blades with a continuous dorsal line.
+  sil.moveTo(hx0, hy0 - hry);
+  sil.bezierCurveTo(hx0 + 6, hy0 - hry, cx0 - 8, cy - cry, cx0, cy - cry);
+  sil.lineTo(cx0, cy);
+  sil.lineTo(hx0, hy0);
   sil.closePath();
-  const top = Math.min(hy0 - hry, by - bry, cy - cry, neckTop[1]);
+  sil.addPath(face.neck, face.matrix);
+  sil.addPath(face.outline, face.matrix);
+  const top = Math.min(hy0 - hry, by - bry, cy - cry);
   const bottom = Math.max(hy0 + hry, by + bry, cy + cry);
   // Moonlight along the back: the silhouette, lifted, in the rim color,
   // shows as a fine edge above the coat.
   if (alive) {
     ctx.save();
-    ctx.translate(0.15, -0.4);
+    ctx.translate(0, 0.55);
+    ctx.fillStyle = "#120f1b";
+    ctx.fill(sil);
+    ctx.translate(0.15, -1.12);
     ctx.fillStyle = rgba(c.rim, c.rimAlpha);
     ctx.fill(sil);
     ctx.restore();
@@ -410,7 +497,7 @@ export function drawJaguar(ctx, x, y, facing, t, pose = {}, glow = null) {
   ctx.fill(sil);
   ctx.save();
   ctx.clip(sil);
-  // Pale belly and throat, softly edged, along the underside of the barrel.
+  // Pale fur along the underside of the barrel.
   ctx.save();
   ctx.translate(bx + Math.cos(bangle) * 2 - Math.sin(bangle) * bry * 0.95, by + Math.sin(bangle) * 2 + Math.cos(bangle) * bry * 0.95);
   ctx.rotate(bangle);
@@ -424,7 +511,7 @@ export function drawJaguar(ctx, x, y, facing, t, pose = {}, glow = null) {
   ctx.arc(0, 0, brx * 1.05, 0, tau);
   ctx.fill();
   ctx.restore();
-  disc(ctx, rgba(c.belly, 0.9), cx0 + crx * 0.45, cy + cry * 0.35, crx * 0.42, cry * 0.55, -0.4);
+
   // Muscle: the shoulder blade and the top of the haunch catch the light;
   // the flank falls into shade behind the foreleg.
   disc(ctx, rgba(c.lit, 0.45), shoulder[0] - 1.2, cy - cry * 0.45, crx * 0.55, cry * 0.4, -0.5);
@@ -441,7 +528,8 @@ export function drawJaguar(ctx, x, y, facing, t, pose = {}, glow = null) {
       const lx = r.u * brx, ly = r.v * bry * 1.3;
       [rx, ry] = [bx + lx * ca - ly * sa, by + lx * sa + ly * ca];
     }
-    rosette(ctx, c, rx, ry, (1.75 - Math.abs(r.v) * 0.45) * r.size, r.rot, r.dots, r.gap);
+    const scale = r.part === "body" ? 1 - front : 1;
+    if (scale > 0.12) rosette(ctx, c, rx, ry, (1.75 - Math.abs(r.v) * 0.45) * r.size * scale, r.rot, r.dots, r.gap);
   }
   // A line of dark dashes down the spine.
   for (let k = 0; k < 7; k++) {
@@ -455,6 +543,17 @@ export function drawJaguar(ctx, x, y, facing, t, pose = {}, glow = null) {
     const along = lerp(-0.7, 0.7, u) * brx, down = bry * (0.55 + v * 0.35);
     disc(ctx, rgba(c.spot, 0.85), bx + along * ca - down * sa, by + along * sa + down * ca, s, s * 0.8);
   }
+  // Under the jaw the lighter fur continues behind the forelegs.
+  ctx.save();
+  applyHeadTransform(ctx, face.matrix);
+  ctx.fillStyle = mix(c.belly, c.shade, 0.18);
+  ctx.fill(face.bib);
+  const stretch = clamp((cy - head[1] - 3) / 4, 0, 1) * (1 - front);
+  for (const [i, [x, y]] of face.markings.entries()) {
+    const r = (0.7 - i * 0.08) * stretch;
+    if (r > 0.1) disc(ctx, c.spot, x + 0.38, y + 0.98, r, r * 0.73, -0.48);
+  }
+  ctx.restore();
   // The jungle's green light from below.
   if (alive) {
     ctx.fillStyle = vgrad(ctx, bottom - 5, bottom, [[0, "rgba(30,80,40,0)"], [1, "rgba(30,80,40,0.28)"]]);
@@ -463,270 +562,281 @@ export function drawJaguar(ctx, x, y, facing, t, pose = {}, glow = null) {
   ctx.restore();
 
   // Near legs, heavy and spotted, with big round paws.
-  const legTone = celFill(ctx, 1, top, 0, 0, c.lit, c.coat, c.shade);
-  const pawTone = mix(c.coat, c.belly, 0.55);
-  limb(ctx, legTone, [hip, p.knee, p.hock, p.hpaw], [7.4, 4.8, 2.9, 2.8].map((w) => w * thick), pawTone, c.shade, c.spot, marks.legs[0]);
-  limb(ctx, legTone, [shoulder, p.elbow, p.wrist, p.paw], [6.6, 4.4, 3, 3].map((w) => w * thick), pawTone, c.shade, c.spot, marks.legs[1]);
-  disc(ctx, rgba(c.lit, 0.4), shoulder[0] - 0.4, shoulder[1] - 0.6, 2.6, 1.6, -0.6);
+  limb(ctx, c, [hip, p.knee, p.hock, p.hpaw], [8.8, 5.7, 3.4, 3], thick, marks.legs[0]);
+  const widths = [7.6, 5.2, 3.6, 3.2];
+  if (front > 0.54) {
+    // As the shoulders turn, the other leg clears the chest. Swing it
+    // out from behind the leading leg instead of showing a third paw.
+    const turn = (front - 0.54) / 0.46;
+    ctx.save();
+    ctx.scale(-1, 1);
+    limb(ctx, c, arm.map(([x, y]) => [lerp(-x + 1.8, x, turn), y]), widths, thick, marks.legs[1], leapAmount);
+    ctx.restore();
+  }
+  // The far paw stays planted as the near arm sweeps down and out.
+  if (swipe) {
+    arm[1] = mixPoint(p.elbow, [15, -9], swipe);
+    arm[2] = mixPoint(p.wrist, [23, -5], swipe);
+    arm[3] = mixPoint(p.paw, [27, -3], swipe);
+  }
+  limb(ctx, c, arm, widths, thick, marks.legs[1], Math.max(leapAmount, reach, swipe));
   if (tailInFront) drawTail(ctx, c, p, t, tailArgs);
 
-  drawHead(ctx, c, head, p.tilt, t, { snarl, yawn, rest, crouch, seed, look: pose.look || 0, glow, alive, build, scar: pose.scar, marks });
+  drawHead(ctx, c, face, t, {
+    front: gaze, alert, snarl, yawn, rest, crouch, seed, look: pose.look || 0, glow, alive, scar: pose.scar, marks,
+  });
   ctx.restore();
 }
 
-// The head, in profile: a broad skull with a flat brow sloping into a deep,
-// blunt muzzle, heavy jowls and a strong chin; small round ears set back on
-// the crown, black behind; an amber eye with a round pupil. Snarling, the
-// ears flatten, the muzzle wrinkles and the lower jaw drops on the fangs;
-// yawning, the eyes shut and the jaw gapes.
-// The brow overhangs the eye; the lower cheek turns down into the whisker pad.
-const cheekShadow = new Path2D("M-7 -2 Q-5 -0.5 -3.8 -1 Q-3 -2.3 -1.7 -2.6 Q-2.5 -0.5 -1 0.9 Q0.6 2.2 2.8 1.5 Q4.2 0.8 5 1.3 Q6.5 2.4 10.9 1.5 L11 7 L-7 7Z");
-const browLight = new Path2D("M-6 -4 Q-1.5 -7.5 2.7 -5.4 L8.7 -2.3 Q6.5 -2.3 5 -3.3 Q3.6 -4.2 2 -3.9 Q0.4 -4.3 -1 -3.8 Q-3 -2.9 -4 -3.1Z");
+function applyHeadTransform(ctx, { a, b, c, d, e, f }) {
+  ctx.transform(a, b, c, d, e, f);
+}
 
-function drawHead(ctx, c, [hx, hy], tilt, t, { snarl, yawn, rest, crouch, seed, look, glow, alive, build, scar, marks }) {
-  ctx.save();
-  ctx.translate(hx - 1.2, hy + 0.4);
-  ctx.rotate(tilt - yawn * 0.3);
-  const headScale = 1 + build * 0.07;
-  ctx.scale(headScale, headScale);
+// Map the shoulder into the moving head’s coordinates so the contour
+// can run all the way from the back, over the brow and under the chin.
+// Both the base coat and the markings use this exact curve.
+function headAndNeck([hx, hy], tilt, front, build, yawn, cx, cy, rx, ry, rumpX, rumpY) {
+  const side = 1 - front;
+  const scale = 1.04 + build * 0.06;
+  const angle = (tilt - yawn * 0.32) * side;
+  const a = scale * Math.cos(angle), b = scale * Math.sin(angle);
+  const matrix = new DOMMatrix([a, b, -b, a, hx - 1.3 * side, hy]);
+  const inverse = matrix.inverse();
+  const local = (x, y) => [
+    inverse.a * x + inverse.c * y + inverse.e,
+    inverse.b * x + inverse.d * y + inverse.f,
+  ];
+  // Start tangent to the midpoint of the dorsal Bézier. As the cat sits
+  // up, the neck inherits the slope of the spine.
+  const midX = (rumpX + cx) / 2 - 0.75, midY = (rumpY + cy - ry) / 2;
+  const nape = local(midX, midY);
+  const shoulder = local(midX + (cx - rumpX - 7) * 0.38, midY + (cy - ry - rumpY) * 0.38);
+  const breast = local(cx + 0.58 * rx, cy + 0.72 * ry);
+  const throat = local(cx + 1.09 * rx, cy + 0.25 * ry);
+  const cheek = 5.1 + build * 0.44;
+  const crest = [-7.2 - side * 4.6, -3.64 + 1.54 * side];
+  const crown = [-4.45, -5.38];
+  const neck = new Path2D();
+  neck.moveTo(...nape);
+  neck.bezierCurveTo(...shoulder, ...crest, ...crown);
+  neck.quadraticCurveTo(1, -4, 3.6, cheek - 0.3);
+  neck.bezierCurveTo(-0.14, cheek + 0.72, ...throat, ...breast);
+  neck.quadraticCurveTo(...local(cx, cy + ry * 0.4), ...nape);
+  neck.closePath();
+
+  const outline = new Path2D();
+  outline.moveTo(...crown);
+  outline.bezierCurveTo(-1.5, -7.04, 3.75, -6.56, 5.85, -4.05);
+  outline.bezierCurveTo(6.82, -2.9, 7.48, -0.9, 7.53, 0.78);
+  outline.bezierCurveTo(7.65, 3.22, 5.45, cheek, 3.05, cheek);
+  outline.bezierCurveTo(0.15, cheek + 0.7, -3.6, cheek + 0.55, -5.9, 3.75);
+  outline.bezierCurveTo(-7.52, 2.7, -7.72 - 1.35 * side, 1.15, -7.53 - 1.6 * side, -0.21);
+  outline.quadraticCurveTo(-7.2 - side * 0.9, -3.85, ...crown);
+  outline.closePath();
+
+  const bib = new Path2D();
+  bib.moveTo(-4.9, 2.1);
+  bib.quadraticCurveTo(-2.6, 5, ...local(cx - 0.21 * rx, cy));
+  bib.quadraticCurveTo(...local(cx, cy + ry * 1.15), ...breast);
+  bib.quadraticCurveTo(throat[0] + 2.5, throat[1], 4.7, 3);
+  bib.closePath();
+  // Smaller spots follow the same curve, from the shoulders to the ear.
+  const markings = [0.47, 0.59].map(u => {
+    const v = 1 - u;
+    return nape.map((p, i) => v ** 3 * p + 3 * v * u * (v * shoulder[i] + u * crest[i]) + u ** 3 * crown[i]);
+  });
+  return { matrix, outline, neck, bib, markings };
+}
+
+const BROW_LIGHT = new Path2D("M-12 -9H9V-2.4 Q5 -4.3 2 -3.87 Q-1 -3.35 -4 -3.87 Q-7 -4.4 -10 -1Z");
+const CHEEK_SHADE = new Path2D("M-9.6 -0.8 C-7.9 -0.7 -6.7 -2.5 -4 -1.6 C0 0.05 2 0.8 7.7 -1.4 L9 9 H-5 Q-4.6 4.2 -7.68 2.15 Q-6.86 2.31 -6.3 2.01 Q-7.96 1.82 -9.02 0.54 Q-8.08 0.81 -7.36 0.56 Q-8.9 0.44 -9.6 -0.8Z");
+const CHEEK_FUR = new Path2D("M8 1.6 C4.4 2.6 0 1.6 -3.8 2.52 Q-4.9 2.83 -6.36 2.08 Q-5.86 2.85 -4.62 3.11 L-5.86 3.16 Q-4.8 4.18 -3.72 4.31 L-4.9 4.42 Q-3.1 6.2 0 6.8 L8 7Z");
+
+// The muzzle and brow turn across the skull. At the middle of a turn
+// both eyes face out of the scene and the paws brace under the chest.
+function drawHead(ctx, c, face, t, { front, alert, snarl, yawn, rest, crouch, seed, look, glow, alive, scar, marks }) {
+  const side = 1 - front;
   const open = Math.max(snarl, yawn);
-  const ear = (ex, ey, near) => {
-    ctx.save();
-    ctx.translate(ex, ey);
-    ctx.rotate(-0.35 - snarl * 0.9 - yawn * 0.3);
-    ctx.scale(1, 1 - snarl * 0.4);
-    const shape = new Path2D();
-    shape.moveTo(-1.7, 0.8);
-    shape.quadraticCurveTo(-2, -2.2, 0, -2.5);
-    if (near && scar) {
-      // An old fight took a notch out of it.
-      shape.quadraticCurveTo(1.2, -2.4, 1.55, -1.7);
-      shape.lineTo(0.9, -1.15);
-      shape.lineTo(1.75, -0.55);
-      shape.quadraticCurveTo(1.85, 0.1, 1.7, 0.8);
-    } else {
-      shape.quadraticCurveTo(2, -2.2, 1.7, 0.8);
+  const ink = "#130e19";
+  const pale = c.belly;
+  const focus = Math.max(alert * 0.6, crouch, snarl);
+  ctx.save();
+  const { matrix, outline } = face;
+  applyHeadTransform(ctx, matrix);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  function patch(color, points, stroke = 0) {
+    const path = new Path2D();
+    curvePath(path, points);
+    if (stroke) {
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = stroke;
+      ctx.stroke(path);
     }
-    shape.closePath();
-    ctx.fillStyle = near ? vgrad(ctx, -2.5, 0.8, [[0, c.coat], [1, c.shade]]) : c.far;
+    ctx.fillStyle = color;
+    ctx.fill(path);
+    return path;
+  }
+
+  function ear(x, near) {
+    const flick = ((t + seed * 0.67 + (near ? 0 : 0.14)) % 3.8) / 0.34;
+    const twitch = flick < 1 ? Math.sin(flick * PI) * 0.58 * alive : 0;
+    ctx.save();
+    ctx.translate(x, -4.3);
+    ctx.scale(near ? 1 : -1, 1);
+    ctx.rotate(-0.28 - snarl * 1.05 - crouch * 0.32 + alert * 0.2 - twitch);
+    const shape = new Path2D("M-2 1 Q-3 -3.7 -0.6 -3.9 Q2.1 -4.1 2.1 1Z");
+    ctx.lineWidth = 0.75;
+    ctx.strokeStyle = rgba(c.rim, c.rimAlpha);
+    ctx.stroke(shape);
+    ctx.fillStyle = c.ear;
     ctx.fill(shape);
-    if (near) {
-      // The dark back of the ear shows along its rear edge; pale fur inside.
+    disc(ctx, pale, -1.22, -2.05, 0.67, 1.13, 0.18);
+    disc(ctx, near ? c.nose : c.shade, 0.56, -1.1, 1, 1.96, -0.3);
+    if (near && scar) patch(c.coat, [[-1.8, -2.7], [0, -2], [-1.8, -1.5]]);
+    ctx.restore();
+  }
+  ear(2.2 + 3.4 * front, false);
+  ear(-4.5 - front, true);
+
+  // Only the underside casts a shadow. Leave the back of the cheek
+  // open to the shoulder, with short tufts swept back from the muzzle.
+  ctx.save();
+  ctx.translate(0, 0.46);
+  ctx.clip(outline);
+  ctx.fillStyle = rgba(c.deep, 0.35);
+  ctx.beginPath();
+  ctx.ellipse(0.4, 4.2, 5.4, 2.4, 0, 0, tau);
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  ctx.clip(outline);
+  ctx.fillStyle = c.coat;
+  ctx.fill(outline);
+  ctx.fillStyle = c.lit;
+  ctx.fill(BROW_LIGHT);
+  ctx.fillStyle = c.shade;
+  ctx.fill(CHEEK_SHADE);
+  ctx.fillStyle = pale;
+  ctx.fill(CHEEK_FUR);
+  for (const [dx, dy, r] of marks.head) {
+    disc(ctx, c.spot, dx - front * 0.8, dy, r * 1.24, r);
+    if (front > 0.3 && dx < -1) disc(ctx, c.spot, -dx + front * 0.8, dy, r * front, r * front);
+  }
+  for (const [x, y, r] of [[-6.9, -2.36, 0.63], [-7.6, -0.6, 0.83], [-6.56, 0.56, 0.46]]) {
+    disc(ctx, c.spot, x, y, r, r * 0.72, -0.43);
+  }
+  ctx.restore();
+
+  // Keep the rear hinge fixed as the lower lip descends.
+  const mx = 5.5 * side;
+  const drop = Math.max(yawn * 5, snarl * 3.9);
+  const chin = mx - side * drop * 0.38;
+  const jaw = 3.94 + drop;
+  const mw = 3.7 + front * 0.45;
+  const chinEdge = new Path2D();
+  chinEdge.moveTo(mx + mw, 1.9);
+  chinEdge.bezierCurveTo(mx + mw + 0.46, 3.6, chin + 3.58, jaw + 1.42, chin + 1.1, jaw + 1.64);
+  const jawline = new Path2D(chinEdge);
+  jawline.bezierCurveTo(chin - 2.9, jaw + 2.13, mx - mw - 1.3, 5.3, mx - mw - 1, 2.35);
+  jawline.closePath();
+  ctx.fillStyle = pale;
+  ctx.fill(jawline);
+  chinEdge.bezierCurveTo(chin - 0.68, jaw + 1.94, chin - 2.46, jaw + 1.26, chin - 2.84, jaw + 0.64);
+  ctx.lineWidth = 0.38;
+  ctx.strokeStyle = rgba(ink, side);
+  ctx.stroke(chinEdge);
+  patch(ink, [[mx - mw, 2.21], [mx + mw, 2], [chin + 2.8, jaw - 0.53], [chin, jaw], [chin - 2.7, jaw - 0.48]]);
+  if (open > 0.05) {
+    disc(ctx, "#8e293e", chin, jaw - 0.9, 2.68, 0.87 * open);
+    disc(ctx, "#fc8181", chin + side * 0.38, jaw - 0.65, 1.87, 0.48 * open);
+    for (const sign of [-1, 1]) {
+      const x = chin + sign * 2.48;
+      patch("#fffbe0", [[x - 0.49, jaw - 0.35], [x, jaw - 0.35 - 1.65 * open], [x + 0.46, jaw - 0.28]]);
+    }
+  }
+  const nose = 8.35 * side;
+  patch(c.coat, [[mx - 2, 1.1], [3.8 * side - 1.8, -3.5], [5.4 * side + 0.5, -3.4],
+    [nose + 1.5, -0.2], [mx + mw, 2.2], [mx, 2.8]]);
+  if (scar) {
+    ctx.strokeStyle = rgba(pale, 0.86);
+    ctx.lineWidth = 0.36;
+    for (const k of [0, 0.84]) {
+      ctx.beginPath();
+      ctx.moveTo(2.7 * side + k, -5.5);
+      ctx.lineTo(-1 + k - front * 2, 1.65);
+      ctx.stroke();
+    }
+  }
+
+  const blinkTime = (t + seed * 0.91) % 4.1;
+  const blink = alive && focus < 0.5 && blinkTime < 0.18 ? Math.sin(blinkTime * PI / 0.18) : 0;
+  const squint = Math.max(0.06, (1 - blink) * (1 - yawn * 0.95) * (1 - rest * 0.58) * (1 - snarl * 0.2));
+  function eye(x, far) {
+    ctx.save();
+    ctx.translate(x, -1.45);
+    ctx.scale(far ? -clamp((front - 0.18) * 2, 0, 1) : 1, 1);
+    ctx.rotate((focus * 0.18 + 0.14) * squint);
+    patch(pale, [[-2.4, -0.9], [1.8, -0.1], [0.8, 1.46], [-0.8, 1.35]]);
+    patch(c.spot, [[-1.35, -0.3], [-3.1, 0.66], [-4, 0.51], [-3.25, 1.07], [-1, 0.48]]);
+    patch(ink, [[1.7, 0], [1.55, 1.15], [0.5, 2.05], [0.8, 1.16]]);
+    if (alive && glow && squint > 0.25) {
       ctx.save();
-      ctx.clip(shape);
-      disc(ctx, c.ear, -1.6, -0.8, 1.1, 2.6, 0.2);
-      disc(ctx, rgba(c.belly, 0.7), 0.6, -0.4, 0.7, 1.1, 0.3);
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha *= squint * (0.3 + focus * 0.7);
+      ctx.drawImage(glow, -4.5, -4.5, 9, 9);
       ctx.restore();
     }
-    ctx.restore();
-  };
-  ear(-4.2, -4.4, false);
-  // The lower jaw, hinged at the corner of the mouth, and the open mouth
-  // between the jaws.
-  const drop = Math.max(snarl * 0.42, yawn * 0.85);
-  const hinge = [3, 3.4];
-  if (open > 0.05) {
-    const front = [hinge[0] + Math.cos(drop) * 6.8 + Math.sin(drop) * 0.7, hinge[1] + Math.sin(drop) * 6.8 - Math.cos(drop) * 0.7];
-    ctx.fillStyle = "#3a0a0c";
-    ctx.beginPath();
-    ctx.moveTo(hinge[0] - 0.6, hinge[1] - 0.8);
-    ctx.lineTo(9.9, 2.2);
-    ctx.quadraticCurveTo(front[0] + 1.2, (2.2 + front[1]) / 2, front[0], front[1]);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.save();
-  ctx.translate(hinge[0], hinge[1]);
-  ctx.rotate(drop);
-  if (open > 0.05) {
-    // The tongue, curling up at the front in a yawn; the lower fang.
-    disc(ctx, "#b0485a", 3.4, -0.9, 2.4, 0.6);
-    if (yawn > 0.2) disc(ctx, "#c45a6a", 5.4, -1.4, 1.1, 0.7, -0.5);
-    ctx.fillStyle = "#fffaf0";
-    ctx.beginPath();
-    ctx.moveTo(4.8, -0.6);
-    ctx.lineTo(5.3, -2.6);
-    ctx.lineTo(5.8, -0.6);
-    ctx.closePath();
-    ctx.fill();
-  }
-  const jaw = new Path2D();
-  jaw.moveTo(-1, -0.6);
-  jaw.lineTo(6.8, -0.6);
-  jaw.quadraticCurveTo(7.4, 0.6, 6.4, 1.8);
-  jaw.quadraticCurveTo(3.4, 3.2 + build * 0.4, 0, 2.2 + build * 0.4);
-  jaw.quadraticCurveTo(-2.2, 1.2, -1, -0.6);
-  ctx.fillStyle = vgrad(ctx, -1, 3, [[0, c.coat], [1, c.shade]]);
-  ctx.fill(jaw);
-  ctx.save();
-  ctx.clip(jaw);
-  disc(ctx, c.belly, 4, 1.9, 3.2, 0.9);
-  ctx.restore();
-  ctx.restore();
-  // The head itself, down to the upper lip; a heavy male's jowls hang lower.
-  const jowl = build * 0.7;
-  const outline = [
-    [-5.4, 3.2 + jowl * 0.5], [-6.4, -0.6], [-5.4, -4], [-2.4, -5.9], [1.6, -5.6], [5.2, -4], [8.2, -2.4], [10.1, -1.1], [10.6, 0.4],
-    [10.2, 1.8], [8.6, 3.2], [5.6, 3.6 + jowl * 0.3], [2.4, 4.6 + jowl], [-1.6, 5 + jowl],
-  ];
-  const headPath = new Path2D();
-  curvePath(headPath, outline);
-  if (alive) {
-    ctx.save();
-    ctx.translate(0.12, -0.4);
-    ctx.fillStyle = rgba(c.rim, c.rimAlpha);
-    ctx.fill(headPath);
+    ctx.scale(1, squint);
+    const lid = patch(alive ? c.iris[1] : c.inside, [[-2.1, -0.64], [-0.4, -0.94], [1.76, -0.13], [0.74, 0.9], [-0.98, 0.69]], 1.12 / Math.max(0.4, squint));
+    ctx.clip(lid);
+    if (alive) {
+      disc(ctx, focus > 0.44 ? c.hunt : c.iris[0], 0, 0.28, 1.64, 1.05);
+      const pupil = side * clamp(look, -1, 1) * 0.63;
+      disc(ctx, ink, pupil, 0, 0.54, 0.86);
+      disc(ctx, "#ffffff", pupil - 0.43, -0.41, 0.3);
+    }
     ctx.restore();
   }
-  ctx.fillStyle = c.coat;
-  ctx.fill(headPath);
-  ctx.save();
-  ctx.clip(headPath);
-  ctx.fillStyle = c.shade;
-  ctx.fill(cheekShadow);
-  ctx.fillStyle = c.lit;
-  ctx.fill(browLight);
-  // Pale upper lip and whisker pad, the throat, the fur under the eye.
-  const pad = ctx.createRadialGradient(8.4, 2.2, 0.2, 8.4, 2.2, 3);
-  pad.addColorStop(0, c.belly);
-  pad.addColorStop(0.7, rgba(c.belly, 0.85));
-  pad.addColorStop(1, rgba(c.belly, 0));
-  ctx.fillStyle = pad;
-  ctx.fillRect(4, -1, 8, 6);
-  disc(ctx, rgba(c.belly, 0.75), -2, 4.6 + jowl, 3.6, 1.4);
-  // The bridge of the nose catches the light.
-  ctx.strokeStyle = rgba(c.lit, 0.7);
-  ctx.lineWidth = 0.6;
-  ctx.beginPath();
-  ctx.moveTo(4.6, -3.8);
-  ctx.quadraticCurveTo(7.4, -2.6, 9.6, -1);
-  ctx.stroke();
-  // Spots: small and packed on the forehead, a broken line back from the
-  // eye, rows of dots on the whisker pad.
-  for (const [dx, dy, r] of marks.head) disc(ctx, c.spot, dx, dy, r, r * 0.85);
-  ctx.strokeStyle = rgba(c.spot, 0.85);
-  ctx.lineWidth = 0.45;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(2.6, -1.2);
-  ctx.quadraticCurveTo(0.6, -0.2, -1.4, -0.4);
-  ctx.stroke();
-  for (let row = 0; row < 3; row++) for (let k = 0; k < 3; k++) disc(ctx, rgba(c.spot, 0.7), 7.4 + k * 0.8 - row * 0.2, 1.3 + row * 0.55, 0.16);
-  // An old scar across the muzzle.
-  if (scar) {
-    ctx.strokeStyle = rgba(c.belly, 0.75);
-    ctx.lineWidth = 0.3;
-    for (const k of [0, 0.7]) {
-      ctx.beginPath();
-      ctx.moveTo(5.4 + k, -4.2 + k * 0.2);
-      ctx.quadraticCurveTo(6.4 + k, -2.6, 6.8 + k, -0.8);
-      ctx.stroke();
+  if (front > 0.18) eye(lerp(7.1, 3.2, front), true);
+  eye(lerp(3.46, -3.2, front), false);
+
+  // Whisker pads lift away from the canines during the snarl.
+  for (const sign of [1, -1]) {
+    const x = mx + sign * 1.69;
+    const y = 2.16 - snarl * 0.46;
+    if (open > 0.06) {
+      const fx = mx + sign * 2.46;
+      patch("#fffbe5", [[fx - 0.77, y], [fx + 0.73, y], [fx - 0.42 * sign, y + 1.3 + open * 2.65]], 0.28);
+    }
+    disc(ctx, pale, x, y, 2.32, 1.62, sign * -0.22);
+    for (let k = 0; k < 3; k++) disc(ctx, c.spot, x + (k - 1) * 0.85, y + (k % 2) * 0.6, 0.23);
+    if (alive && (sign < 0 || front > 0.5)) {
+      ctx.strokeStyle = "rgba(255,250,236,0.65)";
+      ctx.lineWidth = 0.16;
+      for (const k of [-1, 0, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(x, y + k * 0.32);
+        ctx.quadraticCurveTo(x + sign * 4, y + k, x + sign * 7.8, y + 2.5 + k * 1.8);
+        ctx.stroke();
+      }
     }
   }
-  // Snarling, the muzzle wrinkles.
-  if (snarl > 0.05) {
-    ctx.strokeStyle = rgba(c.deep, 0.85 * snarl);
-    ctx.lineWidth = 0.4;
-    for (const k of [0, 1, 2]) {
-      ctx.beginPath();
-      ctx.moveTo(6.6 + k * 0.9, -2.2 + k * 0.5);
-      ctx.quadraticCurveTo(7.2 + k * 0.9, -1.6 + k * 0.5, 7.4 + k * 0.9, -0.8 + k * 0.5);
-      ctx.stroke();
-    }
-  }
-  ctx.restore();
-  // The dark line of the lips, and the upper fangs over the open jaw.
-  ctx.strokeStyle = "#2a1810";
-  ctx.lineWidth = 0.45;
+  // The lip line remains visible as the jaw closes.
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 0.33;
   ctx.beginPath();
-  ctx.moveTo(10.1, 1.6);
-  ctx.quadraticCurveTo(9.2, 3, 7.8, 3.3);
-  ctx.quadraticCurveTo(6, 3.4, 4.2, 3.4);
+  const lip = 3.35 - 0.46 * snarl;
+  ctx.moveTo(mx - 3.28, lip + 0.08);
+  ctx.quadraticCurveTo(mx - 1.7, lip + 0.69, mx, lip);
+  ctx.quadraticCurveTo(mx + 1.7, lip + 0.69, mx + 3.28, lip + 0.08);
   ctx.stroke();
-  if (open > 0.05) {
-    ctx.fillStyle = "#fffaf0";
-    for (const [fx, len] of [[8.6, 1.9], [5.4, 1.1]]) {
-      ctx.beginPath();
-      ctx.moveTo(fx - 0.45, 3.1);
-      ctx.quadraticCurveTo(fx - 0.2, 3.4 + len * open, fx + 0.1, 3.4 + len * open * 1.1);
-      ctx.quadraticCurveTo(fx + 0.3, 3.8, fx + 0.45, 3.1);
-      ctx.closePath();
-      ctx.fill();
-    }
+  patch(ink, [[nose - 1.72, -0.01], [nose + 1.65, -0.14], [nose + 1.32, 0.84], [nose, 1.65], [nose - 1.45, 0.86]]);
+  disc(ctx, c.nose, nose, 0.28, 1.34, 0.48);
+  if (snarl) {
+    for (const k of [0, 1]) disc(ctx, rgba(c.deep, snarl), nose - side * (1 + k * 0.7), -0.86 - k * 0.72, 1.15, 0.24, -0.31 * side);
   }
-  // The nose.
-  ctx.fillStyle = c.nose;
-  ctx.beginPath();
-  ctx.moveTo(9.2, -0.9);
-  ctx.quadraticCurveTo(10.9, -0.9, 10.6, 0.5);
-  ctx.quadraticCurveTo(10.2, 1.3, 9.6, 1.1);
-  ctx.quadraticCurveTo(9.1, 0.2, 9.2, -0.9);
-  ctx.fill();
-  disc(ctx, rgba("#000000", 0.5), 10.2, 0.6, 0.35, 0.25);
-  ear(-1.8, -5.2, true);
-  // Whiskers.
-  if (alive) {
-    ctx.strokeStyle = "rgba(255,250,236,0.5)";
-    ctx.lineWidth = 0.18;
-    for (const [ty, bend] of [[0.8, -0.6], [1.8, 0], [2.8, 0.8]]) {
-      ctx.beginPath();
-      ctx.moveTo(8.6, 1.8);
-      ctx.quadraticCurveTo(11.6, 1.6 + ty * 0.5 + bend * 0.3, 14, ty + bend);
-      ctx.stroke();
-    }
-  }
-  // The eye: an amber iris, a round pupil, a glint; in the dark of the
-  // jungle it shines.
-  const ex = 4.5, ey = -2.1;
-  if (glow && alive && yawn < 0.4) {
-    const alpha = ctx.globalAlpha;
-    const gw = glow.w * 0.55, gh = glow.h * 0.55;
-    ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = alpha * Math.min(1, 0.25 + crouch * 0.5 + snarl * 0.3) * (1 - rest * 0.6);
-    ctx.drawImage(glow, ex - gw / 2, ey - gh / 2, gw, gh);
-    ctx.globalAlpha = alpha;
-    ctx.globalCompositeOperation = "source-over";
-  }
-  const blink = alive && (t * 0.37 + seed * 0.71) % 6 > 5.86 && snarl < 0.5;
-  const squint = blink ? 0.12 : Math.max(0.1, (1 - snarl * 0.4) * (1 - yawn * 0.92) * (1 - rest * 0.55));
-  ctx.save();
-  ctx.translate(ex, ey);
-  ctx.rotate(-0.22);
-  const eye = new Path2D();
-  eye.moveTo(-1.7, 0.2);
-  eye.quadraticCurveTo(-0.1, -1.35, 1.7, -0.2);
-  eye.quadraticCurveTo(0.1, 1.2, -1.7, 0.2);
-  // Pale fur rims the eye; a dark line runs back from its corner.
-  ctx.save();
-  ctx.scale(1.25, 1.35);
-  ctx.fillStyle = rgba(c.belly, alive ? 0.85 : 0.4);
-  ctx.fill(eye);
-  ctx.restore();
-  ctx.strokeStyle = rgba(c.spot, 0.9);
-  ctx.lineWidth = 0.45;
-  ctx.beginPath();
-  ctx.moveTo(-1.6, 0.25);
-  ctx.quadraticCurveTo(-2.8, 0.6, -3.6, 1.4);
-  ctx.stroke();
-  ctx.scale(1, squint);
-  if (alive) {
-    const iris = ctx.createRadialGradient(-0.1, -0.25, 0.1, 0, 0, 1.2);
-    iris.addColorStop(0, crouch > 0.5 || snarl > 0.3 ? c.hunt : c.iris[0]);
-    iris.addColorStop(1, c.iris[1]);
-    ctx.fillStyle = iris;
-  } else {
-    ctx.fillStyle = c.inside;
-  }
-  ctx.fill(eye);
-  ctx.save();
-  ctx.clip(eye);
-  disc(ctx, alive ? "#0c0804" : c.spot, clamp(look, -1, 1) * 0.5, -0.05, 0.4 + crouch * 0.2 + snarl * 0.1);
-  disc(ctx, "rgba(255,255,255,0.9)", -0.4 + clamp(look, -1, 1) * 0.4, -0.45, 0.24);
-  ctx.restore();
-  ctx.strokeStyle = "#1a0e06";
-  ctx.lineWidth = 0.4 / Math.max(0.3, squint);
-  ctx.stroke(eye);
-  ctx.restore();
   ctx.restore();
 }
 

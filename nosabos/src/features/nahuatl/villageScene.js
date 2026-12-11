@@ -11,7 +11,7 @@ import { apanohuayan, createApanohuayanWorld } from "./apanohuayanWorld.js";
 import { createHuitzilin, drawHuitzilin, drawStone, huitzilin } from "./huitzilin.js";
 import { createHummingbirdGuide, drawLivingHummingbird, shawlIsEmpty } from "./hummingbird.js";
 import {
-  descents, doors, drawCrossing, drawGroundBone, drawGroundCorn, drawGroundNote, drawPageTurn, farmEars, portals,
+  descents, doors, drawGroundBone, drawGroundCorn, drawGroundNote, drawPageTurn, farmEars, portals,
   villageBone,
 } from "./villageQuestProps.js";
 import {
@@ -48,8 +48,6 @@ const MAX_RES = 4;
 const WALK = 52; // relaxed walk (Shift, or a short drag)
 const RUN = 118; // full trot
 const EDGE = 29;
-const CLOSE_TIME = 0.75;
-const OPEN_TIME = 0.85;
 const TURN_TIME = 1.1;
 const SAVE_KEY = "nahuatl-village:v1";
 // Frame pacing: up to 60 a second while anything moves, 30 while the dog
@@ -139,7 +137,12 @@ function restore() {
   }
 }
 
-export function createVillageScene(canvas, { onLocation, onInteract, onPlace, targets = {} } = {}) {
+// `demo`: the scene plays for show (the links page's reel): no saved walk,
+// no keys, at most 30 frames a second. `onFrame(dt)` runs at the start of
+// every frame, before the dog moves, so a director can steer him.
+export function createVillageScene(canvas, {
+  onLocation, onInteract, onPlace, targets = {}, demo = false, onFrame,
+} = {}) {
   const ctx = canvas.getContext("2d");
   // Until the first resize, the view is the canvas as it is.
   canvas.w ??= canvas.width;
@@ -205,7 +208,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
   const shownTargets = new Map();
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const coarsePointer = window.matchMedia("(pointer: coarse)");
-  const saved = restore();
+  const saved = demo ? null : restore();
   let placeId;
   let layout;
   let world;
@@ -357,6 +360,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
   }
 
   function save() {
+    if (demo) return;
     try {
       sessionStorage.setItem(SAVE_KEY, JSON.stringify({ place: placeId, x: Math.round(x * 10) / 10, facing, elapsed }));
     } catch {
@@ -531,12 +535,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       ctx.globalAlpha = 1;
     }
     if (crossing) {
-      const amount = clamp(crossing.t / (crossing.closing ? CLOSE_TIME : OPEN_TIME), 0, 1);
-      if (crossing.turn) {
-        drawPageTurn(ctx, crossing.page, clamp(crossing.t / TURN_TIME, 0, 1), crossing.heading, reducedMotion.matches);
-      } else {
-        drawCrossing(ctx, crossing.cx, crossing.cy, amount, crossing.closing, elapsed, reducedMotion.matches);
-      }
+      drawPageTurn(ctx, crossing.page, clamp(crossing.t / TURN_TIME, 0, 1), crossing.heading, reducedMotion.matches);
     }
     const open = !crossing;
     const herGone = placeId === "apanohuayan" && endingStage === "learned";
@@ -606,22 +605,10 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     }
   }
 
-  // The crossing closes over the screen from one portal (or door) and opens
-  // from its twin on the other side.
+  // The page of the place left behind turns away over the new one.
   function advanceCrossing(dt) {
     crossing.t += dt;
-    if (crossing.turn) {
-      if (crossing.t >= TURN_TIME) crossing = null;
-      return;
-    }
-    if (crossing.closing && crossing.t >= CLOSE_TIME) {
-      const arrivalName = TWIN[crossing.via] || crossing.via;
-      const arrival = exitsOf(crossing.to, true, downTo() || "tepeme")[arrivalName];
-      enter(crossing.to, { x: arrival.arrive, facing: arrival.face }, arrivalName);
-      crossing = { ...crossing, closing: false, t: 0, cx: arrival.x - camera, cy: arrival.center - top() };
-    } else if (!crossing.closing && crossing.t >= OPEN_TIME) {
-      crossing = null;
-    }
+    if (crossing.t >= TURN_TIME) crossing = null;
   }
 
   // A rolling average of the paint cost; past warmup, a slow device steps
@@ -642,7 +629,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
 
   function frame(time) {
     request = 0;
-    if (lastTime && time - lastTime < (moving ? MOVING_FRAME_MS : RESTING_FRAME_MS)) {
+    if (lastTime && time - lastTime < (moving && !demo ? MOVING_FRAME_MS : RESTING_FRAME_MS)) {
       request = requestAnimationFrame(frame);
       return;
     }
@@ -650,11 +637,18 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     lastTime = time;
     elapsed += dt;
     if (crossing) advanceCrossing(dt);
+    if (onFrame) {
+      onFrame(dt);
+      // The director's calls wake the scene, which would restart the clock
+      // for a frame that's already running.
+      lastTime = time;
+    }
 
     // Keys trot unless Shift is held; the touch stick is analog all the way
     // from a slow walk to a full trot. A tap on something sends the dog
-    // trotting over, until a key or the stick takes over again.
-    const locked = paused || crossing || knock || finale;
+    // trotting over, until a key or the stick takes over again. A `free`
+    // page turn (the reel's cuts) lets him keep walking under it.
+    const locked = paused || (crossing && !crossing.free) || knock || finale;
     const key = locked ? 0 : Array.from(held.values()).at(-1) || 0;
     if (key || stick) autopilot = null;
     let target = key ? key * (strolling ? WALK : RUN) : locked ? 0 : stick * RUN;
@@ -718,7 +712,8 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     checkHotspots(dt);
     // The level's trial: a knock back, the wind, words caught, the memory.
     if (trialLive() && !finale) {
-      const result = trial.update(dt, elapsed, { x, velocity: knock ? 0 : velocity, homeward: homeward() });
+      // It pushes him back against the way he's going (the way he faces).
+      const result = trial.update(dt, elapsed, { x, velocity: knock ? 0 : velocity, heading: facing, homeward: homeward() });
       if (result.knock !== undefined && !knock) {
         knock = { from: x, to: result.knock, t: 0 };
         autopilot = null;
@@ -735,7 +730,7 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       for (const event of result.events) {
         if (event === "hint") onInteract?.({ type: "trial", id: "hint", level: placeId });
         else if (event === "ready") moving = true;
-        else if (event?.type === "word") onInteract?.({ type: "trial", id: "word", level: placeId, ...event });
+        else if (event?.type === "word") onInteract?.({ ...event, type: "trial", id: "word", level: placeId });
       }
       world.setTrial?.(trial.view());
       if (noteLive() && !pickedUp && trial.ready() && Math.abs(x - noteXOf(levelHere())) < 9) {
@@ -828,26 +823,31 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
     wake();
   }
 
+  // A picture of the frame on screen now: the page that turns away.
+  function pictureOfScreen() {
+    if (!canvas.width || !canvas.height) return null;
+    const page = document.createElement("canvas");
+    page.width = canvas.width;
+    page.height = canvas.height;
+    page.getContext("2d").drawImage(canvas, 0, 0);
+    return page;
+  }
+
   // Go through the portal (or the door) here to the place on its other side.
+  // Every way out turns the scene like a page: keep a picture of the place
+  // being left, arrive at once (at the twin exit), and turn the picture away
+  // over it from the side he was heading.
   function crossExit(name = "portal") {
     const exit = exits[name];
     if (crossing || !exit) return;
     autopilot = null;
     clearInput();
-    if (name === "door") {
-      // The door turns the scene like a page: keep a picture of the place
-      // being left, arrive at once, and turn the picture away over it.
-      const page = document.createElement("canvas");
-      page.width = canvas.width;
-      page.height = canvas.height;
-      page.getContext("2d").drawImage(canvas, 0, 0);
-      const heading = exit.x < layout.width / 2 ? -1 : 1;
-      const arrival = exitsOf(exit.to).door;
-      enter(exit.to, { x: arrival.arrive, facing: arrival.face }, "door");
-      crossing = { via: name, turn: true, page, heading, t: 0 };
-    } else {
-      crossing = { to: exit.to, via: name, closing: true, t: 0, cx: exit.x - camera, cy: exit.center - top() };
-    }
+    const page = pictureOfScreen();
+    const heading = exit.x < layout.width / 2 ? -1 : 1;
+    const arrivalName = TWIN[name] || name;
+    const arrival = exitsOf(exit.to, true, downTo() || "tepeme")[arrivalName];
+    enter(exit.to, { x: arrival.arrive, facing: arrival.face }, arrivalName);
+    if (page) crossing = { via: name, page, heading, t: 0 };
     moving = true;
     wake();
   }
@@ -880,10 +880,12 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
   enter(saved?.place ?? "village", { x: saved?.x ?? village.start, facing });
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
-  window.addEventListener("keydown", keyDown);
-  window.addEventListener("keyup", keyUp);
-  window.addEventListener("blur", clearInput);
-  window.addEventListener("pagehide", save);
+  if (!demo) {
+    window.addEventListener("keydown", keyDown);
+    window.addEventListener("keyup", keyUp);
+    window.addEventListener("blur", clearInput);
+    window.addEventListener("pagehide", save);
+  }
   document.addEventListener("visibilitychange", visibility);
   reducedMotion.addEventListener("change", wake);
   resize();
@@ -1008,9 +1010,12 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       moving = true;
       wake();
     },
-    // Straight to a place (after the end card, or testing teleport).
-    goTo(id, at) {
+    // Straight to a place (after the end card, or testing teleport). The
+    // place being left turns away over it like a page, unless `turn` is
+    // false; in the reel the dog can already walk underneath it.
+    goTo(id, at, { facing: face = 1, turn = true } = {}) {
       if (!PLACES[id]) return;
+      const page = turn ? pictureOfScreen() : null;
       finale = null;
       crossing = null;
       autopilot = null;
@@ -1018,7 +1023,8 @@ export function createVillageScene(canvas, { onLocation, onInteract, onPlace, ta
       greetingNpc = false;
       npcExpression = null;
       clearInput();
-      enter(id, { x: at ?? PLACES[id].layout.start, facing: 1 });
+      enter(id, { x: at ?? PLACES[id].layout.start, facing: face === -1 ? -1 : 1 });
+      if (page) crossing = { via: "goTo", page, heading: 1, t: 0, free: demo };
       save();
       paint();
       moving = true;

@@ -1,3 +1,4 @@
+import { inkScenery } from "./celScenery.js";
 import { bakeSmooth, band, blit, randomSeed, viewW } from "./pixelArt.js";
 import { agave, corn, jacaranda } from "./villagePlanting.js";
 import { home, jar, kitchenOven } from "./villageHomes.js";
@@ -9,8 +10,9 @@ import { many } from "./villageDetail.js";
 import { lay, poolSprite, shadowLayer } from "./sceneLight.js";
 import { createHeavens } from "./villageHeavens.js";
 import {
-  celFill, blade, blob, clamp, createSmoothTufts, curveThrough, disc, glow, glowSprite, hgrad, leaf, marigoldBloom, mix,
-  papelPicado, reflectSmooth, rgba, roundQuad, snap, stamp, tau, vgrad,
+  bankStone, blade, blob, celBands, celFill, clamp, createSmoothTufts, curveThrough, disc, glow, glowSprite, horizontalCel,
+  leaf, marigoldBloom, mix, paintCelWater, papelPicado, reflectSmooth, rgba, roundQuad, snap, stamp, tau,
+  verticalCel,
 } from "./smoothArt.js";
 
 // The village, painted smooth at the screen's own resolution. The houses,
@@ -79,7 +81,7 @@ function retainingWall(ctx, start, end, y, rand) {
       const sy = y + row * 5 + 0.4;
       ctx.beginPath();
       roundQuad(ctx, [[x, sy], [x + w - 0.8, sy], [x + w - 0.8, sy + 4.2], [x, sy + 4.2]], 1.2);
-      ctx.fillStyle = vgrad(ctx, sy, sy + 4.2, [[0, mix(tone, "#f2d6b0", 0.4)], [0.45, tone], [1, mix(tone, "#5c4652", 0.3)]]);
+      ctx.fillStyle = verticalCel(ctx, sy, sy + 4.2, [[0, mix(tone, "#f2d6b0", 0.4)], [0.45, tone], [1, mix(tone, "#5c4652", 0.3)]]);
       ctx.fill();
       x += w;
     }
@@ -100,24 +102,24 @@ function shrub(ctx, x, rand) {
 // crooked track worn through, then the stones down to the canal.
 function paintGround(ctx) {
   const rand = randomSeed(10233);
-  ctx.fillStyle = vgrad(ctx, 246, 270, [[0, "#6a8768"], [1, "#809975"]]);
+  ctx.fillStyle = verticalCel(ctx, 246, 270, [[0, "#6a8768"], [1, "#809975"]]);
   ctx.fillRect(0, 247, W, 23);
-  ctx.fillStyle = vgrad(ctx, 264, 296, [[0, "#c99d7b"], [1, "#b78a6b"]]);
+  ctx.fillStyle = verticalCel(ctx, 264, 296, [[0, "#c99d7b"], [1, "#b78a6b"]]);
   ctx.fillRect(0, 264.5, W, 32);
   for (let i = 0; i < 80; i++) {
     const x = rand(0, W);
-    glow(ctx, x, 276 + 3 * Math.sin(x / 52) + rand(-5, 5), rand(14, 40), i % 2 ? "#e6bd94" : "#a57e66", 0.3, rand(2, 4));
+    disc(ctx, rgba(i % 2 ? "#e6bd94" : "#a57e66", 0.32), x, 276 + 3 * Math.sin(x / 52) + rand(-5, 5), rand(14, 40), rand(1, 3));
   }
   // Cobbles: rounded, irregular stones of every size, set loosely so the
   // earth shows between them, each with a shadow on its near side.
   const tones = ["#d5ae86", "#e5bc8d", "#d8a981", "#d5a584", "#dcb38c", "#cfa47f"];
   const stones = [];
-  for (let i = 0; i < 1500; i++) {
+  for (let i = 0; i < 1020; i++) {
     const y = 266 + 27 * rand() ** 1.15;
     const depth = (y - 266) / 27;
     const x = rand(-8, W + 8);
     if (rand() < 0.22 && Math.abs(y - (276 + 3 * Math.sin(x / 52))) < 4) continue;
-    stones.push([x, y, (2.6 + depth * 4.4) * rand(0.6, 1.5), (1.1 + depth * 1.6) * rand(0.75, 1.25), rand(-0.25, 0.25), tones[Math.floor(rand(0, tones.length))]]);
+    stones.push([x, y, (3.8 + depth * 5.6) * rand(0.6, 1.5), (1.1 + depth * 1.6) * rand(0.75, 1.25), rand(-0.25, 0.25), tones[Math.floor(rand(0, tones.length))]]);
   }
   stones.sort((a, b) => a[1] - b[1]);
   for (const [x, y, rx, ry, tilt, tone] of stones) {
@@ -127,11 +129,10 @@ function paintGround(ctx) {
       pts.push([x + Math.cos(a) * rx * r, y + Math.sin(a + tilt) * ry * r]);
     }
     disc(ctx, rgba("#8f6a5c", 0.6), x + 0.3, y + ry * 0.45, rx * 1.02, ry * 0.85);
-    blob(ctx, vgrad(ctx, y - ry, y + ry, [[0, mix(tone, "#f8dfae", 0.42)], [0.5, tone], [1, mix(tone, "#9c7563", 0.3)]]), pts);
+    blob(ctx, verticalCel(ctx, y - ry, y + ry, [[0, mix(tone, "#fff5b8", 0.65)], [0.5, tone], [1, mix(tone, "#78354c", 0.54)]]), pts);
   }
   // The canal, and the bank of stones down to it.
-  ctx.fillStyle = vgrad(ctx, 303, H, [[0, "#4a5f73"], [0.45, "#43697b"], [1, "#284a5f"]]);
-  ctx.fillRect(0, 303, W, H - 303);
+  paintCelWater(ctx, W, 303, H, ["#15334e", "#08899d", "#124e76", "#111d46"], "#a3fff0");
   for (let i = 0; i < 900; i++) {
     const x = rand(0, W), y = rand(307, H);
     ctx.strokeStyle = rgba(i % 4 ? "#b9c8bc" : "#a8c2bf", rand(0.06, 0.2));
@@ -150,7 +151,7 @@ function paintGround(ctx) {
         [x + w, cy + h * 0.2], [x + w * 0.7, cy + h * 0.6], [x + w * 0.25, cy + h * 0.6],
       ];
       const tone = (row ? ["#6f5f6c", "#7a6874", "#665866"] : ["#8a7680", "#968088", "#7f6f7c"])[Math.floor(rand(0, 3))];
-      blob(ctx, vgrad(ctx, cy - h * 0.6, cy + h * 0.6, [[0, mix(tone, "#e9c9ab", 0.4)], [0.45, tone], [1, mix(tone, "#2f2836", 0.45)]]), pts);
+      bankStone(ctx, pts, mix(tone, "#e9c9ab", 0.4), tone, mix(tone, "#2f2836", 0.45));
       ctx.strokeStyle = rgba("#f3d6b8", 0.35);
       ctx.lineWidth = 0.45;
       ctx.beginPath();
@@ -200,7 +201,7 @@ function paintFence(ctx, rand) {
     ctx.lineTo(x + 1.8, 257);
     ctx.lineTo(x - 1.4, 257);
     ctx.closePath();
-    ctx.fillStyle = hgrad(ctx, x - 1.4, x + 1.8, [[0, "#c9a88c"], [0.4, "#987e70"], [1, "#6c5850"]]);
+    ctx.fillStyle = horizontalCel(ctx, x - 1.4, x + 1.8, [[0, "#c9a88c"], [0.4, "#987e70"], [1, "#6c5850"]]);
     ctx.fill();
     x = nx;
     y = ny;
@@ -224,7 +225,7 @@ function paintLane(ctx) {
   // Broken cast shadows across the lane under the big jacaranda.
   for (let i = 0; i < 26; i++) {
     const x = rand(315, 412), y = rand(262, 280);
-    glow(ctx, x - (y - 260) * 0.9, y, rand(6, 16), "#6f5470", 0.2, rand(1, 2.4));
+    disc(ctx, "#44203e68", x - (y - 260) * 0.9, y, rand(6, 16), rand(1.4, 3.5), -0.09);
   }
   jacaranda(ctx, 26, 255, 0.72, rand);
   jacaranda(ctx, 351, 256, 1.12, rand);
@@ -241,11 +242,9 @@ function paintLane(ctx) {
     glow(ctx, x + 0.5, y + drop + 3.5, 13, "#ffcf7b", 0.6);
     ctx.beginPath();
     roundQuad(ctx, [[x - 2, y + drop + 0.6], [x + 3, y + drop + 0.6], [x + 3.4, y + drop + 6.4], [x - 2.4, y + drop + 6.4]], 1.6);
-    const body = ctx.createRadialGradient(x + 0.5, y + drop + 3.4, 0.3, x + 0.5, y + drop + 3.4, 3.6);
-    body.addColorStop(0, "#fff4c4");
-    body.addColorStop(0.6, "#ffc46f");
-    body.addColorStop(1, "#c46b4a");
-    ctx.fillStyle = body;
+    ctx.fillStyle = celBands(ctx.createRadialGradient(x + 0.5, y + drop + 3.4, 0.3, x + 0.5, y + drop + 3.4, 3.6), [
+      [0, "#fff4c4"], [0.6, "#ffc46f"], [1, "#c46b4a"]
+    ]);
     ctx.fill();
     ctx.fillStyle = "#7b575c";
     ctx.fillRect(x - 1.4, y + drop, 3.8, 0.9);
@@ -305,7 +304,7 @@ function paintForeground(ctx) {
     ctx.moveTo(x, y);
     ctx.ellipse(x, y, w, w * 0.3, 0, 0.35, tau - 0.1);
     ctx.closePath();
-    ctx.fillStyle = vgrad(ctx, y - w * 0.3, y + w * 0.3, [[0, "#6a8f84"], [1, "#355862"]]);
+    ctx.fillStyle = verticalCel(ctx, y - w * 0.3, y + w * 0.3, [[0, "#6a8f84"], [1, "#355862"]]);
     ctx.fill();
     if (i % 6 === 0) {
       for (let k = 0; k < 5; k++) leaf(ctx, k % 2 ? "#e9a9b4" : "#ce8f9d", x, y - 1.6, 2.6, 0.9, -Math.PI / 2 + (k - 2) * 0.55);
@@ -323,8 +322,7 @@ function paintForeground(ctx) {
   }
 }
 
-// The nearest layer, at 1.35× the camera and baked soft as if out of
-// focus: arrowhead leaves, cattails and water hyacinth in flower.
+// The nearest layer, at 1.35× the camera with crisp silhouettes: arrowhead leaves, cattails and water hyacinth in flower.
 const FRONT_W = 1500;
 function paintFrontFrame(ctx) {
   const rand = randomSeed(10211);
@@ -337,7 +335,8 @@ function paintFrontFrame(ctx) {
       ctx.moveTo(px, H + 2);
       ctx.quadraticCurveTo(px + lean * 0.2, H - h * 0.5, px + lean, H - h);
       ctx.stroke();
-      ctx.fillStyle = i % 2 ? "#1c3034" : "#243c40";
+      ctx.fillStyle = celFill(ctx, px + lean - 5, H - h - 6, px + lean + 5, H - h - 3,
+        "#42605a", i % 2 ? "#1c3034" : "#243c40", "#12242c");
       ctx.beginPath();
       ctx.moveTo(px + lean, H - h - 10);
       ctx.quadraticCurveTo(px + lean - 5, H - h - 3, px + lean - 5.5, H - h + 3);
@@ -353,7 +352,7 @@ function paintFrontFrame(ctx) {
       ctx.moveTo(px, H + 2);
       ctx.lineTo(px + 2, H - h);
       ctx.stroke();
-      disc(ctx, "#3a2418", px + 2.4, H - h - 4.5, 1.6, 4.5);
+      disc(ctx, celFill(ctx, px + 1, 0, px + 4, 0, "#875c43", "#543528", "#2b1b20"), px + 2.4, H - h - 4.5, 1.6, 4.5);
     }
     for (let i = 0; i < 5; i++) {
       const px = x + rand(-26, 26), py = H - rand(4, 14);
@@ -415,12 +414,12 @@ export function createVillageWorld() {
     const want = clamp(Math.min(ctx.canvas.res || 2, LANE_RES), 2, LANE_RES);
     if (layers && want <= res + 0.25) return;
     res = want;
-    const plainLane = bakeSmooth(res, () => band(W, 60, H, paintLane));
+    const plainLane = bakeSmooth(res, () => inkScenery(band(W, 60, H, paintLane), "lane"));
     layers = {
       lane: gradedLayer(plainLane, GROUND_GRADES),
-      boughs: gradedLayer(band(1250, 0, 56, paintForeground, Math.max(1.5, res * 0.7)), GROUND_GRADES),
-      reeds: gradedLayer(band(1250, 318, H, paintForeground, res), GROUND_GRADES),
-      front: gradedLayer(band(FRONT_W, 288, H, paintFrontFrame, Math.max(1, res * 0.45)), GROUND_GRADES),
+      boughs: gradedLayer(inkScenery(band(1250, 0, 56, paintForeground, Math.max(1.5, res * 0.7)), "front"), GROUND_GRADES),
+      reeds: gradedLayer(inkScenery(band(1250, 318, H, paintForeground, res), "front"), GROUND_GRADES),
+      front: gradedLayer(inkScenery(band(FRONT_W, 288, H, paintFrontFrame, Math.min(res, 2)), "front"), GROUND_GRADES),
     };
   }
   const { marvels, canal } = bakeSmooth(3, () => ({ marvels: createVillageMarvels(), canal: createCanalMarvels() }));
@@ -431,7 +430,7 @@ export function createVillageWorld() {
   const sunGlow = { dawn: poolSprite(150, 60, "255,214,170", 0.45), day: poolSprite(150, 60, "255,250,225", 0.28) };
   const shadows = {
     dawn: shadowLayer(W, H, CASTERS, { lean: 0.62, drop: 0.15, color: "rgba(70,40,70,0.4)" }),
-    day: shadowLayer(W, H, CASTERS, { lean: 0.14, drop: 0.09, color: "rgba(40,40,70,0.2)" }),
+    day: shadowLayer(W, H, CASTERS, { lean: 0.32, drop: 0.14, color: "rgba(39,20,59,0.39)" }),
   };
   // Grass at the road's front edge, in front of the dog, parting as he goes.
   const tufts = createSmoothTufts(W, 10251, {

@@ -1,4 +1,5 @@
 import { blit, line, oval, polygon, rect } from "./pixelArt.js";
+import { celFill } from "./smoothArt.js";
 import { glowSprite } from "./villageMagic.js";
 
 // What comes back to life up top as Huitzilin's notes come home (map
@@ -38,8 +39,7 @@ function olla(ctx, { x, y }, t) {
   for (const dx of [-7, 0, 7]) oval(ctx, "#5a4a44", x + dx, y - 1, 2.5, 2);
   rect(ctx, Math.sin(t * 11) > 0 ? "#ffb347" : "#ff8a2a", x - 3, y - 4, 6, 2);
   // The olla, with the corn showing at its mouth.
-  oval(ctx, "#8a4a2e", x, y - 10, 7, 6);
-  oval(ctx, "#a85e3a", x - 2, y - 12, 4, 3);
+  oval(ctx, celFill(ctx, x - 6, y - 14, x + 6, y - 9, "#ca8552", "#964c32", "#5c3030"), x, y - 10, 7, 6);
   rect(ctx, "#6a3420", x - 5, y - 17, 10, 2);
   oval(ctx, "#f2c14e", x, y - 17, 4, 1);
   rect(ctx, "#ffe08a", x - 2, y - 18, 1, 1);
@@ -49,7 +49,7 @@ function olla(ctx, { x, y }, t) {
 
 function cloth({ x, y }, ctx, t) {
   const sway = Math.round(Math.sin(t * 1.2) * 0.6);
-  rect(ctx, "#f4eee0", x - 8 + sway, y, 16, 18);
+  rect(ctx, celFill(ctx, x - 8 + sway, y, x + 8 + sway, y + 3, "#fff6dd", "#efe3cd", "#c6b6ac"), x - 8 + sway, y, 16, 18);
   rect(ctx, "#d6cab2", x - 8 + sway, y + 16, 16, 2);
   // Flowers in four colors, and a hummingbird in the middle: her stitch.
   const thread = ["#d24f7a", "#f0913a", "#3ba39a", "#f4c542"];
@@ -212,11 +212,7 @@ function smoothBundle(ctx, x, y, s, left) {
     ctx.fillRect(-0.55, -0.2, 1, 0.25);
     ctx.restore();
   }
-  const cloth = ctx.createLinearGradient(-7, -10, 6, 0);
-  cloth.addColorStop(0, "#5a72b0");
-  cloth.addColorStop(0.45, "#3a4f86");
-  cloth.addColorStop(1, "#202c52");
-  ctx.fillStyle = cloth;
+  ctx.fillStyle = celFill(ctx, -7, -10, 6, 0, "#5a72b0", "#3a4f86", "#202c52");
   ctx.beginPath();
   ctx.moveTo(-7, 0);
   ctx.bezierCurveTo(-8.2, -4, -6.5, -8.4, -2.2, -8.8);

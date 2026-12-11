@@ -71,16 +71,127 @@ export function paintCelPlanes(ctx, { outline, shadow, light }, base, shade, lit
   ctx.restore();
 }
 
-// A vertical (or horizontal) gradient from [offset, color] stops.
+// Baked scenery has its own palettes, sometimes with a narrow rim or
+// multiple facets. Put the break halfway between each pair of tone samples.
+// Unlike animated celFill poses, these one-off coordinates need no cache.
+export function celBands(gradient, stops) {
+  for (let i = 1; i < stops.length; i++) {
+    const [left, from] = stops[i - 1], [right, to] = stops[i];
+    const edge = (left + right) / 2;
+    gradient.addColorStop(edge, from);
+    gradient.addColorStop(edge, to);
+  }
+  return gradient;
+}
+
+export function verticalCel(ctx, y0, y1, stops) {
+  return celBands(ctx.createLinearGradient(0, y0, 0, y1), stops);
+}
+
+export function horizontalCel(ctx, x0, x1, stops) {
+  return celBands(ctx.createLinearGradient(x0, 0, x1, 0), stops);
+}
+
+// Continuous fades for mist and transmitted light.
 export function vgrad(ctx, y0, y1, stops, x = 0) {
   const g = ctx.createLinearGradient(x, y0, x, y1);
   for (const [at, color] of stops) g.addColorStop(at, color);
   return g;
 }
-export function hgrad(ctx, x0, x1, stops, y = 0) {
-  const g = ctx.createLinearGradient(x0, y, x1, y);
-  for (const [at, color] of stops) g.addColorStop(at, color);
-  return g;
+
+// Each bank has a single sweeping contour. The smaller scallops cut
+// into the blue underside, leaving a broad, unbroken cap of light.
+const cloud = {
+  outline: new Path2D("M-12 4 Q-14 0 -6 -1 Q-4 -10 6 -8 Q10 -18 19 -13 C27 -28 42 -21 43 -12 Q54 -13 56 -5 Q65 -6 68 1 L82 3 Q67 6 54 5 Q46 11 28 7 Q18 11 12 7 Q0 9 -12 4Z"),
+  light: new Path2D("M-13 3 Q-4 0 0 2 Q4 -4 10 -2 Q15 -9 23 -5 Q26 -13 36 -11 Q33 -16 30 -17 Q44 -16 45 -8 Q53 -11 56 -3 L64 -4 V-26 H-14Z"),
+  shadow: new Path2D("M-15 4 Q2 5 9 1 Q20 6 29 -1 Q33 2 41 0 Q46 -5 51 -3 Q47 0 49 1 Q58 -1 62 2 L84 1 V14 H-15Z"),
+};
+export function celCloud(ctx, x, y, size, palette, rand) {
+  ctx.save();
+  ctx.translate(x, y);
+  if (rand() < 0.5) {
+    ctx.translate(size * 5.5, 0);
+    ctx.scale(-1, 1);
+  }
+  ctx.scale(size / 10, size * rand(0.075, 0.12));
+  const [shade, base, light] = palette.lobes;
+  paintCelPlanes(ctx, cloud, base, shade, light);
+  ctx.strokeStyle = mix(shade, "#30245c", 0.62);
+  ctx.lineWidth = 11 / size;
+  ctx.lineJoin = "round";
+  ctx.stroke(cloud.outline);
+  blade(ctx, base, 22, 10, 70, 9, 1.6, 0.3);
+  blade(ctx, light, -19, 6, 1, 5, 1.1, -0.2);
+  ctx.restore();
+}
+
+// Broad sweeps in the sky, and shorter, broken reflections in the water.
+// The contours stay fixed in the layer as its time-of-day colors change.
+export function paintCelSky(ctx, width, horizon, colors, phase = 0) {
+  const bottom = ctx.canvas.h ?? ctx.canvas.height;
+  ctx.fillStyle = colors[0];
+  ctx.fillRect(0, 0, width, bottom);
+  const step = horizon / (colors.length - 1);
+  for (let i = 1; i < colors.length; i++) {
+    const y = (i - 0.5) * step;
+    ctx.beginPath();
+    ctx.moveTo(0, bottom);
+    for (let x = 0; x <= width + 5; x += 5) {
+      const lift = Math.sin(x / 126 + i * 1.4 + phase) * 0.22 + Math.sin(x / 52 + i - phase) * 0.07;
+      ctx.lineTo(x, y + step * lift);
+    }
+    ctx.lineTo(width, bottom);
+    ctx.fillStyle = colors[i];
+    ctx.fill();
+  }
+}
+
+export function paintCelWater(ctx, width, y, bottom, colors, glint) {
+  const rand = randomSeed(6617);
+  const glints = randomSeed(4132);
+  ctx.fillStyle = colors[0];
+  ctx.fillRect(0, y, width, bottom - y);
+  const step = (bottom - y) / (colors.length - 1);
+  for (let i = 1; i < colors.length; i++) {
+    const seam = y + step * (i - 0.5);
+    ctx.fillStyle = colors[i];
+    ctx.beginPath();
+    ctx.moveTo(0, bottom);
+    for (let x = 0; x < width; x += rand(22, 65)) {
+      const sy = seam + rand(-0.17, 0.17) * step;
+      ctx.lineTo(x, sy);
+      ctx.lineTo(x + rand(12, 36), sy);
+    }
+    ctx.lineTo(width, seam);
+    ctx.lineTo(width, bottom);
+    ctx.fill();
+    for (let j = 0; j < width / 10; j++) {
+      const dy = rand(-0.43, 0.43) * step;
+      const x = rand(0, width), sy = seam + dy, length = rand(6, 28);
+      const h = rand(0.65, 2.4);
+      ctx.fillStyle = colors[dy > 0 ? i - 1 : i];
+      ctx.beginPath();
+      ctx.moveTo(x, sy);
+      ctx.lineTo(x + length, sy - h);
+      ctx.lineTo(x + length * 0.7, sy);
+      ctx.lineTo(x + length * 1.35, sy + h * 0.2);
+      ctx.lineTo(x + length * 0.25, sy + h);
+      ctx.fill();
+    }
+  }
+  // Broken ribbons of sky and pinpricks of reflected light. These stay
+  // on the water plane as the moving reflection shimmers over them.
+  for (let x = 0; x < width; x += glints(8, 22)) {
+    const sy = glints(y + 4, bottom - 2);
+    const len = glints(8, 34);
+    const tint = rgba(glint, glints(0.22, 0.74));
+    blade(ctx, tint, x, sy, x + len, sy - 0.6, glints(0.65, 1.6), 0.45);
+    disc(ctx, tint, x + len * 0.6, sy + 2, len * 0.14, 0.42);
+    if (glints() < 0.19) {
+      blade(ctx, glint, x, sy + 2.8, x, sy - 3, 0.3, 0);
+      disc(ctx, glint, x, sy, 1, 0.85);
+    }
+  }
 }
 
 // A soft round light: `color` at `alpha` in the middle, nothing at the rim.
@@ -160,6 +271,39 @@ export function blob(ctx, fill, pts) {
   ctx.beginPath();
   curveThrough(ctx, pts, { closed: true });
   ctx.fill();
+}
+
+// Three planes on a clustered crown. Ragged edges keep the lighting
+// legible through the individual leaves and blossom sprays laid over it.
+const crownPlanes = {
+  outline: new Path2D("M-1 0 Q-1 -.58 -.66 -.65 Q-.46 -1 -.18 -.9 Q.16 -1.2 .54 -.76 Q.87 -.8 .89 -.35 Q1.2 .1 .87 .4 Q.75 .87 .28 .88 Q0 1.15 -.32 .89 Q-.82 .99 -.9 .46 Q-1.13 .25 -1 0Z"),
+  shadow: new Path2D("M-1 .6 Q-.74 .4 -.5 .58 Q-.48 .32 -.24 .37 L-.33 .23 Q0 .38 .22 .02 L.31 .16 Q.4 -.2 .64 -.18 Q.57 -.48 1 -.57 L1.2 1.2 H-1.2Z"),
+  light: new Path2D("M-1.1 .34 Q-.92 -.12 -.65 -.02 L-.72 -.18 Q-.35 -.1 -.29 -.39 Q-.03 -.27 .15 -.6 L.11 -.44 Q.45 -.7 .71 -.67 L.7 -1.3 H-1.1Z"),
+};
+export function paintCrown(ctx, x, y, rx, ry, light, base, shade) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(rx, ry);
+  paintCelPlanes(ctx, crownPlanes, base, shade, light);
+  ctx.lineWidth = 1.35 / ry;
+  ctx.strokeStyle = mix(shade, "#1d0d36", 0.68);
+  ctx.stroke(crownPlanes.outline);
+  ctx.restore();
+}
+
+// Riverbank stones share a seven-point silhouette. The bevel follows
+// each stone's chipped upper edge, with a deeper face toward the water.
+const inset = ([x, y], [, bottom], t) => [x, lerp(y, bottom, t)];
+export function bankStone(ctx, pts, light, base, shade) {
+  const [left, a, b, c, right, lowerRight, lowerLeft] = pts;
+  blob(ctx, mix(shade, "#1d1235", 0.48), pts);
+  ctx.strokeStyle = "#161128";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  const near = inset(c, lowerRight, 0.55);
+  const mid = inset(b, lowerLeft, 0.74);
+  blob(ctx, base, [left, a, b, c, right, near, mid]);
+  blob(ctx, mix(light, "#ffdfaa", 0.18), [a, b, c, inset(b, lowerLeft, 0.32), inset(a, lowerLeft, 0.27)]);
 }
 
 // A tapered shape from a base to a tip that bows sideways by `bow`: grass,
@@ -262,8 +406,8 @@ export function reflectSmooth(ctx, strip, t, top, { speed = 1.3, alpha = 0.3, y0
   const step = 2;
   for (let row = 0; row < depth; row += step) {
     const d = row / depth;
-    const ripple = Math.sin(t * speed + row * 0.9) * amp * (0.4 + d) + Math.sin(row * 0.37 + t * 0.6) * 0.6;
-    ctx.globalAlpha = alpha * (1 - d * 0.75);
+    const ripple = Math.sin(t * speed + row * 0.9) * amp * (1.2 + d * 3) + Math.sin(row * 0.37 + t * 0.6) * 0.6;
+    ctx.globalAlpha = alpha * (row % 6 ? 1.2 : 0.42) * (1 - d * 0.75);
     ctx.drawImage(strip, 0, row * stripRes, width, step * stripRes, ripple, y0 + row, viewWidth, step);
   }
   ctx.globalAlpha = 1;
@@ -295,7 +439,7 @@ function findPeaks(line, reach = 6) {
 export function paintRange(ctx, pts, o) {
   const rand = randomSeed(o.seed);
   const noise = makeNoise(o.seed);
-  const line = sampleCurve(pts, 10).map(([x, y]) => [x, y + noise(x / 9) * o.rough + noise(x / 3.1 + 50) * o.rough * 0.32]);
+  const line = sampleCurve(pts, 6).map(([x, y]) => [x, y + noise(x / 9) * o.rough + noise(x / 3.1 + 50) * o.rough * 0.32]);
   const top = Math.min(...line.map((p) => p[1]));
   const outline = () => {
     ctx.beginPath();
@@ -305,11 +449,19 @@ export function paintRange(ctx, pts, o) {
     ctx.closePath();
   };
   outline();
-  ctx.fillStyle = vgrad(ctx, top, o.bottom, [[0, o.body], [1, o.foot]]);
+  ctx.fillStyle = o.body;
   ctx.fill();
   ctx.save();
   outline();
   ctx.clip();
+  // Interlocking lower ridges follow the crest instead of cutting it
+  // with a horizontal color boundary.
+  ctx.beginPath();
+  ctx.moveTo(line[0][0], o.bottom);
+  for (const [x, y] of line) ctx.lineTo(x, lerp(y, o.bottom, 0.48 + noise(x / 36) * 0.18));
+  ctx.lineTo(line.at(-1)[0], o.bottom);
+  ctx.fillStyle = o.foot;
+  ctx.fill();
   if (o.snow) {
     ctx.beginPath();
     ctx.moveTo(line[0][0], line[0][1] - 4);
@@ -320,26 +472,44 @@ export function paintRange(ctx, pts, o) {
       ctx.lineTo(x, o.snow + noise(x / 7 + 20) * 4 + drip);
     }
     ctx.closePath();
-    ctx.fillStyle = vgrad(ctx, top, o.snow + 12, [[0, rgba("#c4e6ea", 0.62)], [1, rgba("#a9d2da", 0.22)]]);
+    ctx.fillStyle = verticalCel(ctx, top, o.snow + 12, [[0, rgba("#c4e6ea", 0.62)], [1, rgba("#a9d2da", 0.22)]]);
     ctx.fill();
   }
   // Shadowed east faces: from each summit down to the next valley, with a
-  // soft spine down from the summit.
-  const peaks = findPeaks(line);
+  // broken spine down from the summit.
+  const peaks = findPeaks(line, 4);
   for (const [n, p] of peaks.entries()) {
     const end = n + 1 < peaks.length ? peaks[n + 1] : line.length - 1;
     let v = p;
     for (let i = p; i <= end; i++) if (line[i][1] > line[v][1]) v = i;
     if (v - p < 2) continue;
     const [px, py] = line[p];
-    const spineX = px + (line[v][0] - px) * 0.28;
+    const rise = (o.bottom - py) * rand(0.65, 1.12);
+    const span = Math.min(line[v][0] - px, rise * rand(0.38, 0.8));
+    const spineX = px + span * 0.42;
+    // Split the sunward slope into large, angular planes.
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(px - span * rand(0.3, 1), py + rise * rand(0.36, 0.72));
+    if (rand() < 0.55) {
+      ctx.lineTo(px - span * 0.18, py + rise * 0.32);
+      ctx.lineTo(px - span * rand(0.21, 0.57), py + rise * 0.74);
+    }
+    ctx.lineTo(px + span * 0.18, py + rise * rand(0.31, 0.64));
+    ctx.lineTo(px + span * 0.06, py + rise * 0.18);
+    ctx.fillStyle = rgba(o.rim, rand(0.2, 0.44));
+    ctx.fill();
     ctx.beginPath();
     ctx.moveTo(px, py);
     for (let i = p; i <= v; i++) ctx.lineTo(line[i][0], line[i][1]);
+    ctx.lineTo(line[v][0] - span * 0.34, lerp(line[v][1], o.bottom, 0.62));
     ctx.lineTo(line[v][0], o.bottom);
     ctx.lineTo(spineX, o.bottom);
-    ctx.bezierCurveTo(spineX - 3, py + (o.bottom - py) * 0.6, px + 2, py + (o.bottom - py) * 0.25, px, py);
-    ctx.fillStyle = vgrad(ctx, py, o.bottom, [[0, rgba(o.shade, o.shadeAlpha)], [1, rgba(o.shade, o.shadeAlpha * 0.35)]]);
+    ctx.lineTo(spineX - 4, lerp(py, o.bottom, 0.58));
+    ctx.lineTo(spineX + 1, lerp(py, o.bottom, 0.53));
+    ctx.lineTo(lerp(px, spineX, 0.3), lerp(py, o.bottom, 0.24));
+    ctx.closePath();
+    ctx.fillStyle = rgba(o.shade, o.shadeAlpha * 2.25);
     ctx.fill();
   }
   // Gullies down the fall line.
@@ -349,12 +519,18 @@ export function paintRange(ctx, pts, o) {
     const length = rand(4, Math.max(5, (o.bottom - y) * 0.35));
     const drift = slope * length * 0.9 + rand(-2, 2);
     const lit = slope < 0;
-    blade(ctx, rgba(lit ? o.rim : o.shade, lit ? 0.05 : 0.1), x, y + 0.8, x + drift, y + length, rand(1, 2.6), rand(-1.5, 1.5));
+    blade(ctx, rgba(lit ? o.rim : o.shade, lit ? 0.3 : 0.34), x, y + 0.8, x + drift, y + length, rand(2, 7), rand(-1.5, 1.5));
   }
   // Fog settles over the foot of the range.
   ctx.fillStyle = vgrad(ctx, top + (o.bottom - top) * 0.3, o.bottom, [[0, rgba(o.fog, 0)], [1, rgba(o.fog, o.haze)]]);
   ctx.fillRect(line[0][0], top, line.at(-1)[0] - line[0][0], o.bottom - top);
   ctx.restore();
+  ctx.beginPath();
+  for (const [x, y] of line) ctx.lineTo(x, y);
+  ctx.strokeStyle = mix(o.shade, "#191130", 0.55);
+  ctx.lineWidth = 1.7;
+  ctx.lineJoin = "round";
+  ctx.stroke();
   // The crest catches the light of the sky's rivers, brightest on the west
   // faces.
   ctx.lineCap = "round";
@@ -362,10 +538,10 @@ export function paintRange(ctx, pts, o) {
     const [x0, y0] = line[i - 1], [x1, y1] = line[i];
     const lit = y1 < y0;
     ctx.strokeStyle = rgba(o.rim, lit ? o.rimAlpha : o.rimAlpha * 0.35);
-    ctx.lineWidth = lit ? 0.6 : 0.4;
+    ctx.lineWidth = lit ? 1.45 : 0.6;
     ctx.beginPath();
-    ctx.moveTo(x0, y0 + 0.25);
-    ctx.lineTo(x1, y1 + 0.25);
+    ctx.moveTo(x0, y0 + 1.25);
+    ctx.lineTo(x1, y1 + 1.25);
     ctx.stroke();
   }
   return line;
@@ -486,10 +662,7 @@ function marigoldSprite(color) {
     sprite = surface(size, size, (c) => {
       const cx = size / 2, cy = size / 2;
       const g = c.createRadialGradient(cx - r * 0.25, cy - r * 0.35, r * 0.1, cx, cy, r);
-      g.addColorStop(0, "#ffe08a");
-      g.addColorStop(0.55, color);
-      g.addColorStop(1, mix(color, "#8a3416", 0.38));
-      c.fillStyle = g;
+      c.fillStyle = celBands(g, [[0, "#ffe08a"], [0.55, color], [1, mix(color, "#8a3416", 0.48)]]);
       c.beginPath();
       c.arc(cx, cy, r, 0, tau);
       c.fill();
@@ -544,11 +717,7 @@ function getFlameSprite() {
   if (!flameCanvas) {
     const w = 10, h = 30, cx = 12, baseY = 33;
     flameCanvas = surface(24, 40, (c) => {
-      const g = c.createLinearGradient(cx, baseY, cx, baseY - h);
-      g.addColorStop(0, "#fff4c8");
-      g.addColorStop(0.45, "#ffb347");
-      g.addColorStop(1, "rgba(255,106,42,0)");
-      c.fillStyle = g;
+      c.fillStyle = celFill(c, cx - 3, baseY, cx + 3, baseY - h, "#fff4c8", "#ffb347", "#ff782e");
       c.beginPath();
       c.moveTo(cx - w, baseY);
       c.quadraticCurveTo(cx - w, baseY - h * 0.5, cx, baseY - h);
@@ -621,7 +790,8 @@ export function papelPicado(ctx, x1, y1, x2, y2, t, colors, { spacing = 14, sag 
     ctx.save();
     ctx.translate(x, y);
     ctx.transform(1, 0, Math.sin(t * 2.6 + i) * 0.16, 1, 0, 0);
-    ctx.fillStyle = colors[i % colors.length];
+    const paper = colors[i % colors.length];
+    ctx.fillStyle = celFill(ctx, 0, 0, 10, 2, mix(paper, "#fff4c8", 0.26), paper, mix(paper, "#452240", 0.28));
     ctx.fill(flag, "evenodd");
     ctx.fillStyle = "rgba(255,255,255,0.3)";
     ctx.fillRect(0, 0, 9, 0.8);

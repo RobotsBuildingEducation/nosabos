@@ -1,5 +1,5 @@
 import { randomSeed } from "./pixelArt.js";
-import { disc, glow, marigoldBloom, mix, rgba } from "./smoothArt.js";
+import { celBands, celFill, disc, glow, marigoldBloom, mix, rgba, verticalCel } from "./smoothArt.js";
 import { groundLine, levelById } from "./mictlanLevels.js";
 
 // Itztepetl, the mountain of knives. The dead climbed over it on their way
@@ -113,8 +113,7 @@ function rootToTip(ctx, k, stops, dim = 0) {
   const [bx, by] = knifePoint(k, 0);
   const [tx, ty] = knifePoint(k, 1);
   const g = ctx.createLinearGradient(bx, by, tx, ty);
-  for (const [at, color] of stops) g.addColorStop(at, dim ? mix(color, "#07060e", dim) : color);
-  return g;
+  return celBands(g, dim ? stops.map(([at, color]) => [at, mix(color, "#07060e", dim)]) : stops);
 }
 
 // A sparkle: a soft light with a four-pointed star through it.
@@ -200,9 +199,7 @@ function knife(ctx, rand, k, { dim = 0, silhouette = false } = {}) {
 function sliver(ctx, x, y, h, w, lean, light = 1) {
   const tx = x + Math.sin(lean) * h, ty = y - Math.cos(lean) * h;
   fillPoly(ctx, "#06050c", [[x - w, y], [tx, ty], [x + w * 0.2, y]]);
-  const g = ctx.createLinearGradient(x, y, tx, ty);
-  g.addColorStop(0, "#14122a");
-  g.addColorStop(1, mix("#3a3470", "#b9a6ff", light * 0.45));
+  const g = celFill(ctx, x, y, tx, ty, "#14122a", "#3a3470", mix("#3a3470", "#b9a6ff", light * 0.45));
   fillPoly(ctx, g, [[tx, ty], [x + w, y], [x + w * 0.2, y]]);
   strokePath(ctx, [[tx, ty], [x + w * 0.6, y - h * 0.35]], rgba("#d9c6ff", 0.55 * light), 0.3);
 }
@@ -266,10 +263,7 @@ function slope(ctx) {
   }
 }
 function slopeFill(ctx, y0, y1, top, bottom) {
-  const g = ctx.createLinearGradient(0, y0, 0, y1);
-  g.addColorStop(0, top);
-  g.addColorStop(1, bottom);
-  return g;
+  return verticalCel(ctx, y0, y1, [[0, top], [1, bottom]]);
 }
 
 // The road of knapped glass: plates of it, each tipped a little, polished
@@ -291,10 +285,8 @@ function road(ctx, rand) {
     const lip = [];
     for (let x = x1; x >= x0 - 0.01; x -= 1.5) lip.push([x, lipAt(x) - 0.4]);
     const mx = (x0 + x1) / 2;
-    const g = ctx.createLinearGradient(mx, backAt(mx), mx, lipAt(mx));
-    g.addColorStop(0, mix(tone, "#9a90e0", 0.12 + flat * 0.3));
-    g.addColorStop(0.3, tone);
-    g.addColorStop(1, mix(tone, "#07060e", 0.6));
+    const g = celFill(ctx, mx - 2, backAt(mx), mx + 2, lipAt(mx),
+      mix(tone, "#9a90e0", 0.12 + flat * 0.3), tone, mix(tone, "#07060e", 0.6));
     fillPoly(ctx, g, [...top, ...lip]);
     // The sky held in a flat plate, along its back.
     if (flat > 0.4) strokePath(ctx, top.map(([x, y]) => [x, y + 1.4]), rgba("#b9b2e0", 0.18 + flat * 0.22), 0.45);
@@ -379,9 +371,7 @@ function cliff(ctx, rand) {
       const lift = clamp(1 - (cy - lipAt(tri[0][0])) / 120, 0, 1);
       const level = clamp(Math.round((lit ? 3 : 1) + lift * 1.6 + rand(-1.2, 1.2) + (rand() < 0.05 ? 3 : 0)), 0, 7);
       const top = Math.min(tri[0][1], tri[1][1], tri[2][1]), bottom = Math.max(tri[0][1], tri[1][1], tri[2][1]);
-      const g = ctx.createLinearGradient(0, top, 0, bottom);
-      g.addColorStop(0, tones[Math.min(7, level + 1)]);
-      g.addColorStop(1, tones[Math.max(0, level - 1)]);
+      const g = verticalCel(ctx, top, bottom, [[0, tones[Math.min(7, level + 1)]], [1, tones[Math.max(0, level - 1)]]]);
       fillPoly(ctx, g, tri);
       // Stars held in the polished faces.
       if (level >= 4 && rand() < 0.35) {

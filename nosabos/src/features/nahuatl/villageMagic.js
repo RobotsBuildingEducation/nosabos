@@ -1,4 +1,5 @@
-import { celFill } from "./smoothArt.js";
+import { inkScenery } from "./celScenery.js";
+import { celBands, celFill } from "./smoothArt.js";
 import { blit, line, oval, polygon, randomSeed, rect, surface, viewW } from "./pixelArt.js";
 import { many } from "./villageDetail.js";
 
@@ -67,11 +68,7 @@ function smoothHotspot(ctx, x, y, alpha) {
   ctx.fillStyle = "rgba(59,42,58,0.85)";
   ctx.fill();
   gem(3.7);
-  const fill = ctx.createLinearGradient(x - 3, y - 3.5, x + 3, y + 3.5);
-  fill.addColorStop(0, "#fff6d8");
-  fill.addColorStop(0.5, "#ffe2a0");
-  fill.addColorStop(1, "#e9a85a");
-  ctx.fillStyle = fill;
+  ctx.fillStyle = celFill(ctx, x - 3, y - 3.5, x + 3, y + 3.5, "#fff6d8", "#ffe2a0", "#e9a85a");
   ctx.fill();
   ctx.fillStyle = "rgba(255,255,248,0.85)";
   ctx.beginPath();
@@ -460,7 +457,7 @@ function islet(width, kind) {
       points.push(cx + w / 2 - f * w * 0.5 + rand(-1.5, 1.5), top + f * (h - top - 3) + rand(-1, 1));
     }
     points.push(cx + w / 2, top);
-    polygon(ctx, "#4d4158", points);
+    polygon(ctx, celFill(ctx, cx - w / 2, top, cx + w / 2, top + 5, "#927387", "#654864", "#392e4b"), points);
     for (let i = 0; i < 26; i++) {
       const y = top + rand(1, (h - top) * 0.6),
         span = w / 2 - (y - top) * 0.62;
@@ -489,7 +486,7 @@ function islet(width, kind) {
     } else {
       rect(ctx, "#d8b996", cx - 5, top - 7, 10, 7);
       rect(ctx, "#b99678", cx - 5, top - 2, 10, 2);
-      polygon(ctx, "#a48356", [cx - 7, top - 6, cx, top - 12, cx + 7, top - 6]);
+      polygon(ctx, celFill(ctx, cx - 6, top - 11, cx + 5, top - 7, "#eac37c", "#a48356", "#705146"), [cx - 7, top - 6, cx, top - 12, cx + 7, top - 6]);
       line(ctx, "#cfae73", cx - 6, top - 6, cx, top - 11);
       rect(ctx, "#ffc574", cx + 1, top - 5, 2, 2);
       rect(ctx, "#6a4a40", cx - 3, top - 4, 2, 4);
@@ -500,8 +497,8 @@ function islet(width, kind) {
 export function createIslets() {
   const glow = glowSprite(4, "255,214,140", 0.7);
   const isles = [
-    { sprite: islet(34, "tree"), x: 352, y: 116, phase: 0 },
-    { sprite: islet(22, "house"), x: 612, y: 94, phase: 2.1 },
+    { sprite: inkScenery(islet(34, "tree"), "far"), x: 352, y: 116, phase: 0 },
+    { sprite: inkScenery(islet(22, "house"), "far"), x: 612, y: 94, phase: 2.1 },
   ];
   return (ctx, camera, t) => {
     for (const isle of isles) {
@@ -567,11 +564,7 @@ export function paintVillageMarvels(ctx) {
   // Through it: another valley at dawn, and a path going away.
   const { x: dx, base } = door;
   const top = base - 32;
-  const dawn = ctx.createLinearGradient(0, top, 0, base);
-  dawn.addColorStop(0, "#8fcac8");
-  dawn.addColorStop(0.5, "#ffe7b4");
-  dawn.addColorStop(1, "#ffb96c");
-  ctx.fillStyle = dawn;
+  ctx.fillStyle = celFill(ctx, 0, top, 0, base, "#8fcac8", "#ffe7b4", "#ffb96c");
   ctx.fillRect(dx - 7, top, 14, 32);
   oval(ctx, "#fff7dc", dx + 1, top + 13, 3, 3);
   for (const [x, y] of [[dx - 5, top + 3], [dx + 4, top + 6], [dx - 2, top + 8]]) rect(ctx, "#f4fff9", x, y);
@@ -624,11 +617,7 @@ export function createVillageMarvels() {
     c.fill();
   }, 4);
   const paperLantern = surface(6, 6, (c) => {
-    const g = c.createRadialGradient(3, 3, 0.2, 3, 3, 2.4);
-    g.addColorStop(0, "#fff3c4");
-    g.addColorStop(0.6, "#ffcf7a");
-    g.addColorStop(1, "#e8884a");
-    c.fillStyle = g;
+    c.fillStyle = celBands(c.createRadialGradient(3, 3, 0.2, 3, 3, 2.4), [[0, "#fff3c4"], [0.6, "#ffcf7a"], [1, "#e8884a"]]);
     c.beginPath();
     c.ellipse(3, 3, 1.7, 2.1, 0, 0, tau);
     c.fill();

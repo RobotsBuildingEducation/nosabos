@@ -1,12 +1,16 @@
+import { inkScenery } from "./celScenery.js";
 import { bakeSmooth, band, blit, randomSeed, surface, viewW } from "./pixelArt.js";
 import { GROUND_GRADES, MOUNTAIN_GRADES, graded, gradedLayer } from "./villageDaylight.js";
 import { SKY_LOOKS } from "./villageSky.js";
 import { moonHare } from "./villageVisitors.js";
 import { createEagle, createIslets, drawFallingFeather, eagleAt, paintYoungMoon, riverX, skyRiver } from "./villageMagic.js";
-import { celFill, clamp, curveThrough, disc, frac, glow, paintRange, rgba, snap, tau, vgrad } from "./smoothArt.js";
+import {
+  blade, celBands, celCloud, celFill, clamp, curveThrough, disc, frac, glow, paintCelSky, paintRange, rgba, snap, tau,
+  verticalCel, vgrad,
+} from "./smoothArt.js";
 
 // The village's sky, mountains and foothills, painted smooth: the same
-// looks for each time of day (villageSky.js keeps the palettes), soft
+// looks for each time of day (villageSky.js keeps the palettes), layered
 // clouds, a glowing sun and moon, the sky river, and the sky's travellers
 // (the fish, the eagle, the drifting islets) baked at the screen's detail.
 
@@ -16,43 +20,14 @@ const SKY_RES = 2.5;
 const HILL_RES = 3;
 const CLOUDS = [[-18, 88, 14], [120, 102, 8], [306, 112, 11], [383, 90, 5], [490, 68, 13], [682, 99, 9], [841, 78, 18]];
 const MOON = new Path2D("M369 51 C381 50 393 61 395 73 Q399 88 386 99 C378 108 359 106 351 99 Q338 88 343 71 Q348 54 365 51Z");
-const hex = (color) => color.slice(0, 7);
 
-// A cloud of overlapping lobes along a low arch: a shadowed underside, a
-// lit top, and warm bellies, with soft edges.
-function softCloud(ctx, x, y, size, palette, rand, res) {
-  const lobes = Array.from({ length: 10 }, (_, i) => ({
-    x: x + i * size * 0.55, y: y - Math.sin((i * Math.PI) / 9) * size * 0.6, r: rand(0.6, 1.25) * size,
-  }));
-  ctx.save();
-  for (const [dy, color, blur] of [[4, palette.lobes[0], 0.5], [0, palette.lobes[1], 0.35], [-3, palette.lobes[2], 0.25]]) {
-    ctx.shadowColor = color;
-    ctx.shadowBlur = size * blur * res;
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    for (const lobe of lobes) {
-      ctx.moveTo(lobe.x + lobe.r * 1.18, lobe.y + dy);
-      ctx.ellipse(lobe.x, lobe.y + dy, lobe.r * 1.18, lobe.r * 0.53, 0, 0, tau);
-    }
-    ctx.fill();
-  }
-  ctx.shadowBlur = 0;
-  for (const [index, lobe] of lobes.entries()) {
-    const r = lobe.r, level = lobe.y + size * 0.1 + Math.sin(index * 2) * 2;
-    disc(ctx, rgba(palette.belly[0], 0.8), lobe.x, level, r * 0.9, r * 0.27);
-    disc(ctx, rgba(palette.belly[1], 0.8), lobe.x - r * 0.22, level - 2, r * 0.74, r * 0.22);
-    if (index % 2 === 0) disc(ctx, rgba(palette.belly[2], 0.85), lobe.x - r * 0.38, level - 4, r * 0.46, r * 0.19);
-  }
-  ctx.restore();
-}
-
-function paintSky(ctx, look, res) {
+function paintSky(ctx, look) {
   const rand = randomSeed(6377);
-  ctx.fillStyle = vgrad(ctx, 0, 205, look.gradient.map((color, i) => [i / 4, color]));
-  ctx.fillRect(0, 0, W, 250);
-  // Broad soft washes of the last (or first) light.
+  paintCelSky(ctx, W, 205, look.gradient);
+  // High streaks, with a long tapered tail.
   for (let i = 0; i < 30; i++) {
-    glow(ctx, rand(-60, W + 60), rand(0, 150), rand(60, 170), hex(look.gouache[i % 3 ? 0 : 1]), 0.5, rand(10, 28));
+    const x = rand(-60, W + 60), y = rand(0, 150), length = rand(60, 170);
+    blade(ctx, look.gouache[i % 3 ? 0 : 1], x, y, x + length, y - 5, rand(2, 8), -4);
   }
   if (look.stars > 0) {
     for (let i = 0; i < 260; i++) {
@@ -78,11 +53,9 @@ function paintSky(ctx, look, res) {
     const { x, y, r, core, lit, glow: halo, reach } = look.sun;
     glow(ctx, x, y, reach * 1.4, halo, 0.5);
     glow(ctx, x, y, reach * 0.55, halo, 0.6);
-    const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
-    g.addColorStop(0, lit);
-    g.addColorStop(0.7, core);
-    g.addColorStop(1, core);
-    ctx.fillStyle = g;
+    ctx.fillStyle = celBands(ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r), [
+      [0, lit], [0.7, core], [1, core]
+    ]);
     ctx.beginPath();
     ctx.arc(x, y, r, 0, tau);
     ctx.fill();
@@ -91,24 +64,23 @@ function paintSky(ctx, look, res) {
   if (look.moon > 0) {
     ctx.globalAlpha = look.moon;
     glow(ctx, 369, 78, 52, "#ffcead", 0.5);
-    const face = ctx.createRadialGradient(360, 70, 4, 369, 78, 28);
-    face.addColorStop(0, "#fff3dc");
-    face.addColorStop(1, "#f2cfa6");
-    ctx.fillStyle = face;
+    ctx.fillStyle = celBands(ctx.createRadialGradient(360, 70, 4, 369, 78, 28), [[0, "#fff3dc"], [1, "#f2cfa6"]]);
     ctx.fill(MOON);
     ctx.save();
     ctx.clip(MOON);
-    for (const [mx, my, mr] of [[378, 66, 7], [361, 92, 6], [385, 88, 4], [356, 70, 4]]) glow(ctx, mx, my, mr, "#d9b08c", 0.35);
+    for (const [mx, my, mr] of [[378, 66, 7], [361, 92, 6], [385, 88, 4], [356, 70, 4]]) disc(ctx, rgba("#d9b08c", 0.32), mx, my, mr * 0.8, mr * 0.6);
     moonHare(ctx);
     ctx.restore();
     paintYoungMoon(ctx);
     ctx.globalAlpha = 1;
   }
-  for (const [x, y, size] of CLOUDS) softCloud(ctx, x, y, size, look.cloud, rand, res);
+  // Keep the same silhouettes while crossfading between skies with and without stars.
+  const cloudRand = randomSeed(6378);
+  for (const [x, y, size] of CLOUDS) celCloud(ctx, x, y, size, look.cloud, cloudRand);
 }
 
 // The river that leaves the highest summit and runs up into a cloud.
-function paintSkyRiver(ctx, res) {
+function paintSkyRiver(ctx) {
   const { base, top } = skyRiver;
   const span = base - top;
   const width = (s) => 5.4 - s * 2.6 + Math.max(0, s - 0.78) * 14;
@@ -133,7 +105,7 @@ function paintSkyRiver(ctx, res) {
   for (const p of left) ctx.lineTo(...p);
   for (const p of right.slice().reverse()) ctx.lineTo(...p);
   ctx.closePath();
-  ctx.fillStyle = vgrad(ctx, top, base, [[0, rgba("#a7d2d9", 0.2)], [0.25, rgba("#a7d2d9", 0.85)], [1, "#93bfd2"]]);
+  ctx.fillStyle = verticalCel(ctx, top, base, [[0, rgba("#a7d2d9", 0.2)], [0.25, rgba("#a7d2d9", 0.85)], [1, "#93bfd2"]]);
   ctx.fill();
   ctx.strokeStyle = rgba("#6f93b6", 0.7);
   ctx.lineWidth = 0.5;
@@ -147,25 +119,25 @@ function paintSkyRiver(ctx, res) {
   // Spray where it leaves the summit.
   glow(ctx, skyRiver.x, base + 1, 9, "#dff6ef", 0.6, 3);
   for (const [dx, dy] of [[-5, -2], [-6, 0], [5, -1], [6, 1], [-3, -4], [4, -4]]) disc(ctx, "#effcf6", skyRiver.x + dx, base + dy, 0.45);
-  softCloud(ctx, riverX(1) - 20, top + 3, 7, SKY_LOOKS.dusk.cloud, randomSeed(7719), res);
+  celCloud(ctx, riverX(1) - 20, top + 3, 7, SKY_LOOKS.dusk.cloud, randomSeed(7719));
 }
 
-function paintMountains(ctx, res) {
+function paintMountains(ctx) {
   paintRange(ctx, [
     [0, 169], [43, 145], [72, 150], [111, 126], [139, 134], [170, 119], [197, 95], [206, 95], [218, 84], [224, 87],
     [232, 83], [244, 99], [280, 115], [315, 152], [362, 139], [406, 114], [428, 110], [455, 95], [470, 94], [483, 108],
     [515, 115], [542, 140], [600, 123], [663, 91], [687, 99], [708, 88], [773, 149], [890, 118], [953, 126], [1080, 107],
   ], {
-    seed: 6411, bottom: 250, rough: 2.2, body: "#8c80aa", foot: "#a493b4", shade: "#5d5384", shadeAlpha: 0.4,
+    seed: 6411, bottom: 250, rough: 2.2, body: "#9b83c1", foot: "#b091ca", shade: "#534483", shadeAlpha: 0.4,
     rim: "#ffd6cc", rimAlpha: 0.55, fog: "#d2adbf", haze: 0.55, snow: 98,
   });
-  paintSkyRiver(ctx, res);
+  paintSkyRiver(ctx);
   paintRange(ctx, [
     [0, 158], [35, 145], [87, 177], [138, 164], [174, 145], [206, 165], [241, 152], [281, 166], [329, 149], [360, 126],
     [375, 124], [393, 115], [404, 129], [421, 136], [449, 166], [493, 174], [524, 150], [538, 143], [549, 145], [581, 119],
     [608, 125], [638, 148], [715, 178], [787, 143], [830, 155], [916, 123], [971, 147], [1080, 151],
   ], {
-    seed: 6427, bottom: 250, rough: 2, body: "#65719a", foot: "#7d8aa8", shade: "#414a75", shadeAlpha: 0.36,
+    seed: 6427, bottom: 250, rough: 2, body: "#516fb0", foot: "#6875a2", shade: "#292555", shadeAlpha: 0.36,
     rim: "#e9c2cc", rimAlpha: 0.45, fog: "#a3a6c0", haze: 0.5,
   });
 }
@@ -190,8 +162,8 @@ function paintFoothills(ctx) {
   const rand = randomSeed(8573);
   const tops = [foothillTop(8591, 171, 24, 5), foothillTop(8593, 197, 19, 4)];
   const looks = [
-    { body: "#7d8da0", foot: "#718297", tree: "#6c7d93", lit: "#a9b6c2" },
-    { body: "#4d707a", foot: "#375e68", tree: "#335a64", lit: "#79a09a" },
+    { body: "#5889a1", foot: "#4e6690", tree: "#6c7d93", lit: "#a9b6c2" },
+    { body: "#216f72", foot: "#183957", tree: "#335a64", lit: "#79a09a" },
   ];
   for (let layer = 0; layer < 2; layer++) {
     const top = tops[layer], c = looks[layer];
@@ -200,7 +172,7 @@ function paintFoothills(ctx) {
     for (let x = -2; x <= W + 2; x += 2) ctx.lineTo(x, top(x));
     ctx.lineTo(W + 2, 256);
     ctx.closePath();
-    ctx.fillStyle = vgrad(ctx, 150 + layer * 26, 256, [[0, c.body], [1, c.foot]]);
+    ctx.fillStyle = verticalCel(ctx, 150 + layer * 26, 256, [[0, c.body], [1, c.foot]]);
     ctx.fill();
     // Trees along the crest, lit on their western side.
     for (let x = -2; x < W + 2; x += rand(2.2, 4.2)) {
@@ -210,7 +182,7 @@ function paintFoothills(ctx) {
     }
     // Shadowed hollows under the crest where it dips.
     for (let x = 0; x < W; x += 6) {
-      if (top(x - 6) < top(x) - 2) glow(ctx, x, top(x) + 9, 10, layer ? "#2a4a55" : "#5e6d84", 0.35, 6);
+      if (top(x - 6) < top(x) - 2) blade(ctx, rgba(layer ? "#2a4a55" : "#5e6d84", 0.46), x, top(x) + 3, x + 12, top(x) + 24, 7, 3);
     }
     if (layer) {
       for (let k = 0; k < 3; k++) {
@@ -299,7 +271,7 @@ function smoothFish(res) {
     ctx.save();
     ctx.beginPath();
     curveThrough(ctx, body, { closed: true });
-    ctx.fillStyle = celFill(ctx, 54, 14, 53, 34, "#598ca7", "#9cc9c8", "#e3b99c");
+    ctx.fillStyle = celFill(ctx, 54, 14, 53, 34, "#275481", "#7accc8", "#ffbd86");
     ctx.fill();
     ctx.clip();
     // Rows of scales, catching the light along the back.
@@ -352,9 +324,9 @@ export function createHeavens() {
     if (hills && want <= res + 0.25) return;
     res = want;
     skies.clear();
-    mountains = band(W, 0, 250, (c) => paintMountains(c, Math.min(res, SKY_RES)), Math.min(res, SKY_RES));
-    hills = gradedLayer(band(W, 130, 256, paintFoothills, Math.min(res, HILL_RES)), GROUND_GRADES);
-    fish = smoothFish(res);
+    mountains = inkScenery(band(W, 0, 250, paintMountains, Math.min(res, SKY_RES)), "far");
+    hills = gradedLayer(inkScenery(band(W, 130, 256, paintFoothills, Math.min(res, HILL_RES)), "far"), GROUND_GRADES);
+    fish = inkScenery(smoothFish(res), "far");
     bakeSmooth(res, () => {
       eagle = createEagle();
       islets = createIslets();
@@ -364,7 +336,7 @@ export function createHeavens() {
     if (!skies.has(phase)) {
       const r = Math.min(res, SKY_RES);
       skies.set(phase, band(W, 0, 250, (c) => {
-        paintSky(c, SKY_LOOKS[phase], r);
+        paintSky(c, SKY_LOOKS[phase]);
         blit(c, graded(mountains, MOUNTAIN_GRADES[phase]), 0, 0);
       }, r));
     }
