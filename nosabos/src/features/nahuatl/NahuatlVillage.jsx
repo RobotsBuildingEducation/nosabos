@@ -19,6 +19,8 @@ import VillageChoice from "./VillageChoice.jsx";
 import VillageEnding from "./VillageEnding.jsx";
 import VillageEndingNote from "./VillageEndingNote.jsx";
 import VillageMemoryNote from "./VillageMemoryNote.jsx";
+import VillageLater from "./VillageLater.jsx";
+import { laterText } from "./villageLaterCopy.js";
 import { getPromisePractice } from "./villageCheckCopy.js";
 import { getVillageDescentCopy } from "./villageDescentCopy.js";
 import {
@@ -292,6 +294,10 @@ export default function NahuatlVillage() {
   const endingRef = useRef(ending);
   const [answered, setAnswered] = useState(false);
   const [delivery, setDelivery] = useState(null);
+  // The note just brought home, whose time card follows its lesson; and the
+  // card's words while it's up (the note's number and title, then the time).
+  const laterAfter = useRef(null);
+  const [later, setLater] = useState(null);
   // The open note offers to translate it for Xochitl (opened beside her).
   const [letterTranslates, setLetterTranslates] = useState(false);
   // The realm banner is on screen (the quest helper waits for it).
@@ -1123,8 +1129,34 @@ export default function NahuatlVillage() {
       if (level.id === "chicunamictlan") updateEnding("active");
       scene.current?.endGreeting();
       setDelivery(null);
+      laterAfter.current = level.id;
       openNote(level.id, { status: quest.completed });
     });
+  }
+
+  // The journey through Mictlan takes four years. Once a note's lesson is
+  // closed the day ends: "3 months later…", and he's back on Huitzilin's
+  // landing beside her, instead of walking all the way down again. A lesson
+  // reopened from the quest log just closes.
+  function closeMemoryNote() {
+    const level = levelById[laterAfter.current];
+    laterAfter.current = null;
+    if (!level?.later) {
+      closePanel();
+      return;
+    }
+    scene.current?.setPaused(true);
+    setLater({ chapter: `${level.n} · ${descent.quests[level.id]}`, text: laterText(locale.language, level.later) });
+    setPanel("later");
+  }
+
+  function moveOnLater() {
+    scene.current?.goTo("apanohuayan", huitzilin.x - 60, { facing: 1, turn: false });
+  }
+
+  function finishLater() {
+    setLater(null);
+    closePanel();
   }
 
   // Mictecacihuatl asks who he is; once he has answered, she keeps his place.
@@ -1320,10 +1352,10 @@ export default function NahuatlVillage() {
       <button ref={downTarget} hidden type="button" className="nahuatl-npc nahuatl-portal" aria-label={copy.descent}
         onClick={() => enterPassage("down")} />
       <VillageXpBar xp={xp} gain={xpGain} copy={copy} />
-      <VillageZoneBanner place={enteredPlace} blocked={COVERING_PANELS.has(panel)} copy={copy}
+      <VillageZoneBanner place={enteredPlace} blocked={COVERING_PANELS.has(panel) || panel === "later"} copy={copy}
         onShowing={setBannerUp} />
       <VillageToasts />
-      <nav className="nahuatl-hud" inert={panel === "finale"}>
+      <nav className="nahuatl-hud" inert={panel === "finale" || panel === "later"}>
         <button type="button" className="nahuatl-hud-button" aria-label={copy.log} title={copy.log}
           aria-haspopup="dialog" onClick={() => openPanel("codex")}>
           <PixelIcon paint={scrollIcon} />
@@ -1386,7 +1418,11 @@ export default function NahuatlVillage() {
       )}
       {panel === "note" && isLevel(questId) && (
         <VillageMemoryNote levelId={questId} words={descent} quest={quest} copy={copy} locale={locale} status={noteFrom?.status}
-          onClose={closePanel} />
+          onClose={closeMemoryNote} />
+      )}
+      {panel === "later" && later && (
+        <VillageLater chapter={later.chapter} text={later.text} dir={locale.pageDirection}
+          onCovered={moveOnLater} onDone={finishLater} />
       )}
       {panel === "memoryLetter" && delivery && (
         <VillageLetter label={descent.quests[delivery]} next={copy.next} dir={locale.pageDirection} onClose={closePanel}

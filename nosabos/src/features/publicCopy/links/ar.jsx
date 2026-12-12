@@ -184,7 +184,7 @@ export const hero = {
   "nahuaStoryFocus": "لعبة قصص\nبالناواتل",
   "nahuaStoryVerb": "العب",
   "nahuaStoryKicker": "لعبة قصص بالناواتل",
-  "nahuaStoryDescription": "اتعلّم عن لغة الناواتل من خلال لعبة قصص في قرية صغيرة سحرية.\n\nعمل قيد التطوير، وأفضل تجربة له تكون كمحتوى تفاعلي دوري تتفاعل معه عبر قصص إنستغرام.",
+  "nahuaStoryDescription": "اتعلّم عن لغة الناواتل من خلال لعبة قصص في قرية صغيرة سحرية.",
   "nahuaStoryFree": "مجانًا",
   "nahuaStoryPlay": "العب",
   "chapterVerbs": ["تعلّم", "ابنِ", "خطّط", "استثمر"],

@@ -170,7 +170,7 @@ export const hero = {
   "nahuaStoryFocus": "纳瓦特尔语\n故事游戏",
   "nahuaStoryVerb": "游玩",
   "nahuaStoryKicker": "纳瓦特尔语故事游戏",
-  "nahuaStoryDescription": "在神奇的小村庄里游玩故事游戏，了解纳瓦特尔语。\n\n仍在持续开发中，最适合当作通过 Instagram 快拍定期体验的互动内容。",
+  "nahuaStoryDescription": "在神奇的小村庄里游玩故事游戏，了解纳瓦特尔语。",
   "nahuaStoryFree": "免费",
   "nahuaStoryPlay": "开始游戏",
   "chapterVerbs": ["学习", "构建", "规划", "投资"],

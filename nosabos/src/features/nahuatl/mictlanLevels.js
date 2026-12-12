@@ -37,6 +37,8 @@ const ITZTEPETL_CLIMB = [
 // `readers`: who reads each line of the note when it's delivered: d = the dog
 // translates it for Xochitl, x = Xochitl reads it herself, a = Weyitatah
 // reads it. `change`: what comes back to life up top once it's delivered.
+// `later`: how long since the night she died once it's home (the journey
+// through Mictlan takes four years; the time card after each note says so).
 export const LEVELS = [
   {
     id: "tepeme", n: 2, name: "Tepeme Monamictiyan", icon: "mountains",
@@ -51,6 +53,7 @@ export const LEVELS = [
       "Tlen kwalli kineki se yowalli. Ta noijki.",
     ],
     recipient: "xochitl", readers: "ddddd", change: "nixtamal",
+    later: { years: 0, months: 3 },
   },
   {
     id: "iztepetl", n: 3, name: "Itztepetl", icon: "obsidian", climb: ITZTEPETL_CLIMB,
@@ -63,6 +66,7 @@ export const LEVELS = [
       "Xikitta, xikchiwa.",
     ],
     recipient: "xochitl", readers: "ddddd", change: "embroidery",
+    later: { years: 0, months: 9 },
   },
   {
     id: "itzehecayan", n: 4, name: "Itzehecayan", icon: "wind",
@@ -76,6 +80,7 @@ export const LEVELS = [
       "Xitlakwa, ijkon tikilwis Xochi nochi tlen nikmatiyaya.",
     ],
     recipient: "abuelo", readers: "aaaaaa", change: "eats",
+    later: { years: 1, months: 0 },
   },
   {
     id: "paniecatacoyan", n: 5, name: "Pancuecuetlacayan", icon: "flags",
@@ -93,6 +98,7 @@ export const LEVELS = [
       "Wan xikmachti Xochi inintokaj ijkwak tikintoka.",
     ],
     recipient: "abuelo", readers: "aaaaa", change: "beans",
+    later: { years: 1, months: 6 },
   },
   {
     id: "timiminaloyan", n: 6, name: "Temiminaloyan", icon: "arrows",
@@ -105,6 +111,7 @@ export const LEVELS = [
       "Ijkon nimokwepas.",
     ],
     recipient: "xochitl", readers: "dxddx", change: "ofrenda",
+    later: { years: 2, months: 0 },
   },
   {
     id: "teocoyocualoyan", n: 7, name: "Teyollocualoyan", icon: "jaguar",
@@ -122,6 +129,7 @@ export const LEVELS = [
       "Ximomachti, Xochi. Totlajtol noijki moaxka.",
     ],
     recipient: "xochitl", readers: "ddxdxx", change: "slate",
+    later: { years: 2, months: 6 },
   },
   {
     id: "apochcalolca", n: 8, name: "Itzmictlan Apochcalocan", icon: "fog",
@@ -134,6 +142,7 @@ export const LEVELS = [
       "Se tonalli xikinkwikatili mokonewan, makamo poliwi.",
     ],
     recipient: "xochitl", readers: "xxxxx", change: "lullaby",
+    later: { years: 3, months: 3 },
   },
   {
     id: "chicunamictlan", n: 9, name: "Chiconauhmictlan", icon: "rest",
@@ -147,6 +156,7 @@ export const LEVELS = [
       "Nimitstlasotla.",
     ],
     recipient: "xochitl", readers: "xxxxxx", change: "reveal",
+    later: { years: 4, months: 0 },
   },
 ];
 

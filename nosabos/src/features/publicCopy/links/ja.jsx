@@ -185,7 +185,7 @@ export const hero = {
   "nahuaStoryFocus": "ナワトル語\nストーリーゲーム",
   "nahuaStoryVerb": "遊ぶ",
   "nahuaStoryKicker": "ナワトル語ストーリーゲーム",
-  "nahuaStoryDescription": "不思議な小さな村でストーリーゲームを遊びながらナワトル語を学べます。\n\n現在開発中のため、Instagram ストーリーズを通して定期的に楽しむインタラクティブコンテンツとして遊ぶのがおすすめです。",
+  "nahuaStoryDescription": "不思議な小さな村でストーリーゲームを遊びながらナワトル語を学べます。",
   "nahuaStoryFree": "無料",
   "nahuaStoryPlay": "プレイ",
   "chapterVerbs": ["学ぶ", "作る", "計画する", "投資する"],

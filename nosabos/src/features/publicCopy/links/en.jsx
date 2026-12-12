@@ -188,7 +188,7 @@ export const hero = {
   "nahuaStoryFocus": "NAHUATL\nSTORY GAME",
   "nahuaStoryVerb": "PLAY",
   "nahuaStoryKicker": "Nahuatl story game",
-  "nahuaStoryDescription": "Learn about the Nahuatl language playing a story game in a magical little village.\n\nA work in progress, best if treated as periodic interactive content engaged through Instagram Stories.",
+  "nahuaStoryDescription": "Learn about the Nahuatl language playing a story game in a magical little village.",
   "nahuaStoryFree": "Free",
   "nahuaStoryPlay": "Play",
   "chapterVerbs": ["LEARN", "BUILD", "PLAN", "INVEST"],
