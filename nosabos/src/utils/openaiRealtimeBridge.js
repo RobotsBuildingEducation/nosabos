@@ -18,6 +18,7 @@ import { composeOpenAIRealtimeResponseInstructions } from "./openaiRealtimeRespo
 import { DEFAULT_OPENAI_TUTOR_VOICE } from "./openaiTutorVoices";
 
 import { getProxyBaseUrl } from "./proxyEndpoints";
+import { requestMicrophone } from "./micAccess";
 
 const DEFAULT_REALTIME_MODEL =
   (
@@ -354,7 +355,7 @@ class OpenAIRealtimeBridge {
       // Best-effort; getUserMedia will surface real failures.
     }
 
-    this.localStream = await navigator.mediaDevices.getUserMedia({
+    this.localStream = await requestMicrophone({
       audio: true,
     });
     this.setInputAudioEnabled(this.inputAudioEnabled);

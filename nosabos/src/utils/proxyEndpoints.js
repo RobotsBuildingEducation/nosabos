@@ -45,6 +45,17 @@ export function getResponsesUrl() {
   return `${base}/proxyResponses`;
 }
 
+export function getGeminiLiveTokenUrl() {
+  const explicit =
+    typeof import.meta !== "undefined" &&
+    typeof import.meta.env?.VITE_GEMINI_LIVE_TOKEN_URL === "string"
+      ? import.meta.env.VITE_GEMINI_LIVE_TOKEN_URL.trim()
+      : "";
+  if (explicit) return explicit;
+  const base = getProxyBaseUrl();
+  return `${base}/gemini-live-token`;
+}
+
 export function getAudioCacheUrl(key, realtimeUrl) {
   if (!key) return "";
   let base = "";

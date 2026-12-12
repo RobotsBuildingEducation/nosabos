@@ -113,7 +113,7 @@ async function prepare(ticket) {
         responseSchema: recipe.responseSchema,
         responseSchemaName: 'prepared_lesson_question'
       } : {})
-    }));
+    })).catch(() => "");
   }
   if (signal.aborted || !String(raw || '').trim()) return null;
   // Comprehension stories already grade their authored checkpoints locally.

@@ -3,6 +3,7 @@ import {
   deleteField,
   doc,
   documentId,
+  FieldPath,
   getDocs,
   getDoc,
   query,
@@ -134,14 +135,16 @@ export function questDayDocumentId(langKey, dayKey) {
   return `${String(langKey || "es").trim().toLowerCase()}_${dayKey}`;
 }
 
-function hasLegacyRootData(data = {}) {
+export function hasLegacyRootData(data = {}) {
   return Boolean(
     data.dailyQuestBlueprint ||
       data.dailyQuestRepair ||
       data.dailyQuestExplanations ||
       data.dailyXpHistory ||
       data.completedGoalDates ||
-      data.companionMemory,
+      data.companionMemory ||
+      data.lessonGoalCounts ||
+      Object.hasOwn(data, "progress.lastActiveAt"),
   );
 }
 
@@ -205,17 +208,21 @@ export async function migrateUserToSchemaV2(database, npub, knownData = null) {
     return knownData;
   }
   const userRef = doc(database, "users", npub);
+  let didMigrate = false;
+  let existingUser = null;
 
   await runTransaction(database, async (tx) => {
     const userSnap = await tx.get(userRef);
     if (!userSnap.exists()) return;
     const data = userSnap.data() || {};
+    existingUser = { id: userSnap.id, ...data };
     if (
       Number(data.schemaVersion || 1) >= USER_SCHEMA_VERSION &&
       !hasLegacyRootData(data)
     ) {
       return;
     }
+    didMigrate = true;
 
     const todayKey = getLocalCalendarDayKey();
     const quests = collectQuestMigrations(data);
@@ -330,10 +337,15 @@ export async function migrateUserToSchemaV2(database, npub, knownData = null) {
       dailyXpHistory: deleteField(),
       completedGoalDates: deleteField(),
       companionMemory: deleteField(),
+      lessonGoalCounts: deleteField(),
       updatedAt: new Date().toISOString(),
     });
+    if (Object.hasOwn(data, "progress.lastActiveAt")) {
+      tx.update(userRef, new FieldPath("progress.lastActiveAt"), deleteField());
+    }
   });
 
+  if (!didMigrate) return existingUser;
   const migrated = await getDoc(userRef);
   return migrated.exists() ? { id: migrated.id, ...migrated.data() } : null;
 }

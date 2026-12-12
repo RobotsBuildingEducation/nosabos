@@ -16,13 +16,17 @@ import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound, submitActionSound } from "../constants/sounds";
 import dogSticker from "../assets/10.webp";
 import { useThemeStore } from "../useThemeStore";
-import { t as tFn } from "../utils/translation";
+import { registerLocaleOverrides, t as tFn } from "../utils/translation";
+import { PROFICIENCY_MODAL_TRANSLATIONS } from "../utils/proficiencyModalTranslations";
 import { estimateSelfReportedPlacement, SELF_ASSESSMENT_OPTIONS } from "../utils/proficiencySelfAssessment";
+
+registerLocaleOverrides(PROFICIENCY_MODAL_TRANSLATIONS);
 import { getCefrLevelDetails } from "../utils/cefrLevelInfo";
 import {
   nativeModalMotionProps,
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
+import { useHandsFreeVoiceAdapter } from "../hooks/useHandsFreeVoiceStore";
 
 export default function ProficiencyTestModal({
   isOpen,
@@ -91,6 +95,248 @@ export default function ProficiencyTestModal({
 
   const selectionPage = scene === "first_five" ? 0 : 1;
   const options = SELF_ASSESSMENT_OPTIONS.slice(selectionPage * 5, selectionPage * 5 + 5);
+
+  useHandsFreeVoiceAdapter(
+    isOpen
+      ? {
+          id: "proficiency-test-modal",
+          courseKind: "proficiency",
+          priority: 128,
+          itemKey: `proficiency:${scene}:${selectedIds.join(",")}:${estimate?.level || ""}`,
+          hostingStyle:
+            scene === "choice"
+              ? `Ask the learner warmly in 1-2 short sentences whether they are completely new to ${language}, want to quickly find their level with a few questions, or want to jump straight into the live speaking placement test. Call submit_answer with choiceIndex 0 (completely new), choiceIndex 1 (find my level), or answer 'take placement test'.`
+              : scene === "first_five" || scene === "second_five"
+                ? `Briefly summarize the 5 ${language} skill statements in part ${selectionPage + 1} of 2 and ask which ones they can already do (they can say numbers, topics, 'all of them', or 'none'). Call submit_answer with choiceIndices (0-4) or answer ('all'/'none') to check statements, then call next_item to continue to ${selectionPage === 0 ? "part 2" : "their estimated level"}.`
+                : `Warmly share their estimated starting level (${estimate?.level || "Pre-A1"}${levelDetails?.name ? ` — ${levelDetails.name}` : ""}) in 1-2 short sentences and ask whether they want to start at ${estimate?.level || "Pre-A1"} now or take the live speaking placement test instead. Call next_item (or submit_answer with choiceIndex 0) to start at this level, or submit_answer with answer 'take placement test' (choiceIndex 1) to take the test.`,
+          snapshot: {
+            scene,
+            language,
+            part: scene === "first_five" ? 1 : scene === "second_five" ? 2 : null,
+            options:
+              scene === "first_five" || scene === "second_five"
+                ? options.map((opt, idx) => ({
+                    index: idx,
+                    id: opt.id,
+                    label: ui(`proficiency_self_${opt.id}`, { language }),
+                    selected: selectedIds.includes(opt.id),
+                  }))
+                : scene === "choice"
+                  ? [
+                      { index: 0, label: ui("proficiency_modal_completely_new", { language }) },
+                      { index: 1, label: ui("proficiency_modal_find_level") },
+                    ]
+                  : [
+                      {
+                        index: 0,
+                        label: ui("proficiency_modal_start_level", {
+                          level: estimate?.level || "Pre-A1",
+                        }),
+                      },
+                      { index: 1, label: ui("proficiency_modal_take_test_now") },
+                    ],
+            selectedCount: selectedIds.length,
+            estimatedLevel: estimate?.level || null,
+            levelName: levelDetails?.name || "",
+            startingElo: estimate?.rating ?? null,
+          },
+          allowedTools: [
+            "submit_answer",
+            "next_item",
+            "skip_item",
+            "navigate_app",
+            "pause_or_end_voice_mode",
+          ],
+          handlers: {
+            submitAnswer: async (payload = {}) => {
+              const raw = String(payload.answer || "").trim().toLowerCase();
+              if (scene === "choice") {
+                if (
+                  payload.choiceIndex === 0 ||
+                  /\b(new|beginner|scratch|zero|nothing|pre[- ]?a1|start over|principiante|nuevo|nueva|cero)\b/.test(
+                    raw,
+                  )
+                ) {
+                  await handleStart("Pre-A1", 0, [], "completely_new");
+                  return {
+                    ok: true,
+                    level: "Pre-A1",
+                    message: `Started ${language} at Pre-A1 (complete beginner).`,
+                  };
+                }
+                if (
+                  /\b(test|placement|speaking|live|examen|prueba)\b/.test(raw)
+                ) {
+                  handleTakeTest();
+                  return {
+                    ok: true,
+                    message: "Launching the live speaking placement test.",
+                  };
+                }
+                goTo("first_five");
+                return {
+                  ok: true,
+                  nextScene: "first_five",
+                  message: "Opened the quick self-assessment (Part 1 of 2).",
+                };
+              }
+
+              if (scene === "first_five" || scene === "second_five") {
+                if (/\b(back|previous|volver|atras)\b/.test(raw)) {
+                  goTo(selectionPage === 0 ? "choice" : "first_five");
+                  return { ok: true, message: "Went back to the previous step." };
+                }
+                if (/\b(none|nothing|neither|ninguno|ninguna|nada)\b/.test(raw)) {
+                  const pageIds = new Set(options.map((o) => o.id));
+                  setSelectedIds((cur) => cur.filter((id) => !pageIds.has(id)));
+                  if (selectionPage === 0) {
+                    goTo("second_five");
+                    return { ok: true, message: "Selected none for part 1 and moved to part 2." };
+                  }
+                  if (estimate) {
+                    goTo("result");
+                    return { ok: true, message: "Moved to your estimated level result." };
+                  }
+                  await handleStart("Pre-A1", 0, [], "completely_new");
+                  return {
+                    ok: true,
+                    level: "Pre-A1",
+                    message: "Starting at Pre-A1 based on your answers.",
+                  };
+                }
+                if (/\b(all|every|everything|todos|todas)\b/.test(raw)) {
+                  const pageIds = options.map((o) => o.id);
+                  setSelectedIds((cur) => [...new Set([...cur, ...pageIds])]);
+                  void playSound(selectSound);
+                  return {
+                    ok: true,
+                    selectedCount: pageIds.length,
+                    message: `Selected all ${pageIds.length} statements on part ${selectionPage + 1}.`,
+                  };
+                }
+                const pickedIndices = [];
+                if (Array.isArray(payload.choiceIndices)) {
+                  payload.choiceIndices.forEach((idx) => {
+                    const n = Number(idx);
+                    if (Number.isInteger(n) && n >= 0 && n < options.length) {
+                      pickedIndices.push(n);
+                    }
+                  });
+                } else if (
+                  Number.isInteger(Number(payload.choiceIndex)) &&
+                  Number(payload.choiceIndex) >= 0 &&
+                  Number(payload.choiceIndex) < options.length
+                ) {
+                  pickedIndices.push(Number(payload.choiceIndex));
+                } else if (raw) {
+                  options.forEach((opt, idx) => {
+                    const label = ui(`proficiency_self_${opt.id}`, { language }).toLowerCase();
+                    if (
+                      label.includes(raw) ||
+                      raw.includes(String(idx + 1)) ||
+                      opt.id.toLowerCase().includes(raw)
+                    ) {
+                      pickedIndices.push(idx);
+                    }
+                  });
+                }
+                if (pickedIndices.length > 0) {
+                  const pickedIds = pickedIndices.map((idx) => options[idx].id);
+                  setSelectedIds((cur) => {
+                    const next = new Set(cur);
+                    pickedIds.forEach((id) => {
+                      if (next.has(id)) next.delete(id);
+                      else next.add(id);
+                    });
+                    return [...next];
+                  });
+                  void playSound(selectSound);
+                  return {
+                    ok: true,
+                    toggled: pickedIndices,
+                    message: `Updated ${pickedIndices.length} selection(s). Ask if they want to select more or move on.`,
+                  };
+                }
+                return {
+                  ok: false,
+                  error: "Couldn't match any statement on this page. Ask which numbers or skills apply, or if they want to continue.",
+                };
+              }
+
+              // scene === "result"
+              if (
+                payload.choiceIndex === 1 ||
+                /\b(test|placement|speaking|live|examen|prueba)\b/.test(raw)
+              ) {
+                handleTakeTest();
+                return {
+                  ok: true,
+                  message: "Starting the live speaking placement test.",
+                };
+              }
+              if (
+                payload.choiceIndex === 2 ||
+                /\b(back|change|edit|volver|atras)\b/.test(raw)
+              ) {
+                goTo("second_five");
+                return { ok: true, message: "Went back to part 2." };
+              }
+              if (estimate) {
+                await handleStart(estimate.level, estimate.rating, selectedIds);
+                return {
+                  ok: true,
+                  level: estimate.level,
+                  message: `Starting ${language} at ${estimate.level}!`,
+                };
+              }
+              return { ok: false, error: "No estimated level ready yet." };
+            },
+            nextItem: async () => {
+              if (scene === "choice") {
+                goTo("first_five");
+                return { ok: true, message: "Opened part 1 of 2." };
+              }
+              if (scene === "first_five") {
+                goTo("second_five");
+                return { ok: true, message: "Moved to part 2 of 2." };
+              }
+              if (scene === "second_five") {
+                if (estimate) {
+                  goTo("result");
+                  return { ok: true, estimatedLevel: estimate.level, message: "Showing your estimated level." };
+                }
+                await handleStart("Pre-A1", 0, [], "completely_new");
+                return { ok: true, level: "Pre-A1", message: "Starting at Pre-A1." };
+              }
+              if (estimate) {
+                await handleStart(estimate.level, estimate.rating, selectedIds);
+                return { ok: true, level: estimate.level, message: `Starting at ${estimate.level}!` };
+              }
+              return { ok: true };
+            },
+            skipItem: async () => {
+              if (scene === "result") {
+                goTo("second_five");
+                return { ok: true, message: "Went back to part 2." };
+              }
+              if (scene === "second_five") {
+                goTo("first_five");
+                return { ok: true, message: "Went back to part 1." };
+              }
+              if (scene === "first_five") {
+                goTo("choice");
+                return { ok: true, message: "Went back to the first choice." };
+              }
+              if (onClose) {
+                onClose();
+                return { ok: true, message: "Closed the proficiency modal." };
+              }
+              return { ok: false, error: "Choose an option to get started." };
+            },
+          },
+        }
+      : null,
+  );
   const textPrimary = isLightTheme ? "var(--app-text-primary)" : "gray.100";
   const textSecondary = "var(--app-text-secondary)";
   const textMuted = isLightTheme ? "var(--app-text-secondary)" : "var(--app-text-muted)";

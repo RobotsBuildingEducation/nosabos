@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 // A separate origin with an entirely local persistence/model boundary.
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
+  cacheDir: "../../node_modules/.vite-astra-browser",
   plugins: [
     react(),
     {

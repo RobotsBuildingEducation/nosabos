@@ -140,7 +140,7 @@ export const TRANSLATION_ZH_STATIC = {
   ra_toast_delete_failed_title: "删除失败",
   ra_toast_rt_failed_title: "实时连接失败",
   ra_toast_rt_error_title: "实时错误",
-  DEFAULT_PERSONA: "友好且乐于助人的助手",
+  DEFAULT_PERSONA: "友好、乐于助人且专业的助手",
   language_ar: "阿拉伯语（埃及）",
   language_zh: "普通话中文",
   language_en: "英语",
@@ -224,7 +224,7 @@ export const TRANSLATION_ZH_STATIC = {
   onboarding_voice_persona_title: "教练风格",
   onboarding_voice_persona_desc: "描述你希望教练如何回应。",
   onboarding_persona_help_text: "这会指导语音助手的语气和风格。",
-  onboarding_persona_default_example: "友好且乐于助人的助手",
+  onboarding_persona_default_example: "友好、乐于助人且专业的助手",
   onboarding_persona_input_placeholder: "例如：“{example}”",
   onboarding_help_title: "你想在哪方面获得帮助？",
   onboarding_help_placeholder:

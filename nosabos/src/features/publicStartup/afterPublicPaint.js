@@ -4,7 +4,7 @@ export function afterPublicPaint(callback, browser = window) {
   let cancelled = false;
   const check = () => {
     if (cancelled) return;
-    if (browser.document.querySelector(".startup-loading")) {
+    if (browser.document.querySelector(".loading-ellipsis, .startup-loading")) {
       frame = browser.requestAnimationFrame(check);
       return;
     }

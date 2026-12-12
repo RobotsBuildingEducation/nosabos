@@ -1,6 +1,7 @@
 import { usePreparedLessonQuestion } from "../features/lessonPreparation/PreparedLessonContext";
 import { prepareDelightQuestion } from "../utils/prepareDelightQuestion";
 import { getSpeechPracticeErrorFeedback } from "../utils/speechPracticeFeedback.js";
+import { getReportedMicIssue } from "../utils/micAccess";
 import ActivityActionRow from "./ActivityActionRow";
 import React, {
   useCallback,
@@ -36,8 +37,13 @@ import { FaMicrophone, FaStop } from "react-icons/fa";
 import { MdKeyboard, MdOutlineSupportAgent } from "react-icons/md";
 import ReactMarkdown from "react-markdown";
 import useUserStore from "../hooks/useUserStore";
+import { createLessonSubmission } from "../utils/lessonSubmission.js";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useNotesStore from "../hooks/useNotesStore";
+import useHandsFreeVoiceStore, {
+  useHandsFreeVoiceAdapter,
+} from "../hooks/useHandsFreeVoiceStore";
+import { resolveVoiceDelightResponse } from "../utils/handsFreeVoice";
 import { useSpeechPractice } from "../hooks/useSpeechPractice";
 import VoiceWaveIcon from "./VoiceWaveIcon";
 import FeedbackRail from "./FeedbackRail";
@@ -3388,6 +3394,12 @@ export default function DelightQuestionLab({
   const [generationError, setGenerationError] = useState("");
   const [generationNonce, setGenerationNonce] = useState(0);
   const [result, setResult] = useState(null);
+  const answerLocked = result === true || (isFinalQuiz && result === false);
+  // All input methods share one grading gate for the lifetime of the question.
+  const submissionGateRef = useRef(null);
+  if (!submissionGateRef.current) {
+    submissionGateRef.current = createLessonSubmission({ lockOnIncorrect: isFinalQuiz });
+  }
   const [recentXp, setRecentXp] = useState(0);
   const [revealedClues, setRevealedClues] = useState(1);
   const [wordOrder, setWordOrder] = useState([]);
@@ -3591,6 +3603,7 @@ export default function DelightQuestionLab({
     stopQuestionAudio();
     cancelQuestionSpeech();
     companionCapturedRef.current = null;
+    submissionGateRef.current = createLessonSubmission({ lockOnIncorrect: isFinalQuiz });
     setQuestion(nextQuestion);
     setResponseState(getInitialDelightResponse(nextQuestion));
     setResult(null);
@@ -3609,31 +3622,35 @@ export default function DelightQuestionLab({
         ? stableShuffle(nextQuestion.groups.flatMap((group) => group.items))
         : [],
     );
-  }, [cancelQuestionSpeech, stopQuestionAudio]);
+  }, [cancelQuestionSpeech, isFinalQuiz, stopQuestionAudio]);
 
   const handleCloseAssistant = useCallback(() => {
     setIsAssistantOpen(false);
   }, []);
 
   const setResponse = useCallback((updater) => {
+    if (answerLocked) return;
     setResponseState(updater);
     if (result === false) {
       setResult(null);
       setExplanationText("");
     }
-  }, [result]);
+  }, [answerLocked, result]);
 
-  const handleAskAssistant = useCallback(async () => {
-    if (isFinalQuiz || !question) return;
+  const handleAskAssistant = useCallback(async ({ keepOpen = false } = {}) => {
+    if (isFinalQuiz || !question) return "";
     if (isAssistantOpen) {
+      if (keepOpen) return assistantSupportText || "";
       setIsAssistantOpen(false);
-      return;
+      return "";
     }
     setIsAssistantOpen(true);
-    if (isLoadingAssistantSupport || assistantSupportText) return;
+    if (assistantSupportText) return assistantSupportText;
+    if (isLoadingAssistantSupport) return "";
     playSound(submitSound);
     setIsLoadingAssistantSupport(true);
     setAssistantSupportText("");
+    let generatedOutput = "";
 
     try {
       const targetName = getDelightLanguageName(targetLang);
@@ -3792,45 +3809,31 @@ export default function DelightQuestionLab({
         : "";
       setAssistantSupportText(solution);
 
-      if (simplemodel) {
-        const resp = await simplemodel.generateContentStream({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-        });
-        let accumulatedText = "";
-        for await (const chunk of resp.stream) {
-          const piece = textFromChunk(chunk);
-          if (piece) {
-            accumulatedText += piece;
-            setAssistantSupportText(solution + accumulatedText);
-          }
-        }
-        const finalAgg = await resp.response;
-        const finalText =
-          (typeof finalAgg?.text === "function"
-            ? finalAgg.text()
-            : finalAgg?.text) || accumulatedText;
-        if (finalText) {
-          setAssistantSupportText(solution + finalText);
-        }
-      } else {
-        const response = await callResponses({
-          model: DEFAULT_RESPONSES_MODEL,
-          input: prompt,
-        });
-        setAssistantSupportText(
-          solution + (response || t("vocab_assistant_error") || "I couldn't load help right now. Please try again."),
-        );
-      }
+      const response = await callResponses({
+        model: DEFAULT_RESPONSES_MODEL,
+        input: prompt,
+        onChunk: (accumulated) => {
+          if (accumulated) setAssistantSupportText(solution + accumulated);
+        },
+      });
+      generatedOutput =
+        solution +
+        (response ||
+          t("vocab_assistant_error") ||
+          "I couldn't load help right now. Please try again.");
+      setAssistantSupportText(generatedOutput);
     } catch (error) {
       console.error("Failed to generate assistant support:", error);
-      setAssistantSupportText(
+      generatedOutput =
         question.variant === "morphology_forge"
           ? `**${question.answerPieces.join(" + ")} → ${question.answerWord}**\n\n${question.sentence.replace("___", question.answerWord)}`
-          : t("vocab_assistant_error") || "I couldn't load help right now. Please try again.",
-      );
+          : t("vocab_assistant_error") ||
+            "I couldn't load help right now. Please try again.";
+      setAssistantSupportText(generatedOutput);
     } finally {
       setIsLoadingAssistantSupport(false);
     }
+    return generatedOutput;
   }, [
     assistantSupportText,
     cefrLevel,
@@ -4014,7 +4017,7 @@ export default function DelightQuestionLab({
   ]);
 
   const handlePlay = useCallback(
-    async (customText = null) => {
+    async (customText = null, { waitForEnd = false } = {}) => {
       const textToPlay =
         (typeof customText === "string" ? customText : null) ||
         question?.audioText ||
@@ -4023,92 +4026,126 @@ export default function DelightQuestionLab({
         question?.sentence;
       if (!textToPlay || isSynthesizingAudio) return;
 
-      stopQuestionAudio();
-      const requestId = ++audioRequestRef.current;
+      const executePlayback = async () => {
+        stopQuestionAudio();
+        const requestId = ++audioRequestRef.current;
 
-      setIsSynthesizingAudio(true);
-      setIsSpeaking(false);
+        setIsSynthesizingAudio(true);
+        setIsSpeaking(false);
 
-      try {
-        const player = await getTTSPlayer({
-          text: textToPlay,
-          langTag: TTS_LANG_TAG[targetLang] || TTS_LANG_TAG.es,
-          voice: getPreferredTTSVoice(),
-        });
-
-        if (requestId !== audioRequestRef.current) {
-          player.cleanup?.();
-          return;
-        }
-
-        audioPlayerRef.current = player;
-        const audio = player.audio;
-        const audioTracks = audio.srcObject?.getAudioTracks?.() || [];
-        let responseHasCompleted = false;
-        const handleTrackMute = () => {
-          if (requestId === audioRequestRef.current) {
-            setIsSpeaking(false);
-          }
+        let resolveEnded = null;
+        const endedPromise = waitForEnd
+          ? new Promise((resolve) => {
+              resolveEnded = resolve;
+            })
+          : null;
+        const safetyTimer = waitForEnd
+          ? setTimeout(() => resolveEnded?.(), 15000)
+          : null;
+        const finishWait = () => {
+          if (safetyTimer) clearTimeout(safetyTimer);
+          resolveEnded?.();
         };
 
-        let isDone = false;
-        const onDone = () => {
-          if (isDone) return;
-          isDone = true;
-          audioTracks.forEach((track) =>
-            track.removeEventListener("mute", handleTrackMute),
-          );
+        try {
+          const player = await getTTSPlayer({
+            text: textToPlay,
+            langTag: TTS_LANG_TAG[targetLang] || TTS_LANG_TAG.es,
+            voice: getPreferredTTSVoice(),
+          });
+
+          if (requestId !== audioRequestRef.current) {
+            player.cleanup?.();
+            finishWait();
+            return;
+          }
+
+          audioPlayerRef.current = player;
+          const audio = player.audio;
+          const audioTracks = audio.srcObject?.getAudioTracks?.() || [];
+          let responseHasCompleted = false;
+          const handleTrackMute = () => {
+            if (requestId === audioRequestRef.current) {
+              setIsSpeaking(false);
+            }
+          };
+
+          let isDone = false;
+          const onDone = () => {
+            if (isDone) return;
+            isDone = true;
+            audioTracks.forEach((track) =>
+              track.removeEventListener("mute", handleTrackMute),
+            );
+            if (requestId === audioRequestRef.current) {
+              setIsSpeaking(false);
+              setIsSynthesizingAudio(false);
+              audioPlayerRef.current = null;
+            }
+            player.cleanup?.();
+            finishWait();
+          };
+
+          audio.onended = onDone;
+          audio.onerror = onDone;
+          audio.onpause = onDone;
+
+          audioTracks.forEach((track) => {
+            if (track.muted) {
+              handleTrackMute();
+            } else {
+              track.addEventListener("mute", handleTrackMute, { once: true });
+            }
+          });
+
+          // Cached blob players expose an already-resolved finalize promise, so
+          // only realtime streams use it as the playback-completion signal.
+          if (audio.srcObject && player.finalize) {
+            player.finalize.then(onDone).catch(onDone);
+          }
+          if (audio.srcObject && player.responseComplete) {
+            player.responseComplete
+              .then(() => {
+                responseHasCompleted = true;
+                if (requestId === audioRequestRef.current) {
+                  setIsSpeaking(false);
+                }
+              })
+              .catch(onDone);
+          }
+
+          await player.ready;
+          if (requestId !== audioRequestRef.current || isDone) {
+            player.cleanup?.();
+            finishWait();
+            return;
+          }
+          setIsSynthesizingAudio(false);
+          setIsSpeaking(!responseHasCompleted);
+          await audio.play().catch(onDone);
+          if (endedPromise) {
+            await endedPromise;
+          }
+        } catch {
           if (requestId === audioRequestRef.current) {
-            setIsSpeaking(false);
             setIsSynthesizingAudio(false);
+            setIsSpeaking(false);
             audioPlayerRef.current = null;
           }
-          player.cleanup?.();
-        };
-
-        audio.onended = onDone;
-        audio.onerror = onDone;
-        audio.onpause = onDone;
-
-        audioTracks.forEach((track) => {
-          if (track.muted) {
-            handleTrackMute();
-          } else {
-            track.addEventListener("mute", handleTrackMute, { once: true });
-          }
-        });
-
-        // Cached blob players expose an already-resolved finalize promise, so
-        // only realtime streams use it as the playback-completion signal.
-        if (audio.srcObject && player.finalize) {
-          player.finalize.then(onDone).catch(onDone);
+          finishWait();
         }
-        if (audio.srcObject && player.responseComplete) {
-          player.responseComplete
-            .then(() => {
-              responseHasCompleted = true;
-              if (requestId === audioRequestRef.current) {
-                setIsSpeaking(false);
-              }
-            })
-            .catch(onDone);
-        }
+      };
 
-        await player.ready;
-        if (requestId !== audioRequestRef.current || isDone) {
-          player.cleanup?.();
-          return;
-        }
-        setIsSynthesizingAudio(false);
-        setIsSpeaking(!responseHasCompleted);
-        await audio.play().catch(onDone);
-      } catch {
-        if (requestId === audioRequestRef.current) {
-          setIsSynthesizingAudio(false);
-          setIsSpeaking(false);
-          audioPlayerRef.current = null;
-        }
+      // If Voice-Only Mode is active and the user manually taps Play Audio,
+      // gate Gemini's mic + stop its playback for the entire clip so two
+      // voices never talk over each other.
+      if (!waitForEnd && useHandsFreeVoiceStore.getState().active) {
+        return useHandsFreeVoiceStore.getState().runWithMicMuted(() =>
+          handlePlay(customText, { waitForEnd: true }),
+        );
       }
+
+      return executePlayback();
     },
     [
       isSynthesizingAudio,
@@ -4121,7 +4158,7 @@ export default function DelightQuestionLab({
     ],
   );
 
-  const handleSubmit = useCallback(async (responseOverride = null) => {
+  const gradeSubmission = useCallback(async (responseOverride = null) => {
     const submittedResponse = responseOverride || response;
     if (
       !question ||
@@ -4242,6 +4279,11 @@ export default function DelightQuestionLab({
       }
     }
     setSubmitting(false);
+    return {
+      ok: true,
+      correct: Boolean(ok),
+      xpEarned: isFinalQuiz ? 0 : xp,
+    };
   }, [
     assistantSupportText,
     cefrLevel,
@@ -4262,6 +4304,12 @@ export default function DelightQuestionLab({
     usesExternalQuiz,
     onQuizAnswer,
   ]);
+
+  const handleSubmit = useCallback(
+    (responseOverride = null) =>
+      submissionGateRef.current(gradeSubmission, responseOverride),
+    [gradeSubmission],
+  );
 
   useEffect(() => {
     const transcript = pendingSpeechSubmissionRef.current;
@@ -4293,7 +4341,7 @@ export default function DelightQuestionLab({
       !speechInputEnabled ||
       isSpeechConnecting ||
       submitting ||
-      result === true
+      answerLocked
     ) {
       return;
     }
@@ -4307,6 +4355,7 @@ export default function DelightQuestionLab({
     try {
       await startSpeechRecording();
     } catch (error) {
+      if (getReportedMicIssue(error)) return; // mic-help modal is showing
       const isMicDenied = error?.code === "mic-denied";
       toast({
         title: isMicDenied
@@ -4323,7 +4372,7 @@ export default function DelightQuestionLab({
     isSpeechConnecting,
     isSpeechRecording,
     playSound,
-    result,
+    answerLocked,
     speechInputEnabled,
     startSpeechRecording,
     stopQuestionAudio,
@@ -4334,8 +4383,9 @@ export default function DelightQuestionLab({
   ]);
 
   const handleExplainAnswer = useCallback(async () => {
-    if (isFinalQuiz || !question || isLoadingExplanation || explanationText)
-      return;
+    if (isFinalQuiz || !question) return "";
+    if (explanationText) return explanationText;
+    if (isLoadingExplanation) return "";
     playSound(submitActionSound);
     setIsLoadingExplanation(true);
     setExplanationText("");
@@ -4410,46 +4460,30 @@ export default function DelightQuestionLab({
         `Keep it concise, supportive, and focused on learning. Write in ${supportName}.`,
       ].filter(Boolean).join("\n");
 
-      if (simplemodel) {
-        const resp = await simplemodel.generateContentStream({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-        });
-        let accumulatedText = "";
-        for await (const chunk of resp.stream) {
-          const piece = textFromChunk(chunk);
-          if (piece) {
-            accumulatedText += piece;
-            setExplanationText(accumulatedText);
-          }
-        }
-        const finalAgg = await resp.response;
-        const finalText =
-          (typeof finalAgg?.text === "function"
-            ? finalAgg.text()
-            : finalAgg?.text) || accumulatedText;
-        if (finalText) {
-          setExplanationText(finalText);
-        }
-      } else {
-        const explanation = await callResponses({
-          model: DEFAULT_RESPONSES_MODEL,
-          input: prompt,
-        });
-        setExplanationText(
-          explanation ||
-            t("vocab_explanation_error") ||
-            "I couldn't load an explanation right now. Please try again.",
-        );
-      }
+      const explanation = await callResponses({
+        model: DEFAULT_RESPONSES_MODEL,
+        input: prompt,
+        onChunk: (accumulated) => {
+          if (accumulated) setExplanationText(accumulated);
+        },
+      });
+      const nextExplanation =
+        explanation ||
+        t("vocab_explanation_error") ||
+        "I couldn't load an explanation right now. Please try again.";
+      setExplanationText(nextExplanation);
+      return nextExplanation;
     } catch (error) {
       console.error("Failed to generate explanation:", error);
-      setExplanationText(
+      const fallback =
         t("vocab_explanation_error") ||
-          "I couldn't load an explanation right now. Please try again.",
-      );
+        "I couldn't load an explanation right now. Please try again.";
+      setExplanationText(fallback);
+      return fallback;
     } finally {
       setIsLoadingExplanation(false);
     }
+    return explanationText || "";
   }, [
     explanationText,
     isFinalQuiz,
@@ -4591,6 +4625,238 @@ export default function DelightQuestionLab({
     quizOutcome.completed,
     variantIndex,
   ]);
+
+  const delightVoiceHostingStyle = (() => {
+    switch (question?.variant) {
+      case "sentence_detective":
+        return "Read the sentence clearly at a measured pace and ask what sounded off or how they'd fix it. Accept either naming the wrong word + fix OR simply saying the corrected sentence, and map their intent to selectedTokenIndex + repairText in submit_answer.";
+      case "dialogue_fork":
+        return "Act out the dialogue line in character, then naturally share the response options (or let the learner improvise). Map whatever they say — even paraphrased or in either language — to the matching choiceIndex in submit_answer.";
+      case "sentence_shapeshifter":
+        return "Read the source sentence and transformation goal aloud naturally and ask the learner to say the transformed sentence. Call submit_answer with their spoken sentence.";
+      case "word_neighborhoods":
+        return "Host conversationally! Announce the categories AND read the full short list of unsortedWords upfront so the learner can sort multiple/all words at once OR go one by one. Be bilingual & intent-aware: NEVER require them to say the exact English heading (e.g., if a box is 'Greetings' and they say 'saludos' or 'saying hi', map it directly to categoryIndex 0!). Pass `assignments: [{ itemWord, categoryIndex }]` for all words they sorted in that turn in a single submit_answer call.";
+      case "morphology_forge":
+        return "State the target meaning/grammatical form and root naturally, and ask the learner to say the full word aloud. Call submit_answer with their spoken word (or matching choiceIndices).";
+      case "three_clue_mystery":
+        return "Host like a fun radio trivia game! Read ONLY the currently revealed clues (cluesRevealed) and ask for a guess. If they guess, call submit_answer. If they ask for another clue or pass, call reveal_answer.";
+      case "listen_difference":
+        return "Do NOT auto-call play_reference_audio and do NOT read audioText aloud yourself (that would spoil the clip or overlap voices). Tell the learner briefly this is Listen for the Difference, read the short options (A, B), and invite them to say 'play audio' (or tap Play audio) whenever they're ready to hear the clip. Call play_reference_audio ONLY when they ask to hear or replay it, and call submit_answer with choiceIndex once they pick what they heard.";
+      case "three_word_challenge":
+        return "Read the 3 anchor words aloud and invite the learner to make up a natural sentence using all three. Call submit_answer with their full spoken sentence.";
+      case "natural_or_weird":
+        return "Read the expression aloud and ask if it sounds natural or weird. Accept any bilingual/paraphrased verdict (e.g. 'suena bien', 'normal', 'raro', 'sounds off') and map to verdict: 'natural' or 'weird' in submit_answer.";
+      default:
+        return "Read the question conversationally and call submit_answer when the learner responds.";
+    }
+  })();
+
+  const delightVoiceSnapshot = (() => {
+    if (!question) return {};
+    const base = {
+      variant: question.variant,
+      result: result === null ? "unanswered" : result ? "correct" : "incorrect",
+      xpEarned: recentXp || 0,
+      isFinalQuiz: Boolean(isFinalQuiz),
+    };
+    switch (question.variant) {
+      case "sentence_detective":
+        return {
+          ...base,
+          sentence: question.sentence || (question.tokens || []).join(" "),
+          tokens: (question.tokens || []).map((text, index) => ({ index, text })),
+          repairs: question.repairs || [],
+        };
+      case "dialogue_fork":
+        return {
+          ...base,
+          speakerLine: question.line || question.sentence || "",
+          context: question.context || "",
+          options: (question.options || []).map((o, idx) => ({
+            index: idx,
+            label: String.fromCharCode(65 + idx),
+            text: typeof o === "string" ? o : o?.text || "",
+          })),
+        };
+      case "sentence_shapeshifter":
+        return {
+          ...base,
+          source: question.source || question.sentence || "",
+          constraint: question.constraint || question.instruction || "",
+        };
+      case "word_neighborhoods": {
+        const groups = Array.isArray(question.groups) ? question.groups : [];
+        const allItems = groups.flatMap((g) => g.items || []);
+        const assigned = response?.assignments || {};
+        const unsorted = allItems.filter((w) => assigned[w] === undefined);
+        return {
+          ...base,
+          categories: groups.map((g, index) => ({
+            index,
+            label: g.label || g.name || "",
+          })),
+          unsortedWords: unsorted,
+          remainingCount: unsorted.length,
+          totalCount: allItems.length,
+        };
+      }
+      case "morphology_forge":
+        return {
+          ...base,
+          prompt: question.prompt || question.meaning || question.instruction || "",
+          pieces: (question.pieces || []).map((p, index) => ({
+            index,
+            text: typeof p === "string" ? p : p?.text || "",
+          })),
+        };
+      case "three_clue_mystery":
+        return {
+          ...base,
+          cluesRevealed: (question.clues || []).slice(0, revealedClues),
+          revealedCount: revealedClues,
+          totalClues: (question.clues || []).length,
+        };
+      case "listen_difference":
+        return {
+          ...base,
+          hasReferenceAudio: true,
+          options: (question.options || []).map((o, idx) => ({
+            index: idx,
+            label: String.fromCharCode(65 + idx),
+            text: typeof o === "string" ? o : o?.text || "",
+          })),
+        };
+      case "three_word_challenge":
+        return {
+          ...base,
+          anchorWords: question.words || question.anchorWords || [],
+          context: question.context || "",
+        };
+      case "natural_or_weird":
+        return {
+          ...base,
+          expression: question.sentence || question.expression || "",
+          context: question.context || "",
+        };
+      default:
+        return base;
+    }
+  })();
+
+  useHandsFreeVoiceAdapter(
+    !loading && question && !quizFinished
+      ? {
+          id: `delight-question-${moduleType}`,
+          courseKind: "learn",
+          priority: 60,
+          itemKey: `delight:${question.variant}:${
+            question.sentence ||
+            question.line ||
+            question.source ||
+            question.prompt ||
+            (question.clues || [])[0] ||
+            (question.words || []).join(",") ||
+            variantIndex
+          }`,
+          hostingStyle: delightVoiceHostingStyle,
+          snapshot: delightVoiceSnapshot,
+          allowedTools: [
+            ...(answerLocked ? [] : ["submit_answer"]),
+            ...(question.variant === "three_clue_mystery" ? ["reveal_answer"] : []),
+            ...(question.variant === "listen_difference" ||
+            question.audioText ||
+            question.line ||
+            question.source ||
+            question.sentence
+              ? ["play_reference_audio"]
+              : []),
+            "request_hint",
+            "request_explanation",
+            "bookmark_current_item",
+            ...(result !== null ? ["next_item"] : []),
+            ...(!isFinalQuiz ? ["skip_item"] : []),
+            "pause_or_end_voice_mode",
+          ],
+          handlers: {
+            submitAnswer: async (payload = {}) => {
+              if (answerLocked) return { ok: false, error: "This question has already been graded." };
+              const resolved = resolveVoiceDelightResponse(
+                question,
+                payload,
+                response,
+              );
+              setResponse(resolved.nextResponse);
+              if (!resolved.readyToSubmit) {
+                return {
+                  ok: true,
+                  partial: true,
+                  message: resolved.partialMessage,
+                };
+              }
+              const graded = await handleSubmit(resolved.nextResponse);
+              return (
+                graded || {
+                  ok: false,
+                  error: "Could not evaluate answer right now.",
+                }
+              );
+            },
+            reveal: async () => {
+              if (question.variant === "three_clue_mystery") {
+                const clues = Array.isArray(question.clues) ? question.clues : [];
+                const nextCount = Math.min(clues.length, revealedClues + 1);
+                setRevealedClues(nextCount);
+                return {
+                  ok: true,
+                  revealedCount: nextCount,
+                  nextClue: clues[nextCount - 1] || "",
+                };
+              }
+              return { ok: false, error: "Nothing to reveal for this question." };
+            },
+            requestHint: async () => {
+              const generated = await handleAskAssistant({ keepOpen: true });
+              const text = String(generated || assistantSupportText || "").trim();
+              return {
+                ok: true,
+                hint: text,
+              };
+            },
+            requestExplanation: async () => {
+              const generated = await handleExplainAnswer();
+              const text = String(generated || explanationText || "").trim();
+              return {
+                ok: true,
+                explanation: text,
+              };
+            },
+            bookmarkNote: async () => {
+              await handleCreateNote();
+              return { ok: true, message: "Bookmarked to notebook." };
+            },
+            playReferenceClip: async () => {
+              await handlePlay(null, { waitForEnd: true });
+              return {
+                ok: true,
+                message:
+                  "The audio clip has finished playing. Now briefly ask the learner which option they heard (or wait for their answer).",
+              };
+            },
+            nextItem: async () => {
+              handleNext();
+              return { ok: true };
+            },
+            skipItem: async () => {
+              if (isFinalQuiz) {
+                return { ok: false, error: "Skipping is disabled in final quizzes." };
+              }
+              handleSkipQuestion();
+              return { ok: true };
+            },
+          },
+        }
+      : null,
+  );
 
   const ready = question && isDelightResponseReady(question, response);
   const speechLabels = {
@@ -4919,7 +5185,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   targetLang={targetLang}
                   supportLang={supportLang}
                   copy={detectiveCopy}
@@ -4936,7 +5202,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   targetLang={targetLang}
                   supportLang={supportLang}
                   copy={dialogueForkCopy}
@@ -4956,7 +5222,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   targetLang={targetLang}
                   supportLang={supportLang}
                   copy={sentenceShapeshifterCopy}
@@ -4986,7 +5252,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   wordOrder={wordOrder}
                   targetLang={targetLang}
                   supportLang={supportLang}
@@ -5004,7 +5270,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   targetLang={targetLang}
                   supportLang={supportLang}
                   copy={morphologyForgeCopy}
@@ -5021,7 +5287,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   revealedClues={revealedClues}
                   setRevealedClues={setRevealedClues}
                   targetLang={targetLang}
@@ -5051,7 +5317,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   targetLang={targetLang}
                   supportLang={supportLang}
                   copy={listenDifferenceCopy}
@@ -5074,7 +5340,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   targetLang={targetLang}
                   supportLang={supportLang}
                   copy={threeWordChallengeCopy}
@@ -5101,7 +5367,7 @@ export default function DelightQuestionLab({
                   question={question}
                   response={response}
                   setResponse={setResponse}
-                  locked={result === true}
+                  locked={answerLocked}
                   targetLang={targetLang}
                   supportLang={supportLang}
                   copy={naturalOrWeirdCopy}
@@ -5127,7 +5393,7 @@ export default function DelightQuestionLab({
           feedback={isAssistantOpen ? "assistant" : submitting ? "thinking" : result}
           actions={
             !isAssistantOpen &&
-            (result === null || (!isFinalQuiz && result === false)) && (
+            !answerLocked && (
               <ActivityActionRow
                 primary={
                   <Button

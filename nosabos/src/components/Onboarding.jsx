@@ -2,7 +2,13 @@ import { LearningGoalField } from "./LearningGoalSettings";
 import { goalOnboardingCopy } from "../utils/learningGoalCopy";
 import { astraGoalsEnabled } from "../utils/learningIntelligence";
 // src/components/Onboarding.jsx
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   Box,
   Button,
@@ -26,7 +32,12 @@ import useSoundSettings, {
 } from "../hooks/useSoundSettings";
 import { useLocation, useNavigate } from "react-router-dom";
 
-import { translations } from "../utils/translation";
+import {
+  ensureTranslationsLoaded,
+  getTranslationRevision,
+  subscribeTranslations,
+  translations,
+} from "../utils/translation";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
   DEFAULT_TARGET_LANGUAGE,
@@ -39,6 +50,7 @@ import {
 import { syncDocumentLanguage } from "../utils/documentLanguage";
 import RandomCharacter from "./RandomCharacter";
 import CommunityLanguageResourcesModal from "./CommunityLanguageResourcesModal";
+import SupportLanguageMenu from "./SupportLanguageMenu";
 import { useThemeStore } from "../useThemeStore";
 import { isCommunityResourceLanguage } from "../data/communityLanguageResources";
 import {
@@ -46,6 +58,7 @@ import {
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
 import { normalizeTutorVoice } from "../utils/tutorRealtime";
+import { isLegacyDefaultPersona } from "../utils/personaDefaults";
 
 const BASE_PATH = "/onboarding";
 const DEFAULT_VOICE_PAUSE_MS = 1200;
@@ -67,6 +80,7 @@ const isDefaultPersonaValue = (value) => {
   if (value === undefined || value === null) return true;
   const normalized = normalizePersonaValue(value);
   if (!normalized) return false;
+  if (isLegacyDefaultPersona(normalized)) return true;
   return ["en", "es", "pt", "it", "fr", "de", "ja", "hi", "ar", "zh"].some(
     (lang) =>
       normalized ===
@@ -116,6 +130,16 @@ export default function Onboarding({
     );
     setSupportLang((prev) => (prev === next ? prev : next));
   }, [userLanguage]);
+  // Only the boot language is bundled up front: load the picked support
+  // language's UI chunk and re-render once it lands.
+  const translationRevision = useSyncExternalStore(
+    subscribeTranslations,
+    getTranslationRevision,
+    getTranslationRevision,
+  );
+  useEffect(() => {
+    void ensureTranslationsLoaded(supportLang);
+  }, [supportLang]);
   const ui = translations[supportLang] || translations.en;
   const storedThemeMode = useThemeStore((s) => s.themeMode);
 
@@ -247,8 +271,10 @@ export default function Onboarding({
         setVoicePersona(next);
       }
     }
+    // Re-run when the picked language's translations finish loading so the
+    // default persona is localized rather than the English fallback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [supportLang]);
+  }, [supportLang, translationRevision]);
 
   useEffect(() => {
     // Redirect to onboarding base path if not already there
@@ -284,9 +310,6 @@ export default function Onboarding({
     }
   }
 
-  const supportOption =
-    supportLanguageOptions.find((option) => option.value === supportLang) ||
-    supportLanguageOptions[0];
   const selectedPracticeOption =
     practiceLanguageOptions.find((option) => option.value === targetLang) ||
     practiceLanguageOptions[0];
@@ -388,79 +411,13 @@ export default function Onboarding({
                       <Text fontSize="xs" opacity={0.7} mb="12px">
                         {ui.onboarding_support_language_desc}
                       </Text>
-                      <Menu autoSelect={false} isLazy>
-                        <MenuButton
-                          as={Button}
-                          rightIcon={<ChevronDownIcon />}
-                          variant="outline"
-                          size="sm"
-                          borderColor="gray.700"
-                          bg="gray.800"
-                          _hover={{ bg: "gray.750" }}
-                          _active={{ bg: "gray.750" }}
-                          w="100%"
-                          textAlign="left"
-                          padding={5}
-                          onClick={() => playOnboardingSound(selectSound)}
-                        >
-                          <HStack spacing={2}>
-                            {supportOption.flag}
-                            <Text as="span">{supportOption.label}</Text>
-                          </HStack>
-                        </MenuButton>
-                        <MenuList
-                          borderColor="gray.700"
-                          bg="gray.900"
-                          maxH="300px"
-                          overflowY="auto"
-                          sx={{
-                            "&::-webkit-scrollbar": {
-                              width: "8px",
-                            },
-                            "&::-webkit-scrollbar-track": {
-                              bg: "gray.800",
-                              borderRadius: "4px",
-                            },
-                            "&::-webkit-scrollbar-thumb": {
-                              bg: "gray.600",
-                              borderRadius: "4px",
-                            },
-                            "&::-webkit-scrollbar-thumb:hover": {
-                              bg: "var(--app-gray-500-surface)",
-                            },
-                          }}
-                        >
-                          <Box
-                            px={3}
-                            pt={2}
-                            pb={1}
-                            fontSize="xs"
-                            fontWeight="semibold"
-                            color="gray.400"
-                          >
-                            {ui.onboarding_support_menu_label || "Support:"}
-                          </Box>
-                          <MenuOptionGroup
-                            type="radio"
-                            value={supportLang}
-                            onChange={handleSupportLanguageChange}
-                          >
-                            {supportLanguageOptions.map((option) => (
-                              <MenuItemOption
-                                key={option.value}
-                                value={option.value}
-                                padding={5}
-                                pl={1}
-                              >
-                                <HStack spacing={2}>
-                                  {option.flag}
-                                  <Text as="span">{option.label}</Text>
-                                </HStack>
-                              </MenuItemOption>
-                            ))}
-                          </MenuOptionGroup>
-                        </MenuList>
-                      </Menu>
+                      <SupportLanguageMenu
+                        options={supportLanguageOptions}
+                        value={supportLang}
+                        onChange={handleSupportLanguageChange}
+                        onTriggerClick={() => playOnboardingSound(selectSound)}
+                        menuLabel={ui.onboarding_support_menu_label || "Support:"}
+                      />
                     </Box>
 
                     {/* Practice Language */}

@@ -1,7 +1,25 @@
 // src/hooks/useSoundSettings.js
 import { create } from "zustand";
 import { triggerHaptic } from "tactus";
-import { soundManager } from "../utils/SoundManager";
+
+let soundManagerInstance = null;
+let soundManagerPromise = null;
+
+function loadSoundManager() {
+  if (soundManagerInstance) return Promise.resolve(soundManagerInstance);
+  if (!soundManagerPromise) {
+    soundManagerPromise = import("../utils/SoundManager")
+      .then((mod) => {
+        soundManagerInstance = mod.soundManager;
+        return soundManagerInstance;
+      })
+      .catch((err) => {
+        soundManagerPromise = null;
+        throw err;
+      });
+  }
+  return soundManagerPromise;
+}
 
 // Module-level promise to track initialization across all callers
 let initPromise = null;
@@ -21,18 +39,26 @@ const useSoundSettings = create((set, get) => ({
 
   setSoundEnabled: (enabled) => {
     set({ soundEnabled: enabled });
-    soundManager.setEnabled(enabled);
+    soundManagerInstance?.setEnabled(enabled);
   },
 
   setVolume: (volume) => {
     const clampedVolume = Math.max(0, Math.min(100, volume));
     set({ volume: clampedVolume });
-    soundManager.setVolume(clampedVolume / 100);
+    soundManagerInstance?.setVolume(clampedVolume / 100);
   },
 
   setTutorVolume: (value) => {
     const clamped = Math.max(0, Math.min(4, Math.round(Number(value) * 10) / 10));
     set({ tutorVolume: clamped });
+  },
+
+  /**
+   * Preload SoundManager + Tone.js during idle time (without touching AudioContext)
+   * so soundManagerInstance is already in memory before the user's first tap.
+   */
+  preloadAudio: () => {
+    void loadSoundManager().catch(() => {});
   },
 
   /**
@@ -50,13 +76,24 @@ const useSoundSettings = create((set, get) => ({
       return initPromise;
     }
 
-    // Start initialization and store the promise
+    // Start initialization and store the promise.
+    // When soundManagerInstance is already preloaded, kick off sm.init()
+    // synchronously BEFORE awaiting so Tone.start() executes inside the user
+    // gesture call stack (required by iOS Safari).
+    const preloaded = soundManagerInstance;
+    const preloadedInit = preloaded ? preloaded.init() : null;
+
     initPromise = (async () => {
       try {
-        await soundManager.init();
+        const sm = preloaded || (await loadSoundManager());
+        if (preloadedInit) {
+          await preloadedInit;
+        } else {
+          await sm.init();
+        }
         // Sync current settings with soundManager
-        soundManager.setEnabled(get().soundEnabled);
-        soundManager.setVolume(get().volume / 100);
+        sm.setEnabled(get().soundEnabled);
+        sm.setVolume(get().volume / 100);
         set({ isInitialized: true });
         return true;
       } catch (err) {
@@ -72,14 +109,20 @@ const useSoundSettings = create((set, get) => ({
   /**
    * Warm up the audio system on first user interaction.
    * Call this on a user gesture (click, touch) to initialize Tone.js.
+   * Returns true only when the AudioContext is actually running so callers
+   * can keep listening on iOS Safari if the first tap had to download Tone.js.
    */
   warmupAudio: async () => {
     const state = get();
+    if (soundManagerInstance && state.isInitialized) {
+      return soundManagerInstance.ensureContextRunning();
+    }
     if (!state.isInitialized) {
       const ready = await state.initAudio();
       if (!ready) return false;
     }
-    return soundManager.ensureContextRunning();
+    const sm = soundManagerInstance || (await loadSoundManager());
+    return sm.ensureContextRunning();
   },
 
   /**
@@ -92,26 +135,28 @@ const useSoundSettings = create((set, get) => ({
     const state = get();
     if (!state.soundEnabled) return;
 
+    // Trigger haptic feedback synchronously inside the user gesture so it
+    // never misses gesture timing while Tone.js lazy-loads.
+    triggerHaptic();
+
     // Auto-initialize on first sound play attempt (user gesture)
     if (!state.isInitialized) {
       const success = await state.initAudio();
       if (!success) return;
     }
 
+    const sm = soundManagerInstance || (await loadSoundManager());
     // Try to ensure context is running, but still attempt to play even if
     // resume fails — on mobile the context may resume mid-gesture and the
-    // sound can still fire.  Haptic feedback should always trigger.
-    await soundManager.ensureContextRunning();
+    // sound can still fire.
+    await sm.ensureContextRunning();
 
     // Special handling for random chord
     if (soundName === "randomChord") {
-      soundManager.playRandomChord();
+      sm.playRandomChord();
     } else {
-      soundManager.play(soundName);
+      sm.play(soundName);
     }
-
-    // Trigger haptic feedback alongside the sound
-    triggerHaptic();
   },
 
   /**
@@ -119,8 +164,8 @@ const useSoundSettings = create((set, get) => ({
    */
   playSoundByName: (name) => {
     const state = get();
-    if (!state.soundEnabled || !state.isInitialized) return;
-    soundManager.play(name);
+    if (!state.soundEnabled || !state.isInitialized || !soundManagerInstance) return;
+    soundManagerInstance.play(name);
     triggerHaptic();
   },
 
@@ -137,7 +182,8 @@ const useSoundSettings = create((set, get) => ({
       if (!success) return;
     }
 
-    soundManager.playSliderTick(value, min, max);
+    const sm = soundManagerInstance || (await loadSoundManager());
+    sm.playSliderTick(value, min, max);
     triggerHaptic();
   },
 
@@ -154,14 +200,15 @@ const useSoundSettings = create((set, get) => ({
       if (!success) return;
     }
 
-    soundManager.playRandomChord();
+    const sm = soundManagerInstance || (await loadSoundManager());
+    sm.playRandomChord();
     triggerHaptic();
   },
 
   /**
    * Check if audio is ready
    */
-  isReady: () => get().isInitialized && soundManager.isReady(),
+  isReady: () => get().isInitialized && Boolean(soundManagerInstance?.isReady()),
 }));
 
 export default useSoundSettings;

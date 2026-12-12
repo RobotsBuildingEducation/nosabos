@@ -49,9 +49,18 @@ class SoundManager {
 
   async _doInit() {
     try {
-      await Tone.start();
-
-      await this.ensureContextRunning();
+      // On iOS Safari, Tone.start() / AudioContext.resume() invoked after an
+      // async dynamic import (outside a synchronous user gesture) can return a
+      // Promise that never settles until a later gesture unlocks the context.
+      // Race with a short timeout so initialization never deadlocks; subsequent
+      // taps call ensureContextRunning() synchronously inside the gesture.
+      await Promise.race([
+        (async () => {
+          await Tone.start();
+          await this.ensureContextRunning();
+        })(),
+        new Promise((resolve) => setTimeout(resolve, 400)),
+      ]);
 
       Tone.Destination.volume.value = Tone.gainToDb(this.volume);
       this.initialized = true;
@@ -67,13 +76,17 @@ class SoundManager {
     try {
       const state = Tone.context.state;
       if (state !== "running") {
-        // Always try Tone.start() first (handles initial unlock + resume)
-        await Tone.start();
-
-        // If still not running (e.g. iOS "interrupted" state), force resume
-        if (Tone.context.state !== "running") {
-          await Tone.context.resume();
-        }
+        // Race resume calls against a short timeout so iOS Safari never hangs
+        // awaiting a suspended AudioContext outside a gesture.
+        await Promise.race([
+          (async () => {
+            await Tone.start();
+            if (Tone.context.state !== "running") {
+              await Tone.context.resume();
+            }
+          })(),
+          new Promise((resolve) => setTimeout(resolve, 250)),
+        ]);
       }
       return Tone.context.state === "running";
     } catch (err) {
@@ -524,18 +537,17 @@ class SoundManager {
       synth.triggerAttackRelease("D6", "32n", now + 0.08);
     },
 
-    // Dialogue button/select cue
+    // Rapid slide changes can reuse a pooled oscillator before the audio
+    // clock advances. Give this short dialogue cue its own oscillator.
     rpgDialogueSelect: () => {
-      const synth = this.getSynth({
+      const synth = this.createDisposableSynth({
         type: "sine",
         attack: 0.001,
         decay: 0.05,
         sustain: 0,
         release: 0.05,
-      });
-      synth.volume.value = VOL.SOFT;
+      }, VOL.SOFT);
       synth.triggerAttackRelease("F5", "64n");
-      this.releaseSynth(synth, 120);
     },
 
     // Level complete fanfare for RPG mode

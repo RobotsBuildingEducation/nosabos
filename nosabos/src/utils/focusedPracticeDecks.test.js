@@ -40,7 +40,7 @@ let source = await readFile(
 );
 source = source.replace(/import\s+[\s\S]*?from\s+"([^"]+)";/g, () => "");
 source =
-  "const database = {}; const { doc, getDoc, runTransaction, callResponses, readAccountScopedJson, writeAccountScopedJson, getLocalDayKey, getAuthoredPhonicsDeck, getAuthoredPhonicsFocusCards, PHONICS_VERSION, PHONICS_LEVELS } = globalThis.__deckTest; const useUserStore = { getState: () => ({ user: {} }) }; const generationPerformanceContextFor = () => ({ eloRating: 800, curriculumCefrLevel: 'Pre-A1' });\n" +
+  "const database = {}; const loadPhonicsLanguage = async () => null; const { doc, getDoc, runTransaction, callResponses, readAccountScopedJson, writeAccountScopedJson, getLocalDayKey, getAuthoredPhonicsDeck, getAuthoredPhonicsFocusCards, PHONICS_VERSION, PHONICS_LEVELS } = globalThis.__deckTest; const useUserStore = { getState: () => ({ user: {} }) }; const generationPerformanceContextFor = () => ({ eloRating: 800, curriculumCefrLevel: 'Pre-A1' });\n" +
   source;
 const decks = await import(
   `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`

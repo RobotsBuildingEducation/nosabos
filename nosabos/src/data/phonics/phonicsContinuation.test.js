@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { staleSupplementalRecordIds } from '../../utils/supplementalPhonics.js';
 
 // Exercise the production UI handler with controlled network/save responses.
 const source = fs.readFileSync(new URL('../../components/AlphabetBootcamp.jsx', import.meta.url), 'utf8');
@@ -9,16 +10,19 @@ const body = source.slice(start + 'const handleNewRound = useCallback(async () =
 function harness({ generate, save } = {}) {
   const newCards = Array.from({length:6}, (_,i)=>({id:'extra-'+i,practiceWord:'fresh-'+i}));
   const alphabet = Array.from({length:28}, (_,i)=>({id:'base-'+i,practiceWord:'existing-'+i}));
-  const state = { deck:[], collectedLetters:[...alphabet], generated:null, loading:false, saved:[], errors:[] };
+  const state = { deck:[], collectedLetters:[...alphabet], generated:null, loading:false, saved:[], errors:[], deckError:null };
   const environment = {
     isGeneratingDeck:false, isInitialized:true, focusedPractice:null, deck:state.deck,
     collectedLetters:state.collectedLetters, alphabet,
     generationRequestRef:{current:0}, generationScope:'account:de:hi:C2', generationScopeRef:{current:'account:de:hi:C2'},
     playSound:()=>{},selectSound:'select', setIsGeneratingDeck:value=>{state.loading=value;},
+    setDeckError:value=>{state.deckError=value;},
     targetLang:'de',uiLang:'hi',activeLevel:'C2',curriculumCards:alphabet,generatedCards:[],npub:'account',accountScope:'account:de',
     generateSupplementalPhonicsDeck:generate || (async options=>{state.options=options;return newCards;}),
-    saveSupplementalPhonicsDeck:save || (async (npub,cards)=>{state.saved.push({npub,cards});}),
+    saveSupplementalPhonicsDeck:save || (async (npub,cards,staleIds)=>{state.saved.push({npub,cards,staleIds});}),
     generatedRecordsRef:{current:{scope:null,records:[]}},supplementalPhonicsRecord:card=>({letterId:card.id}),
+    staleSupplementalRecordIds,
+    setCollectedLetters:updater=>{state.collectedLetters=typeof updater==='function'?updater(state.collectedLetters):updater;},
     setGeneratedState:value=>{state.generated=value;},setDeck:value=>{state.deck=value;},
     toast:value=>state.errors.push(value),uiText:()=> 'Generation failed',console:{warn:()=>{}},
   };
@@ -35,6 +39,7 @@ test('new round keeps all completed cards, saves six definitions and then displa
   assert.equal(state.saved[0].npub,'account');
   assert.deepEqual(state.options.existingWords,alphabet.map(card=>card.practiceWord));
   assert.equal(state.loading,false);
+  assert.equal(state.deckError,false);
 });
 
 test('a failed definition save keeps the completed collection and makes retry available',async()=>{
@@ -44,6 +49,8 @@ test('a failed definition save keeps the completed collection and makes retry av
   assert.deepEqual(state.deck,[]);
   assert.equal(state.generated,null);
   assert.equal(state.errors.length,1);
+  // The done screen (and the voice) now say the new round failed.
+  assert.equal(state.deckError,true);
   assert.equal(state.loading,false);
 });
 
