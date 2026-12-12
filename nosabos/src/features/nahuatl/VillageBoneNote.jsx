@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { AlternateSpellings } from "./VillageLessonParts.jsx";
 import { QuestLines } from "./VillageSay.jsx";
 import { ThanksSlide } from "./VillageWordSlides.jsx";
 import { getVillageLinesCopy } from "./villageLinesCopy.js";
 import VillageLessonCarousel from "./VillageLessonCarousel.jsx";
 import { getLessonSpellings } from "./villageSpellings.js";
-import { xolotlGreeting, xolotlThanks } from "./villageVoice.js";
+import { xolotlEating, xolotlGreeting, xolotlThanks } from "./villageVoice.js";
 
 // The lesson Xolotl's quest teaches: subject/verb/object building blocks,
 // how Nahuatl attaches the subject and -k- object pointer to the verb
@@ -21,7 +20,9 @@ function Chip({ className, word, gloss }) {
   );
 }
 
-export default function VillageBoneNote({ quest, copy, locale, onClose }) {
+export default function VillageBoneNote({
+  quest, copy, locale, completed = false, status = "", initialSlide = null, onSlide, onClose,
+}) {
   const [revealed, setRevealed] = useState(false);
   const lines = getVillageLinesCopy(locale.language);
 
@@ -30,8 +31,9 @@ export default function VillageBoneNote({ quest, copy, locale, onClose }) {
       id: "lines",
       content: (
         <QuestLines title={lines.title} lines={[
-          { line: xolotlGreeting[0], meaning: lines.xolotlBone },
-          { line: xolotlThanks[0], meaning: lines.xolotlThanks },
+          { line: xolotlGreeting[0], meaning: lines.xolotlWants },
+          { line: xolotlEating[0], meaning: lines.xolotlBone },
+          ...(completed ? [{ line: xolotlThanks[0], meaning: lines.xolotlThanks }] : []),
         ]} />
       ),
     },
@@ -39,7 +41,7 @@ export default function VillageBoneNote({ quest, copy, locale, onClose }) {
       id: "blocks",
       content: (
         <>
-          <p className="village-note-goal">{quest.goal}</p>
+          {!completed && <p className="village-note-goal">{quest.goal}</p>}
           <section className="village-note-section">
             <h3>{quest.blocksTitle}</h3>
             <p className="village-slide-lead">{quest.blocksLead}</p>
@@ -250,10 +252,10 @@ export default function VillageBoneNote({ quest, copy, locale, onClose }) {
         </section>
       ),
     },
-    {
+    ...(completed ? [{
       id: "thanks",
-      content: <ThanksSlide quest={quest} lines={lines} />,
-    },
+      content: <ThanksSlide line={xolotlThanks[0]} lines={lines} />,
+    }] : []),
     {
       id: "check",
       content: (
@@ -291,18 +293,17 @@ export default function VillageBoneNote({ quest, copy, locale, onClose }) {
         </section>
       ),
     },
-    {
-      id: "spellings",
-      content: <AlternateSpellings {...getLessonSpellings("omitl", locale.language)} />,
-    },
   ];
 
   return (
     <VillageLessonCarousel
       label={quest.note}
-      kicker={quest.quest}
+      kicker={status ? `${status} · ${quest.quest}` : quest.quest}
       title={quest.note}
       slides={slides}
+      spellings={getLessonSpellings("omitl", locale.language)}
+      initialSlide={initialSlide}
+      onSlide={onSlide}
       locale={locale}
       copy={copy}
       onClose={onClose}

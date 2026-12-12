@@ -1,65 +1,74 @@
 # NahuaStory: lines and lessons after Xochitl’s note
 
-> **Standardized lesson orthography & variety:** All lesson text uses one consistent modern phonemic spelling (`k`, `kw`, `w`, `ts`, `s`, `j` for the soft breath/saltillo, keeping double `ll`/`tt` as in `tlaxkalli`, `kwalli`, `chilli`, `itta`) and consistent standalone pronouns (`naja`, `taja`, `yaja`; short `na`, `ta`, `ya`). Recognized proper names (`Huitzilin`, `Xochitl`, `Xolotl`, `Weyitatah`, `Mictecacihuatl`, and the Mictlan realm names) keep their traditional spellings, while common vocabulary inside lessons uses standardized spelling (e.g., `witsilin` for the bird). Alternate spellings and regional varieties are categorized at the end of every lesson with context.
+The local reference for these lessons is the [Chicontepec course](https://tlahtolli.coerll.utexas.edu/). The game writes k, kw, w, ts, s and j. Proper names retain their established spellings. The optional pairs below show the same form in two writing systems. The game generally leaves vowel length unmarked.
+
+## Language notes for editors
+
+- Compare [greetings and pronouns](https://tlahtolli.coerll.utexas.edu/tlamachtiliztli-3-lesson-3-na-niehua-tecomate-chicontepec-i-am-from-tecomate-chicontepec/) and [yes and no](https://tlahtolli.coerll.utexas.edu/tlamachtiliztli-2-lesson-2-nicpiya-tlahtlaniliztli-i-have-a-question/) when editing the introduction and the corn quest. Teach *Tlaskamati* as a complete expression. It also appears in [Veracruz dialogue transcripts](https://services.phaidra.univie.ac.at/api/object/o%3A2066078/download#page=111).
+- Keep the breath in *nomaj* and *nomajwan*. Compare [the possessive markers](https://tlahtolli.coerll.utexas.edu/tlamachtiliztli-8-lesson-8-noyollo-possessive-markers/) and [Hasler, pp. 53–54](https://www.vcn.bc.ca/prisons/grahuas.pdf#page=54).
+- Check the [imperfect](https://tlahtolli.coerll.utexas.edu/tlamachtiliztli-25-lesson-25-nipanoyaya-mochan-i-was-passing-by-your-house/) against the verb class before adding *‑yaya*. For the finale, compare [present tense subject and number markers](https://tlahtolli.coerll.utexas.edu/tlamachtiliztli-6-lesson-6-tlachihualiztli-verbs/).
+- The dialogue is an adaptation. Review the new requests, the school memory, vowel duration in *toka*, the farewell *¡Tiawij!* and the final audio with a local speaker before recording a definitive version. The course uses [*tiyohuih* for “we go”](https://tlahtolli.coerll.utexas.edu/tlamachtiliztli-24-lesson-24-niihhuia-pan-altepetl-part-1-i-had-gone-to-the-city-part-1/). The story keeps its own farewell.
 
 ## Part 5: Follow the hummingbird
 
-**Hummingbird (Huitzilin’s voice):** *¡Xinechtoka!* — Follow me!  
-**Huitzilin:** *¿Itskwintsin? ¿Taja?* — Itskwintsin? Is it you?  
-**Itskwintsin:** *¡Kema, naja!* — Yes, it’s me!  
-**Huitzilin:** *¿Tlen tikchiwa nikan?* — What are you doing here?  
-**Huitzilin:** *¡Nipaki! Nimitstlasotla, Itskwintsin.* — I’m so happy! I love you, Itskwintsin.  
+**Hummingbird (Huitzilin’s voice):** *¡Xinechtoka!* — Follow me!
+
+**Huitzilin:** *¿Itskwintsin? ¿Ta?* — Itskwintsin? Is it you?
+
+**Itskwintsin:** *¡Kena, na!* — Yes, it’s me!
+
+**Huitzilin:** *¿Tlen tikchiwa nikan?* — What are you doing here?
+
+**Huitzilin:** *¡Nipaki! Nimitstlasotla, Itskwintsin.* — I’m so happy! I love you, Itskwintsin.
+
+**Huitzilin** · *Xiktemo notlajtol. Xikmaka Xochi.* — Find my words. Give them to Xochi.
 
 ### Lesson: Together again
 
-**Xinechtoka: follow me.** The hummingbird says a whole sentence in one word: `xi‑` (do it!), `nech‑` (me) and `toka` (follow).
+**Xinechtoka: follow me.** The hummingbird says a whole sentence in one word: xi‑ (do it!), nech‑ (me) and toka (follow).
 - *¡Xi-nech-toka!* — follow me!
 - *xi-* — do it! (a command)
 - *-nech-* — me (it’s done to me)
 - *toka* — follow
+- *Note:* In xinechtoka the o is short. In notokaj the second o is long.
 
-**Xi‑: do it!** Put `xi‑` where `ti‑` (you) goes, and a statement becomes a command.
+**Xi‑: do it!** Put xi‑ where ti‑ (you) goes, and a statement becomes a command.
 - *Ti-nech-toka.* — you follow me
 - *¿Ti-nech-toka?* — are you following me?
 - *¡Xi-nech-toka!* — follow me!
 
-**Nech‑ and mits‑: me and you.** Inside a verb, `nech‑` is me and `mits‑` is you, when the action lands on us.
+**Nech‑ and mits‑: me and you.** Inside a verb, nech‑ is me and mits‑ is you, when the action lands on us.
 - *xi-nech-toka* — follow me!
 - *ni-mits-tlasotla* — I love you
 - *mits-yol-ewa* — it moves your heart
-- *nech-* — me
-- *mits-* — you
 
-**Naja and taja: I and you, on their own.** As a word on its own, I is `naja` and you is `taja`. Inside a verb they shrink to `ni‑` and `ti‑`. In everyday speech they often shorten to `na` and `ta`.
-- *¿Taja?* — is it you?
-- *Kema, naja.* — yes, it’s me
-- *naja · ni-* — I
-- *taja · ti-* — you
+**Na and ta: I and you, on their own.** Na and ta stand on their own. In these verbs, use ni‑ for “I” and ti‑ for “you”.
+- *¿Ta?* — is it you?
+- *Kena, na.* — yes, it’s me
 
-**A question with tlen.** `Tlen`, what, opens this question. *¿Tiapismiki?* needed no question word; this one does.
+**A question with tlen.** Tlen, what, opens this question. ¿Tiapismiki? needed no question word; this one does.
 - *¿Tlen tikchiwa nikan?* — What are you doing here?
 - *tlen* — what
 - *ti-k-chiwa* — you’re doing it
 - *nikan* — here
 
-**Tikchiwa: you’re doing it.** `Ti‑` is you and `chiwa` is do or make. `‑k‑` points at what’s being done, the `tlen`: the same pointer as in *Nikkwa omitl*.
+**Tikchiwa: you’re doing it.** Ti‑ is you and chiwa is do or make. ‑k‑ points at what’s being done, the tlen: the same pointer as in Nikkwa omitl.
 - *ti-* — you
 - *-k-* — it
 - *chiwa* — do, make
 
-**Nipaki: I’m happy.** `Paki` is be happy. It takes no object, so nothing sits between `ni‑` and `paki`, as in *Nimayana*.
+**Nipaki: I’m happy.** Paki is be happy. It takes no object, so nothing sits between ni‑ and paki, as in Nimayana.
 - *¡Ni-paki!* — I’m happy
 - *ni-* — I
 - *paki* — be happy
 
-**Nimitstlasotla, again.** She wrote it to Xochitl, and now she says it to her dog. The words stay the same: `mits‑` is whoever you say it to.
+**Nimitstlasotla, again.** She wrote it to Xochitl, and now she says it to her dog. The words stay the same: mits‑ is whoever you say it to.
 - *Ni-mits-tlasotla, Xochi.* — I love you, Xochi. (her note)
 - *Ni-mits-tlasotla, Itskwintsin.* — I love you, Itskwintsin. (by the river)
 
-**Other spellings and varieties**
-- **Classical / traditional:** *xinechtoca · nehuatl · tehuatl · tlein ticchihua nican · nipaqui* — Classical standalone pronouns end in `‑huatl`, and “what” is `tlein`.
-- **Other modern spellings:** *naha · taha · tlen tikchihua nican* — Some modern systems write the soft breath with `h` (`naha`, `taha`) or keep `hu` for `w`.
-- **Regional & everyday speech:** *na · ta · nejwa · tejwa · ne · te · tlake* — In everyday Huasteca speech `naja`/`taja` shorten to `na`/`ta`. Central Nahuatl uses `nejwa`/`tejwa` (short `ne`/`te`) and often asks *¿Tlake…?* instead of *¿Tlen…?*
+**Quick check** · How do you turn tinechtoka (“you follow me”) into a command (“Follow me!”)? (**¡Xinechtoka!** | Tinechtoka. | ¡Xikochi!)
+
+**Optional spelling reference** · tikchiwa ↔ ticchīhua
 
 ---
 
@@ -67,315 +76,470 @@
 
 ## 2. Tepeme Monamictiyan: The nixtamal
 
-**Xochitl:** Is that another note from her?  
-**Itskwintsin (translating Huitzilin’s note):** My little flower, every night I used to make nixtamal. *(Noxochitsin, nochipa ika yowalli nikchiwaya nextamalli.)*  
-**Itskwintsin (translating Huitzilin’s note):** Corn, lime, water. *(Sintli, tenextli, atl.)*  
-**Itskwintsin (translating Huitzilin’s note):** Your mother always wanted her tortillas right away, so I would tell her: *(Monantsin nochipa kinekiya itlaxkal san niman, wan ijkon nikilwiaya:)*  
-**Itskwintsin (translating Huitzilin’s note):** Not now. Tomorrow. *(Amo axkan. Mostla.)*  
-**Itskwintsin (translating Huitzilin’s note):** Good things need a whole night. So do you. *(Tlen kwalli kineki se yowalli. Ta noijki.)*  
-**Xochitl:** Soak the corn in lime water overnight… I’ll start it tonight.  
+
+**Xochitl:** Is that another note from her?
+
+**Itskwintsin (translating Huitzilin’s note):** My little flower, every night I used to make nixtamal. *(Noxochitsin, nochipa ika yowalli nikchiwayaya nextamalli.)*
+
+**Itskwintsin (translating Huitzilin’s note):** Corn, mineral lime, water. *(Sintli, tenextli, atl.)*
+
+**Itskwintsin (translating Huitzilin’s note):** Your mother always wanted her tortillas right away, so I would tell her: *(Monantsin nochipa kinekiyaya itlaxkal san niman, wan ijkon nikilwiyaya:)*
+
+**Itskwintsin (translating Huitzilin’s note):** Not now. Tomorrow. *(Amo axkan. Mostla.)*
+
+**Itskwintsin (translating Huitzilin’s note):** Good things need a whole night. So do you. *(Tlen kwalli kineki se yowalli. Ta noijki.)*
+
+**Xochitl:** I’ll cook the corn with water and cal tonight and let it rest till morning.
 
 ### Lesson: The nixtamal
 
-**Her note**
-- *Noxochitsin, nochipa ika yowalli nikchiwaya nextamalli.* — My little flower, every night I used to make nixtamal.
-- *Sintli, tenextli, atl.* — Corn, lime, water.
-- *Monantsin nochipa kinekiya itlaxkal san niman, wan ijkon nikilwiaya:* — Your mother always wanted her tortillas right away, so I would tell her:
+**Her note · Huitzilin**
+- *Noxochitsin, nochipa ika yowalli nikchiwayaya nextamalli.* — My little flower, every night I used to make nixtamal.
+- *Sintli, tenextli, atl.* — Corn, mineral lime, water.
+- *Monantsin nochipa kinekiyaya itlaxkal san niman, wan ijkon nikilwiyaya:* — Your mother always wanted her tortillas right away, so I would tell her:
 - *Amo axkan. Mostla.* — Not now. Tomorrow.
 - *Tlen kwalli kineki se yowalli. Ta noijki.* — Good things need a whole night. So do you.
 
-**Nikchiwaya: I used to make it.** You already know `ni‑` (I), `‑k‑` (it), and `chiwa` (make). Add `‑ya` at the end for something you used to do, night after night.
+**Nikchiwayaya: I used to make it.** Add ‑yaya to nikchiwa for something I used to make, night after night.
 - *ni-* — I
 - *-k-* — it
 - *chiwa* — do, make
-- *-ya* — used to (past)
+- *-yaya* — used to (past)
 
-**Word by word.** Nixtamal can’t be rushed: the corn soaks in lime water overnight. `Amo` in front makes anything “not.”
+**Word by word.** Sintli is corn, tenextli is the mineral lime used for nixtamal, and atl is water. The corn rests overnight.
 - *amo* — not
 - *axkan* — now
 - *mostla* — tomorrow
-- *Context:* `Nextamalli` joins `nextli` (ash, lime) and `tamalli` (corn dough). `Kwalli` keeps double `ll`, just like `tlaxkalli` and `yowalli`.
+- *wan* — and
+- *se* — one, a
+- *Context:* Compare nikneki (“I want it”) with kineki (“she wants it”). Listen for ‑k‑ and ki‑.
 
-**Other spellings and varieties**
-- **Classical / traditional:** *yohualli · centli · cualli · axcan · ihcon · noihqui* — `Nextamalli` keeps `e` from `nextli` (“ash, lime”); Spanish borrowed it as *nixtamal*.
-- **Other modern spellings:** *yowali · kwali · kualli · sentli · noihki* — Some modern writers simplify double `ll` to `l` (`yowali`, `kwali`) or write `h` where our lessons use `j`.
-- **Regional & everyday speech:** *ama · axkana · kiampa* — In Eastern Huasteca, “not now” is often `axkana ama` (for `amo axkan`) and “so / thus” is `kiampa` (for `ijkon`).
+**More words in her note.** Five words from this note that keep coming back through the rest of the story—especially noijki (“too, also”):
+- *nochipa* — always
+- *yowalli* — night
+- *ki-neki* — wants it, needs it
+- *noijki* — also, too
+- *ijkon* — so, thus
+
+**Quick check** · Which word means “I used to make it”? (Nikchiwa | **Nikchiwayaya** | Tikchiwayaya)
+
+**Optional spelling reference** · nikchiwayaya ↔ nicchīhuayaya
 
 ## 3. Itztepetl: Her hands
 
-**Xochitl:** Is that another note from her?  
-**Itskwintsin (translating Huitzilin’s note):** I never drew my flowers first. I just stitched them. *(Amo keman achto nikinijkwiloaya noxochiwan; san nikinijtsomaya.)*  
-**Itskwintsin (translating Huitzilin’s note):** My hands know it. *(Nomawan kimatij.)*  
-**Itskwintsin (translating Huitzilin’s note):** My mother’s hands taught mine, without a word. *(Imawan nonan kinmachtijkej nomawan, amo tlen kiijtojkej.)*  
-**Itskwintsin (translating Huitzilin’s note):** I made you a hummingbird out of thread. It knows the way. *(Nimitschiwilij se witsilin ika ikpatl. Yaja kimati ojtli.)*  
-**Itskwintsin (translating Huitzilin’s note):** Watch, then do it. *(Xikitta, xikchiwa.)*  
-**Xochitl:** Watch, then do. That’s how she used to teach me.  
+
+**Xochitl:** You brought another note from her, Itskwintsin?
+
+**Itskwintsin (translating Huitzilin’s note):** I never drew my flowers first. I just stitched them. *(Amo keman achto nikinijkwiloyaya noxochiwan; san nikinijtsomayaya.)*
+
+**Itskwintsin (translating Huitzilin’s note):** My hands know it. *(Nomajwan kimatij.)*
+
+**Itskwintsin (translating Huitzilin’s note):** My mother’s hands taught mine, without a word. *(Imajwan nonan kinmachtijkej nomajwan, amo tlen kiijtojkej.)*
+
+**Itskwintsin (translating Huitzilin’s note):** I made you a hummingbird out of thread. It knows the way. *(Nimitschiwilij se witsilin ika ikpatl. Ya kimati ojtli.)*
+
+**Itskwintsin (translating Huitzilin’s note):** Watch, then do it. *(Xikitta, xikchiwa.)*
+
+**Xochitl:** Watch, then do. That’s how she used to teach me.
 
 ### Lesson: Her hands
 
-**Her note**
-- *Amo keman achto nikinijkwiloaya noxochiwan; san nikinijtsomaya.* — I never drew my flowers first. I just stitched them.
-- *Nomawan kimatij.* — My hands know it.
-- *Imawan nonan kinmachtijkej nomawan, amo tlen kiijtojkej.* — My mother’s hands taught mine, without a word.
-- *Nimitschiwilij se witsilin ika ikpatl. Yaja kimati ojtli.* — I made you a hummingbird out of thread. It knows the way.
+**Her note · Huitzilin**
+- *Amo keman achto nikinijkwiloyaya noxochiwan; san nikinijtsomayaya.* — I never drew my flowers first. I just stitched them.
+- *Nomajwan kimatij.* — My hands know it.
+- *Imajwan nonan kinmachtijkej nomajwan, amo tlen kiijtojkej.* — My mother’s hands taught mine, without a word.
+- *Nimitschiwilij se witsilin ika ikpatl. Ya kimati ojtli.* — I made you a hummingbird out of thread. It knows the way.
 - *Xikitta, xikchiwa.* — Watch, then do it.
 
-**Nomawan: my hands.** A hand is always someone’s: `maitl` drops its `‑itl` ending and takes an owner (`no‑`, my). Add `‑wan` to make an owned noun plural.
+**Nomajwan: my hands.** Nomaj means “my hand”. Keep the breathy j and add ‑wan for “my hands”.
 - *no-* — my
-- *ma(itl)* — hand
+- *maj* — hand
 - *-wan* — plural (owned)
 
-**Word by word.** A hand is always someone’s: `ma(itl)` drops its ending and takes an owner. `‑wan` makes owned things plural.
-- *no-ma* — my hand
-- *no-ma-wan* — my hands
+**Word by word.** Here in the present, kimati means “she knows it” and kimatij means “they know it”. Xi‑ gives a command in xikitta and xikchiwa.
+- *no-maj* — my hand
 - *ki-mati-j* — they know it
+- *kin-machti-jkej* — they taught them
 - *xi-k-itta* — look at it
 - *xi-k-chiwa* — do it
-- *Context:* `‑wan` pluralizes owned people, living things, and body parts—that’s why `nomawan` and `noxochiwan` take `‑wan`, while `itlaxkal` (“her tortillas”) didn’t need it. Her name stays `Huitzilin`, while our lessons spell the bird `witsilin`.
+- *Context:* In kinmachtijkej, kin‑ points to the hands being taught. Listen for it again in the milpa.
 
-**Other spellings and varieties**
-- **Classical / traditional:** *nomahuan · quimatih · nimitzchihuilih · huitzilin · icpatl · yehuatl · ohtli · xiquitta* — Notice `ikpatl` (“thread”) vs. `ichkatl` (“cotton, wool”). Her name stays `Huitzilin`, while the bird is spelled `witsilin` in our lessons.
-- **Other modern spellings:** *kimatih · ohtli · nikinijkuiloaya · xikita* — Many modern texts write the breath sound with `h` (`kimatih`, `ohtli`) or spell `itta` with one `t` (`xikita`).
-- **Regional & everyday speech:** *nikchij mopampa · nikchijki · yejwa · ya* — Another way to say “made for you” is `nikchij mopampa` (“for your sake”); Central Nahuatl uses `yejwa` where our lessons use `yaja` (short `ya`).
+**More words in her note.** The three singular pronouns are na, ta and ya.
+- *ya* — he, she, it
+- *ojtli* — road, path
+- *witsilin* — hummingbird
+- *amo keman* — never
+- *san* — only, just
+
+**Quick check** · Which word means “my hands” (plural)? (**Nomajwan** | Nomaj | Imajwan)
+
+**Optional spelling reference** · nomaj ↔ nomāh
 
 ## 4. Itzehecayan: Eat
 
-**Weyitatah:** *¿Huitzilin?* — Huitzilin?  
-**Weyitatah (reading Huitzilin’s note):** *Nowewentsin, nimitsixmati.* — My old man, I know you.  
-**Weyitatah (reading Huitzilin’s note):** *Ijkwak timoyolkokoa, amo titlakwa.* — When your heart aches, you don’t eat.  
-**Weyitatah (reading Huitzilin’s note):** *Motlakwal seseya itlan tlitl.* — Your food goes cold by the fire.  
-**Weyitatah (reading Huitzilin’s note):** *Xitlakwa.* — Eat.  
-**Weyitatah (reading Huitzilin’s note):** *Amo kanaj niyaj. Nikan nika.* — I haven’t gone anywhere. I’m here.  
-**Weyitatah (reading Huitzilin’s note):** *Xitlakwa, ijkon tikilwis Xochi nochi tlen nikmatiya.* — Eat, so you can tell Xochi everything I knew.  
-**Weyitatah (answering):** *Kema, nitlakwas.* — Yes, I will eat.  
+
+**Weyitatah:** *¿Huitzilin?* — Huitzilin?
+
+**Weyitatah (reading Huitzilin’s note):** *Nowewentsin, nimitsixmati.* — My old man, I know you.
+
+**Weyitatah (reading Huitzilin’s note):** *Ijkwak timoyolkokowa, amo titlakwa.* — When your heart aches, you don’t eat.
+
+**Weyitatah (reading Huitzilin’s note):** *Motlakwal seseya itlan tlitl.* — Your food goes cold by the fire.
+
+**Weyitatah (reading Huitzilin’s note):** *Xitlakwa.* — Eat.
+
+**Weyitatah (reading Huitzilin’s note):** *Amo kanaj niyajki. Nikan niitstok.* — I haven’t gone anywhere. I’m here.
+
+**Weyitatah (reading Huitzilin’s note):** *Xitlakwa, ijkon tikilwis Xochi nochi tlen nikmatiyaya.* — Eat, so you can tell Xochi everything I knew.
+*Optional practice before his reply* · Build the promise from word parts.
+
+
+**Weyitatah (answering):** *Kena, nitlakwas.* — Yes, I will eat.
 
 ### Lesson: Eat
 
-**Her note**
+**Her note · Huitzilin**
 - *Nowewentsin, nimitsixmati.* — My old man, I know you.
-- *Ijkwak timoyolkokoa, amo titlakwa.* — When your heart aches, you don’t eat.
+- *Ijkwak timoyolkokowa, amo titlakwa.* — When your heart aches, you don’t eat.
 - *Motlakwal seseya itlan tlitl.* — Your food goes cold by the fire.
 - *Xitlakwa.* — Eat.
-- *Amo kanaj niyaj. Nikan nika.* — I haven’t gone anywhere. I’m here.
-- *Xitlakwa, ijkon tikilwis Xochi nochi tlen nikmatiya.* — Eat, so you can tell Xochi everything I knew.
+- *Amo kanaj niyajki. Nikan niitstok.* — I haven’t gone anywhere. I’m here.
+- *Xitlakwa, ijkon tikilwis Xochi nochi tlen nikmatiyaya.* — Eat, so you can tell Xochi everything I knew.
 
-**Nitlakwas: I’ll eat.** Combine `ni‑` (I), `‑tla‑` (something, from Xolotl’s lesson), and `kwa` (eat). Add the future `‑s` and Weyitatah’s answer becomes a promise.
+**Weyitatah**
+- *Kena, nitlakwas.* — Yes, I will eat.
+
+**Nitlakwas: I’ll eat.** Combine ni‑ (I), ‑tla‑ (something, from Xolotl’s lesson), and kwa (eat). Add the future ‑s and Weyitatah’s answer becomes a promise.
 - *ni-* — I
 - *-tla-* — something
 - *kwa* — eat
 - *-s* — will (future)
 
-**Word by word.** `Xi‑` (do it!) with `tla‑` (something) from Xolotl’s lesson: eat. Add the future `‑s` and it’s a promise.
+**Word by word.** Xitlakwa puts command xi‑ onto tla‑kwa (“eat”). Niyajki is the past of “go,” and nikan niitstok means “I am here.”
 - *xi-tla-kwa* — eat!
-- *ni-tla-kwa-s* — I’ll eat
-- *nikan nika* — I’m here
-- *Context:* `Seseya` (“cool down, get cold”) grows from `setl` (“cold, ice”). Remember `timoyolkokoa` (“your heart aches”)—it returns in Level 7 when Huitzilin speaks of her own regret.
+- *ni-ya-jki* — I went
+- *nikan ni-its-tok* — I’m here
+- *Context:* Seseya (“cool down, get cold”) grows from setl (“cold, ice”). Remember timoyolkokowa (“your heart aches”)—it returns in Level 7 when Huitzilin speaks of her own regret.
 
-**Other spellings and varieties**
-- **Classical / traditional:** *nohuehuentzin · ihcuac · ceceya · oniyah · nitlacuaz · nican nica* — Classical past verbs often take an `o‑` prefix (`oniyah`); `ceceya` (“get cold”) grows from `cetl` (“cold, ice”).
-- **Other modern spellings:** *ijkuak · niyah* — Some modern spellings use `ku` instead of `kw` (`ijkuak`) and write final breath with `h` (`niyah`).
-- **Regional & everyday speech:** *keman · niyajki · nikan niitstok* — In Huasteca Nahuatl, “when” is often `keman` (for `ijkwak`), “I went” is `niyajki`, and “I’m here” is `nikan niitstok`.
+**More words in her note.** Notice ixmati (“know a person”) vs. mati (“know a skill or fact”), plus ijkwak (“when”) and nochi (“all”):
+- *no-wewen-tsin* — my dear old man
+- *ijkwak* — when
+- *ni-mits-ixmati* — I know you
+- *nochi* — all, everything
+- *mo-tlakwal* — your food
+
+**Quick check** · How does Weyitatah promise “I’ll eat”? (Xitlakwa | Nitlakwa | **Nitlakwas**)
+
+**Optional spelling reference** · nikan ↔ nicān
 
 ## 5. Pancuecuetlacayan: The milpa’s words
 
-**Weyitatah:** *¿Huitzilin?* — Huitzilin?  
-**Weyitatah (reading Huitzilin’s note):** *Nowewentsin, ye walaw kiawitl, wan tomil amo tlen kipiya.* — My old man, the rain is coming, and our milpa is bare.  
-**Weyitatah (reading Huitzilin’s note):** *Sintli, etl, ayojtli, chilli.* — Corn, beans, squash, chili.  
-**Weyitatah (reading Huitzilin’s note):** *Sansejko mochiwaj wan mopalewiaj, ken taja wan naja.* — They grow together and hold each other up, like you and me.  
-**Weyitatah (reading Huitzilin’s note):** *Xikintoka.* — Plant them.  
-**Weyitatah (reading Huitzilin’s note):** *Wan xikmachti Xochi intoka ijkwak tikintoka.* — And teach Xochi their names while you plant them.  
-**Weyitatah (answering):** *Nikintokas.* — I will plant them.  
+
+**Weyitatah:** *¿Ok se amatl?* — Another note?
+
+**Weyitatah (reading Huitzilin’s note):** *Nowewentsin, ye walaw kiawitl, wan tomil amo tlen kipiya.* — My old man, the rain is coming, and our milpa is bare.
+
+**Weyitatah (reading Huitzilin’s note):** *Sintli, etl, ayojtli, chilli.* — Corn, beans, squash, chili.
+
+**Weyitatah (reading Huitzilin’s note):** *Sansejko mochiwaj wan mopalewiyaj, ken ta wan na.* — They grow together and hold each other up, like you and me.
+
+**Weyitatah (reading Huitzilin’s note):** *Xikintoka.* — Plant them.
+
+**Weyitatah (reading Huitzilin’s note):** *Wan xikmachti Xochi inintokaj ijkwak tikintoka.* — And teach Xochi their names while you plant them.
+*Optional practice before his reply* · Build the promise from word parts.
+
+
+**Weyitatah (answering):** *Nikintokas.* — I will plant them.
 
 ### Lesson: The milpa’s words
 
-**Her note**
+**Her note · Huitzilin**
 - *Nowewentsin, ye walaw kiawitl, wan tomil amo tlen kipiya.* — My old man, the rain is coming, and our milpa is bare.
 - *Sintli, etl, ayojtli, chilli.* — Corn, beans, squash, chili.
-- *Sansejko mochiwaj wan mopalewiaj, ken taja wan naja.* — They grow together and hold each other up, like you and me.
+- *Sansejko mochiwaj wan mopalewiyaj, ken ta wan na.* — They grow together and hold each other up, like you and me.
 - *Xikintoka.* — Plant them.
-- *Wan xikmachti Xochi intoka ijkwak tikintoka.* — And teach Xochi their names while you plant them.
+- *Wan xikmachti Xochi inintokaj ijkwak tikintoka.* — And teach Xochi their names while you plant them.
 
-**Xikintoka: plant them!** Swap the singular pointer `‑k‑` for `‑kin‑` to point at many at once: `xiktoka` (plant it) becomes `xikintoka` (plant them).
+**Weyitatah**
+- *Nikintokas.* — I will plant them.
+
+**Xikintoka: plant them!** Swap the singular pointer ‑k‑ for ‑kin‑ to point at many at once: xiktoka (plant it) becomes xikintoka (plant them).
 - *xi-* — do it! (command)
 - *-kin-* — them
 - *toka* — plant
 
-**Word by word.** `‑kin‑` points at many things at once: `xiktoka`, plant it; `xikintoka`, plant them.
-- *xi-k-toka* — plant it
-- *xi-kin-toka* — plant them
+**Word by word.** To‑ means “our” in tomil. Inin‑ means “their” in inintokaj, the names of the crops.
+- *to-mil* — our milpa
+- *inin-tokaj* — their names
 - *sintli, etl, ayojtli, chilli* — corn, beans, squash, chili
-- *Context:* `‑kin‑` traditionally points at plural living beings—here treating the milpa’s four crops like companions holding each other up. Notice `toka`: in Part 5 it meant “follow” (short *o*); here it means “plant” (long *ō*).
+- *Context:* Listen for a short o in xinechtoka (“follow me”) and a longer ō in xikintoka (“plant them”).
 
-**Other spellings and varieties**
-- **Classical / traditional:** *ye huallauh · centli · ayohtli · mochiuah · xiquintoca · intoca* — `Toka` (“follow”, short *o*) and `toka` (“plant”, long *ō*) look alike without length marks, though many speakers distinguish them by vowel length.
-- **Other modern spellings:** *ayohtli · chili · mochiwah · wallaw* — Some modern texts simplify `chilli` to `chili` or write plural verb endings with `‑h` instead of `‑j`.
-- **Regional & everyday speech:** *ya walaw · wits · iwan · intokaj* — Everyday speech often borrows Spanish `ya` for native `ye`; Central Nahuatl uses `iwan` (“and”) and `wits` (“comes”), and Huasteca often writes `intokaj`.
+**More words in her note.** Look at xikmachti (“teach her!”)—the same machti(a) stem becomes ximomachti (“learn!”) in Level 7:
+- *ye walaw* — is already coming
+- *kiawitl* — rain
+- *sansejko* — together
+- *mo-palewiya-j* — they help each other
+- *xi-k-machti* — teach her!
+
+**Quick check** · Which command points at many crops at once (“Plant them!”)? (Xiktoka | **Xikintoka** | Nikintokas)
+
+**Optional spelling reference** · wan ↔ huan
 
 ## 6. Temiminaloyan: The ofrenda
 
-**Xochitl:** Is that another note from her?  
-**Itskwintsin (translating Huitzilin’s note):** When the marigolds bloom, I’ll look for the road home. *(Ijkwak sempoalxochitl kweponi, niktemos ojtli kampa nochan.)*  
-**Xochitl (reading Huitzilin’s note):** *Sempoalxochitl ipan, tlaxkalli itlan.* — Marigolds on top, tortillas beside.  
-**Itskwintsin (translating Huitzilin’s note):** Set out water too: the road is long, and I’ll be thirsty. *(Noijki xiktlali atl: ojtli weyak, wan niamikis.)*  
-**Itskwintsin (translating Huitzilin’s note):** Leave a light burning, so I can find our home. *(Xiktlali se tlawilli, ijkon nikasis tochan.)*  
-**Xochitl (reading Huitzilin’s note):** *Ijkon nimokwepas.* — That’s how I’ll come back.  
-**Xochitl:** I remember the marigolds on top. I can set it up.  
+
+**Xochitl:** Another note from Grandma… let me try reading part of it this time.
+
+**Itskwintsin (translating Huitzilin’s note):** When the marigolds bloom, I’ll look for the road home. *(Ijkwak sempowalxochitl kweponi, niktemos ojtli kampa nochan.)*
+
+**Xochitl (reading Huitzilin’s note):** *Sempowalxochitl ipan, tlaxkalli itlan.* — Marigolds on top, tortillas beside.
+
+**Itskwintsin (translating Huitzilin’s note):** Set out water too: the road is long, and I’ll be thirsty. *(Noijki xiktlali atl: ojtli weyak, wan niamikis.)*
+
+**Itskwintsin (translating Huitzilin’s note):** Leave a light burning, so I can find our home. *(Xiktlali se tlawilli, ijkon nikasis tochan.)*
+
+**Xochitl (reading Huitzilin’s note):** *Ijkon nimokwepas.* — That’s how I’ll come back.
+
+**Xochitl:** I remember the marigolds on top. I can set it up.
 
 ### Lesson: The ofrenda
 
-**Her note**
-- *Ijkwak sempoalxochitl kweponi, niktemos ojtli kampa nochan.* — When the marigolds bloom, I’ll look for the road home.
-- *Sempoalxochitl ipan, tlaxkalli itlan.* — Marigolds on top, tortillas beside.
+**Her note · Huitzilin**
+- *Ijkwak sempowalxochitl kweponi, niktemos ojtli kampa nochan.* — When the marigolds bloom, I’ll look for the road home.
+- *Sempowalxochitl ipan, tlaxkalli itlan.* — Marigolds on top, tortillas beside.
 - *Noijki xiktlali atl: ojtli weyak, wan niamikis.* — Set out water too: the road is long, and I’ll be thirsty.
 - *Xiktlali se tlawilli, ijkon nikasis tochan.* — Leave a light burning, so I can find our home.
 - *Ijkon nimokwepas.* — That’s how I’ll come back.
 
-**Nimokwepas: I’ll come back.** Join `ni‑` (I), `‑mo‑` (myself, from `timoskaltis`), `kwepa` (turn), and future `‑s`: literally, “I will turn myself back.”
+**Nimokwepas: I’ll come back.** Join ni‑ (I), ‑mo‑ (myself, from timoskaltis), kwepa (turn), and future ‑s: literally, “I will turn myself back.”
 - *ni-* — I
 - *-mo-* — myself
 - *kwepa* — turn
 - *-s* — will (future)
 
-**Word by word.** `Nimokwepas`: `ni‑` (I) + `mo‑` (myself) + `kwepa` (turn) + `‑s` (will). I’ll turn myself back.
-- *ipan* — on top of it
-- *itlan* — beside it, near it
-- *ni-mo-kwepa-s* — I’ll come back
+**Word by word.** Nahuatl builds location words by attaching an owner prefix to a relational stem: i‑ + pan (“on top of it”) and i‑ + tlan (“beside it”).
+- *i-pan* — on top of it
+- *i-tlan* — beside it, near it
+- *ni-k-asi-s* — I’ll reach it
 - *ni-a-miki-s* — I’ll be thirsty
-- *Context:* Look at `niamikis` (`ni‑` + `a‑` + `miki` + `‑s`, literally “I’ll die of water”): it uses the exact same `miki` (“die”) pattern as `apismiki` (“starving”) from Weyitatah’s lesson.
+- *Context:* Look at niamikis (ni‑ + a‑ + miki + ‑s, literally “I’ll die of water”): it uses the exact same miki (“die”) pattern as apismiki (“starving”) from Weyitatah’s lesson.
 
-**Other spellings and varieties**
-- **Classical / traditional:** *cempohualxochitl · cueponi · nictemoz · hueyac ohtli · niamiquiz · nicahciz · nimocuepaz* — `A‑miki` (“water‑die”, be thirsty) follows the same pattern as `apis‑miki` (“starving”) from Weyitatah’s lesson.
-- **Other modern spellings:** *sempowalxochitl · ohtli · nikajsis* — Central and Sierra varieties keep a breath sound in `ajsi` (`nikajsis`, “reach”), while Huasteca pronounces `asi` (`nikasis`).
-- **Regional & everyday speech:** *motlapowa · nikpantis · niknextis* — You’ll also hear `motlapowa` (“opens”) for flowers blooming; many communities use `panti` or `nextia` for “find” alongside `asi`.
+**More words in her note.** Home is always owned (nochan, “my home”; tochan, “our home”), and kampa (“where, toward”) points the way:
+- *no-chan · to-chan* — my home · our home
+- *kampa* — where, toward
+- *xi-k-tlali* — set it out, place it
+- *tlawilli* — light, candle
+- *weyak* — long
+
+**Quick check** · Which word means “I’ll come back”? (Nimokwepa | Timokwepas | **Nimokwepas**)
+
+**Optional spelling reference** · nochan ↔ nochān
 
 ## 7. Teyollocualoyan: What she never taught
 
-**Xochitl:** Is that another note from her?  
-**Itskwintsin (translating Huitzilin’s note):** Xochi, I want to tell you something I never told you. *(Xochi, nikneki nimitsilwis se tlamantli tlen amo keman nimitsilwij.)*  
-**Itskwintsin (translating Huitzilin’s note):** At school, they punished your mother for speaking our language. *(Ipan kaltlamachtiloyan kitlatsakwiltiayaj monantsin pampa tlajtoaya ika totlajtol.)*  
-**Xochitl (reading Huitzilin’s note):** *Amo nikmachtij monantsin.* — I didn’t teach your mother.  
-**Itskwintsin (translating Huitzilin’s note):** I thought I was protecting her. *(Niknemiliaya nikmanawiaya.)*  
-**Xochitl (reading Huitzilin’s note):** *Nimoyolkokoa.* — My heart aches.  
-**Xochitl (reading Huitzilin’s note):** *Ximomachti, Xochi. Totlajtol noijki moaxka.* — Learn, Xochi. Our language is yours too.  
-**Xochitl:** She’s sorry… Then I’ll learn. For both of us.  
+
+**Xochitl:** Thank you, Itskwintsin. Let’s read what she left us.
+
+**Itskwintsin (translating Huitzilin’s note):** Xochi, I want to tell you something I never told you. *(Xochi, nikneki nimitsilwis se tlamantli tlen amo keman nimitsilwij.)*
+
+**Itskwintsin (translating Huitzilin’s note):** At school, they punished your mother for speaking our language. *(Ipan kaltlamachtiloyan kitlatsakwiltiyayaj monantsin pampa tlajtoyaya ika totlajtol.)*
+
+**Xochitl (reading Huitzilin’s note):** *Teipan ayok nikmachtij monantsin.* — After that, I stopped teaching your mother.
+
+**Itskwintsin (translating Huitzilin’s note):** I thought I was protecting her. *(Niknemiliyaya nikmanawiyaya.)*
+
+**Xochitl (reading Huitzilin’s note):** *Nimoyolkokowa.* — My heart aches.
+
+**Xochitl (reading Huitzilin’s note):** *Ximomachti, Xochi. Totlajtol noijki moaxka.* — Learn, Xochi. Our language is yours too.
+
+**Xochitl:** She’s sorry… Then I’ll learn. For both of us.
 
 ### Lesson: What she never taught
 
-**Her note**
+**Her note · Huitzilin**
 - *Xochi, nikneki nimitsilwis se tlamantli tlen amo keman nimitsilwij.* — Xochi, I want to tell you something I never told you.
-- *Ipan kaltlamachtiloyan kitlatsakwiltiayaj monantsin pampa tlajtoaya ika totlajtol.* — At school, they punished your mother for speaking our language.
-- *Amo nikmachtij monantsin.* — I didn’t teach your mother.
-- *Niknemiliaya nikmanawiaya.* — I thought I was protecting her.
-- *Nimoyolkokoa.* — My heart aches.
+- *Ipan kaltlamachtiloyan kitlatsakwiltiyayaj monantsin pampa tlajtoyaya ika totlajtol.* — At school, they punished your mother for speaking our language.
+- *Teipan ayok nikmachtij monantsin.* — After that, I stopped teaching your mother.
+- *Niknemiliyaya nikmanawiyaya.* — I thought I was protecting her.
+- *Nimoyolkokowa.* — My heart aches.
 - *Ximomachti, Xochi. Totlajtol noijki moaxka.* — Learn, Xochi. Our language is yours too.
 
-**Nimoyolkokoa: my heart aches.** `Ni‑` (I) + `‑mo‑` (myself) + `yol(lotl)` (heart, from `mitsyolewa`) + `kokoa` (hurt): literally “I hurt myself in the heart”—both grief and remorse.
+**Nimoyolkokowa: my heart aches.** Ni‑ (I) + ‑mo‑ (myself) + yol(lotl) (heart, from mitsyolewa) + kokowa (hurt): literally “I hurt myself in the heart”—both grief and remorse.
 - *ni-* — I
 - *-mo-* — myself
 - *yol(lotl)* — heart
-- *kokoa* — hurt, ache
+- *kokowa* — hurt, ache
 
-**Word by word.** To learn is to teach yourself: `mo‑` + `machtia`. The break happened one generation up.
-- *ni-mo-yol-kokoa* — my heart aches (I’m sorry)
-- *ni-k-machtij* — I taught her
+**Word by word.** Here ‑j marks the past in nikmachtij (“I taught her”). Teipan means “after that” and ayok means “no longer”.
+- *ni-k-machti-j* — I taught her
 - *mo-nan-tsin* — your mother
+- *to-tlajtol* — our language
 - *xi-mo-machti* — learn!
-- *Context:* This echoes Weyitatah’s `timoyolkokoa` from Level 4. Even this realm’s name, `Teyollocualoyan` (“where hearts are eaten”), carries the same `yollo(tl)` root.
+- *Context:* This echoes Weyitatah’s timoyolkokowa from Level 4. Even this realm’s name, Teyollocualoyan (“where hearts are eaten”), carries the same yollo(tl) root.
 
-**Other spellings and varieties**
-- **Classical / traditional:** *nimitzilhuih · quitlatzacuiltiayah · nicmachtih · totlahtol · moaxca* — The realm’s name `Teyollocualoyan` holds `yollo(tl)`, “heart”—the same root as `nimoyolkokoa` and `mitsyolewa`.
-- **Other modern spellings:** *kitlatsakuiltiayah · nimitsilwih · nikmachtih* — Mixed modern drafts sometimes write `ku` for `kw` and `‑h` for final breath `‑j`.
-- **Regional & everyday speech:** *tlamachtilkalli · monana · totlajtoltsin* — Many communities call a school `tlamachtilkalli` (“house of teaching”), and say `monana` alongside respectful `monantsin`.
+**More words in her note.** Notice nikneki nimitsilwis (“I want to tell you”): in Nahuatl, want + a future verb expresses “want to do”:
+- *ni-k-neki* — I want
+- *se tlamantli* — something, one thing
+- *pampa* — because
+- *tlajto-yaya* — she spoke / used to speak
+- *mo-axka* — yours, your own
+
+**Quick check** · How does Huitzilin tell Xochi “Learn!” (literally “teach yourself”)? (**Ximomachti** | Nikmachtij | Xikmachti)
+
+**Optional spelling reference** · totlajtol ↔ totlahtōl
 
 ## 8. Itzmictlan Apochcalocan: Her lullaby
 
-**Xochitl:** Is that another note from her?  
-**Xochitl (reading Huitzilin’s note):** *Ijkwak tikonetsin katka wan amo tikochiya,* — When you were a baby and couldn’t sleep,  
-**Xochitl (reading Huitzilin’s note):** *nimitspiyaya ipan nomawan wan nikwikaya:* — I held you close and sang:  
-**Xochitl (reading Huitzilin’s note):** *Xikochi, xikochi, noxochitsin.* — Sleep, sleep, my little flower.  
-**Xochitl (reading Huitzilin’s note):** *Maski yowalli wejkawa, nikan nika.* — Though the night is long, I’m here.  
-**Xochitl (reading Huitzilin’s note):** *Se tonalli xikinkwikatili mokonewan, makamo poliwi.* — Sing it to your children one day, so it isn’t lost.  
-**Xochitl:** She used to sing this to me. I remember the tune.  
+
+**Xochitl:** Thank you, Itskwintsin. I think I can read this one myself.
+
+**Xochitl (reading Huitzilin’s note):** *Ijkwak tikonetsin katka wan amo tikochiyaya,* — When you were a baby and couldn’t sleep,
+
+**Xochitl (reading Huitzilin’s note):** *nimitspiyaya ipan nomajwan wan nikwikayaya:* — I held you close and sang:
+
+**Xochitl (reading Huitzilin’s note):** *Xikochi, xikochi, noxochitsin.* — Sleep, sleep, my little flower.
+
+**Xochitl (reading Huitzilin’s note):** *Maski yowalli wejkawa, nikan niitstok.* — Though the night is long, I’m here.
+
+**Xochitl (reading Huitzilin’s note):** *Se tonalli xikinkwikatili mokonewan, makamo poliwi.* — Sing it to your children one day, so it isn’t lost.
+
+**Xochitl:** She used to sing this to me. I remember the tune.
 
 ### Lesson: Her lullaby
 
-**Her note**
-- *Ijkwak tikonetsin katka wan amo tikochiya,* — When you were a baby and couldn’t sleep,
-- *nimitspiyaya ipan nomawan wan nikwikaya:* — I held you close and sang:
+**Her note · Huitzilin**
+- *Ijkwak tikonetsin katka wan amo tikochiyaya,* — When you were a baby and couldn’t sleep,
+- *nimitspiyaya ipan nomajwan wan nikwikayaya:* — I held you close and sang:
 - *Xikochi, xikochi, noxochitsin.* — Sleep, sleep, my little flower.
-- *Maski yowalli wejkawa, nikan nika.* — Though the night is long, I’m here.
+- *Maski yowalli wejkawa, nikan niitstok.* — Though the night is long, I’m here.
 - *Se tonalli xikinkwikatili mokonewan, makamo poliwi.* — Sing it to your children one day, so it isn’t lost.
 
-**Noxochitsin: my little flower.** Her lullaby holds Xochitl’s name: `xochi(tl)`, flower, drops its `‑tl` ending and takes `no‑` (my) and `‑tsin` (dear, little), just like *Itskwintsin*.
+**Noxochitsin: my little flower.** Her lullaby holds Xochitl’s name: xochi(tl), flower, drops its ‑tl ending and takes no‑ (my) and ‑tsin (dear, little), just like Itskwintsin.
 - *no-* — my
 - *xochi(tl)* — flower
 - *-tsin* — dear, little
 
-**Word by word.** Her lullaby holds Xochitl’s name: `xochi(tl)`, flower, with `no‑` (my) and `‑tsin` (dear, little).
+**Word by word.** Because kochi (“sleep”) needs no object, its command is just xi‑ + kochi. Katka places a noun in the past: tikonetsin katka (“you were a baby”).
 - *xi-kochi* — sleep!
-- *no-xochi-tsin* — my little flower
-- *nikan nika* — I’m here
-- *Context:* `Katka` puts a noun in the past (`tikonetsin katka`, “you were a baby”), and `makamo` fuses `ma` + `amo` into “so that it isn’t” (`makamo poliwi`, “so it isn’t lost”).
+- *ti-kone-tsin katka* — you were a baby
+- *nikan ni-its-tok* — I’m here
+- *Context:* Katka puts a noun in the past (tikonetsin katka, “you were a baby”), and makamo fuses ma + amo into “so that it isn’t” (makamo poliwi, “so it isn’t lost”).
 
-**Other spellings and varieties**
-- **Classical / traditional:** *ticonetzin catca · ticochia · nicuicaya · huehcahua · macamo polihui* — Classical spelling writes `‑iya` after `i` as `‑ia` (`ticochia`), though the `y` glide is spoken (`tikochiya`).
-- **Other modern spellings:** *nikuikaya · xikinkuikatili · ma amo poliwi* — Some modern texts write `ku` before `i` (`nikuikaya`) or keep negative `ma amo` separate instead of fused `makamo`.
-- **Regional & everyday speech:** *tikochiyaya · maka poliwi · xikinkwikati* — Huasteca imperfect of `kochi` is often `tikochiyaya`, and `makamo` often shortens to `maka` (“don’t / lest”).
+**More words in her note.** Wejkawa means “lasts long” for time (while weyak in Level 6 meant “long” for a road):
+- *maski* — even though, although
+- *wejkawa* — lasts long, lingers
+- *ni-kwika-yaya* — I sang / used to sing
+- *mo-kone-wan* — your children
+- *makamo poliwi* — so it isn’t lost
+
+**Quick check** · How does the lullaby say “Sleep!”? (Nikochi | **Xikochi** | Tikochiyaya)
+
+**Optional spelling reference** · nikan ↔ nicān
 
 ## 9. Chiconauhmictlan: Your place
 
-**Mictecacihuatl:** *¿Akin ta?* — Who are you?  
-**Mictecacihuatl (to a wrong answer):** *Amo.* — No.  
-**Itskwintsin:** *Notoka Itskwintsin.* — My name is Itskwintsin.  
-**Mictecacihuatl:** *Nikan tikpiyas moyeyan.* — Here you will have your place.  
 
-**Xochitl:** Is that another note from her?  
-**Xochitl (reading Huitzilin’s note):** *Xochi, axkan niweli nimosewis. Nochi notlajtol mitsasik.* — Xochi, now I can rest. Every word I had has reached you.  
-**Xochitl (reading Huitzilin’s note):** *Itskwintsin kinwalikak sejse.* — Itskwintsin carried them up, one by one.  
-**Xochitl (reading Huitzilin’s note):** *Yaja ye siajki.* — He’s tired now.  
-**Xochitl (reading Huitzilin’s note):** *Xochi, xikmaka se tlaxkalli Itskwintsin.* — Xochi, give Itskwintsin a tortilla.  
-**Xochitl (reading Huitzilin’s note):** *Teipan xikkawa ma walaw nowan.* — Then let him come with me.  
-**Xochitl (reading Huitzilin’s note):** *Nimitstlasotla.* — I love you.  
-**Xochitl:** I read it myself, Itskwintsin. All of it.  
-**Xochitl:** She wants me to give you a tortilla… but you never eat.  
-**Xochitl:** Grandpa told me. You were with her that night, and you never left her side.  
-**Itskwintsin:** *¿Naja?* — Me?  
-**Xochitl:** So I’ll put it here, by your photo. Next to hers.  
+**Mictecacihuatl:** *¿Akin ta?* — Who are you?
+
+**Mictecacihuatl (to a wrong answer):** *Axkanaj.* — No.
+
+**Itskwintsin:** *Notokaj Itskwintsin.* — My name is Itskwintsin.
+
+**Mictecacihuatl:** *Nikan tikpiyas moyeyan.* — Here you will have your place.
+
+
+**Xochitl:** Thank you, Itskwintsin… is this her last note?
+
+**Xochitl (reading Huitzilin’s note):** *Xochi, axkan niweli nimosewis. Nochi notlajtol mitsasik.* — Xochi, now I can rest. Every word I had has reached you.
+
+**Xochitl (reading Huitzilin’s note):** *Itskwintsin kinwalikak sejse.* — Itskwintsin carried them up, one by one.
+
+**Xochitl (reading Huitzilin’s note):** *Ya ye siajki.* — He’s tired now.
+
+**Xochitl (reading Huitzilin’s note):** *Xochi, xikmaka se tlaxkalli Itskwintsin.* — Xochi, give Itskwintsin a tortilla.
+
+**Xochitl (reading Huitzilin’s note):** *Teipan xikkawa ma walaw nowan.* — Then let him come with me.
+
+**Xochitl (reading Huitzilin’s note):** *Nimitstlasotla.* — I love you.
+
+**Xochitl:** Wait, Itskwintsin. This part’s for you.
+
+**Xochitl:** She wants me to give you a tortilla… but you never eat.
+
+**Xochitl:** Grandpa told me. You were with her that night, and you never left her side.
+
+**Itskwintsin:** *¿Na?* — Me?
+
+**Xochitl:** So I’ll put it here, by your photo. Next to hers.
 
 ### Lesson: Your place
 
-**Her note**
+- **Mictecacihuatl** · *¿Akin ta?* — Who are you?
+- **Itskwintsin** · *Notokaj Itskwintsin.* — My name is Itskwintsin.
+- **Mictecacihuatl** · *Nikan tikpiyas moyeyan.* — Here you will have your place.
+
+**Her note · Huitzilin**
 - *Xochi, axkan niweli nimosewis. Nochi notlajtol mitsasik.* — Xochi, now I can rest. Every word I had has reached you.
 - *Itskwintsin kinwalikak sejse.* — Itskwintsin carried them up, one by one.
-- *Yaja ye siajki.* — He’s tired now.
+- *Ya ye siajki.* — He’s tired now.
 - *Xochi, xikmaka se tlaxkalli Itskwintsin.* — Xochi, give Itskwintsin a tortilla.
 - *Teipan xikkawa ma walaw nowan.* — Then let him come with me.
 - *Nimitstlasotla.* — I love you.
 
-**Xikmaka: give him (it).** `Xi‑` (command) + `‑k‑` (him) + `maka` (give). With `maka`, `‑k‑` points at the one who receives—the tortilla needs no extra marker.
+**Xikmaka: give him (it).** Xi‑ (command) + ‑k‑ (him) + maka (give). With maka, ‑k‑ points at the one who receives—the tortilla needs no extra marker.
 - *xi-* — do it! (command)
 - *-k-* — him, her
 - *maka* — give
 
-**Word by word.** `Xikmaka`: `xi‑` + `k‑` + `maka`, give him. With `maka`, `k‑` points at who receives: the tortilla needs no marker of its own.
+**Word by word.** Mictecacihuatl asks ¿Akin ta? (“Who are you?”) and promises moyeyan (“your place”). Doubling se (“one”) makes sejse (“one by one”).
 - *¿Akin ta?* — who are you?
 - *mo-yeyan* — your place
-- *xi-k-maka* — give him (it)
-- *se* — one
+- *sejse* — one by one
+- *siaj-ki* — is tired
 - *ni-mo-sewi-s* — I’ll rest
-- *Context:* Notice `nimosewis` (“I’ll rest”) uses reflexive `mo‑`, just like `nimokwepas` and `ximomachti`. Without `mo‑`, `sewi` means a fire going out or cooling down.
+- *Context:* Notice nimosewis (“I’ll rest”) uses reflexive mo‑, just like nimokwepas and ximomachti. Without mo‑, sewi means a fire going out or cooling down.
 
-**Other spellings and varieties**
-- **Classical / traditional:** *aquin tehuatl · nihueliti nimocehuiz · mitzacic · cecen · yehuatl ye ciyauhqui · ma huallauh nohuan · tihuih* — “Rest” is reflexive (`mosewia` → `nimosewis`); without `mo‑`, `sewi` means a fire going out or cooling down.
-- **Other modern spellings:** *mitsajsik · tiawih · siawki* — Some modern writers keep `‑h` for plural (`tiawih`), write `siawki` with `w`, or write `ajsi` with `j` (`mitsajsik`).
-- **Regional & everyday speech:** *¿Akin taja? · ¿Akin tejwa? · siajtok · ya siajki · ma wala · tiyawij* — `Ta` is short for `taja` (Central `tejwa`). Huasteca also says `siajtok` (“is tired”), `ma wala` (“let him come”), and `tiyawij` (“let’s go!”).
+**More words in her note.** Look at the past markers ‑k (mitsasik, kinwalikak) and nowan (“with me”), built on the same ‑wan relational stem:
+- *ni-weli* — I can
+- *mits-asi-k* — reached you
+- *kin-walika-k* — brought them
+- *teipan* — then, afterward
+- *no-wan* — with me
+
+**Quick check** · How does Huitzilin say “Give him (it)”? (Nikmaka | Ximaka | **Xikmaka**)
+
+**Optional spelling reference** · notokaj ↔ notōcah
 
 ---
 
-## The crossing
+## Act 3: The crossing
 
-**Huitzilin:** *Itskwintsin. Nimitschiyaya.* — I was waiting for you.  
-**Itskwintsin:** *Noijki naja.* — Me too.  
-**Huitzilin:** *Nimitstlasotla, Xochitl.* — I love you, Xochitl.  
-**Xochitl:** *Noijki nimitstlasotla.*  
-**Huitzilin:** *¡Tiawij!* — Let’s go!  
+
+**Huitzilin:** *Itskwintsin. Nimitschiyaya.* — I was waiting for you.
+
+**Itskwintsin:** *Noijki na.* — Me too.
+
+**Huitzilin:** *Nimitstlasotla, Xochitl.* — I love you, Xochitl.
+
+**Xochitl:** *Noijki nimitstlasotla.* *(no subtitle on screen)*
+
+**Huitzilin:** *¡Tiawij!* — Let’s go!
+
+### Lesson: The crossing
+
+**Nimitschiyaya: I was waiting for you.** You know ni‑ and ‑mits‑. Here chiya means “wait for someone” and takes the form chi‑ before ‑yaya.
+- *ni-* — I
+- *-mits-* — you (object)
+- *chi‑* — wait for
+- *-yaya* — was (past)
+
+**Word by word.** The final words by the river bring back noijki (“too”) and nimitstlasotla (“I love you”)—now spoken by Xochitl herself:
+- *noijki* — also, too
+- *noijki ni-mits-tlasotla* — I love you too
+- *¡Ti-awi-j!* — let’s go!
+- *Tlami* — it ends, finished
+- *Context:* In ¡Tiawij!, the plural ending ‑j makes ti‑ mean “we” because Huitzilin and Itskwintsin are going together.
+
+**Quick check** · How does Xochitl answer “I love you too”? (**Noijki nimitstlasotla.** | Noijki na. | Nimitschiyaya.)
+
+**Optional spelling reference** · noijki ↔ noihqui

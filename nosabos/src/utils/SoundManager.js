@@ -537,18 +537,17 @@ class SoundManager {
       synth.triggerAttackRelease("D6", "32n", now + 0.08);
     },
 
-    // Dialogue button/select cue
+    // Rapid slide changes can reuse a pooled oscillator before the audio
+    // clock advances. Give this short dialogue cue its own oscillator.
     rpgDialogueSelect: () => {
-      const synth = this.getSynth({
+      const synth = this.createDisposableSynth({
         type: "sine",
         attack: 0.001,
         decay: 0.05,
         sustain: 0,
         release: 0.05,
-      });
-      synth.volume.value = VOL.SOFT;
+      }, VOL.SOFT);
       synth.triggerAttackRelease("F5", "64n");
-      this.releaseSynth(synth, 120);
     },
 
     // Level complete fanfare for RPG mode

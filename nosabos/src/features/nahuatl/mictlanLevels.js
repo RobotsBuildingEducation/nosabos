@@ -44,9 +44,9 @@ export const LEVELS = [
     // and they stand apart long enough to run across it.
     trial: { kind: "clash", from: 188, to: 512, period: 5.8, warn: 0.9, closed: 1.4 },
     note: [
-      "Noxochitsin, nochipa ika yowalli nikchiwaya nextamalli.",
+      "Noxochitsin, nochipa ika yowalli nikchiwayaya nextamalli.",
       "Sintli, tenextli, atl.",
-      "Monantsin nochipa kinekiya itlaxkal san niman, wan ijkon nikilwiaya:",
+      "Monantsin nochipa kinekiyaya itlaxkal san niman, wan ijkon nikilwiyaya:",
       "Amo axkan. Mostla.",
       "Tlen kwalli kineki se yowalli. Ta noijki.",
     ],
@@ -56,10 +56,10 @@ export const LEVELS = [
     id: "iztepetl", n: 3, name: "Itztepetl", icon: "obsidian", climb: ITZTEPETL_CLIMB,
     trial: { kind: "slow", from: 226, to: 474, max: 66, watcher: "stone" },
     note: [
-      "Amo keman achto nikinijkwiloaya noxochiwan; san nikinijtsomaya.",
-      "Nomawan kimatij.",
-      "Imawan nonan kinmachtijkej nomawan, amo tlen kiijtojkej.",
-      "Nimitschiwilij se witsilin ika ikpatl. Yaja kimati ojtli.",
+      "Amo keman achto nikinijkwiloyaya noxochiwan; san nikinijtsomayaya.",
+      "Nomajwan kimatij.",
+      "Imajwan nonan kinmachtijkej nomajwan, amo tlen kiijtojkej.",
+      "Nimitschiwilij se witsilin ika ikpatl. Ya kimati ojtli.",
       "Xikitta, xikchiwa.",
     ],
     recipient: "xochitl", readers: "ddddd", change: "embroidery",
@@ -69,11 +69,11 @@ export const LEVELS = [
     trial: { kind: "wind", from: 196, to: 510, period: 3.8, warn: 0.8, gust: 1.7, push: 150, stones: [270, 362, 454] },
     note: [
       "Nowewentsin, nimitsixmati.",
-      "Ijkwak timoyolkokoa, amo titlakwa.",
+      "Ijkwak timoyolkokowa, amo titlakwa.",
       "Motlakwal seseya itlan tlitl.",
       "Xitlakwa.",
-      "Amo kanaj niyaj. Nikan nika.",
-      "Xitlakwa, ijkon tikilwis Xochi nochi tlen nikmatiya.",
+      "Amo kanaj niyajki. Nikan niitstok.",
+      "Xitlakwa, ijkon tikilwis Xochi nochi tlen nikmatiyaya.",
     ],
     recipient: "abuelo", readers: "aaaaaa", change: "eats",
   },
@@ -88,9 +88,9 @@ export const LEVELS = [
     note: [
       "Nowewentsin, ye walaw kiawitl, wan tomil amo tlen kipiya.",
       "Sintli, etl, ayojtli, chilli.",
-      "Sansejko mochiwaj wan mopalewiaj, ken taja wan naja.",
+      "Sansejko mochiwaj wan mopalewiyaj, ken ta wan na.",
       "Xikintoka.",
-      "Wan xikmachti Xochi intoka ijkwak tikintoka.",
+      "Wan xikmachti Xochi inintokaj ijkwak tikintoka.",
     ],
     recipient: "abuelo", readers: "aaaaa", change: "beans",
   },
@@ -98,8 +98,8 @@ export const LEVELS = [
     id: "timiminaloyan", n: 6, name: "Temiminaloyan", icon: "arrows",
     trial: { kind: "freeze", from: 214, to: 494, period: 4.4, warn: 1.1, volley: 1.5 },
     note: [
-      "Ijkwak sempoalxochitl kweponi, niktemos ojtli kampa nochan.",
-      "Sempoalxochitl ipan, tlaxkalli itlan.",
+      "Ijkwak sempowalxochitl kweponi, niktemos ojtli kampa nochan.",
+      "Sempowalxochitl ipan, tlaxkalli itlan.",
       "Noijki xiktlali atl: ojtli weyak, wan niamikis.",
       "Xiktlali se tlawilli, ijkon nikasis tochan.",
       "Ijkon nimokwepas.",
@@ -115,10 +115,10 @@ export const LEVELS = [
     },
     note: [
       "Xochi, nikneki nimitsilwis se tlamantli tlen amo keman nimitsilwij.",
-      "Ipan kaltlamachtiloyan kitlatsakwiltiayaj monantsin pampa tlajtoaya ika totlajtol.",
-      "Amo nikmachtij monantsin.",
-      "Niknemiliaya nikmanawiaya.",
-      "Nimoyolkokoa.",
+      "Ipan kaltlamachtiloyan kitlatsakwiltiyayaj monantsin pampa tlajtoyaya ika totlajtol.",
+      "Teipan ayok nikmachtij monantsin.",
+      "Niknemiliyaya nikmanawiyaya.",
+      "Nimoyolkokowa.",
       "Ximomachti, Xochi. Totlajtol noijki moaxka.",
     ],
     recipient: "xochitl", readers: "ddxdxx", change: "slate",
@@ -127,10 +127,10 @@ export const LEVELS = [
     id: "apochcalolca", n: 8, name: "Itzmictlan Apochcalocan", icon: "fog",
     trial: { kind: "fog", noteX: 498 },
     note: [
-      "Ijkwak tikonetsin katka wan amo tikochiya,",
-      "nimitspiyaya ipan nomawan wan nikwikaya:",
+      "Ijkwak tikonetsin katka wan amo tikochiyaya,",
+      "nimitspiyaya ipan nomajwan wan nikwikayaya:",
       "Xikochi, xikochi, noxochitsin.",
-      "Maski yowalli wejkawa, nikan nika.",
+      "Maski yowalli wejkawa, nikan niitstok.",
       "Se tonalli xikinkwikatili mokonewan, makamo poliwi.",
     ],
     recipient: "xochitl", readers: "xxxxx", change: "lullaby",
@@ -141,7 +141,7 @@ export const LEVELS = [
     note: [
       "Xochi, axkan niweli nimosewis. Nochi notlajtol mitsasik.",
       "Itskwintsin kinwalikak sejse.",
-      "Yaja ye siajki.",
+      "Ya ye siajki.",
       "Xochi, xikmaka se tlaxkalli Itskwintsin.",
       "Teipan xikkawa ma walaw nowan.",
       "Nimitstlasotla.",
@@ -223,12 +223,12 @@ export function restoredSet(stages = {}, ending = "locked") {
   return set;
 }
 
-// The final scene's Nahuatl lines and Mictecacihuatl's (drafts).
+// The final scene's Nahuatl lines and Mictecacihuatl's (Eastern Huasteca drafts).
 export const MICTECACIHUATL = {
   ask: "¿Akin ta?",
-  no: "Amo.",
+  no: "Axkanaj.",
   place: "Nikan tikpiyas moyeyan.",
-  answers: ["Notoka Xolotl.", "Notoka Itskwintsin.", "Nikkwa omitl."],
+  answers: ["Notokaj Xolotl.", "Notokaj Itskwintsin.", "Nikkwa omitl."],
   correct: 1,
 };
 

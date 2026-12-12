@@ -2,7 +2,7 @@ import { getVillageIntroCopy } from "./villageIntroCopy.js";
 import { letterLessonCopy } from "./villageLetterCopy.js";
 
 // Quest four: Huitzilin's note. Xochitl speaks the player's support language
-// (she's a heritage speaker who never practiced) and can't read the note,
+// and recognizes some words in the note,
 // which is in Nahuatl. The dog translates it for her line by line
 // (`translation`, one per note line), and she thanks him in her own
 // language (`thanks`). Names stay in Latin script in every
@@ -12,7 +12,7 @@ const noteCopy = {
     quest: "Huitzilin’s note", learn: "Read the note",
     xochitl: [
       "Itskwintsin… my grandmother Huitzilin left me a note.",
-      "But I can’t read it. I never practiced my Nahuatl.",
+      "I know some of these words. I can’t read the whole thing yet.",
     ],
     translate: "Translate for Xochitl",
     translation: [
@@ -20,13 +20,13 @@ const noteCopy = {
       "The best way to preserve is to grow.",
       "I love you, Xochi.",
     ],
-    thanks: "Thank you, Itskwintsin. You are truly a blessing in my life.",
+    thanks: "Thank you, Itskwintsin. That last line sounds just like her.",
   },
   es: {
     quest: "La nota de Huitzilin", learn: "Leer la nota",
     xochitl: [
       "Itskwintsin… mi abuela Huitzilin me dejó una nota.",
-      "Pero no la puedo leer. Nunca practiqué mi náhuatl.",
+      "Reconozco algunas palabras. Todavía no puedo leerla toda.",
     ],
     translate: "Traducir para Xochitl",
     translation: [
@@ -34,13 +34,13 @@ const noteCopy = {
       "La mejor manera de preservar es crecer.",
       "Te quiero, Xochi.",
     ],
-    thanks: "Gracias, Itskwintsin. De verdad eres una bendición en mi vida.",
+    thanks: "Gracias, Itskwintsin. Esa última frase… así hablaba ella.",
   },
   pt: {
     quest: "O bilhete de Huitzilin", learn: "Ler o bilhete",
     xochitl: [
       "Itskwintsin… minha avó Huitzilin me deixou um bilhete.",
-      "Mas eu não consigo ler. Nunca pratiquei meu náuatle.",
+      "Conheço algumas palavras. Ainda não consigo ler tudo.",
     ],
     translate: "Traduzir para Xochitl",
     translation: [
@@ -48,13 +48,13 @@ const noteCopy = {
       "A melhor maneira de preservar é crescer.",
       "Eu te amo, Xochi.",
     ],
-    thanks: "Obrigada, Itskwintsin. Você é mesmo uma bênção na minha vida.",
+    thanks: "Obrigada, Itskwintsin. Essa última frase é a cara dela.",
   },
   it: {
     quest: "Il biglietto di Huitzilin", learn: "Leggi il biglietto",
     xochitl: [
       "Itskwintsin… mia nonna Huitzilin mi ha lasciato un biglietto.",
-      "Ma non riesco a leggerlo. Non ho mai fatto pratica con il mio nahuatl.",
+      "Riconosco alcune parole. Non riesco ancora a leggerla tutta.",
     ],
     translate: "Traduci per Xochitl",
     translation: [
@@ -62,13 +62,13 @@ const noteCopy = {
       "Il modo migliore per preservare è crescere.",
       "Ti voglio bene, Xochi.",
     ],
-    thanks: "Grazie, Itskwintsin. Sei davvero una benedizione nella mia vita.",
+    thanks: "Grazie, Itskwintsin. Quell’ultima frase è proprio da lei.",
   },
   fr: {
     quest: "Le mot de Huitzilin", learn: "Lire le mot",
     xochitl: [
       "Itskwintsin… ma grand-mère Huitzilin m’a laissé un mot.",
-      "Mais je n’arrive pas à le lire. Je n’ai jamais pratiqué mon nahuatl.",
+      "Je reconnais quelques mots. Je n’arrive pas encore à tout lire.",
     ],
     translate: "Traduire pour Xochitl",
     translation: [
@@ -76,13 +76,13 @@ const noteCopy = {
       "La meilleure façon de préserver, c’est de grandir.",
       "Je t’aime, Xochi.",
     ],
-    thanks: "Merci, Itskwintsin. Tu es vraiment une bénédiction dans ma vie.",
+    thanks: "Merci, Itskwintsin. Cette dernière phrase, c’est tout elle.",
   },
   de: {
     quest: "Huitzilins Nachricht", learn: "Nachricht lesen",
     xochitl: [
       "Itskwintsin… meine Oma Huitzilin hat mir eine Nachricht hinterlassen.",
-      "Aber ich kann sie nicht lesen. Ich habe mein Nahuatl nie geübt.",
+      "Ein paar Wörter kenne ich. Ich kann aber noch nicht alles lesen.",
     ],
     translate: "Für Xochitl übersetzen",
     translation: [
@@ -90,13 +90,13 @@ const noteCopy = {
       "Am besten bewahrt man etwas, indem man wächst.",
       "Ich hab dich lieb, Xochi.",
     ],
-    thanks: "Danke, Itskwintsin. Du bist wirklich ein Segen in meinem Leben.",
+    thanks: "Danke, Itskwintsin. Der letzte Satz klingt genau wie sie.",
   },
   ja: {
     quest: "Huitzilin の手紙", learn: "手紙を読む",
     xochitl: [
       "Itskwintsin… おばあちゃんの Huitzilin が、わたしに手紙を残してくれたの。",
-      "でも、読めないの。ナワトル語を練習してこなかったから。",
+      "知ってる言葉もあるよ。まだ全部は読めないの。",
     ],
     translate: "Xochitl のために訳す",
     translation: [
@@ -104,13 +104,13 @@ const noteCopy = {
       "守るためのいちばんの方法は、成長すること。",
       "愛しているよ、Xochi。",
     ],
-    thanks: "ありがとう、Itskwintsin。あなたは本当に、わたしの人生の恵みだよ。",
+    thanks: "ありがとう、Itskwintsin。最後の一言、おばあちゃんらしいね。",
   },
   hi: {
     quest: "Huitzilin की चिट्ठी", learn: "चिट्ठी पढ़ें",
     xochitl: [
       "Itskwintsin… मेरी दादी Huitzilin मेरे लिए एक चिट्ठी छोड़ गई हैं।",
-      "पर मैं उसे पढ़ नहीं पाती। मैंने कभी अपनी नाहुआत्ल भाषा का अभ्यास नहीं किया।",
+      "कुछ शब्द पहचानती हूँ। अभी पूरी चिट्ठी नहीं पढ़ पाती।",
     ],
     translate: "Xochitl के लिए अनुवाद करें",
     translation: [
@@ -118,27 +118,27 @@ const noteCopy = {
       "सहेजने का सबसे अच्छा तरीका है आगे बढ़ना।",
       "मैं तुमसे प्यार करती हूँ, Xochi।",
     ],
-    thanks: "धन्यवाद, Itskwintsin। तुम सच में मेरी ज़िंदगी में एक वरदान हो।",
+    thanks: "शुक्रिया, Itskwintsin। आख़िरी बात तो बिल्कुल उन्हीं जैसी है।",
   },
   ar: {
-    quest: "رسالة Huitzilin", learn: "اقرأ الرسالة",
+    quest: "رسالة ‎Huitzilin‎", learn: "اقرا الرسالة",
     xochitl: [
-      "Itskwintsin… جدّتي Huitzilin تركت لي رسالة.",
-      "لكنني لا أستطيع قراءتها. لم أتدرّب قطّ على لغتي، الناواتل.",
+      "‎Itskwintsin‎… جدّتي ‎Huitzilin‎ سابتلي رسالة.",
+      "أعرف بعض الكلمات. لا أستطيع قراءة الرسالة كلها بعد.",
     ],
-    translate: "ترجِم لـ Xochitl",
+    translate: "ترجِم لـ ‎Xochitl‎",
     translation: [
-      "دعي حزنكِ يُلهمكِ.",
-      "أفضل طريقة للحفاظ هي أن تكبري.",
-      "أحبّكِ يا Xochi.",
+      "خلّي حزنك يلهمك.",
+      "أحسن طريقة تحافظي بيها هي إنك تكبري.",
+      "بحبك يا ‎Xochi‎.",
     ],
-    thanks: "شكرًا يا Itskwintsin. أنت حقًّا نعمة في حياتي.",
+    thanks: "شكرًا يا ‎Itskwintsin. تلك الجملة الأخيرة تشبه كلامها تمامًا.",
   },
   zh: {
     quest: "Huitzilin 的字条", learn: "读字条",
     xochitl: [
       "Itskwintsin……我的奶奶 Huitzilin 给我留了一张字条。",
-      "可是我看不懂。我从来没有练习过我的纳瓦特尔语。",
+      "有些词我认识。可我还读不懂整封信。",
     ],
     translate: "为 Xochitl 翻译",
     translation: [
@@ -146,7 +146,7 @@ const noteCopy = {
       "最好的守护方式，就是成长。",
       "我爱你，Xochi。",
     ],
-    thanks: "谢谢你，Itskwintsin。你真的是我生命中的福气。",
+    thanks: "谢谢你，Itskwintsin。最后这句话，真像她说的。",
   },
 };
 
@@ -165,7 +165,7 @@ export function getVillageNoteCopy(language) {
 //   okachi kwalli tikpiyas intla timoskaltis.  you will keep it best if you grow.
 //   Nimitstlasotla, Xochi.                     I love you, Xochi.
 // Standardized modern spelling: kw (as in nikkwa), double ll (as in tlaxkalli,
-// tlaokolli), and tlaso‑ as Weyitatah's lesson teaches it in Tlasokamati. It's
+// tlaokolli). It's
 // signed with a hummingbird, her name written as a picture.
 export const huitzilinNote = [
   "Ma motlaokol mitsyolewa;",

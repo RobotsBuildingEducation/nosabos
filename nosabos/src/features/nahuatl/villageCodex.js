@@ -4,7 +4,7 @@ import { LEVELS } from "./mictlanLevels.js";
 export const codexEntries = [
   {
     id: "introduction",
-    word: "notoka",
+    word: "notokaj",
     icon: "dog",
   },
   {
@@ -14,7 +14,7 @@ export const codexEntries = [
   },
   {
     id: "centli",
-    word: "centli",
+    word: "sintli",
     icon: "corn",
   },
   {

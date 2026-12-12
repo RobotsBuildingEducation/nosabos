@@ -903,6 +903,28 @@
 }
 .village-quest-footer { flex-wrap: wrap; }
 .village-quest-footer > p { flex: 1 1 14rem; min-width: 0; }
+.village-scroll--practice .codex-paper { overflow-y: auto; }
+.village-scroll--practice .village-talk { align-items: flex-start; }
+.village-promise {
+  margin-top: 12px;
+  border-top: 1px solid var(--codex-trim);
+  padding-top: 10px;
+  font-size: 15px;
+}
+.village-promise p { margin: 4px 0; }
+.village-promise [lang="nah"] { font: 700 18px/1.3 Georgia, serif; }
+.village-promise-pieces {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.village-promise-pieces button { width: 100%; min-width: 0; min-height: 42px; padding: 5px 3px; margin: 0; justify-content: center; }
+.village-hunger-options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr)); }
+.village-hunger-options button[aria-pressed="true"] { background: var(--codex-jade); }
+.village-promise-pieces button:disabled { opacity: .45; }
+.village-promise .is-correct { color: var(--codex-jade); }
+.village-promise .is-wrong { color: var(--codex-red); }
 .village-talk-copy { flex: 1; min-width: 0; }
 .village-talk canvas.village-speaker-portrait {
   flex: none;
@@ -925,6 +947,24 @@
   font: 700 clamp(19px, 4.4vw, 25px)/1.18 Georgia, serif;
   color: var(--codex-ink);
   overflow-wrap: anywhere;
+}
+.village-talk-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.village-talk-actions .village-say {
+  margin-inline-start: 0;
+  width: 34px;
+  height: 34px;
+}
+.village-talk-next {
+  min-height: 34px;
+  margin-inline-start: 0;
+  padding: 6px 13px;
+  font-size: 13px;
 }
 .village-quest-header h2 { font-size: clamp(22px, 4.4vw, 28px); }
 .codex-action {
@@ -1264,41 +1304,16 @@
   color: var(--codex-ink-soft);
   font-size: 13px;
 }
-.village-note-spellings h3 { font-weight: 700; }
-.village-spellings-groups {
-  display: grid;
-  gap: 8px;
-  margin: 0;
+.village-note-spellings summary {
+  cursor: pointer;
+  color: var(--codex-blue);
+  font-weight: 700;
 }
-.village-spellings-group {
-  padding: 7px 12px;
-  border-inline-start: 4px solid var(--codex-trim);
-  background: var(--codex-gesso-lit);
-}
-.village-spellings-group--classical { border-inline-start-color: var(--codex-ochre); }
-.village-spellings-group--modern { border-inline-start-color: var(--codex-blue); }
-.village-spellings-group--regional { border-inline-start-color: var(--codex-jade); }
-.village-spellings-group dt {
-  color: var(--codex-ink-soft);
-  font: 800 11px/1.2 "DM Sans", sans-serif;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-}
-.village-spellings-group dd {
-  display: grid;
-  gap: 3px;
-  margin: 3px 0 0;
-}
+.village-note-spellings p { margin: 6px 0 0; }
 .village-spellings-forms {
   margin: 0;
   color: var(--codex-ink);
   font: 700 clamp(14px, 3.2vw, 16px)/1.35 Georgia, serif;
-}
-.village-spellings-note {
-  margin: 0;
-  color: var(--codex-ink-soft);
-  font-size: 13px;
-  line-height: 1.35;
 }
 .village-context-note {
   margin: 2px 0 0;
@@ -1713,6 +1728,36 @@
   justify-self: start;
   padding: 8px 18px;
 }
+.village-check-options {
+  gap: 8px;
+  padding: 0;
+}
+.village-note-check .village-check-options .village-choice {
+  justify-self: stretch;
+  padding: 9px 14px;
+  color: var(--codex-ink);
+  background: var(--codex-gesso-lit);
+  font: 700 clamp(16px, 3.6vw, 19px)/1.25 Georgia, serif;
+  text-align: start;
+}
+.village-note-check .village-check-options .village-choice:hover:not(:disabled):not(.is-correct):not(.is-wrong) {
+  background: #f3d99a;
+}
+.village-note-check .village-check-options .village-choice.is-correct {
+  color: var(--codex-gesso-lit);
+  background: var(--codex-jade);
+}
+.village-note-check .village-check-options .village-choice.is-wrong {
+  color: var(--codex-gesso-lit);
+  background: var(--codex-red);
+}
+.village-check-feedback {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+.village-check-feedback.is-correct { color: var(--codex-jade); }
+.village-check-feedback.is-wrong { color: var(--codex-red); }
 .village-note-answer {
   display: grid;
   gap: 8px;
@@ -2436,6 +2481,11 @@
 }
 
 /* The note's own lines in the note lesson, in Huitzilin's hand. */
+.village-reader {
+  flex-basis: 100%;
+  color: var(--codex-ink-soft);
+  font-size: 12px;
+}
 .village-note-patterns--letter b {
   font: 600 clamp(21px, 4.6vw, 27px)/1.2 "Caveat", "Patrick Hand", cursive;
 }

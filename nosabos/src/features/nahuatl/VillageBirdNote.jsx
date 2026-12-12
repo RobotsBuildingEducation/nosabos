@@ -1,20 +1,20 @@
 import { QuestLines } from "./VillageSay.jsx";
-import { AlternateSpellings, Breakdown, Chip, Patterns } from "./VillageLessonParts.jsx";
+import { Breakdown, Chip, Patterns, QuickCheck } from "./VillageLessonParts.jsx";
+import { getLessonCheck } from "./villageCheckCopy.js";
 import { getVillageLinesCopy } from "./villageLinesCopy.js";
 import VillageLessonCarousel from "./VillageLessonCarousel.jsx";
 import { getLessonSpellings } from "./villageSpellings.js";
-import { huitzilinReunion, hummingbirdCall } from "./villageVoice.js";
-
-const [IS_IT_YOU, ITS_ME, WHAT_HERE, HAPPY] = huitzilinReunion;
+import { getVillageDescentCopy } from "./villageDescentCopy.js";
+import { reunionLines, hummingbirdCall } from "./villageVoice.js";
 
 // The lesson made from part five, opened as a review once the dog has found
 // Huitzilin, and from the quest log after. It follows the conversation, one
 // idea per slide: the lines themselves; Xinechtoka taken apart; xi‑, which
 // turns "you follow me" into "follow me!"; nech‑ and mits‑, me and you on
-// the receiving end; naja and taja, I and you as words of their own;
+// the receiving end; na and ta, I and you as words of their own;
 // ¿Tlen tikchiwa nikan? word by word, then tikchiwa piece by piece; Nipaki;
-// Nimitstlasotla, now said to the dog; spellings. Colors follow the other
-// lessons: subject red, verb green, the object purple, nouns blue.
+// Nimitstlasotla, now said to the dog; quick check; spellings.
+// Colors: subject red, verb green, object purple, nouns blue.
 const xinechtoka = (
   <><span className="note-prefix">xi</span><span className="note-object">nech</span><span className="note-stem">toka</span></>
 );
@@ -34,6 +34,7 @@ const nipaki = <><span className="note-prefix">Ni</span><span className="note-st
 
 export default function VillageBirdNote({ quest, copy, locale, status, onClose }) {
   const lines = getVillageLinesCopy(locale.language);
+  const [IS_IT_YOU, ITS_ME, WHAT_HERE, HAPPY, REQUEST] = reunionLines(getVillageDescentCopy(locale.language).gloss);
   const slides = [
     {
       id: "lines",
@@ -44,6 +45,7 @@ export default function VillageBirdNote({ quest, copy, locale, status, onClose }
           { line: ITS_ME, meaning: lines.dogItsMe },
           { line: WHAT_HERE, meaning: lines.huitzilinWhatHere },
           { line: HAPPY, meaning: lines.huitzilinHappy },
+          { line: REQUEST, meaning: REQUEST.gloss },
         ]} />
       ),
     },
@@ -58,6 +60,7 @@ export default function VillageBirdNote({ quest, copy, locale, status, onClose }
             ["note-object", "‑nech‑", quest.meObject],
             ["note-stem", "toka", quest.follow],
           ]} />
+          {quest.followNote && <p>{quest.followNote}</p>}
         </section>
       ),
     },
@@ -105,12 +108,12 @@ export default function VillageBirdNote({ quest, copy, locale, status, onClose }
           <h3>{quest.pronounsTitle}</h3>
           <p className="village-slide-lead">{quest.pronounsLead}</p>
           <Patterns rows={[
-            [<>¿<span className="note-prefix">Taja</span>?</>, quest.isItYou],
-            [<><span className="note-noun">Kema,</span> <span className="note-prefix">naja</span>.</>, quest.itsMe],
+            [<>¿<span className="note-prefix">Ta</span>?</>, quest.isItYou],
+            [<><span className="note-noun">Kena,</span> <span className="note-prefix">na</span>.</>, quest.itsMe],
           ]} />
           <div className="village-morphemes">
-            <Chip className="note-prefix" word="naja · ni‑" gloss={quest.I} />
-            <Chip className="note-prefix" word="taja · ti‑" gloss={quest.you} />
+            <Chip className="note-prefix" word="na · ni‑" gloss={quest.I} />
+            <Chip className="note-prefix" word="ta · ti‑" gloss={quest.you} />
           </div>
         </section>
       ),
@@ -174,8 +177,8 @@ export default function VillageBirdNote({ quest, copy, locale, status, onClose }
       ),
     },
     {
-      id: "spellings",
-      content: <AlternateSpellings {...getLessonSpellings("huitzilin", locale.language)} />,
+      id: "check",
+      content: <QuickCheck check={getLessonCheck("huitzilin", locale.language)} />,
     },
   ];
 
@@ -185,6 +188,7 @@ export default function VillageBirdNote({ quest, copy, locale, status, onClose }
       kicker={status ? `${status} · ${quest.quest}` : quest.quest}
       title={quest.lesson}
       slides={slides}
+      spellings={getLessonSpellings("huitzilin", locale.language)}
       locale={locale}
       copy={copy}
       onClose={onClose}

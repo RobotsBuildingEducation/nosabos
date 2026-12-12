@@ -43,12 +43,12 @@ export default function VillageSettings({
   const languageLabelId = useId();
   const panelRef = useRef(null);
   // The language app's own report-issue words and contacts, thanking the
-  // player for NahuaStory instead of Piyali.
+  // player for NahuaStory instead of Piyalli.
   const appFeedback = getAppFeedbackCopy(language);
   const feedback = {
     ...appFeedback,
-    title: appFeedback.title.replaceAll("Piyali", "NahuaStory"),
-    body: appFeedback.body.replaceAll("Piyali", "NahuaStory"),
+    title: appFeedback.title.replaceAll("Piyalli", "NahuaStory"),
+    body: appFeedback.body.replaceAll("Piyalli", "NahuaStory"),
   };
   const contact = getFeedbackContactLabels(language);
 

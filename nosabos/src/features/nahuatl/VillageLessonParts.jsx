@@ -1,8 +1,10 @@
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
+import { cue } from "./villageAudio.js";
+import SayButton from "./VillageSay.jsx";
 
-// Pieces the lessons share. Colors: subject red (note-prefix), verb green
-// (note-stem), the object purple (note-object), nouns blue (note-noun); a
-// chip with no class is a small word that's none of those.
+// Pieces the lessons share. Colors: subject/possessor red (note-prefix),
+// verb stem green (note-stem), object/reflexive purple (note-object),
+// noun stems blue (note-noun), endings/suffixes underlined (note-ending).
 export function Chip({ className = "", word, gloss }) {
   return (
     <div className={`note-chip ${className}`}>
@@ -24,7 +26,7 @@ export function Breakdown({ quest, word, chips, meaning, sentence = false }) {
         <dt>{quest.morphemes}</dt>
         <dd className="village-morphemes">
           {chips.map(([className, chip, gloss], i) => (
-            <Fragment key={chip}>
+            <Fragment key={`${i}:${chip}`}>
               {i > 0 && <span aria-hidden="true">+</span>}
               <Chip className={className} word={chip} gloss={gloss} />
             </Fragment>
@@ -39,13 +41,18 @@ export function Breakdown({ quest, word, chips, meaning, sentence = false }) {
   );
 }
 
-// A list of Nahuatl phrases and what each means.
-export function Patterns({ rows, className = "" }) {
+// A list of Nahuatl phrases and what each means, with an optional voice line
+// (3rd tuple element) that renders a Listen button beside the Nahuatl.
+export function Patterns({ rows, className = "", readBy }) {
   return (
     <ul className={`village-note-patterns ${className}`}>
-      {rows.map(([phrase, meaning]) => (
-        <li key={meaning}>
-          <b lang="nah" dir="ltr">{phrase}</b>
+      {rows.map(([phrase, meaning, voiceLine], index) => (
+        <li key={`${index}:${meaning}`}>
+          {readBy && voiceLine && <small className="village-reader">{readBy} <bdi>{voiceLine.speaker}</bdi></small>}
+          <b lang="nah" dir="ltr">
+            {phrase}
+            {voiceLine && <SayButton line={voiceLine} />}
+          </b>
           <span>{meaning}</span>
         </li>
       ))}
@@ -53,29 +60,46 @@ export function Patterns({ rows, className = "" }) {
   );
 }
 
-// Categorized alternate spellings and regional/everyday variants, with context.
-// `groups`: [{ category: "classical" | "modern" | "regional", items: string[], note?: string }]
-export function AlternateSpellings({ title, categories, lead, groups, standalone = true }) {
-  const active = groups.filter((group) => group.items?.length);
-  const body = (
-    <>
-      <h3>{title}</h3>
-      {lead && <p className="village-slide-lead">{lead}</p>}
-      <dl className="village-spellings-groups">
-        {active.map((group) => (
-          <div key={group.category} className={`village-spellings-group village-spellings-group--${group.category}`}>
-            <dt>{categories?.[group.category] || group.category}</dt>
-            <dd>
-              <p className="village-spellings-forms">
-                <bdi lang="nah" dir="ltr">{group.items.join(" · ")}</bdi>
-              </p>
-              {group.note && <p className="village-spellings-note">{group.note}</p>}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </>
+// Active-recall multiple-choice check at the end of a lesson.
+export function QuickCheck({ check }) {
+  const [picked, setPicked] = useState(null);
+  if (!check) return null;
+  const solved = picked === check.correct;
+
+  function choose(index) {
+    setPicked(index);
+    cue(index === check.correct ? "interact" : "select");
+  }
+
+  return (
+    <section className="village-note-section">
+      <h3>{check.title}</h3>
+      <div className="village-note-check">
+        <p>{check.prompt}</p>
+        <div className="village-choices village-check-options">
+          {check.options.map((option, i) => {
+            const state = picked === i ? (i === check.correct ? " is-correct" : " is-wrong") : "";
+            return (
+              <button
+                key={option}
+                type="button"
+                className={`codex-action village-choice${state}`}
+                lang="nah"
+                dir="ltr"
+                aria-pressed={picked === i}
+                onClick={() => choose(i)}
+              >
+                {option}
+              </button>
+            );
+          })}
+        </div>
+        {picked !== null && (
+          <p className={`village-check-feedback${solved ? " is-correct" : " is-wrong"}`} aria-live="polite">
+            {solved ? check.right : check.hints?.[picked] || check.tryAgain}
+          </p>
+        )}
+      </div>
+    </section>
   );
-  if (standalone) return <section className="village-note-section village-note-spellings--slide">{body}</section>;
-  return <aside className="village-note-spellings">{body}</aside>;
 }

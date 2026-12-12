@@ -32,11 +32,66 @@ function Portrait({ kind, paint }) {
 const TALK_WIDTH = "min(88%, 340px)";
 const TALK_EDGE = "calc(min(44%, 170px) + 4%)";
 
+// The lessons' colors (NahuatlVillage.css): subject red, verb green, the
+// object pointer purple, nouns blue, a joining or ending piece purple and
+// dashed.
+const PIECE_STYLE = {
+  prefix: { color: "#a8322a" },
+  stem: { color: "#2f6b4f" },
+  object: { color: "#6a3f78" },
+  noun: { color: "#2b7488" },
+  ending: { color: "#6a3f78", textDecoration: "underline dashed", textUnderlineOffset: ".14em" },
+};
+
+// Words taken apart like the game's lesson slides: the title, the Nahuatl in
+// color, what it means, and each piece with its own meaning. A piece joins
+// the one before with "+" (or its own joiner, "·" for a separate word).
+function LessonBreakdown({ line }) {
+  return (
+    <Box minW={0} w="100%">
+      <Text m={0} dir="auto" fontFamily="Georgia, serif" fontWeight="700" fontSize="clamp(9px, 4.8cqw, 15px)"
+        lineHeight="1.15" color="#a8322a">
+        {line.title}
+      </Text>
+      <Text m={0} mt="2px" lang="nah" dir="ltr" fontFamily="Georgia, serif" fontWeight="700"
+        fontSize="clamp(13px, 8cqw, 24px)" lineHeight="1.1">
+        {line.word.map(([role, text], i) => <Box as="span" key={i} {...PIECE_STYLE[role]}>{text}</Box>)}
+      </Text>
+      {line.meaning && (
+        <Text m={0} dir="auto" fontFamily="'DM Sans', sans-serif" fontWeight="600" fontSize="clamp(8px, 4.2cqw, 13px)"
+          lineHeight="1.2" color="#4a3a30">
+          {line.meaning}
+        </Text>
+      )}
+      <Box mt="clamp(3px, 1.6cqw, 6px)" display="flex" flexWrap="wrap" alignItems="center" gap="3px 5px" color="#4a3a30">
+        {line.chips.map(([role, text, gloss, joiner = "+"], i) => (
+          // Each joiner wraps with the piece after it.
+          <Box key={i} display="flex" alignItems="center" gap="5px">
+            {i > 0 && <Box as="span" aria-hidden="true" fontSize="clamp(8px, 4cqw, 13px)">{joiner}</Box>}
+            <Box display="grid" textAlign="center" px="clamp(3px, 2cqw, 7px)" py="1px" border="2px solid #241b17"
+              borderRadius="3px" bg="#f8eedb">
+              <Box as="b" lang="nah" dir="ltr" fontFamily="Georgia, serif" fontSize="clamp(9px, 5cqw, 16px)"
+                lineHeight="1.2" {...PIECE_STYLE[role]}>
+                {text}
+              </Box>
+              <Box as="span" dir="auto" fontFamily="'DM Sans', sans-serif" fontWeight="600"
+                fontSize="clamp(7px, 3.4cqw, 11px)" lineHeight="1.2">
+                {gloss}
+              </Box>
+            </Box>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+  );
+}
+
 // What's being said in the reel, on a small codex page like the game's
-// dialogue: jade trim for talk, the speaker, the Nahuatl, and its meaning.
-// It sits just above the speaker's head (`anchor`: their feet and height, in
-// % of the picture), kept inside the picture. A toast (a word caught, a
-// memory found) is a single line with gold trim along the top.
+// dialogue: jade trim for talk, the speaker, the Nahuatl, and its meaning;
+// gold trim for a lesson (a word taken apart). Either sits just above the
+// speaker's head (`anchor`: their feet and height, in % of the picture),
+// kept inside the picture. A toast (a word caught, a memory found) is a
+// single line with gold trim along the top.
 function ReelLine({ line, paint, anchor }) {
   const card = {
     position: "absolute",
@@ -44,7 +99,7 @@ function ReelLine({ line, paint, anchor }) {
     zIndex: 1,
     bg: "#efe1c2",
     color: "#241b17",
-    border: `3px solid ${line.toast ? "#b57a16" : "#2c7a57"}`,
+    border: `3px solid ${line.toast || line.lesson ? "#b57a16" : "#2c7a57"}`,
     borderRadius: "3px",
     boxShadow: "inset 0 0 0 1px #241b17, 0 0 0 1px #241b17, 3px 3px 0 #241b17",
     pointerEvents: "none",
@@ -100,6 +155,7 @@ function ReelLine({ line, paint, anchor }) {
       px="clamp(6px, 4cqw, 14px)"
       py="clamp(5px, 3cqw, 10px)"
     >
+      {line.lesson ? <LessonBreakdown line={line} /> : <>
       <Portrait kind={line.portrait} paint={paint} />
       <Box minW={0}>
         <Text
@@ -139,6 +195,7 @@ function ReelLine({ line, paint, anchor }) {
           </Text>
         )}
       </Box>
+      </>}
     </Box>
     </Box>
   );

@@ -6,7 +6,7 @@
 //   x → sh        (the sh of "she")
 //   w → hu        (before a vowel; u at the end of a syllable)
 //   kw → ku       (Itskwintsin → Itskuintsin, as in the live lines)
-//   ll → l        (Huasteca says one l; Spanish would say a y)
+//   ll → l        (so Spanish doesn't say a y)
 //   consonant + ch → a hyphen before the ch, so it isn't swallowed
 // and an accent mark wherever Spanish would stress the wrong syllable:
 // Nahuatl stresses the second-to-last one. j (a soft, breathy h) and tl
@@ -51,7 +51,7 @@ function sounds(word) {
   return out;
 }
 
-// Syllables: every vowel is a nucleus. One consonant between vowels starts
+// ${length} Syllables: every vowel is a nucleus. One consonant between vowels starts
 // the next syllable; of two or more, the first closes the syllable before.
 function syllables(parts) {
   const nuclei = parts.map((part, i) => (part.kind === "v" ? i : -1)).filter((i) => i >= 0);
@@ -73,12 +73,18 @@ function respell(word) {
   const spelled = syls.map((syl) => syl.map((part) => part.spell).join(""));
   // Would Spanish reading miss the Nahuatl stress? It stresses the
   // second-to-last syllable of a word ending in a vowel, n or s, and the
-  // last otherwise; and it runs i or u into a following vowel.
+  // last otherwise; a final w glide (spelled u, e.g. walaw → huálau) closes
+  // a diphthong rather than acting as a vowel, so mark the stress there too;
+  // and it merges i or u into an adjacent vowel (either a following vowel like
+  // ia/ua or a preceding vowel like oi/ei).
   const last = spelled.join("").at(-1);
-  const endsOk = VOWELS.has(last) || last === "n" || last === "s";
+  const lastPart = parts.at(-1);
+  const endsOk = lastPart?.kind === "v" || last === "n" || last === "s";
   const stressed = syls[stress];
   const nucleus = stressed?.find((part) => part.kind === "v")?.sound;
-  const glides = (nucleus === "i" || nucleus === "u") && syls[stress + 1]?.[0]?.kind === "v";
+  const prevLast = syls[stress - 1]?.at(-1);
+  const glides = (nucleus === "i" || nucleus === "u")
+    && (syls[stress + 1]?.[0]?.kind === "v" || (stressed?.[0]?.kind === "v" && prevLast?.kind === "v"));
   const mark = stress >= 0 && (!endsOk || glides);
   const written = spelled.map((syl, k) => (mark && k === stress ? syl.replace(/[aeiou](?!.*[aeiou])/, (v) => ACCENT[v]) : syl));
   // A ch right after a consonant gets a hyphen before it.
@@ -109,7 +115,7 @@ export function nahuatlSyllables(text) {
 
 // The shared guide, given with every respelled line. It is part of each
 // clip's cache key: changing it re-records every line that uses it.
-export const NAHUATL_SOUNDS = "This is Nahuatl, respelled so every letter has one sound. sh is the sh of "
+export const NAHUATL_SOUNDS = "This is Eastern Huasteca Nahuatl, respelled so every letter has one sound. sh is the sh of "
   + "\"she\": never the Spanish j, never the x of México. ch is the ch of \"chico\" and is always said, even "
   + "right after another consonant (tik-chíhua). hu before a vowel is a w. j is a soft, breathy h. k is always k. "
   + "Say every consonant and drop none. Stress the vowel with the accent mark; with no mark, stress the "
@@ -118,18 +124,21 @@ export const NAHUATL_SOUNDS = "This is Nahuatl, respelled so every letter has on
 
 // Kept short, since the voice only reads the first 240 characters of
 // direction and style together (a respelled line puts its direction first).
-export const NAHUATL_LINE_DIRECTION = "Speak Nahuatl. Say only the line, sound by sound as it is spelled; "
-  + "nothing before or after it.";
+export const NAHUATL_LINE_DIRECTION = "Eastern Huasteca Nahuatl. Say only this line, sound by sound as spelled.";
 
 // A Nahuatl line ready to record: the screen text, the respelling the voice
 // reads, the shared guide with this line's syllables (and any note), and
 // the short direction.
 export function nahuatlVoice(text, note = "") {
+  // Stress alone doesn't distinguish follow (toka) from plant (tōka).
+  const length = /\b(?:xi|ti)nechtoka\b/i.test(text) ? " Keep the o of toka short."
+    : /\b(?:xi|ti|ni)k(?:in)?tokas?\b/i.test(text) ? " Hold the o of toka long without changing stress."
+    : "";
   return {
     text,
     say: sayNahuatl(text),
     direction: NAHUATL_LINE_DIRECTION,
     directionFirst: true,
-    pronunciation: `${NAHUATL_SOUNDS} Syllables: ${nahuatlSyllables(text)}.${note ? ` ${note}` : ""}`,
+    pronunciation: `${NAHUATL_SOUNDS}${length} Syllables: ${nahuatlSyllables(text)}.${note ? ` ${note}` : ""}`,
   };
 }

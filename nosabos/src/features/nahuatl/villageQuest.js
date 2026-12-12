@@ -1,7 +1,7 @@
 const QUEST_KEY = "nahuatl-village:xochitl-introduction";
 
 export function introductionLine(name) {
-  return `Piyali, notoka ${name}!`;
+  return `Piyalli, notokaj ${name}!`;
 }
 
 export function restoreFirstQuest() {
@@ -19,6 +19,14 @@ export function saveFirstQuest(status) {
   } catch {
     // The quest can still be played in this visit.
   }
+}
+
+// Only jump to the new thank-you material after seeing the core lesson.
+// This is reading progress, separate from quest completion and rewards.
+export const BONE_LESSON = ["lines", "blocks", "intransitive", "magnet", "general", "pointer", "warning", "swap"];
+
+export function boneReviewStart(seen) {
+  return BONE_LESSON.find((id) => !seen.has(id)) || "thanks";
 }
 
 // Quest two: bring Xolotl a bone. It doesn't wait on quest one.

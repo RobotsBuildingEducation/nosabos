@@ -1,18 +1,20 @@
-import { AlternateSpellings, Breakdown, Patterns } from "./VillageLessonParts.jsx";
+import { Breakdown, Patterns, QuickCheck } from "./VillageLessonParts.jsx";
 import VillageLessonCarousel from "./VillageLessonCarousel.jsx";
+import { getLessonCheck } from "./villageCheckCopy.js";
 import { huitzilinNote } from "./villageNoteCopy.js";
 import { getLessonSpellings } from "./villageSpellings.js";
+import { huitzilinNoteVoiceLines } from "./villageVoice.js";
 
 // The lesson made from Huitzilin's note, opened as a review once the dog has
-// read it to Xochitl. One idea per slide: the note with its meanings; line
+// read it to Xochitl. One idea per slide: the note with audio & meanings; line
 // one word by word; line two word by word; the whole note read two ways
 // (idiomatic and literal); then one word at a time, piece by piece: mo‑
 // "your" beside no‑ and i‑; mitsyolewa, "raises your heart"; tikpiyas with
-// the future ‑s; timoskaltis with mo‑ "yourself"; nimitstlasotla, tlaso‑
-// from Tlasokamati; ti‑ and mits‑, the two ways to say you; spellings.
-// Colors: subject red, verb green, the object purple, nouns blue, the
-// future ‑s underlined.
-const motlaokol = <><span className="note-prefix">mo</span><span className="note-stem">tlaokol</span></>;
+// the future ‑s; timoskaltis with mo‑ "yourself"; nimitstlasotla;
+// ti‑ and mits‑, the two ways to say you; quick check; spellings.
+// Colors: subject/possessor red, verb stem green, object/reflexive purple,
+// noun stems blue, endings underlined.
+const motlaokol = <><span className="note-prefix">mo</span><span className="note-noun">tlaokol</span></>;
 const mitsyolewa = <><span className="note-object">mits</span><span className="note-noun">yol</span><span className="note-stem">ewa</span></>;
 const tikpiyas = (
   <><span className="note-prefix">ti</span><span className="note-object">k</span><span className="note-stem">piya</span><span className="note-ending">s</span></>
@@ -43,7 +45,7 @@ export default function VillageLetterNote({ quest, copy, locale, status, onClose
           <h3>{quest.noteTitle}</h3>
           <p className="village-slide-lead">{quest.noteLead}</p>
           <Patterns className="village-note-patterns--letter"
-            rows={huitzilinNote.map((line, i) => [line, quest.translation[i]])} />
+            rows={huitzilinNote.map((line, i) => [line, quest.translation[i], huitzilinNoteVoiceLines[i]])} />
         </section>
       ),
     },
@@ -104,9 +106,9 @@ export default function VillageLetterNote({ quest, copy, locale, status, onClose
           <h3>{quest.ownersTitle}</h3>
           <p className="village-slide-lead">{quest.ownersLead}</p>
           <Patterns rows={[
-            [<><span className="note-prefix">no</span><span className="note-stem">toka</span></>, quest.myName],
+            [<><span className="note-prefix">no</span><span className="note-noun">tokaj</span></>, quest.myName],
             [motlaokol, quest.yourSorrow],
-            [<><span className="note-prefix">i</span><span className="note-stem">tlaxkal</span></>, quest.herTortilla],
+            [<><span className="note-prefix">i</span><span className="note-noun">tlaxkal</span></>, quest.herTortilla],
           ]} />
           <p>{quest.ownersNote}</p>
         </section>
@@ -188,8 +190,8 @@ export default function VillageLetterNote({ quest, copy, locale, status, onClose
       ),
     },
     {
-      id: "spellings",
-      content: <AlternateSpellings {...getLessonSpellings("amatl", locale.language)} />,
+      id: "check",
+      content: <QuickCheck check={getLessonCheck("amatl", locale.language)} />,
     },
   ];
 
@@ -199,6 +201,7 @@ export default function VillageLetterNote({ quest, copy, locale, status, onClose
       kicker={status ? `${status} · ${quest.quest}` : quest.quest}
       title={quest.lesson}
       slides={slides}
+      spellings={getLessonSpellings("amatl", locale.language)}
       locale={locale}
       copy={copy}
       onClose={onClose}

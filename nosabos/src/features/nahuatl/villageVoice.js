@@ -8,11 +8,12 @@ import {
 } from "./villageVoiceCache.js";
 import { takeIsTooLong, trimFinalVowel } from "./villageVoiceTrim.js";
 import { nahuatlVoice } from "./nahuatlSay.js";
+import { MICTECACIHUATL } from "./mictlanLevels.js";
+import { huitzilinNote } from "./villageNoteCopy.js";
 
 const VOICE_KEY = "nahuatl-village:voice";
 // Part of each clip's cache key: changing it re-records every line.
-const NAHUATL_DIRECTION = "You are speaking Nahuatl. Use Nahuatl pronunciation and say the line exactly as written. "
-  + "Pronounce \"Piyali\" as \"pillali\".";
+const NAHUATL_DIRECTION = "Speak Eastern Huasteca Nahuatl. Say only the line. Read ll as a long l and j as a soft breath.";
 // Gemini doesn't know Nahuatl's tl: one sound, a t released with the air
 // hissing past both sides of the tongue (IPA t͡ɬ), almost a soft, airy click.
 // Left to itself the voice says a t and a voiced l, like the "cl" in "class",
@@ -23,12 +24,7 @@ const TL_SOUND = "In Nahuatl, \"tl\" is ONE sound (IPA t͡ɬ), not a t followed 
   + "voice stays OFF and a puff of air hisses out past both sides of the tongue, so it sounds like one soft, "
   + "airy click. It is NOT the \"cl\" in \"class\" or the \"tl\" in \"atlas\": there the l is voiced; "
   + "here there is no voice in it at all, only air.";
-// The shared direction names "Piyali", and a voice once said "Piyali" before
-// a line that doesn't have it. Lines without it can carry this instead (as
-// `direction`); it's part of their clips' cache keys, so changing it
-// re-records only them.
-const LINE_ONLY_DIRECTION = "You are speaking Nahuatl. Use Nahuatl pronunciation. Say only the line exactly as "
-  + "written: no greeting, and no other word before or after it.";
+const LINE_ONLY_DIRECTION = "Speak Eastern Huasteca Nahuatl. Say only this line, without adding a greeting.";
 const mexicanVoices = getPracticeLanguageVoiceOptions("es");
 const dogVoices = {
   female: mexicanVoices.find(({ type }) => type === "girl").value,
@@ -56,7 +52,8 @@ export function saveVoicePreference(voice) {
 const xochitlLine = {
   speaker: "Xochitl",
   portrait: "xochitl",
-  text: "Piyali!",
+  text: "Piyalli!",
+  say: "Piyali!",
   voice: () => XOCHITL_GEMINI_LIVE_VOICE,
   style: "A happy, welcoming girl greeting a friend.",
 };
@@ -69,8 +66,7 @@ export const greeting = [
   {
     speaker: "Itskwintsin",
     portrait: "itskwintsin",
-    // No `say`: this line's original recording is the approved one.
-    text: "Piyali! Notoka Itskwintsin",
+    ...nahuatlVoice("Piyalli! Notokaj Itskwintsin", "Hold the second o in Notokaj long."),
     voice: (choice) => dogVoices[choice],
     style: "A friendly, curious dog introducing himself.",
   },
@@ -78,7 +74,7 @@ export const greeting = [
 ];
 
 export const repeatGreeting = [
-  { ...xochitlLine, text: "Piyali, Itskwintsin", say: "Piyali, itskuintsin" },
+  { ...xochitlLine, text: "Piyalli, Itskwintsin", say: "Piyali, itskuintsin" },
 ];
 
 // What the voice is told to speak, per support language.
@@ -91,10 +87,10 @@ const LANGUAGE_NAMES = {
 // Mexican says them. "Nahuatl" came out as na-wah-til, with a vowel slipped
 // in before the final l.
 const SUPPORT_NAMES = "These are Nahuatl names, said the way Mexicans say them. Itskuintzin: eets-KWEEN-tseen, "
-  + "stressed on KWEEN. Huitzilin: wee-TSEE-leen. The girl's nickname, Xochi, is written as it sounds: "
-  + "SHO-chee, stressed on SHO. Náhuatl: NA-watl, only TWO syllables, "
-  + "stressed on NA. It ends right after \"watl\": no vowel between the t and the l, so never na-wah-til or "
-  + "na-wa-tul.";
+  + "stressed on KWEEN. Huitzilin: wee-TSEE-leen. Xochi: SHO-chee, stressed on SHO. Xochitl: SHO-cheetl. "
+  + "Weyitatah: weh-yee-TA-tah. Mictecacihuatl: meek-teh-kah-SEE-watl. Náhuatl: NA-watl, only TWO syllables, "
+  + "stressed on NA, ending right after \"watl\" with no vowel between t and l. Nixtamal: neesh-ta-MAL. "
+  + "Cempasúchil: sem-pa-SOO-cheel.";
 
 // Xochi (SHO-chee: Nahuatl's x is "sh") written the way each language
 // reads that sound, since the voice misread "Xochi" itself.
@@ -130,7 +126,7 @@ function supportLines(speaker, texts, language) {
 }
 
 // Huitzilin's note: Xochitl, upset, in the player's support language (she
-// never practiced her Nahuatl).
+// recognizes a few words).
 export function xochitlNoteLines(lines, language) {
   return supportLines({
     speaker: "Xochitl",
@@ -141,15 +137,16 @@ export function xochitlNoteLines(lines, language) {
 }
 
 // The dog reads the note to her in her own language: each line carries the
-// Nahuatl it translates as `quote`, shown above it (not spoken).
+// Nahuatl it translates as `quote`, shown above it (not spoken), and holds so
+// the learner can read the Nahuatl at their own pace before tapping Continue.
 export function dogTranslationLines(lines, quotes, language) {
   return supportLines({
     speaker: "Itskwintsin",
     portrait: "itskwintsin",
     voice: (choice) => dogVoices[choice],
-    style: "A gentle, loyal dog reading a grandmother's note aloud to a sad girl, slowly and warmly.",
+    style: "A gentle, loyal dog reading a grandmother's note aloud to a young girl, slowly and warmly.",
   }, lines, language).map((line, i) => ({
-    ...line, quote: quotes[i],
+    ...line, quote: quotes[i], quoteVoice: writtenLine(quotes[i]), hold: true,
   }));
 }
 
@@ -172,28 +169,36 @@ const xolotlSpeaker = {
   voice: () => dogVoices.male,
 };
 
-// The voice can't end a word on tl, but says "tla" well (Tlasokamati): it
+// The voice can't end a word on tl, but says "tla" well (Tlaskamati): it
 // reads "ómitla" and trim cuts the final vowel off the recording, so the
 // line ends on the tl's airy hiss. The trim's version is part of the clip's
 // cache key.
-export const xolotlGreeting = [
-  {
-    ...xolotlSpeaker,
-    text: "Nikkwa omitl",
-    say: "Nikkwa ómitla",
-    trim: "final-vowel-v1",
-    pronunciation: `${TL_SOUND} Read "ómitla" as Ó-mi-tla, stressed on the O. Its "tla" is the same airy "tla" `
-      + "as at the start of \"Tlasokamati\", followed by a short, light \"a\".",
-    style: "An ancient, gentle dog spirit who keeps the river of the dead, speaking slowly and warmly.",
-  },
-];
+const boneVoice = {
+  ...xolotlSpeaker,
+  trim: "final-vowel-v1",
+  pronunciation: TL_SOUND + ' Read "ómitla" as Ó-mi-tla, stressed on the O, with a short, light final a.',
+};
+
+export const xolotlGreeting = [{
+  ...boneVoice,
+  text: "Nikneki se omitl.",
+  say: "Nikneki se ómitla.",
+  style: "An ancient dog spirit gently asking for a bone.",
+}];
+
+export const xolotlEating = [{
+  ...boneVoice,
+  text: "Nikkwa omitl",
+  say: "Nikkwa ómitla",
+  style: "An ancient, gentle dog spirit who keeps the river of the dead, speaking slowly and warmly.",
+}];
 
 export const xolotlThanks = [
   {
     ...xolotlSpeaker,
-    text: "Tlasokamati!",
-    say: "Tlasokamati!",
-    pronunciation: `${TL_SOUND} "Tlasokamati" starts with that airy tl: tla-so-ka-MA-ti.`,
+    text: "Tlaskamati!",
+    say: "Tlaskamati!",
+    pronunciation: `${TL_SOUND} "Tlaskamati" starts with that airy tl: tlas-ka-MA-ti.`,
     style: "An ancient dog spirit, delighted and grateful to be given a bone.",
   },
 ];
@@ -210,7 +215,7 @@ const ABUELO_STYLE = "An old Nahua farmer at dawn in his cornfield: warm, slow, 
 export const abueloGreeting = [
   {
     ...abueloSpeaker,
-    text: "Piyali, Itskwintsin.",
+    text: "Piyalli, Itskwintsin.",
     say: "Piyali, Itskuintsin.",
     style: `${ABUELO_STYLE} Glad to see an old friend.`,
   },
@@ -225,9 +230,9 @@ export const abueloGreeting = [
   },
   {
     ...abueloSpeaker,
-    text: "Kema, niapismiki.",
+    text: "Kena, niapismiki.",
     direction: LINE_ONLY_DIRECTION,
-    pronunciation: "Kema is KE-ma, and means yes. Niapismiki is ni-a-pis-MI-ki.",
+    pronunciation: "Kena is KE-na, and means yes. Niapismiki is ni-a-pis-MI-ki.",
     style: `${ABUELO_STYLE} He answers yes, he's very hungry, with a small, tired smile.`,
   },
 ];
@@ -235,10 +240,10 @@ export const abueloGreeting = [
 export const abueloThanks = [
   {
     ...abueloSpeaker,
-    text: "Tlasokamati, Itskwintsin.",
-    say: "Tlasokamati, Itskuintsin.",
+    text: "Tlaskamati, Itskwintsin.",
+    say: "Tlaskamati, Itskuintsin.",
     direction: LINE_ONLY_DIRECTION,
-    pronunciation: `${TL_SOUND} "Tlasokamati" starts with that airy tl: tla-so-ka-MA-ti.`,
+    pronunciation: `${TL_SOUND} "Tlaskamati" starts with that airy tl: tlas-ka-MA-ti.`,
     style: `${ABUELO_STYLE} Grateful.`,
   },
   {
@@ -278,14 +283,14 @@ export const huitzilinReunion = [
   {
     ...huitzilinSpeaker,
     mood: "shock",
-    ...nahuatlVoice("¿Itskwintsin? ¿Taja?", "Two questions: the voice rises on each."),
+    ...nahuatlVoice("¿Itskwintsin? ¿Ta?", "Two questions: the voice rises on each."),
     style: `${HUITZILIN_STYLE} She sees her dog and can't believe it: stunned, her voice trembling.`,
   },
   {
     speaker: "Itskwintsin",
     portrait: "itskwintsin",
     mood: "tender",
-    ...nahuatlVoice("¡Kema, naja!"),
+    ...nahuatlVoice("¡Kena, na!"),
     voice: (choice) => dogVoices[choice],
     style: "A loyal dog, overjoyed, finding the grandmother he has been waiting for.",
   },
@@ -303,7 +308,26 @@ export const huitzilinReunion = [
   },
 ];
 
-export const huitzilinRepeat = [huitzilinReunion[3]];
+export const huitzilinRepeat = [huitzilinReunion.at(-1)];
+
+export function reunionLines(gloss) {
+  return [...huitzilinReunion, {
+    ...huitzilinSpeaker,
+    mood: "tender",
+    ...nahuatlVoice("Xiktemo notlajtol. Xikmaka Xochi."),
+    gloss: gloss.findWords,
+    hold: true,
+    style: HUITZILIN_STYLE + " Softly asking her dog to carry her words home.",
+  }];
+}
+
+// Quest 4 lesson audio: Huitzilin's note read aloud in Nahuatl so learners can
+// listen to each line inside the lesson review.
+const HUITZILIN_WRITES = "An old Nahua grandmother reading her letter to her granddaughter, warm and gentle.";
+function writtenLine(text) {
+  return { ...huitzilinSpeaker, ...nahuatlVoice(text), style: HUITZILIN_WRITES };
+}
+export const huitzilinNoteVoiceLines = huitzilinNote.map(writtenLine);
 
 // Act 2: the notes from below. A line with `gloss` shows its meaning in the
 // support language under the Nahuatl (the note's meaning matters here).
@@ -328,6 +352,7 @@ export function noteReadingLines(note, meanings, readers, language) {
       ...speaker,
       ...nahuatlVoice(nahuatl),
       gloss: meanings[i],
+      hold: true,
       style: who === "x" ? XOCHITL_READS : WEYITATAH_READS,
     };
   });
@@ -356,6 +381,57 @@ export function dogSaysNahuatl(text, gloss, style) {
   return { ...dogSpeaker, ...nahuatlVoice(text), gloss, style };
 }
 
+// Story and review share the words, speaker and recording for each reply.
+export function weyitatahReply(levelId, gloss) {
+  return weyitatahLines([levelId === "itzehecayan"
+    ? ["Kena, nitlakwas.", gloss.eats, "Quietly, a promise to her."]
+    : ["Nikintokas.", gloss.plants, "Quietly, with a small smile, a promise to her."],
+  ])[0];
+}
+
+export function identityAnswer() {
+  return dogSaysNahuatl(MICTECACIHUATL.answers[MICTECACIHUATL.correct], undefined,
+    "A small dog, standing tall, saying his name.");
+}
+
+// The question happens before the letter. The farmer's replies follow it.
+export function memorySceneLines(id, gloss) {
+  if (id === "itzehecayan" || id === "paniecatacoyan") {
+    const line = weyitatahReply(id, gloss);
+    return [{ line, meaning: line.gloss }];
+  }
+  if (id === "chicunamictlan") {
+    const [ask, place] = mictecacihuatlLines([
+      [MICTECACIHUATL.ask, gloss.ask],
+      [MICTECACIHUATL.place, gloss.place],
+    ]);
+    return [
+      { line: ask, meaning: ask.gloss },
+      { line: identityAnswer(), meaning: gloss.identity },
+      { line: place, meaning: place.gloss },
+    ];
+  }
+  return [];
+}
+
+// Lesson audio for Act 2 notes: reuses the exact cached Weyitatah/Xochitl clip
+// where they read a line aloud in Nahuatl, and gives Huitzilin's voice to lines
+// the dog translated so every note line can be heard in Nahuatl during review.
+export function memoryNoteVoiceLines(level) {
+  return level.note.map((nahuatl, i) => {
+    const who = level.readers[i] || "d";
+    if (who === "x" || who === "a") {
+      const speaker = who === "x" ? xochitlSpeaker : abueloSpeaker;
+      return {
+        ...speaker,
+        ...nahuatlVoice(nahuatl),
+        style: who === "x" ? XOCHITL_READS : WEYITATAH_READS,
+      };
+    }
+    return writtenLine(nahuatl);
+  });
+}
+
 // The end, at the river. Xochitl's answer has no gloss: by now it's read unaided.
 export function finaleLines(gloss) {
   return [
@@ -363,7 +439,7 @@ export function finaleLines(gloss) {
       ...huitzilinSpeaker, mood: "joy", ...nahuatlVoice("Itskwintsin. Nimitschiyaya."), gloss: gloss.waiting,
       style: `${HUITZILIN_STYLE} At peace at last, tender, smiling.`,
     },
-    dogSaysNahuatl("Noijki naja.", gloss.meToo, "A loyal dog, quiet and sure, understanding at last."),
+    dogSaysNahuatl("Noijki na.", gloss.meToo, "A loyal dog, quiet and sure, understanding at last."),
     {
       ...huitzilinSpeaker, mood: "tender", ...nahuatlVoice("Nimitstlasotla, Xochitl."), gloss: gloss.love,
       style: `${HUITZILIN_STYLE} Saying goodbye to her granddaughter through the water, full of love.`,

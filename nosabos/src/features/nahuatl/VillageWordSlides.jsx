@@ -1,7 +1,6 @@
-// Slides for words the quests' lines use again and again: the dog's name and
-// Tlasokamati. Each lesson that hears them takes them apart the same way as
-// its other words. `quest` gives the breakdown's headings; `lines` is the
-// lines copy (villageLinesCopy.js). Colors follow the other lessons.
+// The dog's name and the expression of thanks heard in the first two quests.
+import SayButton from "./VillageSay.jsx";
+
 function Chip({ className, word, gloss }) {
   return (
     <div className={`note-chip ${className}`}>
@@ -11,8 +10,6 @@ function Chip({ className, word, gloss }) {
   );
 }
 
-// The dog's name: itskwin(tli), "dog", loses its ‑tli the way tokatl lost
-// its ending, and takes ‑tsin, "dear, little".
 export function DogNameSlide({ quest, lines, stem = "itskwin" }) {
   const capital = (word) => word[0].toUpperCase() + word.slice(1);
   const name = `${capital(stem)}tsin`;
@@ -21,23 +18,23 @@ export function DogNameSlide({ quest, lines, stem = "itskwin" }) {
       <h3>{lines.itskwintsinTitle.replace("Itskwintsin", name)}</h3>
       <p className="village-slide-lead">{lines.itskwintsinLead.replace("Itskwintli", `${capital(stem)}tli`)}</p>
       <div className="village-word-steps village-word-steps--hero" lang="nah" dir="ltr">
-        <span className="note-chip"><span className="note-stem">{stem}</span><span className="note-ending">tli</span></span>
+        <span className="note-chip"><span className="note-noun">{stem}</span><span className="note-ending">tli</span></span>
         <span aria-hidden="true">→</span>
-        <span className="note-chip note-stem">{stem}</span>
+        <span className="note-chip note-noun">{stem}</span>
         <span aria-hidden="true">→</span>
-        <span className="note-chip"><span className="note-stem">{stem}</span><span className="note-ending">tsin</span></span>
+        <span className="note-chip"><span className="note-noun">{stem}</span><span className="note-ending">tsin</span></span>
       </div>
       <dl className="village-word-breakdown">
         <div>
           <dt>{quest.word}</dt>
           <dd className="village-note-word" lang="nah" dir="ltr">
-            <span className="note-stem">{capital(stem)}</span><span className="note-ending">tsin</span>
+            <span className="note-noun">{capital(stem)}</span><span className="note-ending">tsin</span>
           </dd>
         </div>
         <div>
           <dt>{quest.morphemes}</dt>
           <dd className="village-morphemes">
-            <Chip className="note-stem" word={stem} gloss={lines.dog} />
+            <Chip className="note-noun" word={stem} gloss={lines.dog} />
             <span aria-hidden="true">+</span>
             <Chip className="note-ending" word="‑tsin" gloss={lines.tsin} />
           </dd>
@@ -52,36 +49,14 @@ export function DogNameSlide({ quest, lines, stem = "itskwin" }) {
   );
 }
 
-// Tlasokamati, thank you: tlaso‑ "precious, dear", ‑ka‑ joining it to
-// mati "know, feel". tlaso‑ comes back in the story's last line.
-export function ThanksSlide({ quest, lines }) {
+// Teach the local expression as a whole and let players add a name.
+export function ThanksSlide({ line, lines }) {
   return (
     <section className="village-note-section">
-      <h3>{lines.tlasokamatiTitle}</h3>
-      <p className="village-slide-lead">{lines.tlasokamatiLead}</p>
-      <dl className="village-word-breakdown">
-        <div>
-          <dt>{quest.word}</dt>
-          <dd className="village-note-word" lang="nah" dir="ltr">
-            <span className="note-noun">Tlaso</span><span className="note-ending">ka</span><span className="note-stem">mati</span>
-          </dd>
-        </div>
-        <div>
-          <dt>{quest.morphemes}</dt>
-          <dd className="village-morphemes">
-            <Chip className="note-noun" word="tlaso‑" gloss={lines.tlaso} />
-            <span aria-hidden="true">+</span>
-            <Chip className="note-ending" word="‑ka‑" gloss={lines.ka} />
-            <span aria-hidden="true">+</span>
-            <Chip className="note-stem" word="mati" gloss={lines.mati} />
-          </dd>
-        </div>
-        <div>
-          <dt>{quest.means}</dt>
-          <dd className="village-note-meaning">{lines.tlasokamati}</dd>
-        </div>
-      </dl>
-      <p>{lines.tlasoNote}</p>
+      <h3>{lines.tlaskamatiTitle}</h3>
+      <p className="village-slide-lead">{lines.tlaskamatiLead}</p>
+      <p className="village-note-word" lang="nah" dir="ltr">{line.text}<SayButton line={line} /></p>
+      <p className="village-note-word" lang="nah" dir="ltr">Tlaskamati, Xolotl.</p>
     </section>
   );
 }

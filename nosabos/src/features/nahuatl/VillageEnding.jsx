@@ -11,7 +11,7 @@ function Glyph({ kind }) {
 }
 
 // The end card, after he crosses the river with her.
-export default function VillageEnding({ words, dir, onClose }) {
+export default function VillageEnding({ words, dir, onReview, onClose }) {
   return (
     <VillageScroll label={words.kicker} dir={dir} className="village-ending" tone="gold" onClose={onClose}>
       <header className="village-quest-header">
@@ -25,6 +25,9 @@ export default function VillageEnding({ words, dir, onClose }) {
       </div>
       <p className="village-ending-body" dir="auto">{words.body}</p>
       <div className="village-quest-footer">
+        {onReview && words.review && (
+          <button type="button" className="village-back" onClick={onReview}>{words.review}</button>
+        )}
         <button type="button" className="codex-action" data-scroll-focus onClick={onClose}>{words.next}</button>
       </div>
     </VillageScroll>

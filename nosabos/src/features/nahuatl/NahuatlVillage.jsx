@@ -17,7 +17,9 @@ import { VillageIntroductionNote, VillageQuestNotice } from "./VillageIntroducti
 import VillageBirdNote from "./VillageBirdNote.jsx";
 import VillageChoice from "./VillageChoice.jsx";
 import VillageEnding from "./VillageEnding.jsx";
+import VillageEndingNote from "./VillageEndingNote.jsx";
 import VillageMemoryNote from "./VillageMemoryNote.jsx";
+import { getPromisePractice } from "./villageCheckCopy.js";
 import { getVillageDescentCopy } from "./villageDescentCopy.js";
 import {
   ENDING_STAGES, LEVELS, LEVEL_STAGES, MICTECACIHUATL, currentLevel, isLevel, levelById, restoreEnding,
@@ -46,16 +48,16 @@ import {
 } from "../../utils/bitcoinIntro.js";
 import { getVillageCopy } from "./villageCopy.js";
 import {
-  BIRD_STAGES, BONE_STAGES, CORN_STAGES, NOTE_STAGES, restoreBirdQuest, restoreBoneQuest, restoreCornEars,
+  BIRD_STAGES, BONE_STAGES, CORN_STAGES, NOTE_STAGES, boneReviewStart, restoreBirdQuest, restoreBoneQuest, restoreCornEars,
   restoreCornQuest, restoreFirstQuest, restoreNoteQuest, saveBirdQuest, saveBoneQuest, saveCornEars, saveCornQuest,
   saveFirstQuest, saveNoteQuest,
 } from "./villageQuest.js";
 import { farmEars } from "./villageQuestProps.js";
 import {
   abueloGreeting, abueloRepeat, abueloThanks, createVillageVoice, dogSaysNahuatl, finaleLines, greeting,
-  huitzilinRepeat, huitzilinReunion, hummingbirdCall, mictecacihuatlLines, noteReadingLines, repeatGreeting,
+  identityAnswer, weyitatahReply, huitzilinRepeat, reunionLines, hummingbirdCall, mictecacihuatlLines, noteReadingLines, repeatGreeting,
   saveVoicePreference, dogTranslationLines, voicePreference, weyitatahLines, xochitlNoteLines, xochitlSays,
-  xochitlThanksLines, xolotlGreeting, xolotlThanks,
+  xochitlThanksLines, xolotlEating, xolotlGreeting, xolotlThanks,
 } from "./villageVoice.js";
 import { abuelo } from "./abuelo.js";
 import { huitzilin } from "./huitzilin.js";
@@ -179,22 +181,27 @@ function deliveryLines(level, words, language) {
   const reading = noteReadingLines(level.note, words.notes[level.id], level.readers, language);
   if (level.recipient === "abuelo") {
     const eats = level.id === "itzehecayan";
+    const opener = eats
+      ? ["¿Huitzilin?", words.gloss.huitzilin, "Surprised and moved to see her handwriting."]
+      : ["¿Ok se amatl?", words.gloss.anotherNote, "Quietly moved to see another note in her handwriting."];
+    // Pause on the last line of the letter, before he says the answer.
+    reading.at(-1).practice = getPromisePractice(level.id, words, language);
     return [
-      ...weyitatahLines([["¿Huitzilin?", words.gloss.huitzilin, "Surprised and moved to see her handwriting."]]),
+      ...weyitatahLines([opener]),
       ...reading,
-      ...weyitatahLines([[eats ? "Kema, nitlakwas." : "Nikintokas.", eats ? words.gloss.eats : words.gloss.plants,
-        eats ? "Quietly, a promise to her." : "Quietly, with a small smile, a promise to her."]]),
+      weyitatahReply(level.id, words.gloss),
     ];
   }
   const reveal = level.id === "chicunamictlan"
     ? [
       ...xochitlSays(words.reveal.slice(0, 2), language, "A girl, gently, telling her dog something hard and true."),
-      dogSaysNahuatl("¿Naja?", words.gloss.me, "A dog, stunned, quietly understanding."),
+      dogSaysNahuatl("¿Na?", words.gloss.me, "A dog, stunned, quietly understanding."),
       ...xochitlSays([words.reveal[2]], language, "A girl, tender, through tears."),
     ]
     : [];
+  const opener = words.xochitlOpen?.[level.id] || words.xochitl.open;
   return [
-    ...xochitlSays([words.xochitl.open], language),
+    ...xochitlSays([opener], language),
     ...reading,
     ...xochitlSays([words.xochitl[level.id]], language),
     ...reveal,
@@ -214,7 +221,7 @@ function linesAhead(key, language) {
     case "introduction:locked": return greeting;
     case "omitl:locked": return xolotlGreeting;
     case "omitl:active":
-    case "omitl:carrying": return xolotlThanks;
+    case "omitl:carrying": return [...xolotlEating, ...xolotlThanks];
     case "centli:locked": return abueloGreeting;
     case "centli:active":
     case "centli:carrying": return abueloThanks;
@@ -224,7 +231,7 @@ function linesAhead(key, language) {
     case "huitzilin:locked": return hummingbirdCall;
     case "huitzilin:active":
     case "huitzilin:awake":
-    case "huitzilin:open": return huitzilinReunion;
+    case "huitzilin:open": return reunionLines(getVillageDescentCopy(language).gloss);
     default: return [];
   }
 }
@@ -265,6 +272,8 @@ export default function NahuatlVillage() {
   const [introduction, setIntroduction] = useState("");
   const [firstQuest, setFirstQuest] = useState(restoreFirstQuest);
   const firstQuestRef = useRef(firstQuest);
+  const boneSlides = useRef(new Set());
+  const recordBoneSlide = useCallback((id) => { boneSlides.current.add(id); }, []);
   const [boneQuest, setBoneQuest] = useState(restoreBoneQuest);
   const boneQuestRef = useRef(boneQuest);
   const [cornQuest, setCornQuest] = useState(restoreCornQuest);
@@ -383,6 +392,7 @@ export default function NahuatlVillage() {
   }, [awardStep, restoreQuest]);
 
   const restoreBone = useCallback((next) => {
+    if (next === "locked") boneSlides.current.clear();
     boneQuestRef.current = next;
     setBoneQuest(next);
     saveBoneQuest(next);
@@ -612,6 +622,7 @@ export default function NahuatlVillage() {
   // account took over meanwhile.
   const joinAccount = useCallback(async (npub, method) => {
     if (accountRef.current?.npub !== npub) {
+      boneSlides.current.clear();
       setXp(restoreVillageXp(npub));
       recipientRef.current = "";
       setRecipient("");
@@ -963,11 +974,10 @@ export default function NahuatlVillage() {
       setQuestId("omitl");
       openPanel("quest");
     } else if (stage === "carrying") {
-      startDialogue(xolotlThanks, () => {
+      startDialogue([...xolotlEating, ...xolotlThanks], () => {
         updateBoneQuest("learned");
         scene.current?.endGreeting();
-        setIntroduction(xolotlThanks[0].text);
-        openQuest("omitl");
+        openNote("omitl", { status: bone.completed, slide: boneReviewStart(boneSlides.current) });
       });
     } else if (stage === "learned") {
       startDialogue(xolotlThanks, cancelGreeting);
@@ -1002,7 +1012,8 @@ export default function NahuatlVillage() {
     } else if (stage === "learned") {
       startDialogue(abueloRepeat, cancelGreeting);
     } else {
-      startDialogue(abueloGreeting, () => {
+      const [hello, question, response] = abueloGreeting;
+      startDialogue([hello, { ...question, hold: true, answer: corn }, response], () => {
         updateCornQuest("active");
         scene.current?.endGreeting();
         openQuest("centli");
@@ -1123,7 +1134,7 @@ export default function NahuatlVillage() {
       return;
     }
     startDialogue([
-      dogSaysNahuatl("Notoka Itskwintsin.", undefined, "A small dog, standing tall, saying his name."),
+      identityAnswer(),
       ...mictecacihuatlLines([[MICTECACIHUATL.place, descent.gloss.place]]),
     ], () => {
       setAnswered(true);
@@ -1162,7 +1173,7 @@ export default function NahuatlVillage() {
       startDialogue(huitzilinRepeat, cancelGreeting);
       return;
     }
-    startDialogue(huitzilinReunion, () => {
+    startDialogue(reunionLines(descent.gloss), () => {
       updateBirdQuest("learned");
       scene.current?.endGreeting();
       openNote("huitzilin", { status: bird.completed });
@@ -1322,7 +1333,7 @@ export default function NahuatlVillage() {
             ...Object.fromEntries(LEVELS.map((level) => [level.id, {
               status: levels[level.id] || "locked", title: descent.quests[level.id], review: true,
             }])),
-            ending: { status: ending, title: descent.quests.ending, lesson: false },
+            ending: { status: ending, title: descent.quests.ending, review: true },
           }} />
       )}
       {panel === "settings" && (
@@ -1340,7 +1351,7 @@ export default function NahuatlVillage() {
       {panel === "dialogue" && dialogue && (
         <VillageGreeting key={dialogue.lines.map((line) => line.text).join("|")} lines={dialogue.lines}
           onClose={dialogue.close || cancelGreeting} onFinish={dialogue.finish} onLine={followLine} locale={locale}
-          voice={voice} player={speech.current} />
+          voice={voice} player={speech.current} copy={copy} />
       )}
       {panel === "quest" && (
         <VillageQuestNotice quest={questCopy} next={copy.next} locale={locale} introduction={introduction}
@@ -1367,12 +1378,20 @@ export default function NahuatlVillage() {
         <VillageChoice title={descent.choice.title} question={MICTECACIHUATL.ask} answers={MICTECACIHUATL.answers}
           dir={locale.pageDirection} onAnswer={answerMictecacihuatl} onClose={closePanel} />
       )}
-      {panel === "ending" && <VillageEnding words={descent.end} dir={locale.pageDirection} onClose={finishEnding} />}
+      {panel === "ending" && (
+        <VillageEnding words={descent.end} dir={locale.pageDirection}
+          onReview={() => openNote("ending", { status: quest.completed })} onClose={finishEnding} />
+      )}
+      {panel === "note" && questId === "ending" && (
+        <VillageEndingNote words={descent} quest={quest} copy={copy} locale={locale} status={noteFrom?.status}
+          onClose={closePanel} />
+      )}
       {panel === "note" && questId === "huitzilin" && (
         <VillageBirdNote quest={bird} copy={copy} locale={locale} status={noteFrom?.status} onClose={closePanel} />
       )}
       {panel === "note" && questId === "omitl" && (
-        <VillageBoneNote quest={bone} copy={copy} locale={locale} onClose={closePanel} />
+        <VillageBoneNote quest={bone} copy={copy} locale={locale} completed={boneQuest === "learned"}
+          status={noteFrom?.status} initialSlide={noteFrom?.slide} onSlide={recordBoneSlide} onClose={closePanel} />
       )}
       {panel === "note" && questId === "centli" && (
         <VillageCornNote quest={corn} copy={copy} locale={locale} completed={cornQuest === "learned"}

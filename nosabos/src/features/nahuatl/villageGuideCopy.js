@@ -57,11 +57,11 @@ const guideCopy = {
     left: "बाईं ओर", right: "दाईं ओर", here: "यहीं",
   },
   ar: {
-    translateNote: "ترجِم الرسالة لـ Xochitl",
-    followHummingbird: "اتبع الطائر الطنّان",
-    talkTo: "تحدّث إلى {name}", findBone: "ابحث عن عظمة قرب المطبخ", bringBone: "خذ العظمة إلى Xolotl",
-    gatherCorn: "اجمع الذرة في الميلبا", bringCorn: "خذ الذرة إلى Weyitatah", where: "في {place}",
-    left: "إلى اليسار", right: "إلى اليمين", here: "هنا تمامًا",
+    translateNote: "ترجِم الرسالة لـ ‎Xochitl‎",
+    followHummingbird: "امشي ورا الطائر الطنّان",
+    talkTo: "اتكلّم مع ‎{name}‎", findBone: "دوّر على عضمة جنب المطبخ", bringBone: "ودّي العضمة لـ ‎Xolotl‎",
+    gatherCorn: "لِمّ دُرة في الميلبا", bringCorn: "ودّي الدُرة لـ ‎Weyitatah‎", where: "في ‎{place}‎",
+    left: "على الشمال", right: "على اليمين", here: "هنا بالظبط",
   },
   zh: {
     translateNote: "为 Xochitl 翻译字条",

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cue } from "./villageAudio.js";
 import VillageScroll, { ScrollClose } from "./VillageScroll.jsx";
 
@@ -18,19 +18,32 @@ function isEditableTarget(target) {
 // too: tone and className style the page, and the last slide's button
 // (finishLabel) calls onFinish, or closes.
 export default function VillageLessonCarousel({
-  label, kicker, title, slides, locale, copy, onClose,
+  label, kicker, title, slides, locale, copy, onClose, initialSlide = null, onSlide, spellings,
   tone = "gold", className = "village-scroll--note", onFinish = onClose, finishLabel = copy.done,
 }) {
-  const [index, setIndex] = useState(0);
+  const initialIndex = initialSlide ? Math.max(0, slides.findIndex((slide) => slide.id === initialSlide)) : 0;
+  const [index, setIndex] = useState(initialIndex);
   const trackRef = useRef(null);
   const slideRefs = useRef([]);
   const scrollRafRef = useRef(0);
   const slideRafRef = useRef(0);
   const animatingRef = useRef(false);
 
+  useLayoutEffect(() => {
+    if (initialIndex <= 0) return;
+    const track = trackRef.current;
+    const slide = slideRefs.current[initialIndex];
+    if (!track || !slide) return;
+    // The dialog unfolds with a transform. Measure in layout coordinates
+    // so the animation cannot pull a late starting slide one page short.
+    track.scrollLeft = slide.offsetLeft - slideRefs.current[0].offsetLeft;
+  }, [initialIndex]);
+
   const count = slides.length;
   const activeIndex = Math.min(index, Math.max(0, count - 1));
   const currentSlide = slides[activeIndex];
+  const slideId = currentSlide?.id;
+  useEffect(() => { if (slideId) onSlide?.(slideId); }, [onSlide, slideId]);
   const isFirst = activeIndex === 0;
   const isLast = activeIndex === count - 1;
   const isRtl = locale.pageDirection === "rtl";
@@ -70,14 +83,14 @@ export default function VillageLessonCarousel({
     setIndex(clamped);
     if (!track || !slide) return;
     stopAnimation();
-    const delta = slide.getBoundingClientRect().left - track.getBoundingClientRect().left;
+    const targetLeft = slide.offsetLeft - slideRefs.current[0].offsetLeft;
+    const delta = targetLeft - track.scrollLeft;
     if (Math.abs(delta) < 1) return;
     if (prefersReducedMotion()) {
       track.scrollLeft += delta;
       return;
     }
     const startLeft = track.scrollLeft;
-    const targetLeft = startLeft + delta;
     const startTime = performance.now();
     animatingRef.current = true;
     track.classList.add("is-animating");
@@ -157,6 +170,13 @@ export default function VillageLessonCarousel({
               >
                 <div className="village-carousel-slide-inner">
                   {slide.content}
+                  {slideIndex === count - 1 && spellings && (
+                    <details className="village-note-spellings">
+                      <summary>{spellings.title}</summary>
+                      <p>{spellings.lead}</p>
+                      <p className="village-spellings-forms" lang="nah" dir="ltr">{spellings.pair}</p>
+                    </details>
+                  )}
                 </div>
               </div>
             );

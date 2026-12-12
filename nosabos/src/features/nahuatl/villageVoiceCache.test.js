@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setImmediate } from "node:timers";
 import { webcrypto } from "node:crypto";
 import { readVillageVoiceClip, villageVoiceCacheUrl } from "./villageVoiceCache.js";
 import { greeting, repeatGreeting } from "./villageVoice.js";
@@ -20,10 +21,11 @@ test("scripted dialogue cache keys follow the chosen voice, model, and exact pro
     text: greeting[0].text,
     voice: greeting[0].voice("female"),
   };
-  assert.equal(input.text, "Piyali! Notoka Itskwintsin");
+  assert.equal(input.text, "Piyalli! Notokaj Itskwintsin");
+  assert.equal(greeting[0].say, "Piyali! Notókaj Itskuintsin");
   // The recording is keyed by what's said; the subtitle shows the standard spelling.
   assert.equal(repeatGreeting[0].say || repeatGreeting[0].text, "Piyali, itskuintsin");
-  assert.equal(repeatGreeting[0].text, "Piyali, Itskwintsin");
+  assert.equal(repeatGreeting[0].text, "Piyalli, Itskwintsin");
   const url = await villageVoiceCacheUrl(input);
   assert.match(url, /\/audio\/nahuatl-dialogue-v1-[a-f0-9]{64}$/);
   assert.equal(await villageVoiceCacheUrl({ ...input }), url);

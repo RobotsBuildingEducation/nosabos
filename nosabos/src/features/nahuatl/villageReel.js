@@ -1,9 +1,8 @@
 import { createVillageScene } from "./villageScene.js";
 import { levelById } from "./mictlanLevels.js";
 import { getVillageDescentCopy } from "./villageDescentCopy.js";
-import { getVillageLinesCopy } from "./villageLinesCopy.js";
+import { getVillageBoneCopy } from "./villageBoneCopy.js";
 import { xochitl } from "./xochitl.js";
-import { abuelo } from "./abuelo.js";
 import { xolotl } from "./xolotl.js";
 
 export { paintCodexIcon as paintPortrait } from "./villageIcons.js";
@@ -31,31 +30,26 @@ const SHOTS = [
   {
     // The mountain of knives: running past the watching stone gets him
     // thrown back down the slope, twice, so he walks.
-    place: "iztepetl", x: 150, length: 5.5,
+    place: "iztepetl", x: 150, length: 4.5,
     beats: [
       { go: 1, until: "knock" }, { rest: 0.3 }, { go: 1, until: "knock" }, { rest: 0.5 }, { go: 0.4, for: 9 },
     ],
   },
   {
-    // The milpa: an ear of corn on the way, then Weyitatah's thanks.
-    place: "farm", x: 392, length: 5.5,
-    corn: [1],
-    beats: [{ go: 1, to: abuelo.x - 40 }, { say: "thanks" }],
-  },
-  {
     // The obsidian wind blows him back between its standing stones.
-    place: "itzehecayan", x: 292, length: 5,
+    place: "itzehecayan", x: 292, length: 4,
     beats: [{ go: 0.45, for: 9 }],
   },
   {
-    // Itzcuintlan, by the black river: a bone for Xolotl.
+    // Itzcuintlan, by the black river: a bone for Xolotl, and his lesson's
+    // sentence taken apart.
     place: "mictlan", x: 420, length: 5.5,
     bone: true,
     beats: [{ go: 1, to: xolotl.x - 36 }, { say: "bone" }],
   },
   {
     // The jaguars hear a racing heart: one springs, and he goes on slowly.
-    place: "teocoyocualoyan", x: 176, length: 5.5,
+    place: "teocoyocualoyan", x: 176, length: 4.5,
     beats: [{ go: 1, until: "knock" }, { rest: 0.6 }, { go: 0.35, for: 9 }],
   },
 ];
@@ -64,22 +58,32 @@ const SHOTS = [
 const TOAST_TIME = 1.5;
 
 // onLine(line | null): the line being said now ({ speaker, portrait, text,
-// gloss }), a toast like the game's ({ toast: true, text }), or null once
-// it's over. targets.npc, if given, is kept over the person here by the
-// scene (as in the game), so a line can sit above their head.
+// gloss }), words taken apart like a lesson slide ({ lesson: true, title,
+// word: [[role, piece]], meaning, chips: [[role, piece, meaning, joiner]] }),
+// a toast like the game's ({ toast: true, text }), or null once it's over.
+// targets.npc, if given, is kept over the person here by the scene (as in
+// the game), so a line can sit above their head.
 export function createVillageReel(canvas, { language = "en", onLine, targets } = {}) {
   const descent = getVillageDescentCopy(language);
-  const said = getVillageLinesCopy(language);
+  const bone = getVillageBoneCopy(language);
   const lullaby = levelById.apochcalolca.note.indexOf("Xikochi, xikochi, noxochitsin.");
   const lines = {
     lullaby: {
       speaker: xochitl.name, portrait: "xochitl",
       text: levelById.apochcalolca.note[lullaby], gloss: descent.notes.apochcalolca[lullaby],
     },
-    // As Weyitatah says it when the corn is brought (villageVoice.js).
-    thanks: { speaker: abuelo.name, portrait: "abuelo", text: "Tlasokamati, Itskwintsin.", gloss: said.abueloThanks },
-    // As Xolotl says it in the bone quest (villageVoice.js).
-    bone: { speaker: xolotl.name, portrait: "xolotl", text: "Nikkwa omitl", gloss: said.xolotlBone },
+    // Xolotl's lesson: Nikkwa omitl taken apart, as on its pointer slide
+    // (VillageBoneNote.jsx).
+    bone: {
+      lesson: true,
+      title: bone.pointerTitle,
+      word: [["prefix", "Ni"], ["object", "k"], ["stem", "kwa"], [null, " "], ["object", "omitl"]],
+      meaning: bone.eatBone,
+      chips: [
+        ["prefix", "ni‑", bone.I], ["object", "‑k‑", bone.it], ["stem", "‑kwa", bone.eat],
+        ["object", "omitl", bone.bone, "·"],
+      ],
+    },
   };
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   let index = -1;

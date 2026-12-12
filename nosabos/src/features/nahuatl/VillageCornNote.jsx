@@ -1,6 +1,6 @@
 import { QuestLines } from "./VillageSay.jsx";
-import { AlternateSpellings, Breakdown, Chip, Patterns } from "./VillageLessonParts.jsx";
-import { DogNameSlide, ThanksSlide } from "./VillageWordSlides.jsx";
+import { Breakdown, Chip, Patterns, QuickCheck } from "./VillageLessonParts.jsx";
+import { getLessonCheck } from "./villageCheckCopy.js";
 import { getVillageLinesCopy } from "./villageLinesCopy.js";
 import VillageLessonCarousel from "./VillageLessonCarousel.jsx";
 import { getLessonSpellings } from "./villageSpellings.js";
@@ -10,12 +10,12 @@ const [HELLO, ASK, YES] = abueloGreeting;
 const [THANKS, MISSES] = abueloThanks;
 
 // Weyitatah's lesson follows his conversation, one idea per slide: the lines
-// themselves; Itskwintsin, from his greeting; ¿Tiapismiki? (ti‑ "you",
-// apismiki "dying of hunger" and the softer mayana, one verb for three
-// people, a question with no question word); Kema and Amo; Tlasokamati; and, once the corn is delivered, his last line taken apart:
-// the whole sentence, nikilnamiki (remember, miss), and itlaxkal Huitzilin
-// (whose tortillas). Colors follow the other lessons: subject red, verb
-// green, the object pointer purple, nouns blue (VillageLessonParts.jsx).
+// themselves; Sintli (corn); ¿Tiapismiki? (ti‑ "you", apismiki "dying of
+// hunger" and the softer mayana, one verb for three people, a question with no
+// question word); Kena and Axkanaj; and once the corn is delivered, his last line
+// taken apart: the whole sentence, nikilnamiki (remember, miss), and itlaxkal
+// Huitzilin (whose tortillas), followed by a quick check and spellings.
+// Colors: subject/possessor red, verb green, object pointer purple, nouns blue.
 const ni = <span className="note-prefix">Ni</span>;
 const ti = <span className="note-prefix">Ti</span>;
 const apismiki = <span className="note-stem">apismiki</span>;
@@ -32,14 +32,26 @@ export default function VillageCornNote({ quest, copy, locale, completed, status
           { line: HELLO, meaning: lines.abueloHello },
           { line: ASK, meaning: lines.dogHungry },
           { line: YES, meaning: lines.abueloYes },
-          { line: THANKS, meaning: lines.abueloThanks },
-          { line: MISSES, meaning: lines.abueloMisses },
+          ...(completed ? [
+            { line: THANKS, meaning: lines.abueloThanks },
+            { line: MISSES, meaning: lines.abueloMisses },
+          ] : []),
         ]} />
       ),
     },
     {
-      id: "name",
-      content: <DogNameSlide quest={quest} lines={lines} />,
+      id: "corn",
+      content: (
+        <section className="village-note-section">
+          <h3>{quest.cornTitle}</h3>
+          <p className="village-slide-lead">{quest.cornLead}</p>
+          <Breakdown quest={quest} meaning={quest.earOfCorn}
+            word={<><span className="note-noun">Sin</span><span className="note-ending">tli</span></>} chips={[
+              ["note-noun", "sin‑", quest.corn],
+              ["note-ending", "‑tli", quest.ending],
+            ]} />
+        </section>
+      ),
     },
     {
       id: "you",
@@ -65,19 +77,14 @@ export default function VillageCornNote({ quest, copy, locale, completed, status
               ["note-noun", "apis(tli)", quest.hunger],
               ["note-stem", "miki", quest.die],
             ]} />
-        </section>
-      ),
-    },
-    {
-      id: "mayana",
-      content: (
-        <section className="village-note-section">
-          <h3>{quest.mayanaTitle}</h3>
-          <p className="village-slide-lead">{quest.mayanaLead}</p>
-          <Patterns rows={[
-            [<>{ni}<span className="note-stem">mayana</span></>, quest.nimayana],
-            [<>{ni}{apismiki}</>, quest.niapismikiStrong],
-          ]} />
+          <details className="village-note-spellings">
+            <summary>{quest.mayanaTitle}</summary>
+            <p className="village-slide-lead">{quest.mayanaLead}</p>
+            <Patterns rows={[
+              [<>{ni}<span className="note-stem">mayana</span></>, quest.nimayana],
+              [<>{ni}{apismiki}</>, quest.niapismikiStrong],
+            ]} />
+          </details>
         </section>
       ),
     },
@@ -120,17 +127,13 @@ export default function VillageCornNote({ quest, copy, locale, completed, status
           <h3>{quest.yesNoTitle}</h3>
           <p className="village-slide-lead">{quest.yesNoLead}</p>
           <Patterns rows={[
-            [<span className="note-noun">Kema.</span>, quest.yes],
-            [<span className="note-noun">Amo.</span>, quest.no],
-            [<><span className="note-noun">Kema,</span> <span className="note-prefix">ni</span>{apismiki}.</>, lines.abueloYes.replace(/[.。।]$/u, "")],
-            [<><span className="note-noun">Amo</span> <span className="note-prefix">ni</span>{apismiki}.</>, quest.notHungry],
+            [<span className="note-noun">Kena.</span>, quest.yes],
+            [<span className="note-noun">Axkanaj.</span>, quest.no],
+            [<><span className="note-noun">Kena,</span> <span className="note-prefix">ni</span>{apismiki}.</>, lines.abueloYes.replace(/[.。।]$/u, "")],
+            [<><span className="note-noun">Axkanaj</span> <span className="note-prefix">ni</span>{apismiki}.</>, quest.notHungry],
           ]} />
         </section>
       ),
-    },
-    {
-      id: "thanks",
-      content: <ThanksSlide quest={quest} lines={lines} />,
     },
   ];
 
@@ -147,32 +150,27 @@ export default function VillageCornNote({ quest, copy, locale, completed, status
             <div className="village-note-answer">
               <p className="village-note-word" lang="nah" dir="ltr">
                 {ni}<span className="note-object">k</span><span className="note-stem">ilnamiki</span>{" "}
-                <span className="note-prefix">i</span><span className="note-stem">tlaxkal</span>{" "}
+                <span className="note-prefix">i</span><span className="note-noun">tlaxkal</span>{" "}
                 <span className="note-noun">Huitzilin</span>
               </p>
               <p className="village-note-meaning">{quest.missTortillas}</p>
             </div>
             <Patterns rows={[
               [<>{ni}<span className="note-object">k</span><span className="note-stem">ilnamiki</span></>, quest.rememberIt],
-              [<><span className="note-prefix">i</span><span className="note-stem">tlaxkal</span></>, quest.herTortilla],
+              [<><span className="note-prefix">i</span><span className="note-noun">tlaxkal</span></>, quest.herTortilla],
               [<span className="note-noun">Huitzilin</span>, quest.hummingbird],
             ]} />
-          </section>
-        ),
-      },
-      {
-        id: "remember",
-        content: (
-          <section className="village-note-section">
-            <h3>{quest.rememberTitle}</h3>
-            <p className="village-slide-lead">{quest.rememberNote}</p>
-            <Breakdown quest={quest} sentence meaning={quest.rememberIt}
-              word={<>{ni}<span className="note-object">k</span><span className="note-stem">ilnamiki</span></>} chips={[
-                ["note-prefix", "ni‑", quest.I],
-                ["note-object", "‑k‑", quest.it],
-                ["note-stem", "‑ilnamiki", quest.remember],
-              ]} />
-            <p>{quest.pointerNote}</p>
+            <details className="village-note-spellings">
+              <summary>{quest.rememberTitle}</summary>
+              <p className="village-slide-lead">{quest.rememberNote}</p>
+              <Breakdown quest={quest} sentence meaning={quest.rememberIt}
+                word={<>{ni}<span className="note-object">k</span><span className="note-stem">ilnamiki</span></>} chips={[
+                  ["note-prefix", "ni‑", quest.I],
+                  ["note-object", "‑k‑", quest.it],
+                  ["note-stem", "‑ilnamiki", quest.remember],
+                ]} />
+              <p>{quest.pointerNote}</p>
+            </details>
           </section>
         ),
       },
@@ -183,9 +181,9 @@ export default function VillageCornNote({ quest, copy, locale, completed, status
             <h3>{quest.possessionTitle}</h3>
             <p className="village-slide-lead">{quest.possessionNote}</p>
             <Breakdown quest={quest} meaning={quest.herTortilla}
-              word={<><span className="note-prefix">i</span><span className="note-stem">tlaxkal</span></>} chips={[
+              word={<><span className="note-prefix">i</span><span className="note-noun">tlaxkal</span></>} chips={[
                 ["note-prefix", "i‑", quest.her],
-                ["note-stem", "tlaxkal(li)", quest.tortilla],
+                ["note-noun", "tlaxkal(li)", quest.tortilla],
               ]} />
             <p>{quest.huitzilinNote}</p>
           </section>
@@ -194,10 +192,12 @@ export default function VillageCornNote({ quest, copy, locale, completed, status
     );
   }
 
-  slides.push({
-    id: "spellings",
-    content: <AlternateSpellings {...getLessonSpellings("centli", locale.language, { completed })} />,
-  });
+  slides.push(
+    {
+      id: "check",
+      content: <QuickCheck check={getLessonCheck("centli", locale.language)} />,
+    },
+  );
 
   return (
     <VillageLessonCarousel
@@ -205,6 +205,7 @@ export default function VillageCornNote({ quest, copy, locale, completed, status
       kicker={status ? `${status} · ${quest.quest}` : quest.quest}
       title={quest.note}
       slides={slides}
+      spellings={getLessonSpellings("centli", locale.language)}
       locale={locale}
       copy={copy}
       onClose={onClose}

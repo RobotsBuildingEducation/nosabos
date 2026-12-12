@@ -5,7 +5,7 @@ import { paintCodexIcon, paintSecretKey } from "./villageIcons.js";
 
 const PLATFORM_APPS = [
   { name: "Robots Building Education", href: "https://robotsbuildingeducation.com", role: "codingTutor" },
-  { name: "Piyali", href: "https://piyali.app", role: "languageTutor" },
+  { name: "Piyalli", href: "https://piyalli.app", role: "languageTutor" },
 ];
 
 function Portrait({ kind }) {
