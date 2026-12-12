@@ -6,11 +6,12 @@ import { getLessonCheck, getPromisePractice } from "./villageCheckCopy.js";
 import { codexEntries } from "./villageCodex.js";
 import { getVillageDescentCopy } from "./villageDescentCopy.js";
 import { getMemoryLessonCopy } from "./villageMemoryLessonCopy.js";
+import { getVillageNoteCopy, huitzilinNote } from "./villageNoteCopy.js";
 import { BONE_LESSON, boneReviewStart, introductionLine } from "./villageQuest.js";
 import { getLessonSpellings } from "./villageSpellings.js";
 import {
-  finaleLines, greeting, memoryNoteVoiceLines, memorySceneLines, noteReadingLines,
-  reunionLines, weyitatahReply, xolotlEating, xolotlGreeting, xolotlThanks,
+  dogTranslationLines, finaleLines, greeting, huitzilinNoteVoiceLines, memoryNoteVoiceLines,
+  memorySceneLines, noteReadingLines, reunionLines, weyitatahReply, xolotlEating, xolotlGreeting, xolotlThanks,
 } from "./villageVoice.js";
 
 const languages = ["en", "es", "pt", "it", "fr", "de", "ja", "hi", "ar", "zh"];
@@ -61,16 +62,52 @@ test("reviews distinguish each speaker from Huitzilin's written lines in every l
   }
 });
 
-test("a translated quote can replay the same Nahuatl as the review", () => {
-  const level = levelById.tepeme;
-  const meanings = getVillageDescentCopy("es").notes.tepeme;
-  const lines = noteReadingLines(level.note, meanings, level.readers, "es");
-  const originals = memoryNoteVoiceLines(level);
-  for (const [i, line] of lines.entries()) {
-    assert.equal(line.text, meanings[i]);
-    assert.equal(line.quote, level.note[i]);
-    assert.deepEqual(line.quoteVoice, originals[i]);
+test("translated note lines play Huitzilin in Nahuatl followed by the dog or Weyitatah translating", () => {
+  const firstNote = getVillageNoteCopy("es");
+  const firstLines = dogTranslationLines(firstNote.translation, huitzilinNote, "es");
+  assert.equal(firstLines.length, huitzilinNote.length * 2);
+  for (let i = 0; i < huitzilinNote.length; i++) {
+    const grandma = firstLines[i * 2];
+    const dog = firstLines[i * 2 + 1];
+    assert.deepEqual(grandma, huitzilinNoteVoiceLines[i]);
+    assert.equal(grandma.speaker, "Huitzilin");
+    assert.equal(grandma.hold, undefined);
+    assert.equal(dog.speaker, "Itskwintsin");
+    assert.equal(dog.text, firstNote.translation[i]);
+    assert.equal(dog.quote, huitzilinNote[i]);
+    assert.equal(dog.hold, true);
   }
+
+  for (const [id, translator] of [["tepeme", "Itskwintsin"], ["itzehecayan", "Weyitatah"]]) {
+    const level = levelById[id];
+    const meanings = getVillageDescentCopy("es").notes[id];
+    const lines = noteReadingLines(level.note, meanings, level.readers, "es");
+    const originals = memoryNoteVoiceLines(level);
+    assert.equal(lines.length, level.note.length * 2);
+    for (let i = 0; i < level.note.length; i++) {
+      const grandma = lines[i * 2];
+      const reply = lines[i * 2 + 1];
+      assert.deepEqual(grandma, originals[i]);
+      assert.equal(grandma.speaker, "Huitzilin");
+      assert.equal(grandma.hold, undefined);
+      assert.equal(reply.speaker, translator);
+      assert.equal(reply.text, meanings[i]);
+      assert.equal(reply.quote, level.note[i]);
+      assert.equal(reply.hold, true);
+    }
+  }
+
+  const mixed = levelById.timiminaloyan;
+  const mixedMeanings = getVillageDescentCopy("en").notes.timiminaloyan;
+  const mixedLines = noteReadingLines(mixed.note, mixedMeanings, mixed.readers, "en");
+  assert.deepEqual(
+    mixedLines.map(({ speaker }) => speaker),
+    ["Huitzilin", "Itskwintsin", "Xochitl", "Huitzilin", "Itskwintsin", "Huitzilin", "Itskwintsin", "Xochitl"],
+  );
+  assert.deepEqual(
+    memoryNoteVoiceLines(mixed).map(({ speaker }) => speaker),
+    ["Huitzilin", "Xochitl", "Huitzilin", "Huitzilin", "Xochitl"],
+  );
 });
 
 test("both promises can be assembled and match the reply heard next", () => {
@@ -94,7 +131,9 @@ test("the key forms, local spelling reference and ending are consistent across l
   for (const language of languages) {
     for (const { id } of codexEntries) {
       const spelling = getLessonSpellings(id, language);
-      assert.ok(spelling.title && spelling.lead && spelling.pair);
+      assert.ok(spelling.title && spelling.pairTitle && spelling.lead && spelling.pair);
+      const classical = spelling.groups.find((group) => group.category === "classical");
+      assert.ok(classical?.items?.length && classical.note, `missing Classical note for ${language}/${id}`);
       const check = getLessonCheck(id, language);
       if (!check) continue;
       assert.ok(check.prompt && check.options[check.correct]);
@@ -114,6 +153,15 @@ test("the key forms, local spelling reference and ending are consistent across l
     const end = finaleLines(getVillageDescentCopy(language).gloss);
     assert.equal(end.at(-1).text, "¡Tiawij!");
     assert.equal(end.at(-2).gloss, undefined);
+  }
+});
+
+test("the thank-you card offers the subscription, final lesson and village in every language", () => {
+  for (const language of languages) {
+    const { end } = getVillageDescentCopy(language);
+    assert.match(end.thanks, /NahuaStory/);
+    assert.match(end.subscribe, /Patreon/);
+    assert.ok(end.subscription && end.review && end.next, language);
   }
 });
 

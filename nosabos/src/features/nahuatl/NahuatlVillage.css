@@ -955,11 +955,6 @@
   gap: 8px;
   margin-top: 8px;
 }
-.village-talk-actions .village-say {
-  margin-inline-start: 0;
-  width: 34px;
-  height: 34px;
-}
 .village-talk-next {
   min-height: 34px;
   margin-inline-start: 0;
@@ -1315,6 +1310,52 @@
   color: var(--codex-ink);
   font: 700 clamp(14px, 3.2vw, 16px)/1.35 Georgia, serif;
 }
+.village-spellings-pair {
+  display: grid;
+  gap: 3px;
+  padding: 9px 12px;
+  border: 2px solid var(--codex-ink);
+  border-radius: 3px;
+  background: var(--codex-gesso-lit);
+  box-shadow: 2px 2px 0 var(--codex-ink), inset 0 0 0 2px #f3d99a80;
+}
+.village-spellings-kicker {
+  margin: 0;
+  color: var(--codex-red);
+  font: 800 11px/1.2 "DM Sans", sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.village-spellings-groups {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.village-spellings-group {
+  padding: 7px 12px;
+  border-inline-start: 4px solid var(--codex-trim);
+  background: var(--codex-gesso-lit);
+}
+.village-spellings-group--classical { border-inline-start-color: var(--codex-ochre); }
+.village-spellings-group--modern { border-inline-start-color: var(--codex-blue); }
+.village-spellings-group--regional { border-inline-start-color: var(--codex-jade); }
+.village-spellings-group dt {
+  color: var(--codex-ink-soft);
+  font: 800 11px/1.2 "DM Sans", sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.village-spellings-group dd {
+  display: grid;
+  gap: 3px;
+  margin: 3px 0 0;
+}
+.village-spellings-note {
+  margin: 0;
+  color: var(--codex-ink-soft);
+  font-size: 13px;
+  line-height: 1.38;
+}
 .village-context-note {
   margin: 2px 0 0;
   padding: 8px 11px;
@@ -1441,17 +1482,25 @@
 }
 .village-apps a {
   display: grid;
-  gap: 2px;
-  padding: 10px 13px;
-  border: 2px solid var(--codex-ink);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
   border-radius: 3px;
-  color: var(--codex-ink);
-  background: var(--codex-gesso-lit);
-  box-shadow: 2px 2px 0 var(--codex-ink);
   text-decoration: none;
 }
-.village-apps a:hover { background: #f3d99a; }
-.village-apps strong { font: 700 17px/1.2 Georgia, serif; }
+.village-key-body .village-apps a {
+  padding: 10px 13px;
+  border: 2px solid var(--codex-ink);
+  background: var(--codex-gesso-lit);
+  box-shadow: 2px 2px 0 var(--codex-ink);
+}
+@media (hover: hover) {
+  .village-apps a:hover { background: #f3d99a; }
+}
+.village-apps a:is(:link, :visited, :hover) { color: var(--codex-ink); }
+.village-apps svg { color: var(--codex-red); }
+.village-apps a > div { display: grid; gap: 2px; }
+.village-apps strong { font: 700 17px/1.2 Georgia, serif; text-wrap: balance; }
 .village-apps span {
   font-size: 13px;
   font-weight: 700;
@@ -2527,19 +2576,78 @@
   width: 100%;
   text-transform: none;
 }
-.village-ending .village-ending-portraits {
+/* Keep the courtyard visible around the last page and the village and
+   review buttons within reach while the links scroll on short screens. */
+.village-ending::backdrop {
+  background: #17102259;
+  backdrop-filter: blur(1px);
+}
+.village-ending-content {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.village-ending-content header {
+  text-align: center;
+  padding-inline: 12px;
+}
+.village-ending-portraits {
   display: flex;
   justify-content: center;
-  gap: 10px;
-  margin: 6px 0 10px;
+  gap: 8px;
+  margin: 0 42px 6px;
 }
 .village-ending-portraits canvas.village-speaker-portrait {
-  width: 56px;
-  height: 56px;
+  width: clamp(36px, 12vw, 52px);
+  height: auto;
+  aspect-ratio: 1;
 }
-.village-ending .village-ending-body {
-  text-align: center;
-  margin: 0 0 12px;
+.village-ending h2 {
+  margin: 5px 0 0;
+  text-wrap: balance;
+}
+.village-ending h2:focus { outline: none; }
+.village-ending .village-apps {
+  gap: 0;
+  padding: 4px clamp(10px, 3vw, 20px) 0;
+}
+.village-ending .village-apps a { padding: 10px 4px; }
+.village-ending .village-apps li + li { border-top: 1px solid #b48d5c85; }
+.village-ending .village-apps span {
+  color: var(--codex-ink-soft);
+  font: 500 14px/1.4 "DM Sans", sans-serif;
+  hyphens: auto;
+  hyphenate-limit-chars: 14;
+}
+.village-ending .village-apps li:last-child :is(svg, strong) { color: var(--codex-jade); }
+.village-ending .village-quest-footer {
+  flex: none;
+  border-top: 2px solid var(--codex-trim);
+  gap: 10px;
+  align-items: stretch;
+}
+.village-ending .village-quest-footer button {
+  min-height: 44px;
+  max-width: 100%;
+  text-wrap: balance;
+}
+@media (max-width: 480px) {
+  .village-ending { width: calc(100% - 32px); }
+  .village-ending .village-apps a { padding: 8px 2px; gap: 6px; }
+  .village-ending .village-apps svg:first-child { width: 20px; }
+  .village-ending .village-apps strong { font-size: 16px; }
+  .village-ending .village-quest-footer button {
+    flex: 1 1 0;
+    padding-inline: 6px;
+    justify-content: center;
+  }
+}
+@media (max-height: 480px) {
+  .village-ending-portraits { display: none; }
+  .village-ending-content header { padding: 8px 52px; }
+  .village-ending h2 { font-size: 20px; }
+  .village-ending .village-quest-footer { padding-block: 7px; }
 }
 .village-zone-banner--deep {
   --zone-title: #e8dcff;

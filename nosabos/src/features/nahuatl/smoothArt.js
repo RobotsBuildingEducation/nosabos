@@ -413,6 +413,50 @@ export function reflectSmooth(ctx, strip, t, top, { speed = 1.3, alpha = 0.3, y0
   ctx.globalAlpha = 1;
 }
 
+// Cel water is painted once, flat, into its scenery layer (paintCelWater).
+// Called right after that layer is drawn, this sets the water moving with
+// its own paint: rows `y0` to `y1` are lifted off the screen and laid back
+// one game row at a time, each pushed sideways by swells rolling in toward
+// the viewer, so the bands' stepped edges and the flecks and glints on
+// them sway like a surface. The swells are small and fine far off, longer
+// and wider close to. The first `ease` rows settle to stillness, so the
+// stones on the bank stay put. Offsets land on whole screen pixels, so the
+// paint stays crisp. `scratch` is a canvas the caller keeps.
+export function swayWater(ctx, scratch, t, { y0 = 307, y1 = 360, ease = 8, amp = 1.1, speed = 1.5 } = {}) {
+  const screen = ctx.canvas;
+  const m = ctx.getTransform();
+  const rowAt = (y) => Math.round(m.d * y + m.f);
+  const top = Math.max(0, rowAt(y0));
+  const bottom = Math.min(screen.height, rowAt(y1));
+  const height = bottom - top;
+  if (height <= 0) return;
+  if (scratch.width !== screen.width) scratch.width = screen.width;
+  if (scratch.height < height) scratch.height = height;
+  const s = scratch.getContext("2d");
+  s.globalCompositeOperation = "copy";
+  s.drawImage(screen, 0, top, screen.width, height, 0, 0, screen.width, height);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  const span = y1 - y0;
+  for (let y = y0; y < y1; y++) {
+    const from = Math.max(top, rowAt(y));
+    const to = Math.min(bottom, rowAt(y + 1));
+    if (to <= from) continue;
+    const d = (y - y0) / span;
+    const settle = Math.min(1, (y - y0) / ease);
+    // The swells' phase runs slower down the water, so they lengthen as
+    // they come near.
+    const phase = (y - y0) * (1 - d * 0.35);
+    const swell = Math.sin(phase * 0.6 - t * speed) * 0.7 + Math.sin(phase * 0.23 - t * speed * 0.55 + 1.3) * 0.3;
+    const shift = Math.round(amp * settle * settle * (3 - 2 * settle) * (0.45 + d * 1.55) * swell * m.a);
+    if (!shift) continue;
+    ctx.drawImage(scratch, 0, from - top, screen.width, to - from, shift, from, screen.width, to - from);
+  }
+  ctx.restore();
+}
+
 // ---------------------------------------------------------------------------
 // Mountains
 

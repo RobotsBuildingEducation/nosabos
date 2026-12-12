@@ -1,5 +1,9 @@
 export const DEFAULT_GEMINI_LIVE_VOICE = "Vindemiatrix";
 export const XOCHITL_GEMINI_LIVE_VOICE = "es-419-commercial-8";
+// NahuaStory's grandmother: her own voice, never Xochitl's or the dog's.
+export const HUITZILIN_GEMINI_LIVE_VOICE = "es-419-csagent-8";
+// NahuaStory's dog when the player picks the female voice.
+export const ITSKWINTSIN_FEMALE_GEMINI_LIVE_VOICE = "es-419-commercial-6";
 
 // Classic preset voices: the only voices 3.1 / 3.8 Live can play. Used for
 // practice languages without a mapped voice, and as same-gender stand-ins when
@@ -120,6 +124,8 @@ const LIBRARY_VOICE_BY_KEY = new Map(
   [
     ...Object.values(PRACTICE_LANGUAGE_VOICES).flat(),
     libraryVoice(XOCHITL_GEMINI_LIVE_VOICE, "Xochitl", "girl"),
+    libraryVoice(HUITZILIN_GEMINI_LIVE_VOICE, "Huitzilin", "girl"),
+    libraryVoice(ITSKWINTSIN_FEMALE_GEMINI_LIVE_VOICE, "Itskwintsin", "girl"),
   ]
     .map((option) => [option.value.toLowerCase(), option]),
 );

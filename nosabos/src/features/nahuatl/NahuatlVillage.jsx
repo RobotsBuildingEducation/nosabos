@@ -67,7 +67,7 @@ import VillageCodex from "./VillageCodex.jsx";
 import { VillageSayContext } from "./villageSayContext.js";
 import { createVillageMusic, cue, musicPreference, saveMusicPreference, unlockSound } from "./villageAudio.js";
 import { bitcoinIcon, scrollIcon, settingsIcon } from "./villageIcons.js";
-import { createVillageScene } from "./villageScene.js";
+import { PICKUPS, createVillageScene } from "./villageScene.js";
 import "./NahuatlVillage.css";
 
 // The purse (the app's wallet as a codex page) loads the first time the coin
@@ -250,7 +250,9 @@ export default function NahuatlVillage() {
   const npcTarget = useRef(null);
   const portalTarget = useRef(null);
   const doorTarget = useRef(null);
-  const boneTarget = useRef(null);
+  // One tap target for each thing he can pick up (the bone, the ears of
+  // corn, her memory, the milpa's words), by name.
+  const pickupTargets = useRef(Object.fromEntries(PICKUPS.map(({ name }) => [name, { current: null }])));
   const descentTarget = useRef(null);
   const upTarget = useRef(null);
   const downTarget = useRef(null);
@@ -719,8 +721,9 @@ export default function NahuatlVillage() {
       },
       onInteract: (event) => interactRef.current?.(event),
       targets: {
-        npc: npcTarget.current, portal: portalTarget.current, door: doorTarget.current, bone: boneTarget.current,
+        npc: npcTarget.current, portal: portalTarget.current, door: doorTarget.current,
         descent: descentTarget.current, up: upTarget.current, down: downTarget.current,
+        ...Object.fromEntries(PICKUPS.map(({ name }) => [name, pickupTargets.current[name].current])),
       },
     });
     if (startsOnWelcome.current) scene.current.setPaused(true);
@@ -765,8 +768,9 @@ export default function NahuatlVillage() {
     return () => window.clearTimeout(timer);
   }, [birdQuest, noteDone, panel, place]);
 
-  // Picking up an ear: count it, and once all are found, carry them to
-  // Abuelo. The hummingbird's news comes here too.
+  // Picking up the bone carries it to Xolotl. Picking up an ear: count it,
+  // and once all are found, carry them to Abuelo. The hummingbird's news
+  // comes here too.
   useEffect(() => {
     interactRef.current = (event) => {
       if (event.type === "guide") {
@@ -775,6 +779,13 @@ export default function NahuatlVillage() {
       }
       if (event.type === "level" || event.type === "trial" || (event.type === "pickup" && event.id === "memory")) {
         followDescent(event);
+        return;
+      }
+      if (event.type === "pickup" && event.id === "omitl") {
+        if (boneQuestRef.current === "active") {
+          updateBoneQuest("carrying");
+          cue("interact");
+        }
         return;
       }
       if (event.type !== "pickup" || event.id !== "centli" || cornQuestRef.current !== "active") return;
@@ -912,8 +923,12 @@ export default function NahuatlVillage() {
   // translate it for her.
   function openLetter(translates = false) {
     setLetterTranslates(translates);
-    // While the note is read, the dog's first line gets ready.
-    if (translates) speech.current?.prepare(noteTranslation()[0], voice);
+    // While the note is read, Huitzilin's opening line and the dog's translation get ready.
+    if (translates) {
+      const [first, second] = noteTranslation();
+      speech.current?.prepare(first, voice);
+      speech.current?.prepare(second, voice);
+    }
     scene.current?.setPaused(true);
     setPanel("letter");
     cue("open");
@@ -1150,15 +1165,11 @@ export default function NahuatlVillage() {
       setPanel("finale");
       scene.current?.playFinale(() => {
         updateEnding("learned");
-        setPanel("ending");
-        cue("open");
+        // The end card freezes the canvas. Let the page turn reveal the
+        // starting courtyard first, including when the player chooses review.
+        scene.current?.goTo("village", undefined, { onArrive: () => openPanel("ending") });
       });
     });
-  }
-
-  function finishEnding() {
-    closePanel();
-    scene.current?.goTo("village", 560);
   }
 
   // Huitzilin can't believe it's him, asks what he's doing here, and is
@@ -1225,12 +1236,18 @@ export default function NahuatlVillage() {
     });
   }
 
-  function fetchBone() {
+  // A tap on something to pick up sends the dog trotting over; he picks it
+  // up as he reaches it, the same as walking over it.
+  function pickUp(name) {
     if (panel) return;
-    scene.current?.approach("bone", () => {
-      updateBoneQuest("carrying");
-      cue("interact");
-    });
+    scene.current?.approach(name);
+  }
+
+  function pickupLabel({ kind, word }) {
+    if (kind === "bone") return copy.bone;
+    if (kind === "corn") return corn.found;
+    if (kind === "memory") return note.quest;
+    return word;
   }
 
   function openNote(id = questId, from = null) {
@@ -1292,8 +1309,10 @@ export default function NahuatlVillage() {
         onClick={enterPortal} />
       <button ref={doorTarget} hidden type="button" className="nahuatl-npc" aria-label={copy.door}
         onClick={enterDoor} />
-      <button ref={boneTarget} hidden type="button" className="nahuatl-npc" aria-label={copy.bone}
-        onClick={fetchBone} />
+      {PICKUPS.map((item) => (
+        <button key={item.name} ref={pickupTargets.current[item.name]} hidden type="button" className="nahuatl-npc"
+          aria-label={pickupLabel(item)} onClick={() => pickUp(item.name)} />
+      ))}
       <button ref={descentTarget} hidden type="button" className="nahuatl-npc nahuatl-portal" aria-label={copy.descent}
         onClick={enterDescent} />
       <button ref={upTarget} hidden type="button" className="nahuatl-npc nahuatl-portal" aria-label={copy.ascent}
@@ -1304,7 +1323,7 @@ export default function NahuatlVillage() {
       <VillageZoneBanner place={enteredPlace} blocked={COVERING_PANELS.has(panel)} copy={copy}
         onShowing={setBannerUp} />
       <VillageToasts />
-      <nav className="nahuatl-hud">
+      <nav className="nahuatl-hud" inert={panel === "finale"}>
         <button type="button" className="nahuatl-hud-button" aria-label={copy.log} title={copy.log}
           aria-haspopup="dialog" onClick={() => openPanel("codex")}>
           <PixelIcon paint={scrollIcon} />
@@ -1379,8 +1398,8 @@ export default function NahuatlVillage() {
           dir={locale.pageDirection} onAnswer={answerMictecacihuatl} onClose={closePanel} />
       )}
       {panel === "ending" && (
-        <VillageEnding words={descent.end} dir={locale.pageDirection}
-          onReview={() => openNote("ending", { status: quest.completed })} onClose={finishEnding} />
+        <VillageEnding words={descent.end} copy={copy} locale={locale}
+          onReview={() => openNote("ending", { status: quest.completed })} onClose={closePanel} />
       )}
       {panel === "note" && questId === "ending" && (
         <VillageEndingNote words={descent} quest={quest} copy={copy} locale={locale} status={noteFrom?.status}

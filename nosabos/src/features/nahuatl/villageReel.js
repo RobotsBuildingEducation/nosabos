@@ -14,7 +14,8 @@ export { paintCodexIcon as paintPortrait } from "./villageIcons.js";
 // steers him, like a player would.
 //
 // A shot is a place, where the dog starts, what the story has him carrying,
-// and beats run in order until the shot's time is up:
+// when its set piece goes off (`clash`: the split mountains slam shut that
+// many seconds in), and beats run in order until the shot's time is up:
 //   { go: speed, to: x }        trot (1) or walk (~0.4) to x
 //   { go: speed, until: "knock" } keep going until a trial knocks him back
 //   { go: speed, for: s }       keep going for s seconds
@@ -41,10 +42,11 @@ const SHOTS = [
     beats: [{ go: 0.45, for: 9 }],
   },
   {
-    // Itzcuintlan, by the black river: a bone for Xolotl, and his lesson's
-    // sentence taken apart.
+    // Itzcuintlan, by the black river: the mountains clash, a bone for
+    // Xolotl, and his lesson's sentence taken apart. The rumble starts as the
+    // page finishes turning.
     place: "mictlan", x: 420, length: 5.5,
-    bone: true,
+    bone: true, clash: 2.3,
     beats: [{ go: 1, to: xolotl.x - 36 }, { say: "bone" }],
   },
   {
@@ -120,6 +122,7 @@ export function createVillageReel(canvas, { language = "en", onLine, targets } =
     scene.setCorn({ left: shot.corn || [], carried: false });
     scene.setBone({ onLane: false, carried: Boolean(shot.bone) });
     scene.goTo(shot.place, shot.x, { facing: 1, turn: turn && !reduced.matches });
+    if (shot.clash) scene.cue(shot.clash);
   }
 
   function direct(dt) {

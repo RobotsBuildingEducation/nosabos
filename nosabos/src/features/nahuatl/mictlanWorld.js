@@ -5,7 +5,7 @@ import { many } from "./villageDetail.js";
 import {
   bankStone, blade, blob, celBands, celFill, clamp, createSmoothTufts, curveThrough, disc, flame, frac, glow, glowSprite,
   horizontalCel, leaf, makeNoise, marigoldBloom, mix, paintCelSky, paintCelWater, papelPicado, pawPrint,
-  reflectSmooth, rgba, roundQuad, snap, spiderLily, stamp, taper, tau, verticalCel,
+  reflectSmooth, rgba, roundQuad, snap, spiderLily, stamp, swayWater, taper, tau, verticalCel,
 } from "./smoothArt.js";
 
 // Itzcuintlan, the place of the dogs, in Mictlan under the village. It is
@@ -851,6 +851,8 @@ export function createMictlanWorld() {
   let fxRound = -1;
   let fx = null;
   let lastClock = 0;
+  // How far the clash runs ahead of the scene's clock (see `cue`).
+  let clashShift = 0;
   const SPARKS = ["#fff6dc", "#ffcc4d", "#f49b2a"];
   function spawnClash(at) {
     const rnd = Math.random;
@@ -934,6 +936,7 @@ export function createMictlanWorld() {
   }
   let splitShown = splitPose(0);
   const reflectionStrip = document.createElement("canvas");
+  const swayStrip = document.createElement("canvas");
   let last = 0;
   // How far the deeper portal has arrived at the east end (0 to 1).
   let descent = 0;
@@ -1159,9 +1162,10 @@ export function createMictlanWorld() {
     const skyShift = -snap(ctx, camera * SKY);
     blit(ctx, layers.sky, skyShift, 0);
     const peakShift = -snap(ctx, camera * PEAKS);
-    const split = splitPose(clock);
+    const clashClock = clock + clashShift;
+    const split = splitPose(clashClock);
     splitShown = split;
-    lastClock = clock;
+    lastClock = clashClock;
     // The sun's glow is shut in with it when the split closes, and flares
     // as it comes back out.
     const open = clamp(split.half / SPLIT_OPEN, 0, 1);
@@ -1186,13 +1190,13 @@ export function createMictlanWorld() {
     // is shut the sky goes dark, all but the burning seam.
     blit(ctx, layers.west, peakShift - split.half - split.tremble, 0);
     blit(ctx, layers.east, peakShift + SPLIT_RIGHT_X + split.half + split.tremble, 0);
-    drawSplitDebris(ctx, peakShift, split, clock);
+    drawSplitDebris(ctx, peakShift, split, clashClock);
     blit(ctx, layers.rise, peakShift, 0);
     if (split.dark > 0.01) {
       ctx.fillStyle = rgba("#07041a", 0.42 * split.dark);
       ctx.fillRect(-20, -80, vw + 40, 350);
     }
-    drawSplitLight(ctx, peakShift, split, clock);
+    drawSplitLight(ctx, peakShift, split, clashClock);
     // Light drips from the roots of the world tree.
     const rootShift = -snap(ctx, camera * ROOT_PARALLAX);
     blit(ctx, layers.roots, rootShift, 0);
@@ -1211,6 +1215,8 @@ export function createMictlanWorld() {
     ctx.save();
     ctx.translate(-camera, 0);
     blit(ctx, layers.lane, 0, 0);
+    // The black river moves, below its bank of stones.
+    swayWater(ctx, swayStrip, t);
     if (720 >= visLeft && 510 <= visRight) {
       papelPicado(ctx, 514, 198, 716, 200, t, FLAGS, { spacing: 13, sag: 14, string: "#5a4466" });
     }
@@ -1356,7 +1362,8 @@ export function createMictlanWorld() {
 
   // The whole picture rumbles while the split pulls back, jolts hard when it
   // slams, and shudders while it grinds shut.
-  function quake(clock) {
+  function quake(sceneClock) {
+    const clock = sceneClock + clashShift;
     const pose = splitShown;
     const age = clock - pose.impact;
     if (age >= 0 && age < 0.9) {
@@ -1368,5 +1375,12 @@ export function createMictlanWorld() {
     return null;
   }
 
-  return { drawBehindDog, drawFront, drawWater, footstep, setDescent, quake, rimLight: "#e8b0d8" };
+  // Bring the clash round so the split slams shut `after` seconds past `now`
+  // (the scene's clock), with the rumble before it.
+  const cue = (now, after) => {
+    const slamAt = CLASH_OPEN + CLASH_WIND + CLASH_SLAM;
+    clashShift = (((slamAt - now - after) % CLASH) + CLASH) % CLASH;
+  };
+
+  return { drawBehindDog, drawFront, drawWater, footstep, setDescent, quake, cue, rimLight: "#e8b0d8" };
 }

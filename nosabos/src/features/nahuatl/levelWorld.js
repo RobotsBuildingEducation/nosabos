@@ -1,7 +1,7 @@
 import { inkScenery } from "./celScenery.js";
 import { bakeSmooth, band, blit, line, oval, polygon, randomSeed, rect, surface, viewH, viewW } from "./pixelArt.js";
 import {
-  celBands, createSmoothTufts, disc, flame as smoothFlame, glow, leaf, mix, reflectSmooth, rgba, snap,
+  celBands, createSmoothTufts, disc, flame as smoothFlame, glow, leaf, mix, reflectSmooth, rgba, snap, swayWater,
   verticalCel,
 } from "./smoothArt.js";
 import { glowSprite } from "./villageMagic.js";
@@ -229,6 +229,7 @@ export function createLevelWorld(level) {
   const prints = [];
   const reflectionStrip = document.createElement("canvas");
   reflectionStrip.height = 54;
+  const swayStrip = document.createElement("canvas");
   let view = null;
   // The clash: the two mountains, how far apart they show, and what flies
   // when they meet (sparks on the seam, rocks onto the road, a wall of dust).
@@ -1220,6 +1221,19 @@ export function createLevelWorld(level) {
     ctx.save();
     ctx.translate(-camera, 0);
     blit(ctx, lane, 0, 0);
+    // The water moves, below the bank's stones (on the climb, only the
+    // water at the mountain's foot).
+    if (climb) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(-40, 290);
+      for (const [x, y] of ITZ_FOOT) ctx.lineTo(x, y);
+      ctx.lineTo(-40, H + 10);
+      ctx.closePath();
+      ctx.clip();
+    }
+    swayWater(ctx, swayStrip, t);
+    if (climb) ctx.restore();
     drawLaneLight(ctx, t);
     if (mountains && closeness < 0.98) {
       // While the mountains stand apart the sunset lies along the road

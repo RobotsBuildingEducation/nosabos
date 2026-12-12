@@ -19,7 +19,7 @@ import {
   restoredSet,
 } from "./mictlanLevels.js";
 import { createLevelWorld } from "./levelWorld.js";
-import { createTrial } from "./levelTrials.js";
+import { createTrial, wordX } from "./levelTrials.js";
 import { drawMictecacihuatl, mictecacihuatl } from "./mictecacihuatl.js";
 import { drawBundle, drawRestored } from "./villageRestored.js";
 import { sceneDetail, setSceneDetail } from "./villageDetail.js";
@@ -62,7 +62,23 @@ const WARMUP_FRAMES = 45;
 // Tap targets, in game pixels: width and height above their anchor.
 const PORTAL_TARGET = { w: 48, h: 32, below: 7 };
 const DOOR_TARGET = { w: 30, h: 44, below: 4 };
-const BONE_TARGET = { w: 28, h: 20, below: 4 };
+const ITEM_TARGET = { w: 28, h: 24, below: 4 };
+// Walking within this of something picks it up.
+const PICKUP_REACH = 9;
+// In the fog her memory can only be tapped once he's close to it.
+const FOG_REACH = 120;
+// The milpa's words fly at this height (levelWorld.js draws them there).
+const WORD_Y = 260;
+const WORDS_LEVEL = LEVELS.find((level) => level.trial.kind === "words");
+// Everything the dog can pick up, by the name of its tap target. Every one
+// works both ways: walking over it picks it up, and a tap sends him trotting
+// over to it, so he picks it up as he gets there.
+export const PICKUPS = [
+  { name: "bone", kind: "bone" },
+  ...farmEars.map((_, i) => ({ name: `ear${i}`, kind: "corn" })),
+  { name: "memory", kind: "memory" },
+  ...(WORDS_LEVEL?.trial.words ?? []).map(({ word }, i) => ({ name: `word${i}`, kind: "word", word })),
+];
 const EXITS = ["portal", "door", "descent", "up", "down"];
 // Going down arrives at the level's way up, and back.
 const TWIN = { up: "down", down: "up" };
@@ -301,6 +317,28 @@ export function createVillageScene(canvas, {
   const homeward = () => stageHere() === "carrying";
   const noteLive = () => trialLive() && !homeward();
 
+  // What lies here for him to pick up, by name, and where it is at `clock`
+  // (the milpa's words drift in the wind).
+  function pickupsHere(clock = elapsed) {
+    const items = new Map();
+    if (boneVisible()) items.set("bone", villageBone);
+    if (placeId === "farm") for (const i of earsLeft) items.set(`ear${i}`, farmEars[i]);
+    const level = levelHere();
+    if (level && noteLive() && !pickedUp && trial.ready()) {
+      const noteX = noteXOf(level);
+      if (level.trial.kind !== "fog" || Math.abs(x - noteX) < FOG_REACH) {
+        items.set("memory", { x: noteX, y: noteYOf(level) });
+      }
+    }
+    if (level && level === WORDS_LEVEL && trialLive() && !trial.ready()) {
+      const { caught } = trial.view();
+      level.trial.words.forEach((word, i) => {
+        if (!caught.has(i)) items.set(`word${i}`, { x: wordX(word, i, clock), y: WORD_Y });
+      });
+    }
+    return items;
+  }
+
   function enter(id, arrival, via = null) {
     const place = PLACES[id];
     const leaving = placeId;
@@ -526,14 +564,12 @@ export function createVillageScene(canvas, {
     }
     if (boneVisible()) drawHotspot(ctx, villageBone.x, villageBone.y - 15, time, 0.9);
     if (placeId === "farm") for (const i of earsLeft) drawHotspot(ctx, farmEars[i].x, farmEars[i].y - 15, time, 0.9);
-    ctx.restore();
-    ctx.restore();
-    if (finale && finale.t > FINALE_TIME - 2.5) {
-      ctx.globalAlpha = clamp((finale.t - (FINALE_TIME - 2.5)) / 2, 0, 1);
-      ctx.fillStyle = "#05030c";
-      ctx.fillRect(0, 0, canvas.w, canvas.h);
-      ctx.globalAlpha = 1;
+    const items = pickupsHere(time);
+    for (const [name, item] of items) {
+      if (name.startsWith("word")) drawHotspot(ctx, item.x, item.y - 18, time, 0.9);
     }
+    ctx.restore();
+    ctx.restore();
     if (crossing) {
       drawPageTurn(ctx, crossing.page, clamp(crossing.t / TURN_TIME, 0, 1), crossing.heading, reducedMotion.matches);
     }
@@ -545,8 +581,11 @@ export function createVillageScene(canvas, {
       const exit = exits[name];
       placeTarget(name, exit ? exit.x - left : 0, exit?.anchor ?? 0, exit?.box.w ?? 0, exit?.box.h ?? 0, open && Boolean(exit));
     }
-    placeTarget("bone", villageBone.x - left, villageBone.y + BONE_TARGET.below, BONE_TARGET.w, BONE_TARGET.h,
-      open && boneVisible());
+    for (const { name } of PICKUPS) {
+      const item = items.get(name);
+      placeTarget(name, item ? item.x - left : 0, item ? item.y + ITEM_TARGET.below : 0, ITEM_TARGET.w, ITEM_TARGET.h,
+        open && Boolean(item));
+    }
     const location = layout.zones.findIndex((zone) => x < zone.end);
     if (location !== lastLocation) {
       lastLocation = location;
@@ -608,7 +647,10 @@ export function createVillageScene(canvas, {
   // The page of the place left behind turns away over the new one.
   function advanceCrossing(dt) {
     crossing.t += dt;
-    if (crossing.t >= TURN_TIME) crossing = null;
+    if (crossing.t < TURN_TIME) return;
+    const { onArrive } = crossing;
+    crossing = null;
+    onArrive?.();
   }
 
   // A rolling average of the paint cost; past warmup, a slow device steps
@@ -651,6 +693,13 @@ export function createVillageScene(canvas, {
     const locked = paused || (crossing && !crossing.free) || knock || finale;
     const key = locked ? 0 : Array.from(held.values()).at(-1) || 0;
     if (key || stick) autopilot = null;
+    // Trotting to something to pick up, he follows it if it drifts, and stops
+    // once it's in his mouth.
+    if (autopilot?.item) {
+      const item = pickupsHere().get(autopilot.item);
+      if (item) autopilot.x = clamp(item.x, EDGE, layout.width - EDGE);
+      else autopilot = null;
+    }
     let target = key ? key * (strolling ? WALK : RUN) : locked ? 0 : stick * RUN;
     if (autopilot && !locked) {
       const dx = autopilot.x - x;
@@ -733,7 +782,7 @@ export function createVillageScene(canvas, {
         else if (event?.type === "word") onInteract?.({ ...event, type: "trial", id: "word", level: placeId });
       }
       world.setTrial?.(trial.view());
-      if (noteLive() && !pickedUp && trial.ready() && Math.abs(x - noteXOf(levelHere())) < 9) {
+      if (noteLive() && !pickedUp && trial.ready() && Math.abs(x - noteXOf(levelHere())) < PICKUP_REACH) {
         pickedUp = true;
         onInteract?.({ type: "pickup", id: "memory", level: placeId });
       }
@@ -769,10 +818,16 @@ export function createVillageScene(canvas, {
         onInteract?.({ type: "guide", id: event });
       }
     }
-    // The dog picks up an ear of corn by walking over it.
+    // He picks up the bone or an ear of corn by walking over it, as he does
+    // her memory and the milpa's words in the levels (above).
+    if (boneVisible() && !locked && Math.abs(x - villageBone.x) < PICKUP_REACH) {
+      boneOnLane = false;
+      carrying = true;
+      onInteract?.({ type: "pickup", id: "omitl" });
+    }
     if (placeId === "farm" && !locked) {
       for (const i of [...earsLeft]) {
-        if (Math.abs(x - farmEars[i].x) > 9) continue;
+        if (Math.abs(x - farmEars[i].x) >= PICKUP_REACH) continue;
         earsLeft.delete(i);
         onInteract?.({ type: "pickup", id: "centli", index: i });
       }
@@ -916,17 +971,25 @@ export function createVillageScene(canvas, {
     where() {
       return { place: placeId, x };
     },
-    // Trot to the portal, the door or the bone, then let the page know.
+    // Trot to a way out, then let the page know; or to something to pick up
+    // (one of PICKUPS), which he picks up as he reaches it, as if walked over.
     approach(name, done) {
       if (paused || crossing) return;
-      const goal = exits[name] ? exits[name].x : name === "bone" && boneVisible() ? villageBone.x : null;
+      const item = exits[name] ? null : pickupsHere().get(name);
+      const goal = exits[name] ? exits[name].x : item ? item.x : null;
       if (goal === null) return;
-      autopilot = { x: clamp(goal, EDGE, layout.width - EDGE), done };
+      autopilot = { x: clamp(goal, EDGE, layout.width - EDGE), done, item: item ? name : null };
       moving = true;
       wake();
     },
     // Go through the portal (or the door) here to the place on its other side.
     cross: crossExit,
+    // Bring this place's set piece (the clashing mountains) round so it
+    // happens `after` seconds from now.
+    cue(after) {
+      world.cue?.(elapsed, after);
+      wake();
+    },
     setBone({ onLane, carried }) {
       boneOnLane = Boolean(onLane);
       carrying = Boolean(carried);
@@ -999,7 +1062,7 @@ export function createVillageScene(canvas, {
       moving = true;
       wake();
     },
-    // The end: he swims out with Huitzilin. `done` runs once it has faded.
+    // The end: he swims out with Huitzilin. `done` runs once they fade into the mist.
     playFinale(done) {
       if (placeId !== "apanohuayan" || finale) return;
       setPaused(false);
@@ -1010,10 +1073,10 @@ export function createVillageScene(canvas, {
       moving = true;
       wake();
     },
-    // Straight to a place (after the end card, or testing teleport). The
+    // Straight to a place (the return home, reel, or testing teleport). The
     // place being left turns away over it like a page, unless `turn` is
     // false; in the reel the dog can already walk underneath it.
-    goTo(id, at, { facing: face = 1, turn = true } = {}) {
+    goTo(id, at, { facing: face = 1, turn = true, onArrive } = {}) {
       if (!PLACES[id]) return;
       const page = turn ? pictureOfScreen() : null;
       finale = null;
@@ -1024,11 +1087,12 @@ export function createVillageScene(canvas, {
       npcExpression = null;
       clearInput();
       enter(id, { x: at ?? PLACES[id].layout.start, facing: face === -1 ? -1 : 1 });
-      if (page) crossing = { via: "goTo", page, heading: 1, t: 0, free: demo };
+      if (page) crossing = { via: "goTo", page, heading: 1, t: 0, free: demo, onArrive };
       save();
       paint();
       moving = true;
       wake();
+      if (!page) onArrive?.();
     },
     // Calls the stitched hummingbird off the shawl to the dog. The page hears
     // { type: "guide", id: "arrived" } when it's there.

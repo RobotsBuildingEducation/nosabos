@@ -211,7 +211,9 @@ const descentCopy = {
     "end": {
       "kicker": "The end",
       "title": "Tlami",
-      "body": "Thank you for walking with Itskwintsin. Nimitstlasotla.",
+      "thanks": "Thank you for experiencing NahuaStory!",
+      "subscribe": "Subscribe on Patreon",
+      "subscription": "Get full access to our apps and subscriber-only content on finance and software engineering. Your subscription helps our mission to create scholarships with learning.",
       "next": "Back to the village",
       "review": "Review final words"
     },
@@ -431,7 +433,9 @@ const descentCopy = {
     "end": {
       "kicker": "Fin",
       "title": "Tlami",
-      "body": "Gracias por caminar con Itskwintsin. Nimitstlasotla.",
+      "thanks": "¡Gracias por vivir la experiencia de NahuaStory!",
+      "subscribe": "Suscríbete en Patreon",
+      "subscription": "Accede a todas las funciones de nuestras apps y a contenido sobre finanzas e ingeniería de software exclusivo para suscriptores. Tu suscripción apoya nuestra misión de crear becas a través del aprendizaje.",
       "next": "Volver al pueblo",
       "review": "Repasar las últimas palabras"
     },
@@ -651,7 +655,9 @@ const descentCopy = {
     "end": {
       "kicker": "Fim",
       "title": "Tlami",
-      "body": "Obrigado por caminhar com o Itskwintsin. Nimitstlasotla.",
+      "thanks": "Agradecemos por viver a experiência de NahuaStory!",
+      "subscribe": "Assine pelo Patreon",
+      "subscription": "Tenha acesso completo aos nossos aplicativos e a conteúdos sobre finanças e engenharia de software exclusivos para assinantes. Sua assinatura apoia nossa missão de criar bolsas de estudo por meio da aprendizagem.",
       "next": "Voltar para a aldeia",
       "review": "Rever as últimas palavras"
     },
@@ -871,7 +877,9 @@ const descentCopy = {
     "end": {
       "kicker": "Fine",
       "title": "Tlami",
-      "body": "Grazie per aver camminato con Itskwintsin. Nimitstlasotla.",
+      "thanks": "Grazie per aver vissuto l’esperienza di NahuaStory!",
+      "subscribe": "Abbonati su Patreon",
+      "subscription": "Accedi a tutte le funzioni delle nostre app e ai contenuti di finanza e ingegneria del software riservati agli abbonati. Il tuo abbonamento sostiene la nostra missione di creare borse di studio attraverso l’apprendimento.",
       "next": "Torna al villaggio",
       "review": "Ripassa le ultime parole"
     },
@@ -1091,7 +1099,9 @@ const descentCopy = {
     "end": {
       "kicker": "Fin",
       "title": "Tlami",
-      "body": "Merci d’avoir marché avec Itskwintsin. Nimitstlasotla.",
+      "thanks": "Merci d’avoir vécu l’aventure NahuaStory !",
+      "subscribe": "Abonne-toi sur Patreon",
+      "subscription": "Profite de toutes les fonctionnalités de nos applis et des contenus sur la finance et le génie logiciel réservés aux abonnés. Ton abonnement soutient notre mission de créer des bourses d’études grâce à l’apprentissage.",
       "next": "Retour au village",
       "review": "Revoir les derniers mots"
     },
@@ -1311,7 +1321,9 @@ const descentCopy = {
     "end": {
       "kicker": "Ende",
       "title": "Tlami",
-      "body": "Danke, dass du mit Itskwintsin gegangen bist. Nimitstlasotla.",
+      "thanks": "Danke, dass du NahuaStory erlebt hast!",
+      "subscribe": "Auf Patreon abonnieren",
+      "subscription": "Erhalte vollen Zugriff auf unsere Apps und exklusive Inhalte zu Finanzen und Softwareentwicklung. Dein Abo unterstützt unsere Mission, durch Lernen Stipendien zu schaffen.",
       "next": "Zurück ins Dorf",
       "review": "Letzte Worte wiederholen"
     },
@@ -1531,7 +1543,9 @@ const descentCopy = {
     "end": {
       "kicker": "おわり",
       "title": "Tlami",
-      "body": "Itskwintsin と一緒に歩いてくれてありがとう。Nimitstlasotla。",
+      "thanks": "NahuaStoryを体験してくれてありがとう！",
+      "subscribe": "Patreonで購読する",
+      "subscription": "すべてのアプリの全機能と、購読者限定の金融・ソフトウェア工学のコンテンツを利用できます。購読を通じて、学びを奨学金につなげる私たちの取り組みを応援できます。",
       "next": "村へ戻る",
       "review": "最後の言葉を復習する"
     },
@@ -1751,7 +1765,9 @@ const descentCopy = {
     "end": {
       "kicker": "समाप्त",
       "title": "Tlami",
-      "body": "Itskwintsin के साथ चलने के लिए धन्यवाद। Nimitstlasotla।",
+      "thanks": "NahuaStory का अनुभव करने के लिए धन्यवाद!",
+      "subscribe": "Patreon पर सब्सक्राइब करें",
+      "subscription": "हमारे ऐप्स की सभी सुविधाओं और फ़ाइनेंस व सॉफ़्टवेयर इंजीनियरिंग पर सिर्फ़ सब्सक्राइबर के लिए उपलब्ध सामग्री का लाभ उठाएँ। आपका सब्सक्रिप्शन सीखने के ज़रिए छात्रवृत्तियाँ जुटाने के हमारे मिशन में मदद करता है।",
       "next": "गाँव लौटो",
       "review": "आख़िरी शब्द दोहराएँ"
     },
@@ -1971,7 +1987,9 @@ const descentCopy = {
     "end": {
       "kicker": "النهاية",
       "title": "‎Tlami‎",
-      "body": "شكراً إنك مشيت مع ‎Itskwintsin‎. ‎Nimitstlasotla‎.",
+      "thanks": "شكرًا لأنك عشت تجربة ‎NahuaStory‎!",
+      "subscribe": "اشترك عبر ‎Patreon‎",
+      "subscription": "استمتع بكل مزايا تطبيقاتنا وبمحتوى حصري للمشتركين عن التمويل وهندسة البرمجيات. يدعم اشتراكك رسالتنا في توفير منح دراسية من خلال التعلّم.",
       "next": "ارجع للقرية",
       "review": "راجع الكلمات الأخيرة"
     },
@@ -2191,7 +2209,9 @@ const descentCopy = {
     "end": {
       "kicker": "完",
       "title": "Tlami",
-      "body": "谢谢你陪 Itskwintsin 走完这一路。Nimitstlasotla。",
+      "thanks": "感谢你体验 NahuaStory！",
+      "subscribe": "在 Patreon 上订阅",
+      "subscription": "订阅后即可使用我们所有应用的全部功能，并获取订阅者专享的金融和软件工程内容。你的订阅将帮助我们实现通过学习筹集奖学金的使命。",
       "next": "回到村子",
       "review": "复习最后的词"
     },

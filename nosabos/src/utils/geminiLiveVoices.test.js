@@ -120,6 +120,20 @@ test("Xochitl's dialogue voice stays on Gemini 4 Live without entering the tutor
   assert.ok(!getGeminiLiveVoiceChoices("es", "gemini-4-live").some(({ value }) => value === voice));
 });
 
+test("Huitzilin's dialogue voice stays on Gemini 4 Live without entering the tutor picker", () => {
+  const voice = "es-419-csagent-8";
+  assert.equal(getGeminiLiveVoiceForModel(voice, "gemini-4-live"), voice);
+  assert.equal(getGeminiLiveVoiceForModel(voice, "gemini-3.8-live"), DEFAULT_GEMINI_LIVE_VOICE);
+  assert.ok(!getGeminiLiveVoiceChoices("es", "gemini-4-live").some(({ value }) => value === voice));
+});
+
+test("the dog's female dialogue voice stays on Gemini 4 Live without entering the tutor picker", () => {
+  const voice = "es-419-commercial-6";
+  assert.equal(getGeminiLiveVoiceForModel(voice, "gemini-4-live"), voice);
+  assert.equal(getGeminiLiveVoiceForModel(voice, "gemini-3.8-live"), DEFAULT_GEMINI_LIVE_VOICE);
+  assert.ok(!getGeminiLiveVoiceChoices("es", "gemini-4-live").some(({ value }) => value === voice));
+});
+
 test("sessions get the practice-language voice plus the backup voice (default Naomi)", () => {
   assert.deepEqual(resolveGeminiLiveSessionVoices({ targetLang: "es" }), {
     voice: "es-419-advisor-4",

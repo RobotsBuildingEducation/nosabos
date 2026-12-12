@@ -1,12 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import VillageApps from "./VillageApps.jsx";
 import VillageScroll, { ScrollClose } from "./VillageScroll.jsx";
 import { cue } from "./villageAudio.js";
 import { paintCodexIcon, paintSecretKey } from "./villageIcons.js";
-
-const PLATFORM_APPS = [
-  { name: "Robots Building Education", href: "https://robotsbuildingeducation.com", role: "codingTutor" },
-  { name: "Piyalli", href: "https://piyalli.app", role: "languageTutor" },
-];
 
 function Portrait({ kind }) {
   const canvas = useRef(null);
@@ -253,16 +249,7 @@ export function VillageSaveKey({ copy, quest, locale, profile, onClose }) {
         <p className="nahuatl-sr" aria-live="polite">{copied ? copy.copied : ""}</p>
         <section>
           <h3>{copy.otherApps}</h3>
-          <ul className="village-apps">
-            {PLATFORM_APPS.map((app) => (
-              <li key={app.href}>
-                <a href={app.href} target="_blank" rel="noopener noreferrer">
-                  <strong lang="en" dir="ltr">{app.name}</strong>
-                  <span>{copy[app.role]}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
+          <VillageApps copy={copy} translations={locale.translations} />
         </section>
         <div className="village-key-footer">
           <button type="button" className="codex-action codex-action--quiet" onClick={onClose}>{copy.done}</button>

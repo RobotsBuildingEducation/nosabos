@@ -1,5 +1,7 @@
 import {
   getPracticeLanguageVoiceOptions,
+  HUITZILIN_GEMINI_LIVE_VOICE,
+  ITSKWINTSIN_FEMALE_GEMINI_LIVE_VOICE,
   XOCHITL_GEMINI_LIVE_VOICE,
 } from "../../utils/geminiLiveVoices.js";
 import { encodeTTSWav } from "../../utils/ttsCacheAudio.js";
@@ -27,7 +29,7 @@ const TL_SOUND = "In Nahuatl, \"tl\" is ONE sound (IPA t͡ɬ), not a t followed 
 const LINE_ONLY_DIRECTION = "Speak Eastern Huasteca Nahuatl. Say only this line, without adding a greeting.";
 const mexicanVoices = getPracticeLanguageVoiceOptions("es");
 const dogVoices = {
-  female: mexicanVoices.find(({ type }) => type === "girl").value,
+  female: ITSKWINTSIN_FEMALE_GEMINI_LIVE_VOICE,
   male: mexicanVoices.find(({ type }) => type === "boy").value,
 };
 
@@ -136,18 +138,23 @@ export function xochitlNoteLines(lines, language) {
   }, lines, language);
 }
 
-// The dog reads the note to her in her own language: each line carries the
-// Nahuatl it translates as `quote`, shown above it (not spoken), and holds so
-// the learner can read the Nahuatl at their own pace before tapping Continue.
+// Huitzilin speaks each line of her note in Nahuatl first, followed by the
+// translator speaking it in the player's support language with her Nahuatl
+// line shown above as `quote` and held until the learner taps Continue.
+function translatedNoteLines(speaker, lines, quotes, language) {
+  return supportLines(speaker, lines, language).flatMap((line, i) => [
+    writtenLine(quotes[i]),
+    { ...line, quote: quotes[i], hold: true },
+  ]);
+}
+
 export function dogTranslationLines(lines, quotes, language) {
-  return supportLines({
+  return translatedNoteLines({
     speaker: "Itskwintsin",
     portrait: "itskwintsin",
     voice: (choice) => dogVoices[choice],
     style: "A gentle, loyal dog reading a grandmother's note aloud to a young girl, slowly and warmly.",
-  }, lines, language).map((line, i) => ({
-    ...line, quote: quotes[i], quoteVoice: writtenLine(quotes[i]), hold: true,
-  }));
+  }, lines, quotes, language);
 }
 
 // Then Xochitl thanks him, in her own language.
@@ -258,11 +265,12 @@ export const abueloThanks = [
 
 export const abueloRepeat = [abueloThanks[0]];
 
-// Huitzilin, the dog's grandmother, waiting at Apanohuayan. She speaks with
-// whichever of the game's women's voices the dog isn't using, read as an old
-// woman, and the hummingbird that leads him to her speaks with it too.
-// `mood` sets her face while the line plays.
-const huitzilinVoice = (choice) => (choice === "female" ? XOCHITL_GEMINI_LIVE_VOICE : dogVoices.female);
+// Huitzilin, the dog's grandmother, waiting at Apanohuayan. She has her own
+// voice, never Xochitl's or the dog's (she used to borrow Xochitl's whenever
+// the dog's voice was female), read as an old woman, and the hummingbird
+// that leads him to her speaks with it too. `mood` sets her face while the
+// line plays.
+const huitzilinVoice = () => HUITZILIN_GEMINI_LIVE_VOICE;
 const huitzilinSpeaker = { speaker: "Huitzilin", portrait: "huitzilin", voice: huitzilinVoice };
 const HUITZILIN_STYLE = "An old Nahua grandmother by a river at night: warm, gentle, a little frail.";
 
@@ -334,27 +342,32 @@ export const huitzilinNoteVoiceLines = huitzilinNote.map(writtenLine);
 const dogSpeaker = { speaker: "Itskwintsin", portrait: "itskwintsin", voice: (choice) => dogVoices[choice] };
 const xochitlSpeaker = { speaker: "Xochitl", portrait: "xochitl", voice: () => XOCHITL_GEMINI_LIVE_VOICE };
 const XOCHITL_READS = "A girl reading her late grandmother's handwriting in Nahuatl, slowly and carefully, getting it right.";
-const WEYITATAH_READS = `${ABUELO_STYLE} Reading his late wife's handwriting aloud, moved.`;
+const WEYITATAH_TRANSLATES = `${ABUELO_STYLE} Translating his late wife's note aloud, moved.`;
 
 // Xochitl, in the support language (she opens a note, and answers it).
 export function xochitlSays(texts, language, style = "A girl, moved, speaking softly to her dog.") {
   return supportLines({ ...xochitlSpeaker, style }, texts, language);
 }
 
-// Who reads each line of a note: the dog translating it into the support
-// language (d), Xochitl reading the Nahuatl herself (x), or Weyitatah (a).
+export function abueloTranslationLines(lines, quotes, language) {
+  return translatedNoteLines({ ...abueloSpeaker, style: WEYITATAH_TRANSLATES }, lines, quotes, language);
+}
+
+// Who reads each line of a note: Huitzilin speaks her line in Nahuatl followed
+// by the dog (d) or Weyitatah (a) translating it into the support language, or
+// Xochitl reading the Nahuatl herself (x).
 export function noteReadingLines(note, meanings, readers, language) {
-  return note.map((nahuatl, i) => {
+  return note.flatMap((nahuatl, i) => {
     const who = readers[i] || "d";
-    if (who === "d") return dogTranslationLines([meanings[i]], [nahuatl], language)[0];
-    const speaker = who === "x" ? xochitlSpeaker : abueloSpeaker;
-    return {
-      ...speaker,
+    if (who === "d") return dogTranslationLines([meanings[i]], [nahuatl], language);
+    if (who === "a") return abueloTranslationLines([meanings[i]], [nahuatl], language);
+    return [{
+      ...xochitlSpeaker,
       ...nahuatlVoice(nahuatl),
       gloss: meanings[i],
       hold: true,
-      style: who === "x" ? XOCHITL_READS : WEYITATAH_READS,
-    };
+      style: XOCHITL_READS,
+    }];
   });
 }
 
@@ -414,18 +427,17 @@ export function memorySceneLines(id, gloss) {
   return [];
 }
 
-// Lesson audio for Act 2 notes: reuses the exact cached Weyitatah/Xochitl clip
-// where they read a line aloud in Nahuatl, and gives Huitzilin's voice to lines
-// the dog translated so every note line can be heard in Nahuatl during review.
+// Lesson audio for Act 2 notes: reuses the exact cached Xochitl clip where she
+// reads a line aloud in Nahuatl, and Huitzilin's cached clip where she speaks
+// her own line before the dog or Weyitatah translates it.
 export function memoryNoteVoiceLines(level) {
   return level.note.map((nahuatl, i) => {
     const who = level.readers[i] || "d";
-    if (who === "x" || who === "a") {
-      const speaker = who === "x" ? xochitlSpeaker : abueloSpeaker;
+    if (who === "x") {
       return {
-        ...speaker,
+        ...xochitlSpeaker,
         ...nahuatlVoice(nahuatl),
-        style: who === "x" ? XOCHITL_READS : WEYITATAH_READS,
+        style: XOCHITL_READS,
       };
     }
     return writtenLine(nahuatl);

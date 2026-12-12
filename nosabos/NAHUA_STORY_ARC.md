@@ -124,7 +124,9 @@ All Nahuatl below is a draft that needs a speaker check. Standardized lesson ort
    - Xochitl answers in Nahuatl, with no subtitle: *Noijki nimitstlasotla.*
    - Huitzilin: *¡Tiawij!* ("Let's go!")
 3. **The crossing.** She doesn't ride him (per the user, 2026-12-09: too silly). She comes to his side and rests a hand on his back, they walk the landing together past her empty stone, and they wade down into the river. Out in the water she holds on beside him as he swims, behind the hummingbird and into the mist. Her stone stays at the water's edge afterwards. The end card follows.
-4. Still to do: the walk down through all nine levels together, resting at the ninth, and the first-pass return to the village after the end card. The arc says there's no epilogue, so this needs a decision.
+4. **Back in the courtyard.** The page turns to the spot where the player started. The end card thanks them for experiencing NahuaStory and offers the final lesson, the other apps, and a way to support scholarships. Closing the card or the lesson leaves the player free to explore the village with their progress intact.
+
+The walk through all nine levels together and the rest at the ninth are still undecided.
 
 ## Threads to carry through every drop
 

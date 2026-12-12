@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import VillageScroll from "./VillageScroll.jsx";
 import LoadingEllipsis from "../../components/LoadingEllipsis.jsx";
-import { listenIcon, paintCodexIcon } from "./villageIcons.js";
+import { paintCodexIcon } from "./villageIcons.js";
 
 // A line whose voice hasn't started after this long shows its subtitle
 // without it, and the dialogue carries on.
@@ -28,16 +28,6 @@ function SpeakerPortrait({ kind }) {
   }, [kind]);
 
   return <canvas ref={canvas} className="village-speaker-portrait" aria-hidden="true" />;
-}
-
-function ListenGlyph() {
-  const canvas = useRef(null);
-
-  useEffect(() => {
-    if (canvas.current) listenIcon(canvas.current);
-  }, []);
-
-  return <canvas ref={canvas} aria-hidden="true" />;
 }
 
 // Players can answer for themselves before hearing Weyitatah's reply.
@@ -98,27 +88,19 @@ function PromisePractice({ practice, back }) {
 export default function VillageGreeting({ lines, locale, voice, player, copy, onFinish, onClose, onLine }) {
   const [index, setIndex] = useState(0);
   const [visibleIndex, setVisibleIndex] = useState(-1);
-  const [replayState, setReplayState] = useState("idle");
   const activeTurn = useRef(null);
-  const replayRequest = useRef(null);
-  const held = useRef(false);
   const finished = useRef(false);
   const line = lines[index];
   const lastLine = index === lines.length - 1;
-  const listenLabel = copy?.listen || "Listen";
   const nextLabel = copy?.next || "Continue";
 
   const close = useCallback(() => {
     activeTurn.current?.abort();
-    replayRequest.current?.abort();
     onClose();
   }, [onClose]);
 
   const advance = useCallback(() => {
     activeTurn.current?.abort();
-    replayRequest.current?.abort();
-    held.current = false;
-    setReplayState("idle");
     if (lastLine) {
       if (finished.current) return;
       finished.current = true;
@@ -127,28 +109,6 @@ export default function VillageGreeting({ lines, locale, voice, player, copy, on
       setIndex(index + 1);
     }
   }, [index, lastLine, onFinish]);
-
-  const [playingQuote, setPlayingQuote] = useState(false);
-  const replay = useCallback(async (spokenLine) => {
-    setPlayingQuote(spokenLine === line.quoteVoice);
-    if (!player) return;
-    held.current = true;
-    activeTurn.current?.abort();
-    replayRequest.current?.abort();
-    const controller = new AbortController();
-    replayRequest.current = controller;
-    setReplayState("loading");
-    player.unlock?.();
-    try {
-      await player.speak(spokenLine, voice, controller.signal, () => setReplayState("playing"));
-    } catch {
-      // Stopped by Continue, close, or another replay.
-    }
-    if (replayRequest.current === controller) {
-      replayRequest.current = null;
-      setReplayState("idle");
-    }
-  }, [line, player, voice]);
 
   useEffect(() => {
     let hiddenAt = 0;
@@ -173,11 +133,6 @@ export default function VillageGreeting({ lines, locale, voice, player, copy, on
   }, [line, onLine]);
 
   useEffect(() => {
-    held.current = false;
-    replayRequest.current?.abort();
-    replayRequest.current = null;
-    setReplayState("idle");
-
     const request = new AbortController();
     activeTurn.current = request;
     // The voice can be given up on without ending the turn.
@@ -203,7 +158,7 @@ export default function VillageGreeting({ lines, locale, voice, player, copy, on
     // for at least the reading time, including when speech is unavailable.
     const playback = Promise.resolve(player?.speak(line, voice, speaking.signal, reveal)).finally(reveal);
     void Promise.allSettled([readable, playback]).then(() => {
-      if (request.signal.aborted || held.current || line.hold) return;
+      if (request.signal.aborted || line.hold) return;
       if (lastLine) {
         if (finished.current) return;
         finished.current = true;
@@ -214,7 +169,6 @@ export default function VillageGreeting({ lines, locale, voice, player, copy, on
     });
     return () => {
       request.abort();
-      replayRequest.current?.abort();
       window.clearTimeout(readingTimer);
       window.clearTimeout(voiceWait);
       finishReading();
@@ -229,18 +183,7 @@ export default function VillageGreeting({ lines, locale, voice, player, copy, on
         <SpeakerPortrait kind={line.portrait} />
         <div className="village-talk-copy">
           <p className="codex-kicker" dir="auto">{line.speaker}</p>
-          {line.quote && (
-            <p className="village-quote" lang="nah" dir="ltr">
-              {line.quote}
-              {visible && player && line.quoteVoice && (
-                <button type="button" className={"village-say is-" + (playingQuote ? replayState : "idle")}
-                  onClick={() => replay(line.quoteVoice)} aria-label={listenLabel + " · " + line.quote}
-                  title={listenLabel} aria-busy={playingQuote && replayState === "loading"}>
-                  <ListenGlyph />
-                </button>
-              )}
-            </p>
-          )}
+          {line.quote && <p className="village-quote" lang="nah" dir="ltr">{line.quote}</p>}
           {!visible && <LoadingEllipsis language={locale.language} />}
           <div aria-live="polite">
             {visible && (line.lang
@@ -252,12 +195,6 @@ export default function VillageGreeting({ lines, locale, voice, player, copy, on
           {visible && line.practice && <PromisePractice practice={line.practice} back={copy.back} />}
           {visible && (
             <div className="village-talk-actions">
-              {player && (
-                <button type="button" className={`village-say is-${playingQuote ? "idle" : replayState}`} onClick={() => replay(line)}
-                  aria-label={`${listenLabel}: ${line.text}`} title={listenLabel} aria-busy={!playingQuote && replayState === "loading"}>
-                  <ListenGlyph />
-                </button>
-              )}
               <button type="button" className="codex-action village-talk-next" onClick={advance}>
                 {nextLabel}
               </button>

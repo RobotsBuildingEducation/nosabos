@@ -7,7 +7,7 @@ import { drawRiverSoul, makeRiverSouls } from "./spiritFigures.js";
 import {
   bankStone, blade, blob, celBands, celFill, clamp, createSmoothTufts, curveThrough, disc, flame, frac, glow, glowSprite,
   horizontalCel, leaf, makeNoise, marigoldBloom, mistSprite, mix, paintCelSky, paintCelWater, paintRange,
-  pawPrint, reflectSmooth, rgba, roundQuad, sampleCurve, snap, spiderLily, stamp, taper, tau, verticalCel, vgrad,
+  pawPrint, reflectSmooth, rgba, roundQuad, sampleCurve, snap, spiderLily, stamp, swayWater, taper, tau, verticalCel, vgrad,
 } from "./smoothArt.js";
 
 // Apanohuayan, the river crossing, below Itzcuintlan. The wide river of the
@@ -1022,6 +1022,7 @@ export function createApanohuayanWorld() {
   const prints = [];
   const flies = Array.from({ length: 8 }, (_, i) => ({ seed: i * 1.37 }));
   const reflectionStrip = document.createElement("canvas");
+  const swayStrip = document.createElement("canvas");
   // The deep portal at the east end, down to the levels below (open once
   // he has met her).
   let downOpen = false;
@@ -1074,6 +1075,8 @@ export function createApanohuayanWorld() {
     ctx.globalCompositeOperation = "source-over";
     const riverX = shift(RIVER);
     blit(ctx, layers.river, riverX, 0);
+    // The far river moves in fine, slow swells.
+    swayWater(ctx, swayStrip, t, { y0: 230, y1: 272, ease: 4, amp: 0.55, speed: 1.1 });
     ctx.globalCompositeOperation = "lighter";
     for (const g of glints) {
       const gx = g.x + riverX;
@@ -1130,6 +1133,8 @@ export function createApanohuayanWorld() {
     ctx.save();
     ctx.translate(-camera, 0);
     blit(ctx, layers.landing, 0, 0);
+    // The shallows move, below the bank's stones.
+    swayWater(ctx, swayStrip, t, { y0: 311 });
     // Lanterns swing on the posts.
     for (const [i, x] of POSTS.entries()) {
       if (x + 28 < visLeft || x - 16 > visRight) continue;

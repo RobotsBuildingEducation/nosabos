@@ -103,3 +103,39 @@ export function QuickCheck({ check }) {
     </section>
   );
 }
+
+// Dedicated end-of-lesson reference slide: the Chicontepec course spelling pair
+// followed by categorized Classical Nahuatl bridge notes, other modern
+// spellings, and regional / everyday variants.
+export function AlternateSpellings({ title, pairTitle, lead, pair, categories, groups = [] }) {
+  const active = groups.filter((group) => group.items?.length);
+  return (
+    <section className="village-note-section village-note-spellings--slide">
+      <h3>{title}</h3>
+      {pair && (
+        <div className="village-spellings-pair">
+          {pairTitle && <p className="village-spellings-kicker">{pairTitle}</p>}
+          <p className="village-spellings-forms">
+            <bdi lang="nah" dir="ltr">{pair}</bdi>
+          </p>
+          {lead && <p className="village-spellings-note">{lead}</p>}
+        </div>
+      )}
+      {active.length > 0 && (
+        <dl className="village-spellings-groups">
+          {active.map((group) => (
+            <div key={group.category} className={`village-spellings-group village-spellings-group--${group.category}`}>
+              <dt>{categories?.[group.category] || group.category}</dt>
+              <dd>
+                <p className="village-spellings-forms">
+                  <bdi lang="nah" dir="ltr">{group.items.join(" · ")}</bdi>
+                </p>
+                {group.note && <p className="village-spellings-note">{group.note}</p>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
+  );
+}

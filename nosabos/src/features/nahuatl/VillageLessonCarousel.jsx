@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cue } from "./villageAudio.js";
+import { AlternateSpellings } from "./VillageLessonParts.jsx";
 import VillageScroll, { ScrollClose } from "./VillageScroll.jsx";
 
 const SLIDE_TRANSITION_MS = 160;
@@ -21,7 +22,14 @@ export default function VillageLessonCarousel({
   label, kicker, title, slides, locale, copy, onClose, initialSlide = null, onSlide, spellings,
   tone = "gold", className = "village-scroll--note", onFinish = onClose, finishLabel = copy.done,
 }) {
-  const initialIndex = initialSlide ? Math.max(0, slides.findIndex((slide) => slide.id === initialSlide)) : 0;
+  const allSlides = spellings
+    ? (() => {
+      const refSlide = { id: "spellings", content: <AlternateSpellings {...spellings} /> };
+      const beforeSubmit = slides.length > 0 && slides.at(-1)?.hideNext;
+      return beforeSubmit ? [...slides.slice(0, -1), refSlide, slides.at(-1)] : [...slides, refSlide];
+    })()
+    : slides;
+  const initialIndex = initialSlide ? Math.max(0, allSlides.findIndex((slide) => slide.id === initialSlide)) : 0;
   const [index, setIndex] = useState(initialIndex);
   const trackRef = useRef(null);
   const slideRefs = useRef([]);
@@ -39,9 +47,9 @@ export default function VillageLessonCarousel({
     track.scrollLeft = slide.offsetLeft - slideRefs.current[0].offsetLeft;
   }, [initialIndex]);
 
-  const count = slides.length;
+  const count = allSlides.length;
   const activeIndex = Math.min(index, Math.max(0, count - 1));
-  const currentSlide = slides[activeIndex];
+  const currentSlide = allSlides[activeIndex];
   const slideId = currentSlide?.id;
   useEffect(() => { if (slideId) onSlide?.(slideId); }, [onSlide, slideId]);
   const isFirst = activeIndex === 0;
@@ -155,7 +163,7 @@ export default function VillageLessonCarousel({
           onWheel={stopAnimation}
           onScroll={handleScroll}
         >
-          {slides.map((slide, slideIndex) => {
+          {allSlides.map((slide, slideIndex) => {
             const active = slideIndex === activeIndex;
             return (
               <div
@@ -170,13 +178,6 @@ export default function VillageLessonCarousel({
               >
                 <div className="village-carousel-slide-inner">
                   {slide.content}
-                  {slideIndex === count - 1 && spellings && (
-                    <details className="village-note-spellings">
-                      <summary>{spellings.title}</summary>
-                      <p>{spellings.lead}</p>
-                      <p className="village-spellings-forms" lang="nah" dir="ltr">{spellings.pair}</p>
-                    </details>
-                  )}
                 </div>
               </div>
             );
@@ -199,7 +200,7 @@ export default function VillageLessonCarousel({
           </div>
 
           <div className="village-carousel-dots" role="tablist" aria-label={title}>
-            {slides.map((slide, slideIndex) => {
+            {allSlides.map((slide, slideIndex) => {
               const active = slideIndex === activeIndex;
               return (
                 <button

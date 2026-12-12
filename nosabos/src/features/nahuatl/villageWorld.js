@@ -11,7 +11,7 @@ import { lay, poolSprite, shadowLayer } from "./sceneLight.js";
 import { createHeavens } from "./villageHeavens.js";
 import {
   bankStone, blade, blob, celBands, celFill, clamp, createSmoothTufts, curveThrough, disc, glow, glowSprite, horizontalCel,
-  leaf, marigoldBloom, mix, paintCelWater, papelPicado, reflectSmooth, rgba, roundQuad, snap, stamp, tau,
+  leaf, marigoldBloom, mix, paintCelWater, papelPicado, reflectSmooth, rgba, roundQuad, snap, stamp, swayWater, tau,
   verticalCel,
 } from "./smoothArt.js";
 
@@ -424,6 +424,7 @@ export function createVillageWorld() {
   }
   const { marvels, canal } = bakeSmooth(3, () => ({ marvels: createVillageMarvels(), canal: createCanalMarvels() }));
   const reflectionStrip = document.createElement("canvas");
+  const swayStrip = document.createElement("canvas");
   const smokePuff = glowSprite(12, "#ffd9c2", 0.32, 2);
   const pool = poolSprite(40, 7, "255,196,120", 0.55);
   // A soft glow around the sun, laid over the sky and mountains.
@@ -453,6 +454,8 @@ export function createVillageWorld() {
     ctx.save();
     ctx.translate(-camera, 0);
     blit(ctx, layers.lane(look), 0, 0);
+    // The canal moves, below its bank of stones.
+    swayWater(ctx, swayStrip, t);
     for (const phase of ["dawn", "day"]) {
       const weight = (look.from === phase ? 1 - look.mix : 0) + (look.to === phase ? look.mix : 0);
       lay(ctx, shadows[phase], 0, 0, weight);

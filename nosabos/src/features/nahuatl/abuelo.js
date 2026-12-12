@@ -49,29 +49,28 @@ const faceOutline = new Path2D(
 );
 let facePainting;
 
-// The brim, weathered cheeks and fine skin folds move together under the animated lids.
+// The brim shades his brow. The cheek and nose share the same broad band of light.
 function paintFace(c) {
   c.translate(3.5, 10);
   c.clip(faceOutline);
-  c.fillStyle = vgrad(c, -8.1, 0.4, [[0, "#70483c"], [0.35, "#995f46"], [0.66, "#ac7152"], [1, "#88543f"]]);
+  c.fillStyle = vgrad(c, -7.2, 0.4, [
+    [0, "#714537"], [0.3, skin], [0.5, "#a8694a"], [0.78, "#9f6246"], [1, "#804b39"],
+  ]);
   c.fillRect(-3.5, -10, 10, 11);
-  glow(c, 0.85, -3.65, 4.5, "#dfa480", 0.83, 2.7);
-  glow(c, -2.05, -4.5, 3.5, "#624133", 0.83, 4.6);
-  glow(c, 3.0, -5.55, 2.25, "#654135", 0.75, 1.1);
-  glow(c, 4.92, -4.24, 1.34, "#e8b489", 0.95, 1.15);
-  glow(c, 2.95, -0.72, 1.85, "#cc9170", 0.65, 0.75);
+  glow(c, -2.25, -4.1, 5.2, "#603b32", 0.68, 6.8);
+  glow(c, 3, -5.55, 2.25, "#60382f", 0.58, 1.1);
   c.lineCap = "round";
   // A hooded eye casts a short shadow onto the upper cheek.
-  crease(c, "#865441", 0.18, 1.9, -4.9, 2.85, -4.32, 3.72, -4.67);
-  crease(c, "#c38a66", 0.13, 2.16, -4.68, 2.92, -4.29, 3.56, -4.51);
-  crease(c, "#82533f", 0.15, 1.96, -5.05, 1.48, -5.18, 1.13, -5.46);
-  crease(c, "#915f49", 0.15, 1.85, -4.89, 1.42, -4.76, 1.07, -4.79);
-  crease(c, "#ba8160", 0.17, 4.05, -5.57, 4.21, -4.83, 4.78, -4.42);
+  crease(c, "#784532", 0.16, 1.9, -4.9, 2.85, -4.32, 3.72, -4.67);
+  crease(c, skinLit, 0.12, 2.16, -4.68, 2.92, -4.29, 3.56, -4.51);
+  crease(c, "#713f31", 0.15, 1.96, -5.05, 1.48, -5.18, 1.13, -5.46);
+  crease(c, "#804833", 0.14, 1.85, -4.89, 1.42, -4.76, 1.07, -4.79);
+  crease(c, "#ab6e4c", 0.15, 4.05, -5.57, 4.21, -4.83, 4.78, -4.42);
   crease(c, "#693e33", 0.19, 4.28, -3.65, 4.62, -3.91, 4.96, -3.71);
   crease(c, "#8c5542", 0.18, 3.85, -3.56, 3.12, -3.38, 2.79, -2.64);
   crease(c, "#bf8461", 0.12, 3.5, -3.43, 3.02, -3.16, 2.92, -2.8);
   for (const [x, y, r] of [[0.28,-4.23,0.13], [0.64,-4.06,0.09], [0.99,-4.2,0.15], [1.22,-3.81,0.08]]) {
-    disc(c, "#8c594267", x, y, r, r * 0.7);
+    disc(c, "#67392670", x, y, r, r * 0.7);
   }
 }
 
@@ -263,11 +262,14 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
   crease(ctx, mantaShade, 0.3, ...up(0.4, -38.2), ...up(1.6, -36), ...up(0.8, -33.6));
   crease(ctx, mantaShade, 0.3, ...up(-2.4, -37.6), ...up(-1.6, -35), ...up(-2.2, -32.4));
   crease(ctx, "#fffcf4", 0.35, ...up(5.4, -38.4), ...up(6.6, -34), 5.6, -29.8);
-  const [vx, vy] = up(1.8, -40.8);
-  fill(ctx, skinShade, () => {
-    ctx.moveTo(vx - 1.4, vy);
-    ctx.lineTo(vx + 1.8, vy);
-    ctx.lineTo(vx + 0.4, vy + 2.8);
+  // A continuous neckline from behind the jaw into the V of his shirt.
+  const [neckX, neckY] = up(2.2, -41.4);
+  fill(ctx, vgrad(ctx, neckY - 2, neckY + 1, [[0, "#683c32"], [1, "#90553d"]]), () => {
+    ctx.moveTo(neckX - 2.2, neckY - 4.9);
+    ctx.quadraticCurveTo(neckX - 1.3, neckY - 1.9, neckX - 1.8, neckY + 0.6);
+    ctx.lineTo(neckX, neckY + 3.4);
+    ctx.lineTo(neckX + 1.4, neckY + 0.6);
+    ctx.quadraticCurveTo(neckX + 1.25, neckY - 1.6, neckX + 1.9, neckY - 3.8);
     ctx.closePath();
   });
   // The cotton collar folds over a sun-faded neckerchief.
@@ -299,8 +301,6 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
 
   // Head on a short neck, carried a little forward. Lifts toward the sky
   // now and then, and toward whoever he's greeting.
-  const [neckX, neckY] = up(2.2, -41.4);
-  fill(ctx, skinShade, () => ctx.ellipse(neckX, neckY - 1.2, 1.7, 2, 0, 0, tau));
   ctx.save();
   ctx.translate(neckX + 0.4, neckY - 1.6);
   ctx.scale(1.29, 1.25);
@@ -322,8 +322,8 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
   ctx.drawImage(facePainting, -3.5, -10, 10, 11);
   ctx.lineCap = "round";
   // Light catches the helix and the short sideburn above his ear.
-  disc(ctx, "#aa6d50", -1.95, -4.67, 0.93, 1.46, -0.16);
-  crease(ctx, "#c68b66", 0.18, -2.47, -4.38, -2.72, -5.9, -1.92, -5.74);
+  disc(ctx, skin, -1.95, -4.67, 0.93, 1.46, -0.16);
+  crease(ctx, skinLit, 0.18, -2.47, -4.38, -2.72, -5.9, -1.92, -5.74);
   crease(ctx, "#81503e", 0.24, -2.26, -4.95, -1.65, -5.58, -1.65, -4.65);
   disc(ctx, "#8c5844", -1.82, -4.48, 0.25, 0.36, 0.25);
   crease(ctx, silverShade, 0.32, -1.11, -7.1, -1.52, -6.09, -1.14, -5.32);
@@ -339,8 +339,10 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
     ctx.fillStyle = "#d9bea0";
     ctx.fill();
     ctx.clip();
-    disc(ctx, "#543b2f", 3.12, -5.34 - skyward * 0.13, 0.43, 0.5);
-    disc(ctx, "#f0d9b6", 3.25, -5.47 - skyward * 0.13, 0.1);
+    const gazeY = -5.31 - skyward * 0.13;
+    disc(ctx, "#543b2f", 3.12, gazeY, 0.43, 0.5);
+    disc(ctx, ink, 3.16, gazeY, 0.24, 0.32);
+    disc(ctx, "#f0d9b6", 3.32, gazeY - 0.05, 0.08);
     ctx.restore();
   }
   crease(ctx, ink, 0.23, 1.93, -5.26, 2.8, blink ? -5.05 : -5.4 - opening, 3.98, -5.32);
@@ -368,7 +370,7 @@ export function drawAbuelo(ctx, x, y, facing, time, greeting) {
     [4.25,-3.37,5.07,-3.62,5.43,-2.72],
   ]) crease(ctx, silver, 0.18, x, y, cx, cy, ex, ey);
   for (const [sx, sy] of [[1.2,-0.71], [2.18,-0.44], [0.48,-1.17], [3.02,-0.62]]) {
-    crease(ctx, "#bca08a", 0.12, sx, sy - 0.18, sx + 0.05, sy, sx + 0.13, sy + 0.13);
+    crease(ctx, "#b68b72", 0.12, sx, sy - 0.18, sx + 0.05, sy, sx + 0.13, sy + 0.13);
   }
 
   // Palm sombrero: a wide brim, a dented crown, a dark band.
