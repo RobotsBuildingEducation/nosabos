@@ -390,15 +390,15 @@ const portraits = {
     ctx.scale(1.12, 1.12);
     portraitXolotl(ctx, -15, 28, 1, { time: 0.4 });
   },
-  xochitl(ctx) {
+  xochitl(ctx, mood) {
     ctx.translate(16, 16);
     ctx.scale(1.5, 1.5);
-    drawXochitl(ctx, 0, 44, -1, 0.4, false);
+    drawXochitl(ctx, 0, 44, -1, 0.4, Boolean(mood), { expression: mood });
   },
-  abuelo(ctx) {
+  abuelo(ctx, mood) {
     ctx.translate(16, 16);
     ctx.scale(1.03, 1.03);
-    drawAbuelo(ctx, 6, 49, -1, 0.4, false);
+    drawAbuelo(ctx, 6, 49, -1, 0.4, Boolean(mood), { expression: mood });
   },
   huitzilin(ctx) {
     ctx.translate(16, 16);
@@ -606,7 +606,7 @@ const art = {
   },
 };
 
-export function paintCodexIcon(canvas, kind, locked) {
+export function paintCodexIcon(canvas, kind, locked, mood) {
   const portrait = portraits[kind];
   // Eight samples per unit keeps the 44–72 CSS-pixel frames sharp on high-DPI displays.
   const res = portrait ? 8 : 1;
@@ -618,7 +618,7 @@ export function paintCodexIcon(canvas, kind, locked) {
   ctx.imageSmoothingEnabled = canvas.smooth;
   ctx.setTransform(res, 0, 0, res, 0, 0);
   ctx.save();
-  (portrait || art[kind])?.(ctx);
+  (portrait || art[kind])?.(ctx, mood);
   ctx.restore();
   if (locked) {
     // Not yet learned: only the ink outline of the thing.

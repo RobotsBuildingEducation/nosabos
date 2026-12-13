@@ -1,4 +1,6 @@
 import { blit } from "./pixelArt.js";
+import { ARM_SIZES, limb, paintArm, paintShirt, xochitlArms } from "./villageArms.js";
+import { dialoguePose } from "./villageDialogueMotion.js";
 import { glowSprite } from "./villageMagic.js";
 import { celFill, hairMarigold, paintCelPlanes, snap } from "./smoothArt.js";
 
@@ -23,6 +25,8 @@ const cottonShade = "#ccbaa6";
 const indigo = "#2d3657";
 const ink = "#2a1c24";
 const thread = ["#d24f7a", "#f0913a", "#3ba39a", "#f4c542"];
+const nearArm = { skin, skinShade, hem: "#e3d5bf", hemDots: [thread[0], thread[1], thread[2]] };
+const farArm = { skin: skinShade, skinShade: "#7a4838", hem: "#bfab95" };
 const tau = 2 * Math.PI;
 const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -54,44 +58,6 @@ function dot(ctx, color, x, y, w = 1, h = 1) {
   ctx.fillRect(x, y, w, h);
 }
 
-// Tapered limb through joints, round at every joint.
-function limb(ctx, color, points, widths) {
-  ctx.fillStyle = color;
-  for (let i = 0; i < points.length - 1; i++) {
-    const [x0, y0] = points[i],
-      [x1, y1] = points[i + 1];
-    const l = Math.hypot(x1 - x0, y1 - y0) || 1e-6;
-    const nx = -(y1 - y0) / l,
-      ny = (x1 - x0) / l;
-    const w0 = widths[i] / 2,
-      w1 = widths[i + 1] / 2;
-    ctx.beginPath();
-    ctx.moveTo(x0 + nx * w0, y0 + ny * w0);
-    ctx.lineTo(x1 + nx * w1, y1 + ny * w1);
-    ctx.lineTo(x1 - nx * w1, y1 - ny * w1);
-    ctx.lineTo(x0 - nx * w0, y0 - ny * w0);
-    ctx.fill();
-  }
-  for (let i = 0; i < points.length; i++) {
-    ctx.beginPath();
-    ctx.arc(points[i][0], points[i][1], widths[i] / 2, 0, tau);
-    ctx.fill();
-  }
-}
-
-// Two-bone solve; bend > 0 puts the elbow behind the reach line.
-function elbow(ax, ay, bx, by, upper, lower, bend) {
-  const dx = bx - ax,
-    dy = by - ay;
-  const distance = Math.hypot(dx, dy) || 1e-6;
-  const d = Math.min(distance, upper + lower - 0.02);
-  const along = (upper * upper - lower * lower + d * d) / (2 * d);
-  const out = Math.sqrt(Math.max(0, upper * upper - along * along)) * bend;
-  const ux = dx / distance,
-    uy = dy / distance;
-  return [ax + ux * along - uy * out, ay + uy * along + ux * out];
-}
-
 // A plait: alternating lobes down a swaying line, a ribbon woven through,
 // and a yarn tie at the end.
 function braid(ctx, x, y, length, time, phase, lean) {
@@ -121,13 +87,14 @@ function braid(ctx, x, y, length, time, phase, lean) {
 let flowerGlow = null;
 let footGlow = null;
 
-export function drawXochitl(ctx, x, y, facing, time, greeting) {
+export function drawXochitl(ctx, x, y, facing, time, greeting, mood = {}) {
+  const pose = mood.pose ?? dialoguePose(greeting && (mood.expression || "listen"));
   flowerGlow ||= glowSprite(9, "255,190,100", 0.75);
   footGlow ||= glowSprite(5, "255,200,110", 0.6);
   const t = time || 0;
-  const wave = greeting ? 1 : 0;
+  const { letter, smile } = pose;
   const breath = Math.sin(t * 2.2) * 0.28;
-  const sway = Math.sin(t * 0.7) * 0.35;
+  const sway = Math.sin(t * 0.7) * 0.35 + pose.lean;
 
   ctx.save();
   ctx.translate(snap(ctx, x), snap(ctx, y));
@@ -154,22 +121,19 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
     const above = Math.min(1, Math.max(0, (-27 - py) / 11));
     return [px + sway * above, py - breath * above];
   };
-  const shoulderNear = up(5.2, -36.4),
-    shoulderFar = up(-4.8, -36.4);
+  const arms = xochitlArms(up, sway, pose, mood.trail ?? pose, t);
+  const sleeves = { cuff: 0.55, size: ARM_SIZES.slim };
+  // The page comes into view as the hand clears her cheek.
+  const page = Math.max(0, (letter - 0.55) / 0.45);
+  const near = { ...sleeves, ...arms.near, colors: nearArm, letter: page * page * (3 - 2 * page) };
+  const far = { ...sleeves, ...arms.far, colors: farArm };
 
   // Back braid, behind everything.
   const [hbx, hby] = up(-3.4, -43.5);
   braid(ctx, hbx, hby, 9, t, 0.8, 0.22);
 
   // Far arm hangs at her side, a shade darker.
-  {
-    const [sx, sy] = shoulderFar;
-    const hand = [-6.6 + sway * 0.2, -24.6];
-    const [ex, ey] = elbow(sx, sy, hand[0], hand[1], 6.4, 6.2, -1);
-    limb(ctx, cottonShade, [[sx, sy], [lerp(sx, ex, 0.55), lerp(sy, ey, 0.55)]], [4, 3.4]);
-    limb(ctx, skinShade, [[lerp(sx, ex, 0.55), lerp(sy, ey, 0.55)], [ex, ey], hand], [2.2, 2, 1.7]);
-    fill(ctx, skinShade, () => ctx.ellipse(hand[0], hand[1] + 1, 1.1, 1.5, 0, 0, tau));
-  }
+  paintArm(ctx, far);
 
   // Huaraches and bare ankles below the hem.
   fill(ctx, skinShade, () => ctx.ellipse(-2.6, -1.4, 1.5, 1.6, 0, 0, tau));
@@ -232,35 +196,33 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
   }
 
   // Huipil: loose cotton, a little bloused over the sash.
-  const [cx0, cy0] = up(-5, -38),
-    [cx1, cy1] = up(5.2, -38);
-  fill(ctx, celFill(ctx, cx1, cy1, cx0, cy0 + 5, "#fff9ea", cotton, cottonShade), () => {
-    ctx.moveTo(cx0, cy0);
-    ctx.quadraticCurveTo(lerp(cx0, cx1, 0.5), cy0 - 1.2, cx1, cy1);
-    ctx.lineTo(...up(6.6, -35.6));
-    ctx.quadraticCurveTo(...up(7, -30), ...up(6.2, -27.4));
-    ctx.quadraticCurveTo(0.6, -26, -5.8, -27.4);
-    ctx.quadraticCurveTo(...up(-6.8, -31), ...up(-6.4, -35.6));
-    ctx.closePath();
-  });
-  fill(ctx, cottonShade, () => {
-    ctx.moveTo(...up(-6.3, -35.4));
-    ctx.quadraticCurveTo(...up(-6.6, -31), -5.6, -27.6);
-    ctx.lineTo(-3.4, -27.2);
-    ctx.quadraticCurveTo(...up(-4.4, -31), ...up(-4.4, -35.8));
-    ctx.closePath();
-  });
+  const neckline = up(0.6, -38.8);
+  const blouse = new Path2D();
+  blouse.moveTo(...neckline);
+  blouse.quadraticCurveTo(...up(5.4, -37.2), ...up(6.1, -33.5));
+  blouse.quadraticCurveTo(...up(6.7, -30), 6.2, -27.4);
+  blouse.quadraticCurveTo(0.6, -26, -5.8, -27.4);
+  blouse.quadraticCurveTo(...up(-6.8, -31), ...up(-6, -34.4));
+  blouse.quadraticCurveTo(...up(-4.6, -37), ...neckline);
+  const cuff = paintShirt(ctx, neckline, blouse, near, far, cotton, cottonShade);
+  // The yoke and braid pass behind the cuff as the arm comes forward.
+  const behindArm = new Path2D();
+  behindArm.rect(-30, -70, 60, 72);
+  behindArm.addPath(cuff);
+  ctx.save();
+  ctx.clip(behindArm, "evenodd");
+  crease(ctx, cottonShade, 0.48, ...up(-5, -32.9), ...up(-5.6, -31), -4.5, -28);
   ctx.strokeStyle = cottonShade;
   ctx.lineWidth = 0.6;
   ctx.beginPath();
   ctx.moveTo(...up(2.6, -33));
   ctx.quadraticCurveTo(...up(3.4, -30), ...up(2.8, -27.6));
   ctx.stroke();
-  // Folds under the arm and across the blouse; light on her near side.
+  // Folds under the arm and across the blouse.
   crease(ctx, cottonShade, 0.32, ...up(-2.2, -36.6), ...up(-1.4, -33.6), -2.2, -29.4);
   crease(ctx, cottonShade, 0.28, ...up(0.6, -34.6), ...up(1.6, -32.4), 0.8, -29.2);
   crease(ctx, cottonShade, 0.3, -5.2, -29.6, 0.4, -30.6, 5.8, -29.8);
-  crease(ctx, "#fffaf0", 0.32, ...up(5.8, -36), ...up(6.7, -31.4), ...up(6, -28.4));
+  crease(ctx, "#fffaf0", 0.32, ...up(5.6, -33), ...up(6.3, -31.4), ...up(5.8, -28.4));
   // Square neckline and yoke, embroidered with small flowers.
   const [nx, ny] = up(0.6, -38.2);
   fill(ctx, skin, () => {
@@ -275,8 +237,8 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
     if (i % 2 === 0) dot(ctx, "#4f8a55", nx - 2.8 + i * 1.05, ny + 3.6, 0.7, 0.6);
   }
   for (let i = 0; i < 3; i++) {
-    dot(ctx, thread[(i + 1) % 4], nx - 3.2, ny - 0.2 + i * 1, 0.8, 0.8);
-    dot(ctx, thread[(i + 2) % 4], nx + 3, ny - 0.2 + i * 1, 0.8, 0.8);
+    dot(ctx, thread[(i + 1) % 4], nx - 3.2, ny + 0.25 + i * 0.86, 0.72, 0.72);
+    dot(ctx, thread[(i + 2) % 4], nx + 2.8, ny + 0.25 + i * 0.86, 0.72, 0.72);
   }
   for (let i = 0; i < 5; i++) dot(ctx, thread[i % 4], -3.6 + i * 2.2, -31.4 - breath * 0.4, 1, 1);
 
@@ -288,20 +250,20 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
     ctx.quadraticCurveTo(0.4, -25.4, -5.7, -26.6);
     ctx.closePath();
   });
-  for (let i = 0; i < 6; i++) dot(ctx, i % 2 ? "#f4c542" : "#3ba39a", -4.4 + i * 2, -28.1 + Math.sin(i) * 0.2, 0.9, 0.9);
+  for (let i = 0; i < 6; i++) dot(ctx, i % 2 ? "#f4c542" : "#3ba39a", -4.4 + i * 1.86, -28.1 + Math.sin(i) * 0.2, 0.9, 0.9);
   const tassel = Math.sin(t * 2.1) * 0.6;
   limb(ctx, "#b8394a", [[-5.4, -27.6], [-6.2 + tassel * 0.4, -23.5], [-6.6 + tassel, -19.6]], [1.4, 1.1, 0.9]);
   limb(ctx, "#9c2f40", [[-4.6, -27.2], [-4.9 + tassel * 0.3, -23.8], [-5 + tassel * 0.7, -20.6]], [1.2, 1, 0.8]);
   dot(ctx, "#f4c542", -7.2 + tassel, -19.8, 1.4, 1.6);
   dot(ctx, "#3ba39a", -5.6 + tassel * 0.7, -20.8, 1.2, 1.4);
 
-  // Head on a short neck. She tips it toward whoever she's greeting.
+  // Head on a short neck. Positive tilt looks down toward the dog or page.
   const [neckX, neckY] = up(0.6, -38.6);
   fill(ctx, skinShade, () => ctx.ellipse(neckX, neckY - 1.4, 1.5, 2, 0, 0, tau));
   ctx.save();
   ctx.translate(neckX, neckY - 1.8);
   ctx.scale(1.18, 1.18);
-  ctx.rotate(-0.06 * wave + Math.sin(t * 0.9) * 0.025 + (wave ? Math.sin(t * 4.5) * 0.025 : 0));
+  ctx.rotate(pose.tilt + Math.sin(t * 0.9) * 0.025);
   // Back of the hair, then the face, then the parted hair over it.
   fill(ctx, hair, () => ctx.ellipse(-0.6, -5.6, 5.4, 5.6, 0, 0, tau));
   paintCelPlanes(ctx, facePlanes, skin, skinShade, skinLit);
@@ -334,18 +296,20 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
     ctx.save();
     ctx.translate(ex, -4.55);
     ctx.scale(wide, 1);
-    if (wave || blink) {
-      crease(ctx, ink, 0.3, -0.9, 0.12, -0.1, wave ? -0.73 : 0.32, 0.91, 0.01);
+    if (pose.close > 0.6 || blink) {
+      crease(ctx, ink, 0.3, -0.9, 0.12, -0.1, smile > 0.5 ? -0.73 : 0.32, 0.91, 0.01);
     } else {
       fill(ctx, "#dec5a5", () => {
         ctx.moveTo(-0.98, 0.08);
         ctx.quadraticCurveTo(-0.08, -0.98, 0.97, -0.05);
         ctx.quadraticCurveTo(0.28, 0.75, -0.98, 0.08);
       });
-      fill(ctx, "#51362d", () => ctx.ellipse(0.22, -0.04, 0.43, 0.48, 0, 0, tau));
+      fill(ctx, "#51362d", () => ctx.ellipse(0.22, -0.04 + pose.gaze * 0.16, 0.43, 0.48, 0, 0, tau));
       crease(ctx, ink, 0.24, -1, 0.08, -0.12, -0.91, 0.99, -0.05);
-      fill(ctx, "#f3d9b6", () => ctx.arc(0.36, -0.21, 0.13, 0, tau));
+      fill(ctx, "#f3d9b6", () => ctx.arc(0.36, -0.21 + pose.gaze * 0.16, 0.13, 0, tau));
     }
+    ctx.translate(0, -pose.brow * 0.45);
+    ctx.rotate((ex < 0 ? 1 : -1) * Math.min(0, smile) * 0.34);
     fill(ctx, "#594033", () => {
       ctx.moveTo(-1.04, -1.18);
       ctx.quadraticCurveTo(-0.45, -1.99, 0.97, -1.52);
@@ -356,20 +320,20 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
   }
   crease(ctx, skinShade, 0.22, 2.32, -4.15, 2.4, -3.63, 2.66, -3.43);
   crease(ctx, "#93563e", 0.24, 2.67, -3.4, 2.43, -3.16, 2.04, -3.28);
-  if (!wave) {
+  if (smile < 0.9) {
     fill(ctx, "#bc7968", () => ctx.ellipse(1.65, -1.57, 0.77, 0.27, -0.02, 0, tau));
   }
   ctx.strokeStyle = "#8a4b41";
   ctx.lineWidth = 0.32;
   ctx.beginPath();
-  if (wave) {
+  if (smile >= 0.9) {
     ctx.moveTo(0.4, -2.1);
     ctx.quadraticCurveTo(1.5, -0.9, 2.8, -2);
     ctx.stroke();
     fill(ctx, "#7a2f33", () => ctx.ellipse(1.6, -1.6, 0.8, 0.45, 0, 0, tau));
   } else {
     ctx.moveTo(0.8, -1.8);
-    ctx.quadraticCurveTo(1.6, -1.4, 2.5, -1.8);
+    ctx.quadraticCurveTo(1.6, -1.4 + smile * 1.15, 2.5, -1.8);
     ctx.stroke();
   }
   // Her flower: a cempasúchil tucked behind the ear, giving off light.
@@ -381,39 +345,14 @@ export function drawXochitl(ctx, x, y, facing, time, greeting) {
   hairMarigold(ctx, -4.6, -7.6, 2.15);
   ctx.restore();
 
-  // Front braid falls over her shoulder.
+  // The braid slides toward the yoke as her shoulder comes forward.
   const [fbx, fby] = up(-2.4, -39.4);
-  braid(ctx, fbx, fby, 6, t, 2.1, -0.08);
+  const across = pose.reach + pose.letter * 0.7 + pose.cheek * 0.6;
+  braid(ctx, fbx, fby, 6, t, 2.1, -0.15 - 0.24 * across);
+  ctx.restore();
 
-  // Near arm: at rest by the sash, or raised in a wave from the elbow.
-  {
-    const [sx, sy] = shoulderNear;
-    let ex, ey, hx, hy;
-    if (wave) {
-      ex = sx + 4.2;
-      ey = sy - 2.2;
-      const swing = -Math.PI / 2 + 0.42 * Math.sin(t * 9);
-      hx = ex + Math.cos(swing) * 5.6;
-      hy = ey + Math.sin(swing) * 5.6;
-    } else {
-      hx = 6.8 + sway * 0.3;
-      hy = -25;
-      [ex, ey] = elbow(sx, sy, hx, hy, 6.4, 6.2, -1);
-    }
-    const cuffX = lerp(sx, ex, 0.55),
-      cuffY = lerp(sy, ey, 0.55);
-    limb(ctx, skin, [[cuffX, cuffY], [ex, ey], [hx, hy]], [2.3, 2.1, 1.8]);
-    limb(ctx, cotton, [[sx, sy], [cuffX, cuffY]], [4.4, 3.6]);
-    dot(ctx, thread[0], cuffX - 1.2, cuffY - 0.4, 0.9, 0.9);
-    dot(ctx, thread[1], cuffX, cuffY - 0.2, 0.9, 0.9);
-    if (wave) {
-      // The waving hand matches her forearm.
-      fill(ctx, skin, () => ctx.ellipse(hx, hy - 0.8, 1.35, 1.7, 0.2 * Math.sin(t * 9), 0, tau));
-      fill(ctx, skin, () => ctx.ellipse(hx + 1.4, hy - 0.1, 0.6, 0.45, 0.5, 0, tau));
-    } else {
-      fill(ctx, skin, () => ctx.ellipse(hx + 0.2, hy + 1, 1.15, 1.5, 0, 0, tau));
-    }
-  }
+  // Near arm, in front of everything. The forearm folds over the sleeve.
+  paintArm(ctx, near);
 
   // Petals lift off her flower and drift up out of sight.
   for (let i = 0; i < 3; i++) {

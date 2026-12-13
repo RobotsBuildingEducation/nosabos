@@ -71,7 +71,7 @@ export function createVillageReel(canvas, { language = "en", onLine, targets } =
   const lullaby = levelById.apochcalolca.note.indexOf("Xikochi, xikochi, noxochitsin.");
   const lines = {
     lullaby: {
-      speaker: xochitl.name, portrait: "xochitl",
+      speaker: xochitl.name, portrait: "xochitl", mood: "lullaby",
       text: levelById.apochcalolca.note[lullaby], gloss: descent.notes.apochcalolca[lullaby],
     },
     // Xolotl's lesson: Nikkwa omitl taken apart, as on its pointer slide
@@ -139,6 +139,7 @@ export function createVillageReel(canvas, { language = "en", onLine, targets } =
       if (first) {
         scene.steer(0);
         scene.beginGreeting("npc");
+        scene.setNpcMood(lines[step.say].mood);
         toastLeft = 0;
         onLine?.(lines[step.say]);
       }

@@ -7,6 +7,7 @@ import { createVillageWorld, village } from "./villageWorld.js";
 import { createMictlanWorld, mictlan } from "./mictlanWorld.js";
 import { createFarmWorld, farm } from "./farmWorld.js";
 import { abuelo, drawAbuelo } from "./abuelo.js";
+import { createDialogueMotion } from "./villageDialogueMotion.js";
 import { apanohuayan, createApanohuayanWorld } from "./apanohuayanWorld.js";
 import { createHuitzilin, drawHuitzilin, drawStone, huitzilin } from "./huitzilin.js";
 import { createHummingbirdGuide, drawLivingHummingbird, shawlIsEmpty } from "./hummingbird.js";
@@ -268,10 +269,10 @@ export function createVillageScene(canvas, {
   let birdKnown = false;
   let descentAmount = 0;
   let descentOpening = false;
-  // Who a dialogue is with ("npc", or the hummingbird), and the face the
-  // speaker makes for the line playing.
+  // Who a dialogue is with ("npc", or the hummingbird) and their reaction.
   let greetingNpc = false;
   let npcExpression = null;
+  let npcMotion;
   // Act 2: each level's stage, the ending's, and what they bring back up top.
   let levelStages = {};
   let endingStage = "locked";
@@ -345,6 +346,7 @@ export function createVillageScene(canvas, {
     placeId = id;
     layout = place.layout;
     npc = place.npc;
+    npcMotion = id === "village" || id === "farm" ? createDialogueMotion() : null;
     exits = exitsOf(id, deepOpen(id), downTo());
     // Keep only the place being entered and the one being left: each world
     // holds several large painted layers.
@@ -543,8 +545,13 @@ export function createVillageScene(canvas, {
       drawStone(ctx, huitzilin.x - left, layout.ground + huitzilin.lift, stoneFacing);
     }
     if (!finale && !gone) {
+      const talking = greeting && greetingNpc;
       npc.draw(ctx, npc.x - left, layout.ground + npc.lift, waiting ? 1 : x <= npc.x ? -1 : 1, time,
-        greeting && greetingNpc, { met: birdStage === "learned", expression: npcExpression });
+        talking, {
+          met: birdStage === "learned", expression: npcExpression,
+          pose: npcMotion?.(talking ? npcExpression || "listen" : null, elapsed, reducedMotion.matches),
+          trail: npcMotion?.trail,
+        });
     }
     world.drawNear?.(ctx, left, time, x);
     if (finale) drawFinale(ctx, left, time);
@@ -1017,7 +1024,7 @@ export function createVillageScene(canvas, {
       npcExpression = null;
       wake();
     },
-    // The speaker's face for the line playing ("shock", "joy", …).
+    // The person on the path can be speaking or listening.
     setNpcMood(expression) {
       npcExpression = expression || null;
       wake();

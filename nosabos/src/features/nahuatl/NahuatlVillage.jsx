@@ -21,7 +21,6 @@ import VillageEndingNote from "./VillageEndingNote.jsx";
 import VillageMemoryNote from "./VillageMemoryNote.jsx";
 import VillageLater from "./VillageLater.jsx";
 import { laterText } from "./villageLaterCopy.js";
-import { getPromisePractice } from "./villageCheckCopy.js";
 import { getVillageDescentCopy } from "./villageDescentCopy.js";
 import {
   ENDING_STAGES, LEVELS, LEVEL_STAGES, MICTECACIHUATL, currentLevel, isLevel, levelById, restoreEnding,
@@ -57,9 +56,9 @@ import {
 } from "./villageQuest.js";
 import { farmEars } from "./villageQuestProps.js";
 import {
-  abueloGreeting, abueloRepeat, abueloThanks, createVillageVoice, dogSaysNahuatl, finaleLines, greeting,
-  identityAnswer, weyitatahReply, huitzilinRepeat, reunionLines, hummingbirdCall, mictecacihuatlLines, noteReadingLines, repeatGreeting,
-  saveVoicePreference, dogTranslationLines, voicePreference, weyitatahLines, xochitlNoteLines, xochitlSays,
+  abueloGreeting, abueloRepeat, abueloThanks, createVillageVoice, deliveryLines, finaleLines, greeting,
+  identityAnswer, huitzilinRepeat, reunionLines, hummingbirdCall, mictecacihuatlLines, repeatGreeting,
+  saveVoicePreference, dogTranslationLines, voicePreference, xochitlNoteLines,
   xochitlThanksLines, xolotlEating, xolotlGreeting, xolotlThanks,
 } from "./villageVoice.js";
 import { abuelo } from "./abuelo.js";
@@ -249,39 +248,6 @@ function noteTranslationLines(language) {
 // The conversation each next step leads to (by the quest helper's key), so
 // its lines can be got ready before the player gets there. The note's
 // translation follows straight after the note, so it's got ready with it.
-// Act 2: what's said when a level's note is delivered (opener, reading,
-// answer, and on the ninth, the reveal).
-function deliveryLines(level, words, language) {
-  const reading = noteReadingLines(level.note, words.notes[level.id], level.readers, language);
-  if (level.recipient === "abuelo") {
-    const eats = level.id === "itzehecayan";
-    const opener = eats
-      ? ["¿Huitzilin?", words.gloss.huitzilin, "Surprised and moved to see her handwriting."]
-      : ["¿Ok se amatl?", words.gloss.anotherNote, "Quietly moved to see another note in her handwriting."];
-    // Pause on the last line of the letter, before he says the answer.
-    reading.at(-1).practice = getPromisePractice(level.id, words, language);
-    return [
-      ...weyitatahLines([opener]),
-      ...reading,
-      weyitatahReply(level.id, words.gloss),
-    ];
-  }
-  const reveal = level.id === "chicunamictlan"
-    ? [
-      ...xochitlSays(words.reveal.slice(0, 2), language, "A girl, gently, telling her dog something hard and true."),
-      dogSaysNahuatl("¿Na?", words.gloss.me, "A dog, stunned, quietly understanding."),
-      ...xochitlSays([words.reveal[2]], language, "A girl, tender, through tears."),
-    ]
-    : [];
-  const opener = words.xochitlOpen?.[level.id] || words.xochitl.open;
-  return [
-    ...xochitlSays([opener], language),
-    ...reading,
-    ...xochitlSays([words.xochitl[level.id]], language),
-    ...reveal,
-  ];
-}
-
 function linesAhead(key, language) {
   const [id, stage] = key.split(":");
   if (levelById[id]) {
@@ -1022,7 +988,7 @@ export default function NahuatlVillage() {
     cue("open");
   }
 
-  // The speaker's face follows the line playing (Huitzilin's, at the river).
+  // The person on the path reacts even when someone else is speaking.
   const followLine = useCallback((line) => {
     scene.current?.setNpcMood(line?.mood);
   }, []);

@@ -11,6 +11,7 @@ import {
 import { takeIsTooLong, trimFinalVowel } from "./villageVoiceTrim.js";
 import { nahuatlVoice } from "./nahuatlSay.js";
 import { MICTECACIHUATL } from "./mictlanLevels.js";
+import { getPromisePractice } from "./villageCheckCopy.js";
 import { huitzilinNote } from "./villageNoteCopy.js";
 
 const VOICE_KEY = "nahuatl-village:voice";
@@ -51,9 +52,12 @@ export function saveVoicePreference(voice) {
   }
 }
 
+// mood directs the person on the path, even when the dog or a letter speaks.
+// It is independent of the translated text and the recording's voice direction.
 const xochitlLine = {
   speaker: "Xochitl",
   portrait: "xochitl",
+  mood: "hello",
   text: "Piyalli!",
   say: "Piyali!",
   voice: () => XOCHITL_GEMINI_LIVE_VOICE,
@@ -68,6 +72,7 @@ export const greeting = [
   {
     speaker: "Itskwintsin",
     portrait: "itskwintsin",
+    mood: "listen",
     ...nahuatlVoice("Piyalli! Notokaj Itskwintsin", "Hold the second o in Notokaj long."),
     voice: (choice) => dogVoices[choice],
     style: "A friendly, curious dog introducing himself.",
@@ -76,7 +81,7 @@ export const greeting = [
 ];
 
 export const repeatGreeting = [
-  { ...xochitlLine, text: "Piyalli, Itskwintsin", say: "Piyali, itskuintsin" },
+  { ...xochitlLine, mood: "welcome", text: "Piyalli, Itskwintsin", say: "Piyali, itskuintsin" },
 ];
 
 // What the voice is told to speak, per support language.
@@ -135,7 +140,7 @@ export function xochitlNoteLines(lines, language) {
     portrait: "xochitl",
     voice: () => XOCHITL_GEMINI_LIVE_VOICE,
     style: "A girl, sad and frustrated, close to tears, speaking softly to her dog.",
-  }, lines, language);
+  }, lines, language).map((line, i) => ({ ...line, mood: i === 0 ? "worry" : "sad" }));
 }
 
 // Huitzilin speaks each line of her note in Nahuatl first, followed by the
@@ -152,6 +157,7 @@ export function dogTranslationLines(lines, quotes, language) {
   return translatedNoteLines({
     speaker: "Itskwintsin",
     portrait: "itskwintsin",
+    mood: "hearTranslation",
     voice: (choice) => dogVoices[choice],
     style: "A gentle, loyal dog reading a grandmother's note aloud to a young girl, slowly and warmly.",
   }, lines, quotes, language);
@@ -162,6 +168,7 @@ export function xochitlThanksLines(lines, language) {
   return supportLines({
     speaker: "Xochitl",
     portrait: "xochitl",
+    mood: "grateful",
     voice: () => XOCHITL_GEMINI_LIVE_VOICE,
     style: "A girl, moved and grateful after hearing her grandmother's words, speaking softly to her dog.",
   }, lines, language);
@@ -222,6 +229,7 @@ const ABUELO_STYLE = "An old Nahua farmer at dawn in his cornfield: warm, slow, 
 export const abueloGreeting = [
   {
     ...abueloSpeaker,
+    mood: "hello",
     text: "Piyalli, Itskwintsin.",
     say: "Piyali, Itskuintsin.",
     style: `${ABUELO_STYLE} Glad to see an old friend.`,
@@ -229,6 +237,7 @@ export const abueloGreeting = [
   {
     speaker: "Itskwintsin",
     portrait: "itskwintsin",
+    mood: "listen",
     text: "¿Tiapismiki?",
     direction: LINE_ONLY_DIRECTION,
     voice: (choice) => dogVoices[choice],
@@ -237,6 +246,7 @@ export const abueloGreeting = [
   },
   {
     ...abueloSpeaker,
+    mood: "hungry",
     text: "Kena, niapismiki.",
     direction: LINE_ONLY_DIRECTION,
     pronunciation: "Kena is KE-na, and means yes. Niapismiki is ni-a-pis-MI-ki.",
@@ -247,6 +257,7 @@ export const abueloGreeting = [
 export const abueloThanks = [
   {
     ...abueloSpeaker,
+    mood: "grateful",
     text: "Tlaskamati, Itskwintsin.",
     say: "Tlaskamati, Itskuintsin.",
     direction: LINE_ONLY_DIRECTION,
@@ -255,6 +266,7 @@ export const abueloThanks = [
   },
   {
     ...abueloSpeaker,
+    mood: "remember",
     text: "Nikilnamiki itlaxkal Huitzilin.",
     direction: LINE_ONLY_DIRECTION,
     pronunciation: `${TL_SOUND} Say it slowly: ni-kil-na-MI-ki i-TLASH-kal wi-TSI-lin. The x is "sh", and the tl `
@@ -333,7 +345,7 @@ export function reunionLines(gloss) {
 // listen to each line inside the lesson review.
 const HUITZILIN_WRITES = "An old Nahua grandmother reading her letter to her granddaughter, warm and gentle.";
 function writtenLine(text) {
-  return { ...huitzilinSpeaker, ...nahuatlVoice(text), style: HUITZILIN_WRITES };
+  return { ...huitzilinSpeaker, ...nahuatlVoice(text), mood: "hearLetter", style: HUITZILIN_WRITES };
 }
 export const huitzilinNoteVoiceLines = huitzilinNote.map(writtenLine);
 
@@ -345,18 +357,18 @@ const XOCHITL_READS = "A girl reading her late grandmother's handwriting in Nahu
 const WEYITATAH_TRANSLATES = `${ABUELO_STYLE} Translating his late wife's note aloud, moved.`;
 
 // Xochitl, in the support language (she opens a note, and answers it).
-export function xochitlSays(texts, language, style = "A girl, moved, speaking softly to her dog.") {
-  return supportLines({ ...xochitlSpeaker, style }, texts, language);
+export function xochitlSays(texts, language, mood, style = "A girl, moved, speaking softly to her dog.") {
+  return supportLines({ ...xochitlSpeaker, mood, style }, texts, language);
 }
 
 export function abueloTranslationLines(lines, quotes, language) {
-  return translatedNoteLines({ ...abueloSpeaker, style: WEYITATAH_TRANSLATES }, lines, quotes, language);
+  return translatedNoteLines({ ...abueloSpeaker, mood: "read", style: WEYITATAH_TRANSLATES }, lines, quotes, language);
 }
 
 // Who reads each line of a note: Huitzilin speaks her line in Nahuatl followed
 // by the dog (d) or Weyitatah (a) translating it into the support language, or
 // Xochitl reading the Nahuatl herself (x).
-export function noteReadingLines(note, meanings, readers, language) {
+export function noteReadingLines(note, meanings, readers, language, readingMoods = {}) {
   return note.flatMap((nahuatl, i) => {
     const who = readers[i] || "d";
     if (who === "d") return dogTranslationLines([meanings[i]], [nahuatl], language);
@@ -364,6 +376,7 @@ export function noteReadingLines(note, meanings, readers, language) {
     return [{
       ...xochitlSpeaker,
       ...nahuatlVoice(nahuatl),
+      mood: readingMoods[i] || "read",
       gloss: meanings[i],
       hold: true,
       style: XOCHITL_READS,
@@ -373,8 +386,8 @@ export function noteReadingLines(note, meanings, readers, language) {
 
 // Weyitatah, in Nahuatl, before and after he reads.
 export function weyitatahLines(lines) {
-  return lines.map(([text, gloss, style]) => ({
-    ...abueloSpeaker, ...nahuatlVoice(text), gloss,
+  return lines.map(([text, gloss, style, mood]) => ({
+    ...abueloSpeaker, ...nahuatlVoice(text), gloss, mood,
     style: `${ABUELO_STYLE} ${style}`,
   }));
 }
@@ -397,9 +410,54 @@ export function dogSaysNahuatl(text, gloss, style) {
 // Story and review share the words, speaker and recording for each reply.
 export function weyitatahReply(levelId, gloss) {
   return weyitatahLines([levelId === "itzehecayan"
-    ? ["Kena, nitlakwas.", gloss.eats, "Quietly, a promise to her."]
-    : ["Nikintokas.", gloss.plants, "Quietly, with a small smile, a promise to her."],
+    ? ["Kena, nitlakwas.", gloss.eats, "Quietly, a promise to her.", "promise"]
+    : ["Nikintokas.", gloss.plants, "Quietly, with a small smile, a promise to her.", "promise"],
   ])[0];
+}
+
+// The opening and reply bookend each letter. The few changes of feeling
+// while she reads are indexed by the original note line, before translations.
+const xochitlReactions = {
+  tepeme: { arrival: "surprise", reply: "promise" },
+  iztepetl: { arrival: "welcome", reply: "remember" },
+  timiminaloyan: { arrival: "welcome", reply: "promise" },
+  teocoyocualoyan: { arrival: "grateful", reply: "promise", reading: { 4: "readSad" } },
+  apochcalolca: { arrival: "grateful", reply: "remember", reading: { 2: "lullaby", 3: "lullaby" } },
+  chicunamictlan: { arrival: "worry", reply: "tender", reading: { 2: "readSad", 4: "readSad", 5: "readSad" } },
+};
+
+// Act 2: what's said when a level's note is delivered (opener, reading,
+// answer, and on the ninth, the reveal).
+export function deliveryLines(level, words, language) {
+  const { arrival, reply, reading: moods } = xochitlReactions[level.id] || {};
+  const reading = noteReadingLines(level.note, words.notes[level.id], level.readers, language, moods);
+  if (level.recipient === "abuelo") {
+    const eats = level.id === "itzehecayan";
+    const opener = eats
+      ? ["¿Huitzilin?", words.gloss.huitzilin, "Surprised and moved to see her handwriting.", "surprise"]
+      : ["¿Ok se amatl?", words.gloss.anotherNote, "Quietly moved to see another note in her handwriting.", "tender"];
+    // Pause on the last line of the letter, before he says the answer.
+    reading.at(-1).practice = getPromisePractice(level.id, words, language);
+    return [
+      ...weyitatahLines([opener]),
+      ...reading,
+      weyitatahReply(level.id, words.gloss),
+    ];
+  }
+  const reveal = level.id === "chicunamictlan"
+    ? [
+      ...xochitlSays(words.reveal.slice(0, 2), language, "sad", "A girl, gently, telling her dog something hard and true."),
+      { ...dogSaysNahuatl("¿Na?", words.gloss.me, "A dog, stunned, quietly understanding."), mood: "listen" },
+      ...xochitlSays([words.reveal[2]], language, "tender", "A girl, tender, through tears."),
+    ]
+    : [];
+  const opener = words.xochitlOpen?.[level.id] || words.xochitl.open;
+  return [
+    ...xochitlSays([opener], language, arrival),
+    ...reading,
+    ...xochitlSays([words.xochitl[level.id]], language, reply),
+    ...reveal,
+  ];
 }
 
 export function identityAnswer() {
@@ -457,7 +515,7 @@ export function finaleLines(gloss) {
       style: `${HUITZILIN_STYLE} Saying goodbye to her granddaughter through the water, full of love.`,
     },
     {
-      ...xochitlSpeaker, ...nahuatlVoice("Noijki nimitstlasotla."),
+      ...xochitlSpeaker, mood: "tender", ...nahuatlVoice("Noijki nimitstlasotla."),
       style: "A girl answering her grandmother in Nahuatl for the first time, through tears, sure of every word.",
     },
     {

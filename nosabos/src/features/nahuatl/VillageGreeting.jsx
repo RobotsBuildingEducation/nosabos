@@ -20,12 +20,12 @@ function readingDuration(line) {
   return Math.max(1800, Math.min(8000, 1200 + chars * 55));
 }
 
-function SpeakerPortrait({ kind }) {
+function SpeakerPortrait({ kind, mood }) {
   const canvas = useRef(null);
 
   useEffect(() => {
-    paintCodexIcon(canvas.current, kind, false);
-  }, [kind]);
+    paintCodexIcon(canvas.current, kind, false, mood);
+  }, [kind, mood]);
 
   return <canvas ref={canvas} className="village-speaker-portrait" aria-hidden="true" />;
 }
@@ -128,9 +128,10 @@ export default function VillageGreeting({ lines, locale, voice, player, copy, on
     };
   }, [close]);
 
+  // A gesture starts with the voice (or its silent subtitle), after loading.
   useEffect(() => {
-    onLine?.(line);
-  }, [line, onLine]);
+    if (visibleIndex >= 0) onLine?.(lines[visibleIndex]);
+  }, [visibleIndex, lines, onLine]);
 
   useEffect(() => {
     const request = new AbortController();
@@ -180,7 +181,7 @@ export default function VillageGreeting({ lines, locale, voice, player, copy, on
     <VillageScroll label={line.speaker} dir={locale.pageDirection} className={line.practice || line.answer ? "village-scroll--practice" : "village-scroll--under-hud"} tone="jade"
       closeOnBackdropClick onClose={close}>
       <div className="village-talk">
-        <SpeakerPortrait kind={line.portrait} />
+        <SpeakerPortrait kind={line.portrait} mood={visible ? line.mood : undefined} />
         <div className="village-talk-copy">
           <p className="codex-kicker" dir="auto">{line.speaker}</p>
           {line.quote && <p className="village-quote" lang="nah" dir="ltr">{line.quote}</p>}
