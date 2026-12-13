@@ -1,5 +1,6 @@
 import { usePreparedLessonQuestion } from "../features/lessonPreparation/PreparedLessonContext";
 import { getSpeechPracticeErrorFeedback } from "../utils/speechPracticeFeedback.js";
+import { getReportedMicIssue } from "../utils/micAccess";
 import { focusedLessonPrompt } from "../utils/learningIntelligenceModel";
 import ActivityActionRow from "./ActivityActionRow";
 import QuestionActionArea from "./QuestionActionArea";
@@ -72,9 +73,21 @@ import {
 import { extractCEFRLevel } from "../utils/cefrUtils";
 import { eloForUser, practiceLevelForElo, generationPerformanceContextFor, questionWorthForUser } from "../utils/performanceEloModel";
 import { getUserProficiencyLevel } from "../utils/cefrProgress";
-import { speechReasonTips } from "../utils/speechEvaluation";
+import { evaluateAttemptStrict, speechReasonTips } from "../utils/speechEvaluation";
 import { SpeakSuccessCard } from "./SpeakSuccessCard";
 import { useSpeechPractice } from "../hooks/useSpeechPractice";
+import useHandsFreeVoiceStore, {
+  holdHandsFreeMic,
+  noteHandsFreeAudioTap,
+  noteHandsFreeHandAction,
+  useHandsFreeVoiceAdapter,
+} from "../hooks/useHandsFreeVoiceStore";
+import { voiceHandBeat } from "../utils/lessonVoiceHands";
+import {
+  buildSpeakingStoryVoiceConfig,
+  speakingFeedbackRelay,
+  speakingStoryStage,
+} from "../features/stories/storySpeakingVoice";
 import VoiceWaveIcon from "./VoiceWaveIcon";
 import StoryLoadingScreen from "../features/stories/StoryLoadingScreen";
 import RandomCharacter from "./RandomCharacter";
@@ -84,7 +97,9 @@ import { getBidiTextProps, mergeBidiSx } from "../utils/bidiText";
 import { createStoryPlan, buildStoryDiversityPrompt, recordStoryHistory } from "../features/stories/storyDiversity";
 import { generatePracticeStory } from "../features/stories/practiceStoryGeneration";
 import { questionSquircleStyle } from "./questionUiStyles";
-import StoryComprehension from "../features/stories/StoryComprehension";
+const StoryComprehension = React.lazy(
+  () => import("../features/stories/StoryComprehension"),
+);
 import { chooseStoryMode, rotateStoryMode, STORY_MODES } from "../features/stories/storySession";
 import { buildSpeakingStoryPrompt, getStoryDifficulty } from "../features/stories/storyPrompts";
 import StoryCharacterAvatar from "../features/stories/StoryCharacterAvatar";
@@ -294,6 +309,9 @@ const getAppUILang = () => {
 function useSharedProgress(activeNpub = "", preparation = null) {
   const user = useUserStore((s) => s.user);
   const npub = activeNpub?.trim?.() || strongNpub(user);
+  const hasStoreProgress = Boolean(
+    user?.progress && typeof user.progress === "object",
+  );
   const [xp, setXp] = useState(0);
   const [progress, setProgress] = useState(() => ({
     level: "beginner",
@@ -306,11 +324,58 @@ function useSharedProgress(activeNpub = "", preparation = null) {
   const [progressReady, setProgressReady] = useState(Boolean(preparation));
 
   useEffect(() => {
+    if (!hasStoreProgress) return;
+    const p = user.progress || {};
+    const targetLang = [
+      "nah",
+      "es",
+      "pt",
+      "en",
+      "fr",
+      "it",
+      "nl",
+      "ja",
+      "ru",
+      "de",
+      "el",
+      "pl",
+      "ga",
+      "yua",
+    ].includes(p.targetLang)
+      ? p.targetLang
+      : "es";
+    const langXp = getLanguageXp(p, targetLang);
+
+    setXp(Number.isFinite(langXp) ? langXp : 0);
+    setProgress({
+      level: p.level || "beginner",
+      targetLang,
+      supportLang: [
+        "en",
+        "es",
+        "pt",
+        "it",
+        "fr",
+        "de",
+        "ja",
+        "hi",
+        "ar",
+        "zh",
+        "bilingual",
+      ].includes(p.supportLang)
+        ? p.supportLang
+        : "en",
+    });
+    setProgressReady(true);
+  }, [hasStoreProgress, user?.progress]);
+
+  useEffect(() => {
     // If we don't have an npub, just mark as ready and keep defaults
     if (!npub) {
       setProgressReady(true);
       return;
     }
+    if (hasStoreProgress) return;
 
     const ref = doc(database, "users", npub);
     const unsub = onSnapshot(ref, (snap) => {
@@ -352,7 +417,7 @@ function useSharedProgress(activeNpub = "", preparation = null) {
     });
 
     return () => unsub();
-  }, [npub]);
+  }, [npub, hasStoreProgress]);
 
   const levelNumber = Math.floor(xp / 100) + 1;
   const progressPct = Math.min(100, xp % 100);
@@ -520,21 +585,39 @@ function StoryComprehensionSettings(props) {
   const effectiveLang = normalizeSupportLanguage(supportLang || uiLang, "en");
   const copy = storyCopy(effectiveLang);
 
+  const loadingFallback = (
+    <StoryLoadingScreen
+      title={copy.loading}
+      subtitle={copy.loadingSub}
+      onSkip={props.onSkip}
+      skipLabel={copy.skip}
+      variant={props.mode || "radio"}
+    />
+  );
+
   if (!progressReady) {
-    return (
-      <StoryLoadingScreen
-        title={copy.loading}
-        subtitle={copy.loadingSub}
-        onSkip={props.onSkip}
-        skipLabel={copy.skip}
-        variant={props.mode || "radio"}
-      />
-    );
+    return loadingFallback;
   }
-  return <StoryComprehension {...props} npub={npub} uiLang={uiLang}
-    targetLang={targetLang} supportLang={supportLang}
-    targetName={LLM_LANG_NAME(targetLang)} supportName={LLM_LANG_NAME(supportLang)}
-    cefrLevel={props.lesson?.cefrLevel || props.lessonContent?.cefrLevel || (props.lesson?.id ? extractCEFRLevel(props.lesson.id) : getUserProficiencyLevel(progress, targetLang))} />;
+  return (
+    <React.Suspense fallback={loadingFallback}>
+      <StoryComprehension
+        {...props}
+        npub={npub}
+        uiLang={uiLang}
+        targetLang={targetLang}
+        supportLang={supportLang}
+        targetName={LLM_LANG_NAME(targetLang)}
+        supportName={LLM_LANG_NAME(supportLang)}
+        cefrLevel={
+          props.lesson?.cefrLevel ||
+          props.lessonContent?.cefrLevel ||
+          (props.lesson?.id
+            ? extractCEFRLevel(props.lesson.id)
+            : getUserProficiencyLevel(progress, targetLang))
+        }
+      />
+    </React.Suspense>
+  );
 }
 
 function SpeakingStoryMode({
@@ -882,7 +965,7 @@ function SpeakingStoryMode({
         tutorialPracticeLevel: lessonContent?.tutorialPracticeLevel,
         scenarioDirective: plan.isTutorial && !lessonContent?.tutorialPracticeLevel ? "Tutorial: a tiny greeting encounter only." : plan.objective,
         curriculumContext: [focusedLessonPrompt(lessonContent),
-          `Live performance memory: ${JSON.stringify(generationPerformanceContextFor(user, targetLang, { curriculumCefrLevel }))}. Adapt sentence complexity and support while keeping the story's topic and characters.`,
+          `Live performance memory: ${JSON.stringify(generationPerformanceContextFor(user, targetLang, { curriculumCefrLevel, mode: "stories" }))}. Adapt sentence complexity and support while keeping the story's topic and characters.`,
           buildStoryDiversityPrompt(plan)].filter(Boolean).join("\n"),
       });
 
@@ -1080,9 +1163,23 @@ function SpeakingStoryMode({
       setSynthesizing,
       voice = null,
       personality = null,
+      waitForEnd = false,
     } = {},
   ) => {
     const request = audioRequestRef.current;
+    let resolveEnded = null;
+    const endedPromise = waitForEnd
+      ? new Promise((resolve) => {
+          resolveEnded = resolve;
+        })
+      : null;
+    const safetyTimer = waitForEnd
+      ? setTimeout(() => resolveEnded?.(), 20000)
+      : null;
+    const finishWait = () => {
+      if (safetyTimer) clearTimeout(safetyTimer);
+      resolveEnded?.();
+    };
     try {
       if (currentAudioRef.current) {
         currentAudioRef.current.pause();
@@ -1108,6 +1205,7 @@ function SpeakingStoryMode({
       if (request !== audioRequestRef.current) {
         player.ready?.catch(() => {});
         player.cleanup?.();
+        finishWait();
         return;
       }
       currentAudioUrlRef.current = player.audioUrl;
@@ -1123,6 +1221,17 @@ function SpeakingStoryMode({
       currentAudioRef.current = audio;
 
       let stopHighlighter = null;
+      let ended = false;
+      const finishPlayback = () => {
+        if (ended) return;
+        ended = true;
+        stopHighlighter?.();
+        onEnd?.();
+        setSynthesizing?.(false);
+        currentAudioRef.current = null;
+        player.cleanup?.();
+        finishWait();
+      };
       audio.onloadedmetadata = () => {
         if (alignToText && tokenMap) {
           stopHighlighter = startAudioAlignedHighlight(
@@ -1133,24 +1242,18 @@ function SpeakingStoryMode({
         }
       };
       audio.onplaying = () => onStart?.();
-      audio.onended = () => {
-        stopHighlighter?.();
-        onEnd?.();
-        setSynthesizing?.(false);
-        currentAudioRef.current = null;
-        player.cleanup?.();
-      };
+      audio.onended = finishPlayback;
       audio.onerror = (e) => {
-        stopHighlighter?.();
         console.error("Audio playback error", e);
-        onEnd?.();
-        setSynthesizing?.(false);
-        currentAudioRef.current = null;
-        player.cleanup?.();
+        finishPlayback();
       };
 
       await player.ready;
-      if (request !== audioRequestRef.current) { player.cleanup?.(); return; }
+      if (request !== audioRequestRef.current) {
+        player.cleanup?.();
+        finishWait();
+        return;
+      }
       setSynthesizing?.(false);
       const playAttempt = Promise.resolve(audio.play());
       // Realtime/WebRTC audio does not consistently settle play() or fire the
@@ -1165,10 +1268,17 @@ function SpeakingStoryMode({
       } else {
         await playAttempt;
       }
+      if (endedPromise) {
+        await endedPromise;
+      }
     } catch (e) {
-      if (request !== audioRequestRef.current) return;
+      if (request !== audioRequestRef.current) {
+        finishWait();
+        return;
+      }
       setSynthesizing?.(false);
       onEnd?.();
+      finishWait();
       throw e;
     }
   };
@@ -1194,8 +1304,20 @@ function SpeakingStoryMode({
     }
   };
 
-  const playTargetTTS = async (text, voice = null, personality = null) => {
+  const playTargetTTS = async (
+    text,
+    voice = null,
+    personality = null,
+    { waitForEnd = false } = {},
+  ) => {
     if (!text) return;
+    if (!waitForEnd && useHandsFreeVoiceStore.getState().active) {
+      return useHandsFreeVoiceStore
+        .getState()
+        .runWithMicMuted(() =>
+          playTargetTTS(text, voice, personality, { waitForEnd: true }),
+        );
+    }
     primeTTSAudio();
     stopAllAudio();
     setIsPlayingTarget(true);
@@ -1206,6 +1328,7 @@ function SpeakingStoryMode({
         setSynthesizing: setIsSynthesizingTarget,
         voice,
         personality,
+        waitForEnd,
       });
     } catch (error) {
       console.warn("[Stories] Practice audio playback failed", error);
@@ -1214,18 +1337,15 @@ function SpeakingStoryMode({
     }
   };
 
-  const toggleSentenceTranslation = useCallback(async (index, sentence) => {
+  // Shows a line's translation under it (the Translate button's "on" path).
+  // Resolves to the text that appeared ("" if none), so the voice can press
+  // Translate and read exactly what the screen shows.
+  const revealSentenceTranslation = async (index, sentence) => {
     const key = `${index}::${sentence?.tgt || ""}`;
-    if (!sentence?.tgt) return;
-    playSound(selectSound);
-
-    if (revealedTranslations[key]) {
-      setRevealedTranslations((value) => ({ ...value, [key]: false }));
-      return;
-    }
-
+    if (!sentence?.tgt) return "";
     setRevealedTranslations((value) => ({ ...value, [key]: true }));
-    if (sentenceTranslations[key] || translatingSentences[key]) return;
+    if (sentenceTranslations[key]) return sentenceTranslations[key];
+    if (translatingSentences[key]) return "";
 
     setTranslatingSentences((value) => ({ ...value, [key]: true }));
     try {
@@ -1236,14 +1356,30 @@ function SpeakingStoryMode({
       );
       if (translated) {
         setSentenceTranslations((value) => ({ ...value, [key]: translated }));
+        return translated;
       }
+      setRevealedTranslations((value) => ({ ...value, [key]: false }));
+      return "";
     } catch (error) {
       console.warn("[Stories] Practice translation request failed", error);
       setRevealedTranslations((value) => ({ ...value, [key]: false }));
+      return "";
     } finally {
       setTranslatingSentences((value) => ({ ...value, [key]: false }));
     }
-  }, [playSound, revealedTranslations, sentenceTranslations, translatingSentences, targetLang, supportLang]);
+  };
+
+  const toggleSentenceTranslation = (index, sentence) => {
+    const key = `${index}::${sentence?.tgt || ""}`;
+    if (!sentence?.tgt) return;
+    playSound(selectSound);
+
+    if (revealedTranslations[key]) {
+      setRevealedTranslations((value) => ({ ...value, [key]: false }));
+      return;
+    }
+    void revealSentenceTranslation(index, sentence);
+  };
 
   const setupBoundaryHighlighting = useCallback(
     (text, onComplete) => {
@@ -1282,20 +1418,12 @@ function SpeakingStoryMode({
     (storyData?.storyType === "conversation" || storyType === "conversation") &&
     storyData?.sentences?.some((s) => s.character);
 
-  const autoplaySentenceRef = useRef(null);
-  autoplaySentenceRef.current = () => {
-    const name = isCharacterStory ? currentSentence?.character || "Sheilfer" : "Sheilfer";
-    playTargetTTS(
-      currentSentence?.tgt,
-      isCharacterStory ? getStoryCharacterVoice(name, user) : STORY_NARRATOR_VOICE,
-      getStoryCharacterPersonality(name),
-    );
-  };
+  // Stop any playing audio when advancing lines or unmounting. TTS playback
+  // is strictly user-triggered (tap speaker or say "play audio" in voice mode)
+  // so it never auto-plays over the live voice tutor.
   useEffect(() => {
-    if (isLoading || !currentSentence?.tgt) return;
-    autoplaySentenceRef.current();
     return stopAllAudio;
-  }, [currentSentenceIndex, currentSentence?.tgt, isLoading, stopAllAudio]);
+  }, [currentSentenceIndex, currentSentence?.tgt, stopAllAudio]);
 
   const storyCharacterPortraits = useMemo(() => {
     const map = {};
@@ -1335,35 +1463,22 @@ function SpeakingStoryMode({
         }
       : null;
 
-  const rawStoryName =
-    resolveStoryTitleText(storyData?.title, uiLang, supportLang, targetLang) ||
-    resolveStoryTitleText(lessonContent?.title, uiLang, supportLang, targetLang) ||
-    resolveStoryTitleText(lesson?.title, uiLang, supportLang, targetLang) ||
-    resolveStoryTitleText(lessonContent?.scenario, uiLang, supportLang, targetLang) ||
-    resolveStoryTitleText(lessonContent?.topic, uiLang, supportLang, targetLang) ||
-    t(effectiveLang, "story_title") ||
-    copy.story ||
-    "Story";
+  const repeatEachLineSubtitle =
+    supportStoryText(effectiveLang, {
+      en: "repeat each line",
+      es: "repite cada línea",
+      pt: "repita cada linha",
+      fr: "répète chaque ligne",
+      it: "ripeti ogni riga",
+      de: "Sprich jede Zeile nach",
+      ja: "各行をリピートしよう",
+      zh: "跟读每一句",
+      ru: "повторяй каждую строку",
+      ar: "كرّر كل سطر",
+      hi: "हर पंक्ति दोहराएँ",
+    }) || "repeat each line";
   const practicePrefix = copy.practice || "Practice";
-  const escapedPrefixes = [
-    "sentence practice",
-    "practice",
-    "call",
-    "story",
-    copy.call,
-    copy.practice,
-    copy.story,
-    copy.speaking,
-  ]
-    .filter(Boolean)
-    .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join("|");
-  const cleanSpeakingTitle = rawStoryName
-    .replace(new RegExp(`^(?:${escapedPrefixes}):\\s*`, "i"), "")
-    .trim();
-  const displaySpeakingTitle = cleanSpeakingTitle
-    ? `${practicePrefix}: ${cleanSpeakingTitle}`
-    : practicePrefix;
+  const displaySpeakingTitle = `${practicePrefix}: ${repeatEachLineSubtitle}`;
 
   const nextSentenceLabel =
     t(effectiveLang, "stories_next_sentence") ||
@@ -1420,17 +1535,18 @@ function SpeakingStoryMode({
           targetLabel: targetDisplayName,
         });
 
+        const failExplanation =
+          tips.length > 0
+            ? tips.join(" ")
+            : t(effectiveLang, "practice_try_again_hint") ||
+              copy.speechIncorrect ||
+              "Try saying the sentence again clearly.";
         setLastSuccessInfo(null);
         setSentenceCompleted(false);
         setLastFeedback({
           ok: false,
           label: uiText.almost,
-          explanation:
-            tips.length > 0
-              ? tips.join(" ")
-              : t(effectiveLang, "practice_try_again_hint") ||
-                copy.speechIncorrect ||
-                "Try saying the sentence again clearly.",
+          explanation: failExplanation,
         });
         setIsEvaluatingAnswer(false);
 
@@ -1464,7 +1580,13 @@ function SpeakingStoryMode({
           xpAwarded: 0,
           method,
         }).catch(() => {});
-        return;
+        // What the feedback card now shows (the voice relays it).
+        return {
+          ok: false,
+          label: uiText.almost,
+          score: evaluation.score,
+          tips: failExplanation,
+        };
       }
 
       const sentenceKey = `${currentSentenceIndex}::${target}`;
@@ -1520,6 +1642,12 @@ function SpeakingStoryMode({
 
       // Mark sentence as completed, wait for user to click "Next"
       setSentenceCompleted(true);
+      return {
+        ok: true,
+        label: uiText.wellDone,
+        score: typeof evaluation.score === "number" ? evaluation.score : null,
+        xp: xpAwarded,
+      };
     },
     [
       currentSentence,
@@ -1552,6 +1680,16 @@ function SpeakingStoryMode({
   const isRecording = isSpeakRecording;
   const isConnecting = isSpeakConnecting;
   const isEvaluating = isSpeakEvaluating;
+
+  // Voice mode: while the screen's own mic records (and grades) the learner,
+  // the voice stays quiet and deaf — it must not answer the line as talk.
+  const voiceModeActive = useHandsFreeVoiceStore((s) => s.active);
+  const screenMicBusy = isSpeakConnecting || isSpeakRecording || isSpeakEvaluating;
+  useEffect(() => {
+    if (!voiceModeActive || !screenMicBusy) return undefined;
+    const release = holdHandsFreeMic();
+    return release;
+  }, [voiceModeActive, screenMicBusy]);
 
   const handleTestSubmit = useCallback(
     (isCorrect = true) => {
@@ -1597,6 +1735,7 @@ function SpeakingStoryMode({
   );
 
   const handleRecordPress = useCallback(async () => {
+    noteHandsFreeAudioTap("Record");
     stopAllAudio();
     if (isSpeakRecording) {
       stopSpeakRecording();
@@ -1618,6 +1757,8 @@ function SpeakingStoryMode({
           status: "warning",
           duration: 3500,
         });
+      } else if (code === "mic-denied" && getReportedMicIssue(err)) {
+        // The mic-help modal is already showing how to turn it on.
       } else if (code === "mic-denied") {
         toast({
           title: t(uiLang, "flashcard_mic_denied_title"),
@@ -1737,17 +1878,236 @@ function SpeakingStoryMode({
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  // On-screen buttons that move the story on: voice mode follows the hand at
+  // once (drops its old sentence and hosts the next screen as the tap). Voice
+  // tools call handleNextSentence / handleSkipModule directly instead.
+  const nextSentenceTap = () => {
+    noteHandsFreeHandAction(isLastSentence ? "Finish" : "Next sentence");
+    handleNextSentence();
+  };
+  const skipStoryTap = () => {
+    noteHandsFreeHandAction("Skip");
+    handleSkipModule();
+  };
+  const retryStoryTap = () => {
+    noteHandsFreeHandAction("Try again");
+    setGenerationError(false);
+    generateStoryGeminiStream();
+  };
+
+  // ---- Hands-free voice: relays this screen and acts as the learner's hands ----
+  const speakingStage = speakingStoryStage({
+    isLoading,
+    hasStory: Boolean(storyData),
+    generationError,
+    hasLine: Boolean(currentSentence?.tgt),
+  });
+  const currentLineKey = `${currentSentenceIndex}::${currentSentence?.tgt || ""}`;
+  const currentLineCharacter =
+    isCharacterStory && currentSentence?.character ? currentSentence.character : "";
+  // The same voice the line's speaker button uses on screen.
+  const currentLineVoice = currentLineCharacter
+    ? getStableCharacterVoice(currentLineCharacter)
+    : STORY_NARRATOR_VOICE;
+  const currentLinePersonality = currentLineCharacter
+    ? getStoryCharacterPersonality(currentLineCharacter)
+    : isCharacterStory
+      ? null
+      : getStoryCharacterPersonality("Sheilfer");
+  const currentLineFeedback = lastFeedback
+    ? {
+        ok: Boolean(lastFeedback.ok),
+        label: lastFeedback.label || "",
+        score: lastFeedback.ok ? (lastSuccessInfo?.score ?? null) : null,
+        xp: lastFeedback.xp || 0,
+        tips: lastFeedback.ok ? "" : lastFeedback.explanation || "",
+      }
+    : null;
+
+  const speakingVoiceConfig = buildSpeakingStoryVoiceConfig({
+    stage: speakingStage,
+    title: displaySpeakingTitle,
+    errorMessage: copy.generationError,
+    retryLabel: copy.retry || "Try again",
+    skipLabel: copy.skip || t(effectiveLang, "practice_skip_question"),
+    canSkip: Boolean(onSkip),
+    lineIndex: currentSentenceIndex,
+    totalLines: totalSentences,
+    moreLinesComing: isStreaming,
+    isCharacterStory,
+    character: currentLineCharacter,
+    line: currentSentence?.tgt || "",
+    isLastLine: isLastSentence,
+    checking: isEvaluatingAnswer || isSpeakEvaluating,
+    feedback: currentLineFeedback,
+    progressPercent: lessonProgress ? lessonProgress.pct : null,
+    translationOnScreen: revealedTranslations[currentLineKey]
+      ? sentenceTranslations[currentLineKey] || ""
+      : "",
+    translating: Boolean(translatingSentences[currentLineKey]),
+    sessionXp,
+    screenMicListening: isSpeakRecording,
+    recordLabel: copy.record || uiText.record,
+    nextLabel: isLastSentence ? finishLabel : nextSentenceLabel,
+  });
+
+  const restartStoryGeneration = () => {
+    setGenerationError(false);
+    generateStoryGeminiStream();
+  };
+
+  useHandsFreeVoiceAdapter({
+    ...speakingVoiceConfig,
+    handlers: {
+      recover: async () => {
+        restartStoryGeneration();
+        return { ok: true, recovered: true };
+      },
+      // The answer lands the way a Record tap's would: the card shows
+      // "checking", a short beat, then the app's verdict.
+      submitAnswer: async (payload = {}) => {
+        if (!currentSentence?.tgt) {
+          return { ok: false, error: "The line is still loading on screen. Wait for it." };
+        }
+        if (sentenceCompleted) {
+          return {
+            ok: false,
+            error: "This line already passed. Ask if they're ready for the next line (next_item).",
+          };
+        }
+        const spoken = String(payload.answer || "").trim();
+        if (!spoken) {
+          return { ok: false, error: "No spoken line repeat received." };
+        }
+        const lineIndex = currentSentenceIndex;
+        const evaluation = evaluateAttemptStrict({
+          recognizedText: spoken,
+          confidence: 0.9,
+          targetSentence: currentSentence.tgt || "",
+          lang: targetLang,
+        });
+        stopAllAudio();
+        setLastSuccessInfo(null);
+        setLastFeedback(null);
+        setIsEvaluatingAnswer(true);
+        await voiceHandBeat();
+        const outcome = await handleEvaluationResult({
+          evaluation,
+          recognizedText: spoken,
+          confidence: 0.9,
+          method: "gemini-live-hands-free",
+        });
+        if (!outcome) {
+          setIsEvaluatingAnswer(false);
+          return { ok: false, error: "Could not grade that attempt. Ask them to try again." };
+        }
+        const progressPercent =
+          totalSentences > 0
+            ? Math.round(((lineIndex + (outcome.ok ? 1 : 0)) / totalSentences) * 100)
+            : null;
+        const relay = speakingFeedbackRelay(outcome, { progressPercent });
+        return {
+          ok: true,
+          correct: outcome.ok,
+          score: outcome.score,
+          lineToRepeat: currentSentence.tgt,
+          relay,
+          instruction: outcome.ok
+            ? isLastSentence
+              ? `First relay the feedback card (\`relay\`) in 1 short sentence. That was the story's last line: ask if they're ready to finish. DO NOT call next_item until they confirm — then next_item presses '${finishLabel}', which ends the story.`
+              : "First relay the feedback card (`relay`) in 1 short sentence, then ask if they're ready for the next line. DO NOT call next_item until they confirm."
+            : "First relay the tips on screen (`relay`) in 1 short sentence. Offer to play the line again (play_reference_audio) and invite them to say it again; call submit_answer with their next attempt. DO NOT call next_item.",
+        };
+      },
+      // The line's speaker button: the character says it in their own voice.
+      playReferenceClip: async () => {
+        if (!currentSentence?.tgt) {
+          return { ok: false, error: "No line is on screen yet." };
+        }
+        const lineText = currentSentence.tgt;
+        setPlayingLineIndex(currentSentenceIndex);
+        try {
+          await playTargetTTS(lineText, currentLineVoice, currentLinePersonality, {
+            waitForEnd: true,
+          });
+        } finally {
+          setPlayingLineIndex(null);
+        }
+        return {
+          ok: true,
+          played: lineText,
+          ...(currentLineCharacter ? { character: currentLineCharacter } : {}),
+          instruction:
+            currentSentenceIndex === 0 && !lastFeedback
+              ? "The line just played aloud. Do NOT repeat it yourself — say at most 'Your turn.' and wait for the learner to repeat it."
+              : "The line just played aloud. Do NOT repeat it yourself — stay quiet and wait for the learner to repeat it.",
+        };
+      },
+      // The line's Translate button: the voice reads what appears under it.
+      reveal: async () => {
+        if (!currentSentence?.tgt) {
+          return { ok: false, error: "No line is on screen yet." };
+        }
+        if (translatingSentences[currentLineKey]) {
+          return {
+            ok: false,
+            error: "The translation is still appearing on screen. Say it's coming and ask again in a moment.",
+          };
+        }
+        const text = await revealSentenceTranslation(currentSentenceIndex, currentSentence);
+        if (!text) {
+          return {
+            ok: false,
+            error: "The translation didn't load on screen. Don't make one up; offer to try again.",
+          };
+        }
+        return {
+          ok: true,
+          translation: text,
+          instruction:
+            "The translation now shows under the line. Read it aloud naturally in the support language, then go back to the line.",
+        };
+      },
+      nextItem: async () => {
+        if (speakingStage === "error") {
+          restartStoryGeneration();
+          return { ok: true };
+        }
+        if (!sentenceCompleted) {
+          return {
+            ok: false,
+            error: "This line hasn't passed yet. Invite them to say it (submit_answer), or skip the story (skip_item).",
+          };
+        }
+        const finishing = isLastSentence;
+        const passedLines = Math.min(totalSentences, rewardedSentenceKeysRef.current.size);
+        await handleNextSentence();
+        return finishing
+          ? {
+              ok: true,
+              storyFinished: true,
+              relay: `Story complete: ${passedLines} of ${totalSentences} lines, +${passedLines * PRACTICE_STORY_TURN_XP} XP.`,
+            }
+          : { ok: true };
+      },
+      skipItem: async () => {
+        if (!onSkip) {
+          return { ok: false, error: "Skipping isn't available here." };
+        }
+        handleSkipModule();
+        return { ok: true };
+      },
+    },
+  });
+
   /* ----------------------------- Loading / Empty ----------------------------- */
   if (generationError && !storyData) {
     return (
       <StoryLoadingScreen
         error={copy.generationError}
-        onRetry={() => {
-          setGenerationError(false);
-          generateStoryGeminiStream();
-        }}
+        onRetry={retryStoryTap}
         retryLabel={copy.retry}
-        onSkip={onSkip ? handleSkipModule : null}
+        onSkip={onSkip ? skipStoryTap : null}
         skipLabel={copy.skip || t(effectiveLang, "practice_skip_question")}
         variant="practice"
       />
@@ -1759,7 +2119,7 @@ function SpeakingStoryMode({
       <StoryLoadingScreen
         title={copy.loading || uiText.generatingTitle}
         subtitle={copy.loadingSub || uiText.generatingSub}
-        onSkip={onSkip ? handleSkipModule : null}
+        onSkip={onSkip ? skipStoryTap : null}
         skipLabel={copy.skip || t(effectiveLang, "practice_skip_question")}
         variant="practice"
       />
@@ -1886,6 +2246,7 @@ function SpeakingStoryMode({
                           />
                           <IconButton
                             onClick={() => {
+                              noteHandsFreeAudioTap("Play line");
                               setPlayingLineIndex(idx);
                               playTargetTTS(
                                 sentence.tgt,
@@ -2034,6 +2395,7 @@ function SpeakingStoryMode({
                           />
                           <IconButton
                             onClick={() => {
+                              noteHandsFreeAudioTap("Play line");
                               setPlayingLineIndex(idx);
                               playTargetTTS(
                                 sentence.tgt,
@@ -2181,7 +2543,7 @@ function SpeakingStoryMode({
                   >
                     {onSkip && (
                       <Button
-                        onClick={handleSkipModule}
+                        onClick={skipStoryTap}
                         variant="ghost"
                         color={APP_TEXT_PRIMARY}
                         _hover={{ bg: APP_SURFACE_MUTED }}
@@ -2229,7 +2591,7 @@ function SpeakingStoryMode({
                   explanationText={lastFeedback?.explanation}
                   lessonProgress={lessonProgress}
                   showNext={lastFeedback?.ok}
-                  onNext={handleNextSentence}
+                  onNext={nextSentenceTap}
                   nextLabel={isLastSentence ? finishLabel : nextSentenceLabel}
                   t={(k) => t(effectiveLang, k)}
                   userLanguage={effectiveLang}
@@ -2258,7 +2620,7 @@ export async function buildLessonPreparationRecipe(context, options) {
         tutorialPracticeLevel: lessonContent?.tutorialPracticeLevel,
         scenarioDirective: plan.isTutorial && !lessonContent?.tutorialPracticeLevel ? "Tutorial: a tiny greeting encounter only." : plan.objective,
         curriculumContext: [focusedLessonPrompt(lessonContent),
-          `Live performance memory: ${JSON.stringify(generationPerformanceContextFor(user, targetLang, { curriculumCefrLevel: options.curriculumCefrLevel }))}. Adapt sentence complexity and support while keeping the story's topic and characters.`,
+          `Live performance memory: ${JSON.stringify(generationPerformanceContextFor(user, targetLang, { curriculumCefrLevel: options.curriculumCefrLevel, mode: "stories" }))}. Adapt sentence complexity and support while keeping the story's topic and characters.`,
           buildStoryDiversityPrompt(plan)].filter(Boolean).join("\n"),
       });
   return { prompt, generationConfig: { temperature: 0.7 }, metadata: { storyPlan: plan, speakingStory: true } };

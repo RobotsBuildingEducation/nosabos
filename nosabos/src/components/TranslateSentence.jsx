@@ -105,6 +105,7 @@ export default function TranslateSentence({
 
   // Optional character (like Duolingo mascot)
   characterImage = null,
+  externalSelectedWords = null,
 }) {
   const playSound = useSoundSettings((s) => s.playSound);
   const sourceTextProps = getLanguageTextProps(sourceLang);
@@ -142,6 +143,42 @@ export default function TranslateSentence({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wordBank.join("|")]);
+
+  // Reflect voice-submitted answers directly in the word-bank tiles so the
+  // orchestrator visibly "uses" the screen.
+  useEffect(() => {
+    if (
+      !Array.isArray(externalSelectedWords) ||
+      externalSelectedWords.length === 0 ||
+      wordBank.length === 0
+    ) {
+      return;
+    }
+    const normalizeWord = (w) =>
+      String(w || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[¿¡?!.,;:"'()[\]{}—–-]/g, "")
+        .trim();
+    const used = new Set();
+    const nextSelected = [];
+    for (const raw of externalSelectedWords) {
+      const target = normalizeWord(raw);
+      if (!target) continue;
+      const idx = wordBank.findIndex(
+        (w, i) => !used.has(i) && normalizeWord(w) === target,
+      );
+      if (idx !== -1) {
+        used.add(idx);
+        nextSelected.push(idx);
+      }
+    }
+    if (nextSelected.length > 0) {
+      setSelectedWords(nextSelected);
+      setBankOrder(wordBank.map((_, i) => i).filter((i) => !used.has(i)));
+    }
+  }, [externalSelectedWords, wordBank]);
 
   // Handle clicking a word in the bank to add it to selection
   const handleWordClick = useCallback(

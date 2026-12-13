@@ -1,11 +1,12 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Box, Button, VStack } from "@chakra-ui/react";
 import useQuestionActionStore from "../hooks/useQuestionActionStore";
 import { useAchievementUnlock } from "../achievements/useAchievementUnlock.js";
-import AchievementFeedback from "../achievements/AchievementFeedback.jsx";
-import { achievementText } from "../achievements/copy.js";
+import { achievementText } from "../achievements/uiCopy.js";
 import ActivityActionRow from "./ActivityActionRow.jsx";
+
+const AchievementFeedback = lazy(() => import("../achievements/AchievementFeedback.jsx"));
 import useActionBarDimensions from "../hooks/useActionBarDimensions";
 import { APP_ACTION_BAR_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
 import GlassContainer from "./GlassContainer";
@@ -52,7 +53,7 @@ function ActionAreaContent({ children, actions, feedback, reduceMotion }) {
     >
       <VStack spacing={3} align="stretch" minH="40px">
         {children}
-        {actions && <Box data-question-actions="">{actions}</Box>}
+        {actions && <Box data-question-actions="" _empty={{ display: "none" }}>{actions}</Box>}
       </VStack>
     </MotionBox>
   );
@@ -414,8 +415,16 @@ export default function QuestionActionArea({
                             } />
                           ) : actions}
                         >
-                          {unlock && <AchievementFeedback unlock={unlock} language={language} onDismiss={dismiss} />}
-                          {children && <Box display={unlock ? "none" : undefined}>{children}</Box>}
+                          {unlock && (
+                            <Suspense fallback={null}>
+                              <AchievementFeedback unlock={unlock} language={language} onDismiss={dismiss} />
+                            </Suspense>
+                          )}
+                          {children && (
+                            <Box display={unlock ? "none" : undefined} _empty={{ display: "none" }}>
+                              {children}
+                            </Box>
+                          )}
                         </ActionAreaContent>
                       </AnimatePresence>
                     </MotionBox>

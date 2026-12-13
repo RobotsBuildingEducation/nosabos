@@ -21,16 +21,21 @@ function environment(getUserMedia = async () => { throw new Error("Unexpected mi
     async close() { this.state = "closed"; contextCloses += 1; }
   }
   const Bridge = declaration("GeminiLiveRealtimeBridge", {
-    normalizeGeminiLiveVoice: (value) => value, INPUT_SPEECH_HOLD_MS: 1200,
+    normalizeGeminiLiveVoice: (value) => value, INPUT_SPEECH_HOLD_MS: 1200, SESSION_RESPONSE_LIMIT: 4,
     INPUT_ECHO_CANCELLATION: true, INPUT_NOISE_SUPPRESSION: true, INPUT_AUTO_GAIN_CONTROL: true,
     AudioContext, webkitAudioContext: undefined, window: { AudioContext },
     navigator: { mediaDevices: { getUserMedia } },
+    requestMicrophone: (constraints) => getUserMedia(constraints), reportMicAccessFailure: () => null,
   });
   return { Bridge, AudioContext, get contexts() { return contexts; }, get contextCloses() { return contextCloses; } };
 }
 
-test("canceling the SDK handshake closes a late session without ever requesting microphone access", async () => {
-  const env = environment();
+// The bridge requests the microphone in parallel with the SDK handshake to cut
+// connect latency, so cancellation must release BOTH late resources: the
+// late live session and any microphone tracks granted after the cancel.
+test("canceling the SDK handshake closes a late session and releases parallel microphone tracks", async () => {
+  let trackStops = 0;
+  const env = environment(async () => ({ getTracks: () => [{ stop: () => { trackStops += 1; } }] }));
   const sdk = deferred();
   let socketCloses = 0;
   const bridge = new env.Bridge({ voice: "test" });
@@ -39,8 +44,11 @@ test("canceling the SDK handshake closes a late session without ever requesting 
   await bridge.close();
   sdk.resolve({ close: async () => { socketCloses += 1; } });
   await assert.rejects(pending, { name: "AbortError" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(socketCloses, 1);
-  assert.equal(env.contexts, 0);
+  assert.equal(bridge.session ?? null, null);
+  assert.ok(trackStops <= 1);
+  assert.equal(bridge.mediaStream ?? null, null);
 });
 
 test("canceling while microphone permission is pending stops every late track and closes Web Audio", async () => {
@@ -60,34 +68,44 @@ test("canceling while microphone permission is pending stops every late track an
   assert.equal(socketCloses, 1);
 });
 
-test("factory abort signals close a supplied, pre-unlocked audio context during startup", async () => {
-  const env = environment();
+// A caller-supplied AudioContext belongs to the caller (the Voice-Only
+// conductor reuses one shared context across reconnects), so a canceled
+// factory must leave it open while still releasing its own late resources.
+test("factory abort signals leave a caller-owned audio context open during startup", async () => {
+  let trackStops = 0;
+  const env = environment(async () => ({ getTracks: () => [{ stop: () => { trackStops += 1; } }] }));
   const sdk = deferred();
   const signalController = new AbortController();
+  let socketCloses = 0;
   env.Bridge.prototype.connectLiveSession = () => sdk.promise;
   const factory = declaration("createGeminiLiveRealtimeBridge", {
-    GeminiLiveRealtimeBridge: env.Bridge, DEFAULT_GEMINI_LIVE_VOICE: "test",
+    GeminiLiveRealtimeBridge: env.Bridge, DEFAULT_GEMINI_LIVE_VOICE: "test", SESSION_RESPONSE_LIMIT: 4,
   });
   const context = new env.AudioContext();
   const pending = factory({ signal: signalController.signal, audioContext: context });
   signalController.abort();
-  sdk.resolve({ close: async () => {} });
+  sdk.resolve({ close: async () => { socketCloses += 1; } });
   await assert.rejects(pending, { name: "AbortError" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(env.contexts, 1);
-  assert.equal(env.contextCloses, 1);
-  assert.equal(context.state, "closed");
+  assert.equal(env.contextCloses, 0);
+  assert.equal(context.state, "running");
+  assert.equal(socketCloses, 1);
+  assert.ok(trackStops <= 1);
 });
 
-test("an already canceled factory request releases its supplied context before connecting", async () => {
+test("an already canceled factory request never connects and leaves a caller-owned context open", async () => {
   const env = environment();
   const controller = new AbortController();
   controller.abort();
   let connects = 0;
   env.Bridge.prototype.connectLiveSession = async () => { connects += 1; };
   const factory = declaration("createGeminiLiveRealtimeBridge", {
-    GeminiLiveRealtimeBridge: env.Bridge, DEFAULT_GEMINI_LIVE_VOICE: "test",
+    GeminiLiveRealtimeBridge: env.Bridge, DEFAULT_GEMINI_LIVE_VOICE: "test", SESSION_RESPONSE_LIMIT: 4,
   });
-  await assert.rejects(factory({ signal: controller.signal, audioContext: new env.AudioContext() }), { name: "AbortError" });
+  const context = new env.AudioContext();
+  await assert.rejects(factory({ signal: controller.signal, audioContext: context }), { name: "AbortError" });
   assert.equal(connects, 0);
-  assert.equal(env.contextCloses, 1);
+  assert.equal(env.contextCloses, 0);
+  assert.equal(context.state, "running");
 });

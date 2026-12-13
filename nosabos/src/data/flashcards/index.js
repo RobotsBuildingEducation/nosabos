@@ -6,7 +6,10 @@
  * based on user progress, significantly improving performance.
  */
 
-import { CEFR_LEVELS, CEFR_LEVEL_COUNTS } from './common.js';
+// Import from constants (not common.js): common.js pulls in every
+// support-language localizer, which would otherwise ship in the startup App
+// chunk via srsMemoryBridge.
+import { CEFR_LEVELS, CEFR_LEVEL_COUNTS } from './constants.js';
 
 // Cache for loaded flashcard data
 const flashcardCache = new Map();

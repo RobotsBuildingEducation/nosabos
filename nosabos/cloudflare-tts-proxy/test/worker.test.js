@@ -3,6 +3,7 @@ import test from "node:test";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { createWorker } from "../src/index.js";
 import { verifyAppCheck } from "../src/app-check.js";
+import { encodeTTSWav } from "../../src/utils/ttsCacheAudio.js";
 
 const sdp = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
 const env = {
@@ -352,6 +353,64 @@ test("audio cache GET negative-caches 404 responses at edge", async () => {
   assert.equal(res2.headers.get("X-TTS-Cache"), "HIT-EDGE");
 });
 
+test("a cold village dialogue can be filled once and read from another edge immediately", async () => {
+  const { worker: firstEdge } = setup({ getCache: () => null });
+  const remoteCache = new Map();
+  const { worker: secondEdge } = setup({
+    getCache: () => ({
+      match: async (req) => remoteCache.get(req.url)?.clone(),
+      put: async (req, response) => { remoteCache.set(req.url, response.clone()); },
+    }),
+  });
+  const objects = new Map();
+  const bindings = {
+    ...env,
+    AUDIO_CACHE: {
+      async get(key) { return objects.get(key); },
+      async put(key, body, options) {
+        assert.equal(options.onlyIf.get("If-None-Match"), "*");
+        if (objects.has(key)) return null;
+        const object = { body, httpMetadata: options.httpMetadata, httpEtag: '"dialogue-v1"' };
+        objects.set(key, object);
+        return object;
+      },
+    },
+  };
+  const url = `https://worker.test/audio/nahuatl-dialogue-v1-${"a".repeat(64)}`;
+  const get = () => secondEdge.fetch(new Request(url), bindings);
+  const put = (body, token = "valid") => firstEdge.fetch(new Request(url, {
+    method: "PUT",
+    headers: { "Content-Type": "audio/wav", "X-Firebase-AppCheck": token },
+    body,
+  }), bindings);
+  function wav(amplitude) {
+    return encodeTTSWav({
+      length: 4,
+      numberOfChannels: 1,
+      sampleRate: 24000,
+      getChannelData: () => Float32Array.of(amplitude, -amplitude, amplitude, -amplitude),
+    });
+  }
+  const miss = await get();
+  assert.equal(miss.status, 404);
+  assert.equal(miss.headers.get("Cache-Control"), "no-store");
+  assert.equal(remoteCache.size, 0);
+  assert.equal((await put(wav(0.5), "invalid")).status, 401);
+  assert.equal((await put(wav(0))).status, 400);
+  assert.equal((await put(new Uint8Array([1, 2, 3]))).status, 400);
+
+  const first = wav(0.5);
+  const writes = await Promise.all([put(first), put(wav(0.25))]);
+  assert.deepEqual(writes.map(({ status }) => status), [201, 200]);
+  assert.equal((await writes[1].json()).status, "already-cached");
+
+  const hit = await get();
+  assert.equal(hit.status, 200);
+  assert.equal(hit.headers.get("X-TTS-Cache"), "HIT-R2");
+  assert.deepEqual(await hit.arrayBuffer(), await first.arrayBuffer());
+  assert.equal((await get()).headers.get("X-TTS-Cache"), "HIT-EDGE");
+});
+
 test("audio cache PUT stores audio and subsequent GET serves with immutable headers", async () => {
   class MockCache {
     constructor() { this.store = new Map(); }
@@ -624,4 +683,100 @@ test("handles /api/tts-proxy subpath prefix identically to root endpoints", asyn
   // 4. Unknown endpoint with prefix returns 404
   const notFound = await worker.fetch(new Request("https://piyali.app/api/tts-proxy/unknown-path"), env);
   assert.equal(notFound.status, 404);
+});
+
+test("gemini-live-token mints a single-use model-locked ephemeral token behind App Check", async () => {
+  const fixedNow = Date.parse("2026-12-01T12:00:00.000Z");
+  const { request, calls } = setup({
+    now: () => fixedNow,
+    fetchUpstream: async (...args) => {
+      calls.push(args);
+      return new Response(
+        JSON.stringify({
+          name: "auth_tokens/ephemeral-test-token-123",
+          expireTime: "2026-12-01T12:30:00.000Z",
+          newSessionExpireTime: "2026-12-01T12:02:00.000Z",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    },
+  });
+  const geminiEnv = {
+    ...env,
+    GEMINI_API_KEY: "gemini-server-secret",
+    ALLOWED_GEMINI_LIVE_MODELS: "gemini-3.8-live,gemini-3.1-flash-live-preview",
+  };
+
+  const response = await request(
+    {
+      url: "https://piyali.app/api/tts-proxy/gemini-live-token",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "gemini-3.8-live" }),
+    },
+    geminiEnv,
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  const body = await response.json();
+  assert.equal(body.token, "auth_tokens/ephemeral-test-token-123");
+  assert.equal(body.model, "gemini-3.8-live");
+  assert.equal(
+    body.wsUrl,
+    "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained",
+  );
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], "https://generativelanguage.googleapis.com/v1alpha/auth_tokens");
+  assert.equal(calls[0][1].headers["x-goog-api-key"], "gemini-server-secret");
+  assert.equal(calls[0][1].redirect, "manual");
+  assert.deepEqual(JSON.parse(calls[0][1].body), {
+    uses: 1,
+    expireTime: "2026-12-01T12:30:00.000Z",
+    newSessionExpireTime: "2026-12-01T12:02:00.000Z",
+    bidiGenerateContentSetup: { model: "models/gemini-3.8-live" },
+    fieldMask: "model",
+  });
+});
+
+test("gemini-live-token enforces App Check, model allowlist, and server secret configuration", async () => {
+  const { request, calls } = setup();
+  const geminiEnv = {
+    ...env,
+    GEMINI_API_KEY: "gemini-server-secret",
+    ALLOWED_GEMINI_LIVE_MODELS: "gemini-3.8-live",
+  };
+
+  // Missing GEMINI_API_KEY -> 503
+  const unconfigured = await request(
+    {
+      url: "https://worker.test/gemini-live-token",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "gemini-3.8-live" }),
+    },
+    env,
+  );
+  assert.equal(unconfigured.status, 503);
+
+  // Invalid App Check -> 401
+  const badAppCheck = await request(
+    {
+      url: "https://worker.test/gemini-live-token",
+      headers: { "Content-Type": "application/json", "X-Firebase-AppCheck": "bad" },
+      body: JSON.stringify({ model: "gemini-3.8-live" }),
+    },
+    geminiEnv,
+  );
+  assert.equal(badAppCheck.status, 401);
+
+  // Disallowed model (e.g. gemini-4-neon / gemini-4-carbon) -> 400
+  const disallowedModel = await request(
+    {
+      url: "https://worker.test/gemini-live-token",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "gemini-4-neon" }),
+    },
+    geminiEnv,
+  );
+  assert.equal(disallowedModel.status, 400);
+  assert.equal(calls.length, 0);
 });

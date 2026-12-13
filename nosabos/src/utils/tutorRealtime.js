@@ -12,7 +12,7 @@
 import {
   GEMINI_LIVE_VOICE_OPTIONS,
   getGeminiLiveVoiceOption,
-  normalizeGeminiLiveVoice,
+  normalizeClassicGeminiLiveVoice,
 } from "./geminiLiveVoices";
 import { TTS_VOICE_OPTIONS, getTTSVoiceOption } from "./tts";
 import {
@@ -113,6 +113,10 @@ const OPENAI_TUTOR_VOICE_OPTIONS = TTS_VOICE_OPTIONS.filter((option) =>
 // the user last picked; each provider maps foreign names to its own default,
 // so the pickers below must normalize with the ACTIVE provider to stay in sync
 // with what the session will actually use.
+// For Gemini, progress.tutorVoice is the BACKUP (classic) voice that 3.1 /
+// 3.8 Live use, and the only voice for practice languages without mapped
+// voices. The Gemini 4 Live voice is saved per practice language in
+// progress.tutorVoiceByLang (see geminiLiveVoices.js).
 export function getTutorVoiceOptions() {
   return isOpenAITutorProvider()
     ? OPENAI_TUTOR_VOICE_OPTIONS
@@ -122,7 +126,7 @@ export function getTutorVoiceOptions() {
 export function normalizeTutorVoice(voice) {
   return isOpenAITutorProvider()
     ? normalizeOpenAITutorVoice(voice)
-    : normalizeGeminiLiveVoice(voice);
+    : normalizeClassicGeminiLiveVoice(voice);
 }
 
 export function getTutorVoiceOption(voice) {

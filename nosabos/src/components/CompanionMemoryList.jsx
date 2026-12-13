@@ -1,27 +1,33 @@
 // src/components/CompanionMemoryList.jsx
 //
-// The "companion brain" view inside the Memory drawer: a short, temporary list
+// The "companion brain" view inside the Memory drawer: a short, bounded list
 // of what the companion saved to practice. Today's captures read "Saved for
-// tomorrow"; yesterday's survive as reinforcement context and show whether
-// they were used in today's quest, repaired, or are expiring tonight.
+// tomorrow"; earlier sessions' slips (kept up to 14 days) show whether they're
+// waiting for repair, scheduled for a follow-up check, back in practice after
+// a miss, or locked in for good. A "This week" row recaps the payoff.
 import React, { useEffect, useMemo, useState } from "react";
 import { Badge, Box, HStack, Text, VStack } from "@chakra-ui/react";
 
 import useUserStore from "../hooks/useUserStore";
 import {
   cleanMemoryConceptForSupportLanguage,
+  daysUntilVerification,
   ensureCompanionMemoryLocalization,
   getCachedMemorySummaryText,
   getCompanionNotes,
   getCompanionDayKey,
+  getMemoryWeeklyStats,
   getOrBuildMemorySummary,
-  getYesterdayKey,
+  getPriorSessionNotes,
+  isNoteDueForVerification,
+  isNoteLockedIn,
   MEMORY_STATUS,
   memoryNoteMatchesSupportLanguage,
 } from "../utils/companionMemory";
 import {
   MEMORY_CARD_COPY,
   MEMORY_DRAWER_COPY,
+  memoryCheckLabel,
   memoryCopy,
   memoryStatusLabel,
 } from "../utils/companionMemoryCopy";
@@ -110,17 +116,36 @@ const SOURCE_LABELS = {
 // Status → accent color (works on both themes via rgba).
 const STATUS_ACCENT = {
   captured: { fg: "#2563EB", bg: "rgba(37, 99, 235, 0.14)" },
+  queued_for_repair: { fg: "#D97706", bg: "rgba(217, 119, 6, 0.15)" },
   used_in_quest: { fg: "#7C3AED", bg: "rgba(124, 58, 237, 0.14)" },
   reinforced: { fg: "#0d9488", bg: "rgba(13, 148, 136, 0.16)" },
+  check_scheduled: { fg: "#0d9488", bg: "rgba(13, 148, 136, 0.16)" },
+  check_due: { fg: "#D97706", bg: "rgba(217, 119, 6, 0.15)" },
+  locked_in: { fg: "#15803D", bg: "rgba(22, 163, 74, 0.16)" },
+  reopened: { fg: "#BE123C", bg: "rgba(225, 29, 72, 0.12)" },
   expiring: { fg: "#C2620E", bg: "rgba(194, 98, 14, 0.16)" },
 };
 
 // Resolve the display status for one note relative to today.
-function resolveStatus(note, isYesterday) {
-  if (note.status === MEMORY_STATUS.reinforced) return "reinforced";
+function resolveStatus(note, isPriorSession, todayKey) {
+  if (isNoteLockedIn(note)) return "locked_in";
+  if (note.status === MEMORY_STATUS.reinforced) {
+    return isNoteDueForVerification(note, todayKey)
+      ? "check_due"
+      : note.verifyAfterDayKey
+        ? "check_scheduled"
+        : "reinforced";
+  }
+  if (note.reopenedDayKey && note.status === MEMORY_STATUS.captured) {
+    return "reopened";
+  }
   if (note.status === MEMORY_STATUS.usedInQuest) return "used_in_quest";
-  // Yesterday's leftovers that weren't reinforced will be pruned tonight.
-  if (isYesterday) return "expiring";
+  if (isPriorSession) {
+    if (note.expiresAfterDayKey && note.expiresAfterDayKey <= todayKey) {
+      return "expiring";
+    }
+    return "queued_for_repair";
+  }
   return "captured";
 }
 
@@ -145,8 +170,8 @@ function MemoryField({ label, value, labelColor, valueColor }) {
   );
 }
 
-function MemoryCard({ note, lang, isYesterday }) {
-  const statusKey = resolveStatus(note, isYesterday);
+function MemoryCard({ note, lang, isYesterday, todayKey }) {
+  const statusKey = resolveStatus(note, isYesterday, todayKey);
   const accent = STATUS_ACCENT[statusKey] || STATUS_ACCENT.captured;
   const sourceLabel =
     memoryCopy(lang, SOURCE_LABELS[note.sourceMode] || { en: note.sourceMode }) ||
@@ -190,7 +215,9 @@ function MemoryCard({ note, lang, isYesterday }) {
             borderRadius="full"
             textTransform="none"
           >
-            {memoryStatusLabel(lang, statusKey)}
+            {statusKey === "check_scheduled"
+              ? memoryCheckLabel(lang, daysUntilVerification(note, todayKey))
+              : memoryStatusLabel(lang, statusKey)}
           </Badge>
           <Badge
             variant="outline"
@@ -257,6 +284,34 @@ function MemoryCard({ note, lang, isYesterday }) {
   );
 }
 
+function WeeklyStat({ value, label, color }) {
+  return (
+    <VStack
+      spacing={0}
+      flex={1}
+      minW="0"
+      bg="var(--app-glass-bg-soft)"
+      border="1px solid"
+      borderColor="var(--app-border)"
+      borderRadius="10px"
+      px={2}
+      py={1.5}
+    >
+      <Text fontSize="lg" fontWeight="bold" color={color} lineHeight="1.2">
+        {value}
+      </Text>
+      <Text
+        fontSize="9px"
+        color="var(--app-text-muted)"
+        textAlign="center"
+        noOfLines={2}
+      >
+        {label}
+      </Text>
+    </VStack>
+  );
+}
+
 function SectionHeading({ children }) {
   return (
     <Text
@@ -275,17 +330,21 @@ function SectionHeading({ children }) {
 export default function CompanionMemoryList({ targetLang = "es", lang = "en" }) {
   const user = useUserStore((s) => s.user);
 
+  const todayKey = getCompanionDayKey();
   const { todays, yesterdays } = useMemo(() => {
     const all = getCompanionNotes(user, targetLang);
-    const todayKey = getCompanionDayKey();
-    const yKey = getYesterdayKey();
     return {
       todays: all.filter((n) => n.createdDayKey === todayKey),
-      yesterdays: all.filter((n) => n.createdDayKey === yKey),
+      yesterdays: getPriorSessionNotes(user, targetLang),
     };
-  }, [user, targetLang]);
+  }, [user, targetLang, todayKey]);
 
   const hasAny = todays.length > 0 || yesterdays.length > 0;
+  const weekly = useMemo(
+    () => getMemoryWeeklyStats(user, targetLang),
+    [user, targetLang],
+  );
+  const showWeekly = weekly.repaired + weekly.lockedIn + weekly.reopened > 0;
   useEffect(() => {
     const notes = [...todays, ...yesterdays];
     if (!notes.length) return;
@@ -367,6 +426,33 @@ export default function CompanionMemoryList({ targetLang = "es", lang = "en" }) 
         </Text>
       ) : null}
 
+      {showWeekly ? (
+        <Box mb={4}>
+          <SectionHeading>
+            {memoryCopy(lang, MEMORY_DRAWER_COPY.weekHeading)}
+          </SectionHeading>
+          <HStack spacing={2} align="stretch">
+            <WeeklyStat
+              value={weekly.repaired + weekly.lockedIn}
+              label={memoryCopy(lang, MEMORY_DRAWER_COPY.statRepaired)}
+              color="#0d9488"
+            />
+            <WeeklyStat
+              value={weekly.lockedIn}
+              label={memoryCopy(lang, MEMORY_DRAWER_COPY.statLockedIn)}
+              color="#15803D"
+            />
+            {weekly.reopened > 0 ? (
+              <WeeklyStat
+                value={weekly.reopened}
+                label={memoryCopy(lang, MEMORY_DRAWER_COPY.statReopened)}
+                color="#BE123C"
+              />
+            ) : null}
+          </HStack>
+        </Box>
+      ) : null}
+
       {!hasAny ? (
         <Box
           bg="var(--app-glass-bg-soft)"
@@ -389,7 +475,12 @@ export default function CompanionMemoryList({ targetLang = "es", lang = "en" }) 
               </SectionHeading>
               <VStack align="stretch" spacing={2}>
                 {todays.map((note) => (
-                  <MemoryCard key={note.id} note={note} lang={lang} />
+                  <MemoryCard
+                    key={note.id}
+                    note={note}
+                    lang={lang}
+                    todayKey={todayKey}
+                  />
                 ))}
               </VStack>
             </Box>
@@ -406,6 +497,7 @@ export default function CompanionMemoryList({ targetLang = "es", lang = "en" }) 
                     note={note}
                     lang={lang}
                     isYesterday
+                    todayKey={todayKey}
                   />
                 ))}
               </VStack>

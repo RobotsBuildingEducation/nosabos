@@ -50,6 +50,29 @@ const RUNNING_BUILT_AT =
   (isBrowser && window.__NOSABOS_BUILT_AT__) ||
   null;
 
+const CHUNK_RECOVERY_INSTALL_WAIT_MS = 8000;
+
+// Resolve once a newly found service worker finishes installing (becomes
+// "waiting"), or after the timeout so chunk recovery never hangs.
+function waitForWorkerInstalled(worker, timeoutMs) {
+  return new Promise((resolve) => {
+    if (!worker || worker.state !== "installing") {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(done, timeoutMs);
+    function done() {
+      clearTimeout(timer);
+      worker.removeEventListener?.("statechange", onStateChange);
+      resolve();
+    }
+    function onStateChange() {
+      if (worker.state !== "installing") done();
+    }
+    worker.addEventListener?.("statechange", onStateChange);
+  });
+}
+
 export class AppUpdateCoordinator {
   constructor(options = {}) {
     this.fetchFn = options.fetch || (isBrowser ? window.fetch.bind(window) : null);
@@ -593,6 +616,28 @@ export class AppUpdateCoordinator {
       retryCount: this.state.retryCount + 1,
     });
     return this.applyUpdate({ automatic: false });
+  }
+
+  /**
+   * Recover from a lazy chunk that failed to load (usually a deploy replaced
+   * it). A plain reload keeps the old worker serving the stale shell, so
+   * activate a newer waiting worker when there is one; otherwise reload.
+   */
+  async recoverFromChunkError() {
+    try {
+      await this.checkForUpdate({ force: true, reason: "chunk_error_recovery" });
+    } catch {
+      /* Recovery still reloads below. */
+    }
+    const registration = this.registration;
+    if (registration?.installing && !registration.waiting) {
+      await waitForWorkerInstalled(registration.installing, CHUNK_RECOVERY_INSTALL_WAIT_MS);
+    }
+    if (registration?.waiting) {
+      const applied = await this.applyUpdate({ automatic: false });
+      if (applied !== false) return;
+    }
+    this.executeReload();
   }
 
   destroy() {

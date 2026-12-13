@@ -44,6 +44,7 @@ import {
   saveJourneyRecording,
 } from "../utils/voiceJourney";
 import { createJourneyRecorder } from "../utils/journeyRecorder";
+import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
 
 function formatAudioTime(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
@@ -52,7 +53,7 @@ function formatAudioTime(seconds) {
   return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
-export function JourneyAudio({ blob, label, lang }) {
+export function JourneyAudio({ blob, label, lang, autoPlay = false }) {
   const [url, setUrl] = useState("");
   const [error, setError] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -71,6 +72,36 @@ export function JourneyAudio({ blob, label, lang }) {
     setError(false);
     return () => URL.revokeObjectURL(value);
   }, [blob]);
+
+  useEffect(() => {
+    if (!autoPlay || !url || !audioRef.current) return;
+    const audio = audioRef.current;
+    document.querySelectorAll("audio").forEach((other) => {
+      if (other !== audio) other.pause();
+    });
+    const voiceState = useHandsFreeVoiceStore.getState();
+    const playClip = () =>
+      new Promise((resolve) => {
+        const done = () => {
+          audio.removeEventListener("ended", done);
+          audio.removeEventListener("pause", done);
+          audio.removeEventListener("error", done);
+          resolve();
+        };
+        audio.addEventListener("ended", done, { once: true });
+        audio.addEventListener("pause", done, { once: true });
+        audio.addEventListener("error", done, { once: true });
+        audio.play().catch(() => {
+          setError(true);
+          done();
+        });
+      });
+    if (voiceState.active) {
+      void voiceState.runWithMicMuted(playClip);
+    } else {
+      void playClip();
+    }
+  }, [autoPlay, url]);
 
   useEffect(() => () => audioRef.current?.pause(), []);
 

@@ -18,8 +18,13 @@ test("Tutor routes generated Game Reviews to the RPG modality", () => {
   );
 });
 
-test("Tutor keeps ordinary, review, integrated, and quiz lessons in voice", () => {
+test("Tutor keeps ordinary, tutorial, review, integrated, and quiz lessons in voice", () => {
   [
+    {
+      id: "lesson-tutorial-1",
+      isTutorial: true,
+      modes: ["vocabulary", "grammar", "reading", "stories", "realtime", "game"],
+    },
     { tutorPurpose: "instruction", modes: ["realtime"] },
     { tutorPurpose: "targeted_review", modes: ["grammar", "vocabulary"] },
     { tutorPurpose: "integrated_scenario", modes: ["realtime"] },

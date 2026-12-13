@@ -5,7 +5,7 @@ import { createRetrySync } from "./retrySync.js";
 import { confirmRelayPublish, withSyncDeadline, createSingleFlight } from "./syncDeadline.js";
 import { existsSync } from "node:fs";
 import { unlockStore } from "./unlockStore.js";
-import { mergeProgressLedgers } from "./progressionRuntime.js";
+import { mergeProgressLedgers, recordProgressEvents, readProgressLedger } from "./progressionRuntime.js";
 import { ledgerCounters, earnedProgressionIds } from "./progressionEvidence.js";
 import { codingCourseEvidence, codingEvidenceForLedger } from "./codingProgress.js";
 import { createAchievementPersistence, completionDocumentId } from "./firestoreRecords.js";
@@ -168,19 +168,43 @@ test("a stalled extension request is reused on retry instead of opening duplicat
   assert.equal(await request("alice:sign", () => "new event"), "new event");
 });
 
-test("live progress ignores unacknowledged/cached snapshots and releases its account listener", () => {
-  let receive, stopped = false;
+test("live progress ignores unacknowledged/cached snapshots, avoids redundant server loads while watched, and releases its account listener", async () => {
+  let receive, stopped = false, getDocsCalls = 0;
   const changes = [];
-  const adapter = createAchievementPersistence({ database: {}, collection: () => "ref", onSnapshot: (_ref, _options, callback) => {
-    receive = callback; return () => { stopped = true; };
-  } });
+  const adapter = createAchievementPersistence({
+    database: {},
+    collection: () => "ref",
+    getDocs: async () => {
+      getDocsCalls++;
+      return { docs: [{ id: "from-getDocs", data: () => ({ source, metric: "course_steps", completionId: "en:2" }) }] };
+    },
+    onSnapshot: (_ref, _options, callback) => {
+      receive = callback; return () => { stopped = true; };
+    },
+  });
   const stop = adapter.watchProgress(account, source, ledger => changes.push(ledger));
   const snapshot = metadata => ({ metadata, docs: [{ id: "event", data: () => ({ source, metric: "course_steps", completionId: "en:1" }) }] });
   receive(snapshot({ fromCache: true })); receive(snapshot({ hasPendingWrites: true }));
   assert.equal(changes.length, 0);
   receive(snapshot({ fromCache: false, hasPendingWrites: false }));
   assert.deepEqual(changes, [{ course_steps: { "en:1": 1 } }]);
+  const cached = await adapter.loadProgress(account, source);
+  assert.deepEqual(cached, { course_steps: { "en:1": 1 } });
+  assert.equal(getDocsCalls, 0);
   stop(); assert.equal(stopped, true);
+  const fetched = await adapter.loadProgress(account, source);
+  assert.deepEqual(fetched, { course_steps: { "en:2": 1 } });
+  assert.equal(getDocsCalls, 1);
+});
+
+test("recordProgressEvents caps saturated pure-counter metrics without capping set metrics", () => {
+  const capAccount = "npub1" + "z".repeat(58);
+  const goalEvents = Array.from({ length: 5 }, (_, i) => ({ metric: "goals:a1", id: `es:2026-01-0${i + 1}:g${i}` }));
+  recordProgressEvents(capAccount, "nosabos", goalEvents);
+  assert.equal(Object.keys(readProgressLedger(capAccount, "nosabos")["goals:a1"] || {}).length, 1);
+  const stepEvents = Array.from({ length: 5 }, (_, i) => ({ metric: "course_steps", id: `en:${i + 1}` }));
+  recordProgressEvents(capAccount, "robotsbuildingeducation", stepEvents);
+  assert.equal(Object.keys(readProgressLedger(capAccount, "robotsbuildingeducation").course_steps || {}).length, 5);
 });
 
 test("foreground awards and feedback remain immediate even when localStorage is blocked", async () => {

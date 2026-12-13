@@ -1,5 +1,5 @@
 import { Button, HStack } from "@chakra-ui/react";
-import { achievementText } from "../achievements/copy.js";
+import { achievementText } from "../achievements/uiCopy.js";
 
 export default function DailyPlateActions({ primaryLabel, onPrimary, onAchievements, language, isLightTheme }) {
   const actions = [

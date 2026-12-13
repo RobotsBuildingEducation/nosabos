@@ -6,6 +6,7 @@ import { isContentUnlockedByPlacement } from "./proficiencyPlacement.js";
 import { getLessonLevelFromId } from "./cefrProgress.js";
 import { getLatestUnlockedLesson, loadLearningPath, SKILL_STATUS } from "../data/skillTree/index.js";
 import { getPhonicsGenerationLevel, getPhonicsBand } from "./phonicsLevel.js";
+import { getSkillTreeLessonStatus } from "./skillTreeRenderProgress.js";
 import { earnedProgressionIds } from "../achievements/progressionEvidence.js";
 
 function sourceFor(path) {
@@ -31,11 +32,6 @@ const functions = ["isTutorLessonUnlocked", "isTutorLessonUnlockedById", "findLa
   return tutor.source.slice(node.start, node.end);
 }).join("\n");
 const tutorAccess = Function("isContentUnlockedByPlacement", "SKILL_STATUS", `${functions}; return { isTutorLessonUnlocked, isTutorLessonUnlockedById, findLatestTutorUnlockedLesson };`)(isContentUnlockedByPlacement, SKILL_STATUS);
-const tree = sourceFor("../components/SkillTree.jsx");
-const statusStart = tree.source.indexOf("const lessonProgress = lessonProgressById[lesson.id];");
-const statusEnd = tree.source.indexOf("// Create zigzag pattern", statusStart);
-assert.ok(statusStart > 0 && statusEnd > statusStart);
-const treeStatus = Function("lesson", "lessonIndex", "lessonProgressById", "index", "previousUnitLastLessonStatus", "isTutorialComplete", "isPlacementUnlocked", "unit", "SKILL_STATUS", "isMasterUnlockActive", tree.source.slice(statusStart, statusEnd) + "return status;");
 const tracking = sourceFor("./progressTracking.js");
 const getStatusNode = findNode(tracking.ast, node => node.type === "FunctionDeclaration" && node.id?.name === "getLessonStatus");
 const lessonStatus = Function("isContentUnlockedByPlacement", "SKILL_STATUS", "isMasterUnlockActive", "getLanguageXp", "getLessonLevelFromId", tracking.source.slice(getStatusNode.start, getStatusNode.end) + ";return getLessonStatus;")(
@@ -53,7 +49,9 @@ test("actual lesson and Tutor gates open all nodes through placement with zero X
         const sequential = unitIndex === 0 && lessonIndex === 0;
         assert.equal(tutorAccess.isTutorLessonUnlocked(units, {}, unitIndex, lessonIndex, placement), placed || sequential);
         assert.equal(tutorAccess.isTutorLessonUnlockedById(units, {}, lesson.id, placement), placed || sequential);
-        assert.equal(treeStatus(lesson, lessonIndex, {}, unitIndex, "", true, placed, unit, SKILL_STATUS, () => false), placed || sequential ? "available" : "locked");
+        assert.equal(getSkillTreeLessonStatus({
+          unit, unitIndex, lessonIndex, isTutorialComplete: true, isPlacementUnlocked: placed,
+        }), placed || sequential ? "available" : "locked");
         if (placed) assert.equal(lessonStatus(progress, { ...lesson, cefrLevel: level }, "es"), "available");
       }
       const late = units.at(-1).lessons.at(-1);

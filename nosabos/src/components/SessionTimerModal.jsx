@@ -12,6 +12,7 @@ import {
   FormControl,
   FormLabel,
   HStack,
+  IconButton,
   Input,
   Modal,
   ModalBody,
@@ -23,10 +24,13 @@ import {
   Text,
   VStack,
 } from "@chakra-ui/react";
-import { FiClock } from "react-icons/fi";
+import { FiClock, FiPause, FiPlay, FiRotateCcw, FiX } from "react-icons/fi";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useEscapeToClose from "../hooks/useEscapeToClose";
 import { useThemeStore } from "../useThemeStore";
+import { useSessionTimerRemaining } from "../provider/SessionTimerProvider";
+import { formatTimerCountdown } from "../utils/formatTimerCountdown";
+import { WaveBar } from "./WaveBar";
 import { selectSound, submitActionSound } from "../constants/sounds";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
@@ -289,8 +293,8 @@ function ClockVisual({
       <Box
         ref={clockRef}
         position="relative"
-        width="160px"
-        height="160px"
+        width={{ base: "136px", sm: "150px" }}
+        height={{ base: "136px", sm: "150px" }}
         borderRadius="full"
         bg={clockFaceBackground}
         boxShadow={clockShadow}
@@ -469,6 +473,217 @@ function ClockVisual({
   );
 }
 
+const ActiveTimerControlCard = React.memo(function ActiveTimerControlCard({
+  isRunning,
+  isPaused,
+  durationSeconds,
+  isLightTheme,
+  t,
+  onTogglePause,
+  onReset,
+  onClear,
+  isFrozen = false,
+  isClosingRef,
+}) {
+  const liveRemaining = useSessionTimerRemaining();
+  const frozenRemainingRef = useRef(liveRemaining);
+  const frozen = isFrozen || Boolean(isClosingRef?.current);
+  if (!frozen && liveRemaining !== null) {
+    frozenRemainingRef.current = liveRemaining;
+  }
+  const remaining = frozen ? frozenRemainingRef.current : liveRemaining;
+  if (remaining === null) return null;
+
+  const duration = Math.max(1, Number(durationSeconds) || remaining || 1);
+  const progressPct = Math.max(0, Math.min(100, (remaining / duration) * 100));
+
+  return (
+    <Box
+      px={3.5}
+      py={2.5}
+      borderRadius="xl"
+      bg={
+        isPaused
+          ? isLightTheme
+            ? "rgba(120, 113, 108, 0.10)"
+            : "rgba(148, 163, 184, 0.10)"
+          : isLightTheme
+            ? "rgba(63, 159, 155, 0.10)"
+            : "rgba(45, 212, 191, 0.10)"
+      }
+      border="1px solid"
+      borderColor={
+        isPaused
+          ? isLightTheme
+            ? "rgba(120, 113, 108, 0.28)"
+            : "rgba(148, 163, 184, 0.28)"
+          : isLightTheme
+            ? "rgba(63, 159, 155, 0.34)"
+            : "rgba(45, 212, 191, 0.34)"
+      }
+    >
+      <HStack justify="space-between" align="center" spacing={2} flexWrap="wrap">
+        <HStack spacing={2.5} align="baseline">
+          <Box
+            w="7px"
+            h="7px"
+            borderRadius="full"
+            alignSelf="center"
+            bg={
+              isPaused
+                ? "gray.400"
+                : isRunning
+                  ? isLightTheme
+                    ? "teal.500"
+                    : "teal.300"
+                  : "gray.400"
+            }
+          />
+          <Text
+            fontSize="xl"
+            fontWeight="extrabold"
+            lineHeight="1.1"
+            letterSpacing="0.02em"
+            color={
+              isPaused
+                ? isLightTheme
+                  ? "gray.600"
+                  : "gray.300"
+                : isLightTheme
+                  ? APP_TEXT_PRIMARY
+                  : "white"
+            }
+            style={{ fontVariantNumeric: "tabular-nums" }}
+          >
+            {formatTimerCountdown(remaining)}
+          </Text>
+        </HStack>
+
+        <HStack spacing={1.5} flexShrink={0}>
+          <Button
+            size="xs"
+            leftIcon={isPaused ? <FiPlay /> : <FiPause />}
+            colorScheme={isPaused ? "teal" : "gray"}
+            variant="solid"
+            bg={
+              isPaused
+                ? isLightTheme
+                  ? "#3f9f9b"
+                  : "teal.500"
+                : isLightTheme
+                  ? APP_SURFACE_ELEVATED
+                  : "gray.700"
+            }
+            color={
+              isPaused
+                ? "white"
+                : isLightTheme
+                  ? APP_TEXT_PRIMARY
+                  : "gray.100"
+            }
+            border="1px solid"
+            borderColor={
+              isPaused
+                ? isLightTheme
+                  ? "#2f807d"
+                  : "teal.400"
+                : isLightTheme
+                  ? APP_BORDER_STRONG
+                  : "gray.600"
+            }
+            boxShadow={
+              isPaused
+                ? isLightTheme
+                  ? "0px 3px 0px #2b6f6c"
+                  : "0px 3px 0px #1d4044"
+                : isLightTheme
+                  ? "0px 3px 0px #d5ccc0"
+                  : "0px 3px 0px #1a202c"
+            }
+            transform="translateY(0)"
+            transition="transform 120ms ease, box-shadow 120ms ease, background 120ms ease"
+            _hover={{
+              bg: isPaused
+                ? isLightTheme
+                  ? "#398f8b"
+                  : "teal.400"
+                : isLightTheme
+                  ? APP_SURFACE_MUTED
+                  : "gray.600",
+            }}
+            _active={{
+              bg: isPaused
+                ? isLightTheme
+                  ? "#33807c"
+                  : "teal.600"
+                : isLightTheme
+                  ? APP_SURFACE_MUTED
+                  : "gray.800",
+              boxShadow: "none",
+              transform: "translateY(3px)",
+            }}
+            onClick={() => {
+              onTogglePause?.();
+            }}
+          >
+            {isPaused
+              ? t.timer_resume_label || "Resume"
+              : t.timer_pause_label || "Pause"}
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            leftIcon={<FiRotateCcw />}
+            color={isLightTheme ? APP_TEXT_SECONDARY : "gray.300"}
+            onClick={() => {
+              onReset?.();
+            }}
+          >
+            {t.timer_reset_label || "Reset"}
+          </Button>
+          {onClear ? (
+            <IconButton
+              size="xs"
+              variant="ghost"
+              icon={<FiX size={14} />}
+              aria-label={t.timer_remove_label || "Remove timer"}
+              title={t.timer_remove_label || "Remove timer"}
+              minW="24px"
+              w="24px"
+              h="24px"
+              color={isLightTheme ? APP_TEXT_MUTED : "gray.400"}
+              _hover={{
+                color: isLightTheme ? APP_TEXT_PRIMARY : "white",
+                bg: isLightTheme ? APP_SURFACE_MUTED : "whiteAlpha.200",
+              }}
+              onClick={() => {
+                onClear?.();
+              }}
+            />
+          ) : null}
+        </HStack>
+      </HStack>
+
+      <Box mt={2} opacity={isPaused ? 0.45 : 1} transition="opacity 0.2s ease">
+        <WaveBar
+          value={progressPct}
+          height={6}
+          bg={
+            isLightTheme
+              ? "rgba(255, 255, 255, 0.65)"
+              : "rgba(255, 255, 255, 0.12)"
+          }
+          border={
+            isLightTheme
+              ? "rgba(91, 75, 58, 0.10)"
+              : "rgba(255, 255, 255, 0.12)"
+          }
+        />
+      </Box>
+    </Box>
+  );
+});
+
 export default function SessionTimerModal({
   isOpen,
   onClose,
@@ -476,6 +691,12 @@ export default function SessionTimerModal({
   onMinutesChange,
   onStart,
   isRunning,
+  hasTimer = false,
+  isPaused = false,
+  durationSeconds = null,
+  onTogglePause,
+  onReset,
+  onClear,
   helper,
   t = {},
   lang = "en",
@@ -488,6 +709,66 @@ export default function SessionTimerModal({
   const isLightTheme = themeMode === "light";
   const resolvedLang = normalizeSupportLanguage(lang, DEFAULT_SUPPORT_LANGUAGE);
   const isRtl = getLanguageDirection(resolvedLang) === "rtl";
+
+  // Freeze displayed timer UI while the modal is closing/exiting so actions
+  // like Resume, Reset, Remove, or Change timer never mutate or shift the body
+  // mid-exit animation.
+  const isClosingRef = useRef(false);
+  const prevIsOpenRef = useRef(isOpen);
+  const pendingCloseActionRef = useRef(null);
+  const closeFallbackTimerRef = useRef(null);
+  const timerSnapshotRef = useRef({
+    hasTimer,
+    isRunning,
+    isPaused,
+    durationSeconds,
+  });
+
+  const flushPendingCloseAction = useCallback(() => {
+    if (closeFallbackTimerRef.current) {
+      clearTimeout(closeFallbackTimerRef.current);
+      closeFallbackTimerRef.current = null;
+    }
+    const action = pendingCloseActionRef.current;
+    if (!action) return;
+    pendingCloseActionRef.current = null;
+    action();
+  }, []);
+
+  if (isOpen && !prevIsOpenRef.current) {
+    isClosingRef.current = false;
+  }
+  prevIsOpenRef.current = isOpen;
+
+  const isFrozen = !isOpen || isClosingRef.current;
+  if (!isFrozen) {
+    timerSnapshotRef.current = {
+      hasTimer,
+      isRunning,
+      isPaused,
+      durationSeconds,
+    };
+  }
+  const {
+    hasTimer: displayHasTimer,
+    isRunning: displayIsRunning,
+    isPaused: displayIsPaused,
+    durationSeconds: displayDurationSeconds,
+  } = isFrozen
+    ? timerSnapshotRef.current
+    : { hasTimer, isRunning, isPaused, durationSeconds };
+
+  useEffect(() => {
+    if (isOpen && pendingCloseActionRef.current) {
+      flushPendingCloseAction();
+    }
+  }, [isOpen, flushPendingCloseAction]);
+
+  useEffect(() => {
+    return () => {
+      flushPendingCloseAction();
+    };
+  }, [flushPendingCloseAction]);
 
   // All editing (typing, presets, clock drag) updates only this local draft
   // so interactions stay instant. The parent App is synced at commit points:
@@ -531,6 +812,7 @@ export default function SessionTimerModal({
   }, []);
 
   const handleClose = useCallback(() => {
+    isClosingRef.current = true;
     const nextMinutes = normalizeTimerMinutesDraft(localMinutes);
     onClose?.();
     void playSound(selectSound);
@@ -542,7 +824,44 @@ export default function SessionTimerModal({
     }
   }, [localMinutes, minutes, onClose, onMinutesChange, playSound]);
 
+  const closeAndCommitAfterExit = useCallback(
+    (action) => {
+      if (isClosingRef.current) return;
+      isClosingRef.current = true;
+      pendingCloseActionRef.current =
+        typeof action === "function" ? action : null;
+      if (closeFallbackTimerRef.current) {
+        clearTimeout(closeFallbackTimerRef.current);
+      }
+      // Fallback in case onCloseComplete is skipped (e.g. instant unmount).
+      closeFallbackTimerRef.current = setTimeout(() => {
+        flushPendingCloseAction();
+      }, 200);
+      void playSound(selectSound);
+      onClose?.();
+    },
+    [flushPendingCloseAction, onClose, playSound],
+  );
+
+  const handleTogglePauseAction = useCallback(() => {
+    if (isPaused) {
+      closeAndCommitAfterExit(onTogglePause);
+      return;
+    }
+    void playSound(selectSound);
+    onTogglePause?.();
+  }, [closeAndCommitAfterExit, isPaused, onTogglePause, playSound]);
+
+  const handleResetAction = useCallback(() => {
+    closeAndCommitAfterExit(onReset);
+  }, [closeAndCommitAfterExit, onReset]);
+
+  const handleClearAction = useCallback(() => {
+    closeAndCommitAfterExit(onClear);
+  }, [closeAndCommitAfterExit, onClear]);
+
   const handleStart = useCallback(() => {
+    isClosingRef.current = true;
     const nextMinutes = normalizeTimerMinutesDraft(localMinutes);
     onStart?.(nextMinutes);
     deferPostAction(() => {
@@ -559,6 +878,7 @@ export default function SessionTimerModal({
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
+      onCloseComplete={flushPendingCloseAction}
       isCentered
       size="lg"
       closeOnEsc={false}
@@ -583,37 +903,68 @@ export default function SessionTimerModal({
         border="1px solid"
         rounded="2xl"
         shadow={isLightTheme ? APP_SHADOW : "xl"}
+        mx={3}
+        my={3}
+        maxH="calc(100dvh - 24px)"
+        display="flex"
+        flexDirection="column"
+        overflow="hidden"
         sx={{
-          "& > .chakra-modal__header": {
-            paddingBottom: {
-              base: "12px !important",
-              md: "32px !important",
-            },
+          "&& > .chakra-modal__header": {
+            paddingTop: "22px !important",
+            paddingBottom: "10px !important",
           },
-          "& > .chakra-modal__body": {
-            paddingTop: {
-              base: "8px !important",
-              md: "40px !important",
-            },
+          "&& > .chakra-modal__body, && > .chakra-modal__body:first-of-type": {
+            paddingTop: "10px !important",
+            paddingBottom: "18px !important",
+          },
+          "&& > .chakra-modal__footer": {
+            paddingTop: "14px !important",
+            paddingBottom: "20px !important",
           },
         }}
       >
-        <ModalHeader pl={isRtl ? 12 : undefined} pr={isRtl ? undefined : 12}>
+        <ModalHeader
+          py={3}
+          px={5}
+          pl={isRtl ? 12 : 5}
+          pr={isRtl ? 5 : 12}
+          flexShrink={0}
+        >
           <HStack spacing={2} align="center">
             <Box
               as={FiClock}
               aria-hidden
               color={isLightTheme ? "#3f9f9b" : "teal.400"}
             />
-            <Text>{t.timer_modal_title || "Session timer"}</Text>
+            <Text fontSize="md">{t.timer_modal_title || "Session timer"}</Text>
           </HStack>
         </ModalHeader>
-        <ModalBody>
+        <ModalBody px={5} py={2.5} overflowY="auto" flex="1" minH={0}>
           {shouldRenderBody ? (
-            <VStack align="stretch" spacing={4}>
-              <Text color={isLightTheme ? APP_TEXT_SECONDARY : "gray.400"}>
-                {t.timer_modal_description || "Set how long you want to focus."}
-              </Text>
+            <VStack align="stretch" spacing={3}>
+              {displayHasTimer ? (
+                <ActiveTimerControlCard
+                  isRunning={displayIsRunning}
+                  isPaused={displayIsPaused}
+                  durationSeconds={displayDurationSeconds}
+                  isLightTheme={isLightTheme}
+                  t={t}
+                  onTogglePause={handleTogglePauseAction}
+                  onReset={handleResetAction}
+                  onClear={onClear ? handleClearAction : undefined}
+                  isFrozen={isFrozen}
+                  isClosingRef={isClosingRef}
+                />
+              ) : (
+                <Text
+                  fontSize="sm"
+                  color={isLightTheme ? APP_TEXT_SECONDARY : "gray.400"}
+                >
+                  {t.timer_modal_description ||
+                    "Set how long you want to focus."}
+                </Text>
+              )}
 
               {/* Clock visual — drag around the face to adjust time */}
               <ClockVisual
@@ -630,52 +981,60 @@ export default function SessionTimerModal({
               {helper}
 
               <FormControl>
-                <FormLabel color={isLightTheme ? APP_TEXT_PRIMARY : undefined}>
-                  {t.timer_modal_minutes_label || "Minutes"}
-                </FormLabel>
-                <Input
-                  type="number"
-                  min={0}
-                  max={240}
-                  value={localMinutes}
-                  onChange={handleInputChange}
-                  bg={isLightTheme ? APP_SURFACE : "gray.800"}
-                  color={isLightTheme ? APP_TEXT_PRIMARY : undefined}
-                  borderColor={isLightTheme ? APP_BORDER_STRONG : "gray.600"}
-                  _hover={{
-                    borderColor: isLightTheme ? APP_BORDER_STRONG : "gray.500",
-                  }}
-                  _focus={{
-                    borderColor: "teal.400",
-                    boxShadow: isLightTheme
-                      ? "0 0 0 1px rgba(63, 159, 155, 0.78)"
-                      : "0 0 0 1px #38B2AC",
-                  }}
-                />
-                <Text
-                  fontSize="xs"
-                  color={isLightTheme ? APP_TEXT_MUTED : "gray.500"}
-                  mt={1}
-                >
-                  {t.timer_modal_max_hint || "max 240 minutes (4 hours)"}
-                </Text>
+                <HStack spacing={2.5} align="center">
+                  <FormLabel
+                    mb={0}
+                    fontSize="sm"
+                    color={isLightTheme ? APP_TEXT_PRIMARY : undefined}
+                  >
+                    {t.timer_modal_minutes_label || "Minutes"}
+                  </FormLabel>
+                  <Input
+                    type="number"
+                    size="sm"
+                    w="84px"
+                    min={0}
+                    max={240}
+                    value={localMinutes}
+                    onChange={handleInputChange}
+                    bg={isLightTheme ? APP_SURFACE : "gray.800"}
+                    color={isLightTheme ? APP_TEXT_PRIMARY : undefined}
+                    borderColor={
+                      isLightTheme ? APP_BORDER_STRONG : "gray.600"
+                    }
+                    _hover={{
+                      borderColor: isLightTheme
+                        ? APP_BORDER_STRONG
+                        : "gray.500",
+                    }}
+                    _focus={{
+                      borderColor: "teal.400",
+                      boxShadow: isLightTheme
+                        ? "0 0 0 1px rgba(63, 159, 155, 0.78)"
+                        : "0 0 0 1px #38B2AC",
+                    }}
+                  />
+                </HStack>
               </FormControl>
 
               <Box>
                 <Text
-                  fontSize="sm"
-                  mb={2}
+                  fontSize="xs"
+                  fontWeight="semibold"
+                  mb={1.5}
                   color={isLightTheme ? APP_TEXT_SECONDARY : "gray.400"}
                 >
                   {t.timer_modal_quick_picks || "Quick picks"}
                 </Text>
-                <HStack spacing={2} wrap="wrap">
+                <HStack spacing={1.5} wrap="wrap">
                   {presets.map((preset) => {
                     const isActive = Number(localMinutes) === preset;
                     return (
                       <Button
                         key={preset}
-                        size="sm"
+                        size="xs"
+                        px={2.5}
+                        h="28px"
                         variant={
                           isLightTheme
                             ? "solid"
@@ -706,11 +1065,7 @@ export default function SessionTimerModal({
                               : APP_BORDER
                             : undefined
                         }
-                        boxShadow={
-                          isLightTheme && isActive
-                            ? "0 6px 0 rgba(36, 91, 89, 0.18)"
-                            : "none"
-                        }
+                        boxShadow="none"
                         _hover={
                           isLightTheme
                             ? {
@@ -732,7 +1087,7 @@ export default function SessionTimerModal({
             </VStack>
           ) : (
             <Box
-              minH={{ base: "360px", md: "390px" }}
+              minH="280px"
               borderRadius="xl"
               bg={isLightTheme ? APP_SURFACE_MUTED : "gray.800"}
               border="1px solid"
@@ -741,14 +1096,18 @@ export default function SessionTimerModal({
           )}
         </ModalBody>
         <ModalFooter
-          gap={3}
+          py={3}
+          px={5}
+          gap={2.5}
           flexWrap="wrap"
+          flexShrink={0}
           borderTop="1px solid"
           borderColor={isLightTheme ? APP_BORDER : "gray.800"}
         >
           {shouldRenderBody ? (
             <>
               <Button
+                size="sm"
                 variant="ghost"
                 colorScheme="gray"
                 color={isLightTheme ? APP_TEXT_PRIMARY : undefined}
@@ -757,20 +1116,21 @@ export default function SessionTimerModal({
                 {t.timer_modal_close || "Close"}
               </Button>
               <Button
+                size="sm"
                 colorScheme={isLightTheme ? undefined : "teal"}
                 bg={isLightTheme ? "#3f9f9b" : undefined}
                 color={isLightTheme ? "white" : undefined}
                 _hover={isLightTheme ? { bg: "#398f8b" } : undefined}
                 onClick={handleStart}
-                boxShadow={"0px 4px 0px teal"}
+                boxShadow={"0px 3px 0px teal"}
               >
-                {isRunning
-                  ? t.timer_modal_restart || "Restart timer"
+                {displayHasTimer
+                  ? t.timer_modal_change || "Change timer"
                   : t.timer_modal_start || "Start timer"}
               </Button>
             </>
           ) : (
-            <Box h="40px" />
+            <Box h="32px" />
           )}
         </ModalFooter>
       </ModalContent>

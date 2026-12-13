@@ -7,37 +7,48 @@
 // Deliberately plain (no entrance animations, no imports from other
 // component files' internals) — App.jsx's conductor drives the guided
 // session; this screen is where it starts and ends.
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, HStack, Text, VStack } from "@chakra-ui/react";
 import { CheckCircleIcon } from "@chakra-ui/icons";
-import { FiPlay, FiRotateCcw } from "react-icons/fi";
+import { FiHeadphones, FiPlay, FiRotateCcw } from "react-icons/fi";
 import { motion, useReducedMotion } from "framer-motion";
 
 import { WaveBar } from "./WaveBar";
 import PlatePetPanel from "./PlatePetPanel";
 import PlateScoreJourney from "./PlateScoreJourney";
 import PlateActivityHeatmap from "./PlateActivityHeatmap";
-import AchievementCelebrationModal from "./AchievementCelebrationModal.jsx";
+import FeatureErrorBoundary from "./FeatureErrorBoundary.jsx";
+const AchievementCelebrationModal = lazy(() => import("./AchievementCelebrationModal.jsx"));
 import useSoundSettings from "../hooks/useSoundSettings";
+import useHandsFreeVoiceStore, {
+  useHandsFreeVoiceAdapter,
+} from "../hooks/useHandsFreeVoiceStore";
 import { useThemeStore } from "../useThemeStore";
 import { APP_DAILY_QUEST_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
 import { selectSound } from "../constants/sounds";
 import {
+  getDailyPlateDayKey,
   getDailyPlateSnapshot,
   getNextPlateCourse,
   hasSeenFirstQuest,
   isPastFirstQuest,
 } from "../utils/dailyPlate";
 import {
+  getCompanionDayKey,
+  getCompanionNotes,
+  getMemoryWeeklyStats,
   getReusableMemory,
   getStoredBlueprint,
   getStoredRepairPlan,
   getStoredQuestExplanation,
+  getYesterdayKey,
+  isNoteDueForVerification,
   storeQuestExplanation,
 } from "../utils/companionMemory";
 import {
   buildQuestBubble,
   companionMemorySummary,
+  memoryWeeklyRecapSentence,
 } from "../utils/companionMemoryCopy";
 import {
   PLATE_CLEARED_COPY,
@@ -53,8 +64,14 @@ import {
   getStoredPlateHeadline,
 } from "../utils/dailyPlateHeadline";
 import { loadLearningPath } from "../data/skillTree/index.js";
-import { scoreForUser } from "../utils/performanceEloModel";
-import { hasImmersionPlacement } from "../utils/dailyImmersion";
+import {
+  scoreForUser,
+  skillDisplayProfileForUser,
+} from "../utils/performanceEloModel";
+import {
+  hasImmersionPlacement,
+  nextLocalMidnight,
+} from "../utils/dailyImmersion";
 
 const START_COPY = {
   en: "Start tasks",
@@ -156,10 +173,92 @@ export default function DailyPlateHome({
   const [now, setNow] = useState(() => new Date());
   const [isResettingPlate, setIsResettingPlate] = useState(false);
   const [isAchievementModalOpen, setIsAchievementModalOpen] = useState(false);
+  const [achievementModalMounted, setAchievementModalMounted] = useState(false);
+  useEffect(() => {
+    if (isAchievementModalOpen) setAchievementModalMounted(true);
+  }, [isAchievementModalOpen]);
 
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(id);
+    if (typeof window === "undefined") return undefined;
+    const applyPlateViewAction = (action) => {
+      if (action === "show_activity") {
+        setIsAchievementModalOpen(false);
+        setShowActivity(true);
+      } else if (action === "hide_activity") {
+        setShowActivity(false);
+      } else if (action === "edit_companion") {
+        setIsAchievementModalOpen(false);
+        setShowActivity(false);
+      } else if (action === "open_achievements") {
+        setAchievementModalMounted(true);
+        setIsAchievementModalOpen(true);
+      } else if (action === "close_overlays") {
+        setIsAchievementModalOpen(false);
+        setShowActivity(false);
+      }
+    };
+    if (window.__nosabosPendingPlateAction) {
+      const pending = window.__nosabosPendingPlateAction;
+      window.__nosabosPendingPlateAction = null;
+      applyPlateViewAction(pending);
+      if (pending === "edit_companion") {
+        setTimeout(() => {
+          window.dispatchEvent(
+            new CustomEvent("nosabos:daily-plate-view", {
+              detail: { action: "edit_companion" },
+            }),
+          );
+        }, 50);
+      }
+    }
+    const handlePlateView = (event) => {
+      const action = event?.detail?.action;
+      if (action) applyPlateViewAction(action);
+    };
+    window.addEventListener("nosabos:daily-plate-view", handlePlateView);
+    return () => {
+      window.removeEventListener("nosabos:daily-plate-view", handlePlateView);
+    };
+  }, []);
+
+  useEffect(() => {
+    const syncDay = () => {
+      const current = new Date();
+      setNow((prev) =>
+        getDailyPlateDayKey(prev) === getDailyPlateDayKey(current)
+          ? prev
+          : current,
+      );
+    };
+    let midnightId;
+    const scheduleMidnight = () => {
+      clearTimeout(midnightId);
+      midnightId = setTimeout(
+        () => {
+          syncDay();
+          scheduleMidnight();
+        },
+        Math.max(1, nextLocalMidnight(new Date()).getTime() - Date.now()),
+      );
+    };
+    scheduleMidnight();
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        syncDay();
+        scheduleMidnight();
+      }
+    };
+    const handleFocus = () => {
+      syncDay();
+      scheduleMidnight();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", handleFocus);
+    return () => {
+      clearTimeout(midnightId);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", handleFocus);
+    };
   }, []);
 
   const snapshot = useMemo(
@@ -391,6 +490,33 @@ export default function DailyPlateHome({
   const repairConcept =
     repairPlan?.items?.[0]?.concept || reusableMemory[0]?.concept || "";
   const repairCount = repairPlan?.items?.length || reusableMemory.length;
+  // Notes now carry over up to 14 days, so the bubble must not claim every
+  // slip is "from yesterday", and a due follow-up check gets its own lead.
+  const repairLeadTiming = useMemo(() => {
+    const leadItem = repairPlan?.items?.[0] || null;
+    const notes = getCompanionNotes(user, targetLang);
+    const leadNote =
+      (leadItem?.memoryId && notes.find((n) => n.id === leadItem.memoryId)) ||
+      reusableMemory[0] ||
+      null;
+    const todayKey = getCompanionDayKey(now);
+    const isCheck =
+      Boolean(leadItem?.isVerificationCheck) ||
+      Boolean(leadNote && isNoteDueForVerification(leadNote, todayKey));
+    const yesterdayKey = getYesterdayKey(now);
+    const isOlder = Boolean(
+      leadNote?.createdDayKey && yesterdayKey && leadNote.createdDayKey < yesterdayKey,
+    );
+    return { isCheck, isOlder };
+  }, [repairPlan, user, targetLang, reusableMemory, now]);
+  const weeklyRecap = useMemo(
+    () =>
+      memoryWeeklyRecapSentence(
+        appLanguage,
+        getMemoryWeeklyStats(user, targetLang, now),
+      ),
+    [appLanguage, user, targetLang, now],
+  );
   const activeGoal = useMemo(
     () => activeGoalFor(user, targetLang),
     [user, targetLang],
@@ -411,9 +537,13 @@ export default function DailyPlateHome({
       ? "welcomeGoal"
       : "welcome"
     : repairConcept
-      ? repairCount > 1
-        ? "repairMulti"
-        : "repair"
+      ? repairLeadTiming.isCheck
+        ? "verify"
+        : repairCount > 1
+          ? "repairMulti"
+          : repairLeadTiming.isOlder
+            ? "repairEarlier"
+            : "repair"
       : "fresh";
   const bubble = useMemo(
     () =>
@@ -448,12 +578,18 @@ export default function DailyPlateHome({
 
   // Welcome on the first quest; memory framing afterward. Cleared with nothing
   // repaired → the "complete" banner says it all, so no bubble.
-  const bubbleText =
+  const baseBubbleText =
     hasQuest && (!isCleared || (pastFirst && repairConcept))
       ? pastFirst && aiLong
         ? aiLong
         : bubble.long
       : "";
+  // Returning days close the bubble with the week's memory payoff ("you
+  // repaired 7 and locked in 4 for good") when there is one to celebrate.
+  const bubbleText =
+    baseBubbleText && pastFirst && weeklyRecap
+      ? `${baseBubbleText} ${weeklyRecap}`
+      : baseBubbleText;
 
   // Keep the task list locked until the learner acknowledges the companion.
   const showBubble = !!bubbleText && !bubbleDismissed;
@@ -507,6 +643,10 @@ export default function DailyPlateHome({
     }
   }, [appLanguage, now]);
   const currentScore = scoreForUser(user, targetLang);
+  const currentSkillProfile = useMemo(
+    () => skillDisplayProfileForUser(user, targetLang),
+    [user, targetLang],
+  );
 
   const hasStartedTask =
     sessionActive || courses.some((course) => course.count > 0);
@@ -514,13 +654,87 @@ export default function DailyPlateHome({
     ? plateUiCopy(appLanguage, CONTINUE_COPY)
     : plateUiCopy(appLanguage, START_COPY);
 
+  const voiceOnlyActive = useHandsFreeVoiceStore((s) => s.active);
+
   const launchLabelRef = useRef("");
 
   const handleStart = () => {
     launchLabelRef.current = ctaLabel;
     playSound(selectSound);
-    onStartPractice?.();
+    onStartPractice?.({ voiceOnly: voiceOnlyActive });
   };
+
+  const immersionTaskItems = Array.isArray(immersion?.tasks)
+    ? immersion.tasks.map((task, idx) => ({
+        index: idx,
+        title: typeof task === "string" ? task : task?.title || "",
+        description: typeof task === "string" ? "" : task?.description || "",
+        completed: Boolean(immersion?.completed?.[idx]),
+      }))
+    : [];
+
+  useHandsFreeVoiceAdapter({
+    id: "daily-plate-home",
+    courseKind: "home",
+    priority: 10,
+    itemKey: `home:${isCleared ? "cleared" : tasksLocked ? "bubble" : "ready"}:${courses.map((c) => `${c.kind}:${c.count}/${c.target}`).join("|")}`,
+    hostingStyle: isCleared
+      ? tasksLocked
+        ? "Briefly share the companion's message in 1 warm sentence and invite the learner to say 'Continue' to dismiss it (call next_item when they say continue/okay). Today's Focus is already cleared."
+        : "Let the learner know Today's Focus is already cleared in 1 short upbeat sentence, and ask what they'd like to do next (lessons, flashcards, stories, tutor, immersion tasks, RPG game, notes, etc. — use navigate_app or manage_immersion_tasks)."
+      : tasksLocked
+        ? "Briefly share the companion's daily greeting note in 1-2 short warm sentences, then invite them to say 'Continue' to unlock today's tasks (call next_item to press the companion's Continue button!). Only call start_daily_focus if they explicitly ask to jump straight into Today's Focus courses right away. If they ask about or want to check off/uncheck their Daily Immersion Tasks checklist, call manage_immersion_tasks directly."
+        : "Briefly tell the learner today's Focus lineup and which course is first, then ask if they are ready. When they confirm they want to start Today's Focus courses (e.g. 'let's get started', 'yes', 'ready'), call start_daily_focus. If they ask about or want to check off/uncheck any or all of their real-world Daily Immersion Tasks checklist, call manage_immersion_tasks directly (NEVER call start_daily_focus for immersion tasks!). If they ask to go to another mode instead, call navigate_app.",
+    snapshot: {
+      isCleared,
+      tasksLocked,
+      hasContinueButton: showBubble,
+      companionMessage: showBubble ? bubbleText : "",
+      nextCourse: nextCourse?.kind || "",
+      courses: courses.map((c) => ({
+        kind: c.kind,
+        label: plateUiCopy(appLanguage, PLATE_COURSE_META[c.kind]?.label),
+        count: c.count,
+        target: c.target,
+        done: c.done,
+      })),
+      immersionTasks: immersionTaskItems,
+      immersionStatus: immersion?.status || "",
+      immersionRewarded: Boolean(immersion?.rewarded),
+    },
+    allowedTools: [
+      ...(showBubble ? ["next_item"] : []),
+      ...(!isCleared ? ["start_daily_focus"] : []),
+      "manage_immersion_tasks",
+      "navigate_app",
+      "get_progress_summary",
+      "list_saved_notes",
+      "pause_or_end_voice_mode",
+    ],
+    handlers: {
+      startFlow: async () => {
+        if (showBubble) {
+          dismissBubble();
+        }
+        await Promise.resolve(onStartPractice?.({ voiceOnly: true }));
+      },
+      nextItem: async () => {
+        if (showBubble) {
+          dismissBubble();
+          return {
+            ok: true,
+            dismissedBubble: true,
+            tasksUnlocked: !hasPendingOnboardingModals,
+            message: "Continued past your companion's daily message.",
+          };
+        }
+        if (!isCleared) {
+          await Promise.resolve(onStartPractice?.({ voiceOnly: true }));
+        }
+        return { ok: true };
+      },
+    },
+  });
 
   // Handler for the reset-plate button (currently commented out below).
   // eslint-disable-next-line no-unused-vars
@@ -795,15 +1009,16 @@ export default function DailyPlateHome({
           })}
         </VStack>
 
-        {/* Primary CTA — sits under the tasks; hidden once every quest is done,
-            as the user then picks their own mode from the menu. */}
+        {/* Primary CTA — sits under the tasks; hidden once every quest is
+            done, as the user then picks their own mode from the menu. */}
         {!isCleared ? (
           <Button
+            w="100%"
             onClick={handleStart}
             size="lg"
             colorScheme="teal"
             variant="solid"
-            leftIcon={<FiPlay />}
+            leftIcon={voiceOnlyActive ? <FiHeadphones /> : <FiPlay />}
             isDisabled={tasksLocked}
             isLoading={isStartingPractice}
             loadingText={launchLabelRef.current || ctaLabel}
@@ -895,6 +1110,7 @@ export default function DailyPlateHome({
         </Box>
         <PlateScoreJourney
           score={currentScore}
+          skillProfile={currentSkillProfile}
           targetLang={targetLang}
           appLanguage={appLanguage}
           immersion={immersion}
@@ -917,13 +1133,19 @@ export default function DailyPlateHome({
         ) : null}
         */}
         {/* Achievement Celebration Modal */}
-        <AchievementCelebrationModal
-          isOpen={isAchievementModalOpen}
-          onClose={() => setIsAchievementModalOpen(false)}
-          npub={user?.local_npub || user?.npub || user?.id}
-          appSource="nosabos"
-          language={appLanguage}
-        />
+        {achievementModalMounted && (
+          <FeatureErrorBoundary>
+            <Suspense fallback={null}>
+              <AchievementCelebrationModal
+                isOpen={isAchievementModalOpen}
+                onClose={() => setIsAchievementModalOpen(false)}
+                npub={user?.local_npub || user?.npub || user?.id}
+                appSource="nosabos"
+                language={appLanguage}
+              />
+            </Suspense>
+          </FeatureErrorBoundary>
+        )}
       </VStack>
     </Box>
   );

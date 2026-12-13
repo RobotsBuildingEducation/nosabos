@@ -4,10 +4,12 @@ export const TUTOR_LESSON_LAUNCH_MODE = Object.freeze({
 });
 
 export function getTutorLessonLaunchMode(lesson) {
+  const modes = Array.isArray(lesson?.modes) ? lesson.modes : [];
+  const isGameOnlyModes = modes.length === 1 && modes[0] === "game";
   if (
     lesson?.tutorPurpose === TUTOR_LESSON_LAUNCH_MODE.RPG_GAME ||
     lesson?.isGame === true ||
-    lesson?.modes?.includes?.("game")
+    (!lesson?.isTutorial && isGameOnlyModes)
   ) {
     return TUTOR_LESSON_LAUNCH_MODE.RPG_GAME;
   }

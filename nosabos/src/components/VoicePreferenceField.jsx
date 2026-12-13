@@ -208,6 +208,161 @@ function VoiceTypeIcon({ type, boxSize = 4 }) {
   );
 }
 
+function VoiceMenu({
+  label,
+  options,
+  selected,
+  isLoading,
+  getVoiceLabel,
+  onOpen,
+  onSelect,
+  menuListMotionProps,
+}) {
+  const selectedOptionRef = useRef(null);
+  const menuListRef = useRef(null);
+  const scrollTimeoutRef = useRef(null);
+
+  const clearScrollTimeout = useCallback(() => {
+    if (!scrollTimeoutRef.current) return;
+    clearTimeout(scrollTimeoutRef.current);
+    scrollTimeoutRef.current = null;
+  }, []);
+
+  const scrollSelectedIntoView = useCallback(() => {
+    const menuList = menuListRef.current;
+    const selectedOption = selectedOptionRef.current;
+    if (!menuList || !selectedOption) return;
+    const menuRect = menuList.getBoundingClientRect();
+    const optionRect = selectedOption.getBoundingClientRect();
+    menuList.scrollTop = Math.max(
+      0,
+      menuList.scrollTop +
+        optionRect.top -
+        menuRect.top -
+        menuList.clientHeight / 2 +
+        optionRect.height / 2,
+    );
+  }, []);
+
+  const handleOpen = useCallback(() => {
+    onOpen?.();
+    clearScrollTimeout();
+    scrollTimeoutRef.current = setTimeout(() => {
+      scrollSelectedIntoView();
+      scrollTimeoutRef.current = setTimeout(() => {
+        scrollTimeoutRef.current = null;
+        scrollSelectedIntoView();
+      }, 80);
+    }, 0);
+  }, [clearScrollTimeout, onOpen, scrollSelectedIntoView]);
+
+  useEffect(() => clearScrollTimeout, [clearScrollTimeout]);
+
+  return (
+    <Box>
+      <Text fontSize="xs" fontWeight="semibold" color="gray.400" mb={1}>
+        {label}
+      </Text>
+      <Menu autoSelect={false} isLazy matchWidth onOpen={handleOpen}>
+        <MenuButton
+          as={Button}
+          rightIcon={<ChevronDownIcon />}
+          variant="outline"
+          size="sm"
+          borderColor="gray.700"
+          bg="gray.800"
+          _hover={{ bg: "gray.750" }}
+          _active={{ bg: "gray.750" }}
+          w="100%"
+          textAlign="left"
+          padding={5}
+          onClick={handleOpen}
+        >
+          <HStack spacing={2} minW={0}>
+            {isLoading ? (
+              <Spinner size="xs" flexShrink={0} />
+            ) : (
+              <VoiceTypeIcon type={selected.type} />
+            )}
+            <Text as="span" noOfLines={1}>
+              {getVoiceLabel(selected)}
+            </Text>
+          </HStack>
+        </MenuButton>
+        <MenuList
+          ref={menuListRef}
+          borderColor="gray.700"
+          bg="gray.900"
+          minW="100%"
+          w="100%"
+          maxH="300px"
+          overflowX="hidden"
+          overflowY="auto"
+          motionProps={menuListMotionProps}
+          sx={{
+            boxSizing: "border-box",
+            "&::-webkit-scrollbar": { width: "8px" },
+            "&::-webkit-scrollbar:horizontal": { height: 0 },
+            "&::-webkit-scrollbar-track": {
+              bg: "gray.800",
+              borderRadius: "4px",
+            },
+            "&::-webkit-scrollbar-thumb": {
+              bg: "gray.600",
+              borderRadius: "4px",
+            },
+            "&::-webkit-scrollbar-thumb:hover": { bg: "gray.500" },
+          }}
+        >
+          <Box
+            px={3}
+            pt={2}
+            pb={1}
+            fontSize="xs"
+            fontWeight="semibold"
+            color="gray.300"
+          >
+            {label}
+          </Box>
+          <MenuOptionGroup type="radio" value={selected.value}>
+            {options.map((option) => {
+              const isSelected = option.value === selected.value;
+              return (
+                <MenuItemOption
+                  ref={isSelected ? selectedOptionRef : null}
+                  key={option.value}
+                  value={option.value}
+                  px={4}
+                  py={3}
+                  mx={2}
+                  my={0.5}
+                  w="calc(100% - 16px)"
+                  boxSizing="border-box"
+                  borderRadius="md"
+                  color={isSelected ? "white" : "gray.100"}
+                  bg={isSelected ? "teal.700" : "transparent"}
+                  _hover={{ bg: isSelected ? "teal.600" : "gray.800" }}
+                  _focus={{ bg: isSelected ? "teal.600" : "gray.800" }}
+                  _checked={{ bg: "teal.700", color: "white" }}
+                  onClick={() => onSelect(option.value)}
+                >
+                  <HStack spacing={3} minW={0} align="center">
+                    <VoiceTypeIcon type={option.type} />
+                    {/* No personality sublabel: the persona field sets it. */}
+                    <Text as="span" display="block" noOfLines={1} minW={0}>
+                      {getVoiceLabel(option)}
+                    </Text>
+                  </HStack>
+                </MenuItemOption>
+              );
+            })}
+          </MenuOptionGroup>
+        </MenuList>
+      </Menu>
+    </Box>
+  );
+}
+
 function getPreviewLanguage(targetLang, supportLang) {
   const normalizedSupport = normalizeSupportLanguage(
     supportLang,
@@ -264,9 +419,6 @@ export default function VoicePreferenceField({
   const previewPlayerRef = useRef(null);
   const previewRequestIdRef = useRef(0);
   const previewTimeoutRef = useRef(null);
-  const selectedVoiceOptionRef = useRef(null);
-  const voiceMenuListRef = useRef(null);
-  const voiceMenuScrollTimeoutRef = useRef(null);
   const personaDraftRef = useRef(voicePersona || "");
   const mountedRef = useRef(true);
 
@@ -307,30 +459,6 @@ export default function VoicePreferenceField({
       titleCaseVoice(option?.value),
     [t],
   );
-  const getVoiceDescription = useCallback(
-    (option) => {
-      if (!option) return "";
-      const lang = supportLang || "en";
-      if (
-        option.descriptionByLang &&
-        (option.descriptionByLang[lang] || option.descriptionByLang.en)
-      ) {
-        return option.descriptionByLang[lang] || option.descriptionByLang.en;
-      }
-      return (
-        t[`onboarding_voice_${option.value}_description`] ||
-        t[`settings_voice_${option.value}_description`] ||
-        t[`onboarding_voice_${option.value?.toLowerCase()}_description`] ||
-        t[`settings_voice_${option.value?.toLowerCase()}_description`] ||
-        t[`onboarding_voice_${option.label?.toLowerCase()}_description`] ||
-        t[`settings_voice_${option.label?.toLowerCase()}_description`] ||
-        option.description ||
-        ""
-      );
-    },
-    [supportLang, t],
-  );
-
   useEffect(() => {
     personaDraftRef.current = voicePersona || "";
   }, [voicePersona]);
@@ -340,40 +468,6 @@ export default function VoicePreferenceField({
     clearTimeout(previewTimeoutRef.current);
     previewTimeoutRef.current = null;
   }, []);
-
-  const clearVoiceMenuScrollTimeout = useCallback(() => {
-    if (!voiceMenuScrollTimeoutRef.current) return;
-    clearTimeout(voiceMenuScrollTimeoutRef.current);
-    voiceMenuScrollTimeoutRef.current = null;
-  }, []);
-
-  const scrollSelectedVoiceIntoView = useCallback(() => {
-    const menuList = voiceMenuListRef.current;
-    const selectedOption = selectedVoiceOptionRef.current;
-    if (!menuList || !selectedOption) return;
-
-    const menuRect = menuList.getBoundingClientRect();
-    const optionRect = selectedOption.getBoundingClientRect();
-    const targetScrollTop =
-      menuList.scrollTop +
-      optionRect.top -
-      menuRect.top -
-      menuList.clientHeight / 2 +
-      optionRect.height / 2;
-
-    menuList.scrollTop = Math.max(0, targetScrollTop);
-  }, []);
-
-  const scheduleSelectedVoiceScroll = useCallback(() => {
-    clearVoiceMenuScrollTimeout();
-    voiceMenuScrollTimeoutRef.current = setTimeout(() => {
-      scrollSelectedVoiceIntoView();
-      voiceMenuScrollTimeoutRef.current = setTimeout(() => {
-        voiceMenuScrollTimeoutRef.current = null;
-        scrollSelectedVoiceIntoView();
-      }, 80);
-    }, 0);
-  }, [clearVoiceMenuScrollTimeout, scrollSelectedVoiceIntoView]);
 
   const stopPreview = useCallback(() => {
     clearPreviewTimeout();
@@ -399,10 +493,9 @@ export default function VoicePreferenceField({
         clearTimeout(personaSavedTimerRef.current);
         personaSavedTimerRef.current = null;
       }
-      clearVoiceMenuScrollTimeout();
       stopPreview();
     };
-  }, [clearVoiceMenuScrollTimeout, previewProvider, stopPreview]);
+  }, [previewProvider, stopPreview]);
 
   const playVoicePreview = useCallback(async (voiceValue, personaValue) => {
     const requestId = previewRequestIdRef.current + 1;
@@ -530,8 +623,7 @@ export default function VoicePreferenceField({
       void warmRealtimeTTS();
       void primeTTSAudio();
     }
-    scheduleSelectedVoiceScroll();
-  }, [onSelectSound, previewProvider, scheduleSelectedVoiceScroll]);
+  }, [onSelectSound, previewProvider]);
 
   const handlePersonaChange = useCallback(
     (event) => {
@@ -572,126 +664,16 @@ export default function VoicePreferenceField({
           </Box>
         )}
 
-        <Box>
-          <Text fontSize="xs" fontWeight="semibold" color="gray.400" mb={1}>
-            {resolvedVoiceLabel}
-          </Text>
-          <Menu autoSelect={false} isLazy matchWidth onOpen={handleVoiceMenuOpen}>
-            <MenuButton
-              as={Button}
-              rightIcon={<ChevronDownIcon />}
-              variant="outline"
-              size="sm"
-              borderColor="gray.700"
-              bg="gray.800"
-              _hover={{ bg: "gray.750" }}
-              _active={{ bg: "gray.750" }}
-              w="100%"
-              textAlign="left"
-              padding={5}
-              onClick={handleVoiceMenuOpen}
-            >
-              <HStack spacing={2} minW={0}>
-                {isTestingVoice ? (
-                  <Spinner size="xs" flexShrink={0} />
-                ) : (
-                  <VoiceTypeIcon type={selectedVoice.type} />
-                )}
-                <Text as="span" noOfLines={1}>
-                  {getVoiceLabel(selectedVoice)}
-                </Text>
-              </HStack>
-            </MenuButton>
-            <MenuList
-              ref={voiceMenuListRef}
-              borderColor="gray.700"
-              bg="gray.900"
-              minW="100%"
-              w="100%"
-              maxH="300px"
-              overflowX="hidden"
-              overflowY="auto"
-              motionProps={menuListMotionProps}
-              sx={{
-                boxSizing: "border-box",
-                "&::-webkit-scrollbar": { width: "8px" },
-                "&::-webkit-scrollbar:horizontal": { height: 0 },
-                "&::-webkit-scrollbar-track": {
-                  bg: "gray.800",
-                  borderRadius: "4px",
-                },
-                "&::-webkit-scrollbar-thumb": {
-                  bg: "gray.600",
-                  borderRadius: "4px",
-                },
-                "&::-webkit-scrollbar-thumb:hover": { bg: "gray.500" },
-              }}
-            >
-              <Box
-                px={3}
-                pt={2}
-                pb={1}
-                fontSize="xs"
-                fontWeight="semibold"
-                color="gray.300"
-              >
-                {resolvedVoiceLabel}
-              </Box>
-              <MenuOptionGroup
-                type="radio"
-                value={selectedVoice.value}
-              >
-                {voiceOptions.map((option) => {
-                  const isSelected = option.value === selectedVoice.value;
-                  return (
-                    <MenuItemOption
-                      ref={isSelected ? selectedVoiceOptionRef : null}
-                      key={option.value}
-                      value={option.value}
-                      px={4}
-                      py={3}
-                      mx={2}
-                      my={0.5}
-                      w="calc(100% - 16px)"
-                      boxSizing="border-box"
-                      borderRadius="md"
-                      color={isSelected ? "white" : "gray.100"}
-                      bg={isSelected ? "teal.700" : "transparent"}
-                      _hover={{
-                        bg: isSelected ? "teal.600" : "gray.800",
-                      }}
-                      _focus={{
-                        bg: isSelected ? "teal.600" : "gray.800",
-                      }}
-                      _checked={{
-                        bg: "teal.700",
-                        color: "white",
-                      }}
-                      onClick={() => handleVoiceSelect(option.value)}
-                    >
-                      <HStack spacing={3} minW={0} align="center">
-                        <VoiceTypeIcon type={option.type} />
-                        <Box minW={0}>
-                          <Text as="span" display="block" noOfLines={1}>
-                            {getVoiceLabel(option)}
-                          </Text>
-                          <Text
-                            fontSize="xs"
-                            color={isSelected ? "teal.50" : "gray.300"}
-                            lineHeight="1.2"
-                            noOfLines={1}
-                          >
-                            {getVoiceDescription(option)}
-                          </Text>
-                        </Box>
-                      </HStack>
-                    </MenuItemOption>
-                  );
-                })}
-              </MenuOptionGroup>
-            </MenuList>
-          </Menu>
-        </Box>
+        <VoiceMenu
+          label={resolvedVoiceLabel}
+          options={voiceOptions}
+          selected={selectedVoice}
+          isLoading={isTestingVoice}
+          getVoiceLabel={getVoiceLabel}
+          onOpen={handleVoiceMenuOpen}
+          onSelect={handleVoiceSelect}
+          menuListMotionProps={menuListMotionProps}
+        />
 
         <Box>
           <HStack justify="space-between" align="center" mb={2}>

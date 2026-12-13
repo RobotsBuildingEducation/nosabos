@@ -26,6 +26,7 @@ const BCP47_TO_WHISPER = {
 };
 
 import { getRealtimeUrl } from "../utils/proxyEndpoints";
+import { reportMicAccessFailure, requestMicrophone } from "../utils/micAccess";
 
 const REALTIME_MODEL =
   (import.meta.env?.VITE_REALTIME_MODEL || "gpt-realtime-2.1-mini") + "";
@@ -214,8 +215,12 @@ export function useSpeechPractice({
     if (
       typeof navigator === "undefined" ||
       !navigator.mediaDevices?.getUserMedia
-    )
-      throw makeError("no-media", "getUserMedia not supported");
+    ) {
+      const error = makeError("no-media", "getUserMedia not supported");
+      error.micErrorName = "NotSupportedError";
+      reportMicAccessFailure(error);
+      throw error;
+    }
 
     const sessionVersion = ++sessionVersionRef.current;
     const isCurrentSession = () => sessionVersion === sessionVersionRef.current;
@@ -240,7 +245,7 @@ export function useSpeechPractice({
       } catch {
         // Best-effort; getUserMedia will surface real failures.
       }
-      localStream = await navigator.mediaDevices.getUserMedia({
+      localStream = await requestMicrophone({
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
@@ -251,7 +256,11 @@ export function useSpeechPractice({
       if (!isCurrentSession()) return;
       evalRef.current.inProgress = false;
       setIsConnecting(false);
-      throw makeError("mic-denied", err?.message || "microphone access denied");
+      const denied = makeError("mic-denied", err?.message || "microphone access denied");
+      // Keep the real cause so screens can tell the mic-help modal is up.
+      denied.micErrorName = err?.name;
+      denied.micAccessKind = err?.micAccessKind || null;
+      throw denied;
     }
 
     if (!isCurrentSession()) {

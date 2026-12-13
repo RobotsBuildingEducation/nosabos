@@ -30,3 +30,13 @@ test("healthy days survive goal-history pruning and cannot be regained after a s
   const recovered = buildDailyGoalResetFields({ ...compact, ...damaged, dailyGoalPetHealth:100 }, now);
   assert.equal(recovered.dailyGoalPetStartedFull,false);
 });
+
+test("dailyGoalPetHealthyDates stays bounded at 400 recent days", () => {
+  const manyDates = Array.from({ length: 450 }, (_, index) => {
+    const date = new Date(Date.UTC(2025, 0, 1 + index));
+    return date.toISOString().slice(0, 10);
+  });
+  const fields = buildDailyGoalResetFields({ ...profile, dailyGoalPetHealthyDates: manyDates }, now);
+  assert.equal(fields.dailyGoalPetHealthyDates.length, 400);
+  assert.equal(fields.dailyGoalPetHealthyDates.at(-1), "2026-10-02");
+});

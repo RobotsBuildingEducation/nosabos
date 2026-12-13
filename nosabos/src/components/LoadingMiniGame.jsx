@@ -11,14 +11,13 @@ import {
   normalizeSupportLanguage,
 } from "../constants/languages";
 
+import { drawGridPetFrame, GRID_PET_SPRITE } from "./RPGGame/gridPetSprites";
 import {
-  drawDogCharacter,
-  drawAlienCharacter,
-  drawGhostCharacter,
-  drawRobotCharacter,
-  drawSlimeCharacter,
-  drawAxolotlCharacter,
-} from "./rpgCompanionSprites";
+  bakeLoaderRoom,
+  getLoaderIndicatorCanvas,
+  LOADER_INDOOR_THEMES,
+  LOADER_OUTDOOR_THEMES,
+} from "./loaderWorldArt";
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 const TILE = 16;
@@ -76,41 +75,6 @@ function shuffle(rng, arr) {
   }
   return a;
 }
-
-// ─── Color palette pools ────────────────────────────────────────────────────
-const GRASS_PALETTES = [
-  ["#3a7d44", "#2d6b35", "#4a8c54"],
-  ["#2e8b57", "#228b22", "#3cb371"],
-  ["#4a7c59", "#3a6b48", "#5a9c6a"],
-  ["#6b8e23", "#556b2f", "#7caa2d"],
-  ["#3a6e3a", "#2d5c2d", "#4a8a4a"],
-];
-
-const WATER_PALETTES = [
-  { base: "#2a6faa", highlight: "#4a9fdd" },
-  { base: "#1a5f8a", highlight: "#3a8fcc" },
-  { base: "#2a5f9a", highlight: "#5aaedd" },
-  { base: "#1e6090", highlight: "#4090c0" },
-  { base: "#2a7ab8", highlight: "#5ab0e8" },
-];
-
-const PATH_PALETTES = [
-  ["#c4a46c", "#b89a62", "#d4b47c"],
-  ["#b09060", "#a08050", "#c0a070"],
-  ["#c8a878", "#b89868", "#d8b888"],
-  ["#a89070", "#988060", "#b8a080"],
-  ["#d4b080", "#c4a070", "#e4c090"],
-];
-
-const LEAF_PALETTES = [
-  ["#2d8c3a", "#1a7028", "#40a050"],
-  ["#1a6e28", "#105a1e", "#2a8838"],
-  ["#2a9040", "#1a7a30", "#3aa850"],
-  ["#3a8a30", "#2a7a20", "#4aa040"],
-  ["#228833", "#187028", "#30a040"],
-];
-
-const TRUNK_COLORS = ["#5a3a1a", "#4a3018", "#6a4a2a", "#3a2810", "#5a4020"];
 
 // ─── Room name pools ────────────────────────────────────────────────────────
 const OUTDOOR_NAMES = {
@@ -964,16 +928,15 @@ function generateIndoor(rng, roomType) {
   const topSlots = [];
   for (let x = 1; x < w - 1; x++) topSlots.push(x);
   const shuffledTop = shuffle(rng, topSlots);
-  const wallItems = shuffle(rng, roomType.wallFurniture);
+  // Windows live on the two-tile back wall now (loaderWorldArt), so only
+  // standing furniture goes against it.
+  const wallItems = shuffle(
+    rng,
+    roomType.wallFurniture.filter((tile) => tile !== WINDOW_TILE),
+  );
 
-  // Place windows
-  const numWindows = 2 + Math.floor(rng() * 3);
-  for (let i = 0; i < numWindows && i < shuffledTop.length; i++) {
-    map[1][shuffledTop[i]] = WINDOW_TILE;
-  }
-
-  // Place wall furniture in row 1 (gaps between windows)
-  let wallIdx = numWindows;
+  // Place wall furniture in row 1
+  let wallIdx = 0;
   const numWallFurn = 3 + Math.floor(rng() * 3);
   for (let i = 0; i < numWallFurn && wallIdx < shuffledTop.length; i++, wallIdx++) {
     if (map[1][shuffledTop[wallIdx]] === FLOOR) {
@@ -1053,14 +1016,8 @@ function generateIndoor(rng, roomType) {
 function generateWorld(seed) {
   const rng = createRng(seed);
 
-  // Pick color palettes
-  const palette = {
-    grass: pick(rng, GRASS_PALETTES),
-    water: pick(rng, WATER_PALETTES),
-    path: pick(rng, PATH_PALETTES),
-    leaves: pick(rng, LEAF_PALETTES),
-    trunk: pick(rng, TRUNK_COLORS),
-  };
+  // The same palettes the RPG game's world blueprints use.
+  const outdoorTheme = pick(rng, LOADER_OUTDOOR_THEMES);
 
   // Generate outdoor
   const outdoor = generateOutdoor(rng);
@@ -1114,6 +1071,7 @@ function generateWorld(seed) {
   const rooms = {
     outdoor: {
       name: outdoorName,
+      theme: outdoorTheme,
       map: outdoor.map,
       startX: outdoor.startX,
       startY: outdoor.startY,
@@ -1121,6 +1079,7 @@ function generateWorld(seed) {
     },
     room1: {
       name: indoor1Name,
+      theme: LOADER_INDOOR_THEMES[roomType1.type] || LOADER_INDOOR_THEMES.lounge,
       map: indoor1.map,
       startX: indoor1.startX,
       startY: indoor1.startY,
@@ -1130,6 +1089,7 @@ function generateWorld(seed) {
     },
     room2: {
       name: indoor2Name,
+      theme: LOADER_INDOOR_THEMES[roomType2.type] || LOADER_INDOOR_THEMES.lounge,
       map: indoor2.map,
       startX: indoor2.startX,
       startY: indoor2.startY,
@@ -1162,299 +1122,151 @@ function generateWorld(seed) {
     }, {});
   }
 
-  return { rooms, palette, messages };
+  return { rooms, messages, seed };
 }
 
-// ─── Tile-position seeded variation ─────────────────────────────────────────
-function seededRng(x, y) {
-  let h = (x * 374761393 + y * 668265263 + 1013904223) | 0;
-  h = ((h ^ (h >>> 13)) * 1274126177) | 0;
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+// ─── World art (shared with the RPG game) ────────────────────────────────────
+// Tile codes → semantic kinds for loaderWorldArt, which bakes each room with
+// the game's own pixel painters. Collision still uses the codes above.
+const KIND_BY_TILE = {
+  [GRASS]: "grass",
+  [PATH]: "path",
+  [WATER]: "water",
+  [TREE]: "tree",
+  [FLOWER]: "flower",
+  [SIGN]: "sign",
+  [CHEST]: "chest",
+  [ROCK]: "rock",
+  [BRIDGE]: "bridge",
+  [LAMP]: "lamp",
+  [FLOOR]: "floor",
+  [WALL_TOP]: "wall",
+  [BOOKSHELF]: "bookshelf",
+  [TABLE]: "table",
+  [RUG]: "rug",
+  [FIREPLACE]: "fireplace",
+  [SOFA]: "sofa",
+  [BED]: "bed",
+  [WINDOW_TILE]: "plant",
+  [DESK]: "desk",
+  [PLANT_POT]: "plant",
+};
+
+function bakeWorldArt(world) {
+  const art = {};
+  Object.entries(world.rooms).forEach(([key, room], index) => {
+    const indoor = key !== "outdoor";
+    const kinds = room.map.map((row) =>
+      row.map((tile) =>
+        tile === DOOR ? (indoor ? "exit" : "door") : KIND_BY_TILE[tile] || (indoor ? "floor" : "grass"),
+      ),
+    );
+    art[key] = bakeLoaderRoom({
+      kinds,
+      indoor,
+      theme: room.theme,
+      seed: (world.seed + index * 7919) % 2147483647,
+    });
+  });
+  return art;
 }
 
-// ─── Tile drawing (palette-aware) ───────────────────────────────────────────
-function drawGrass(ctx, x, y, palette) {
-  const c = palette.grass;
-  ctx.fillStyle = c[Math.floor(seededRng(x, y) * c.length)];
-  ctx.fillRect(x * T, y * T, T, T);
-  const rng = seededRng(x + 100, y + 100);
-  if (rng > 0.5) {
-    ctx.fillStyle = c[2] || c[0];
-    ctx.globalAlpha = 0.6;
-    ctx.fillRect(x * T + 6 + seededRng(x + 30, y) * (T - 12), y * T + 8 + seededRng(x, y + 30) * (T - 16), 3, 8);
-    ctx.fillRect(x * T + 20 + seededRng(x + 40, y) * 8, y * T + 4 + seededRng(x, y + 40) * 8, 3, 8);
-    ctx.globalAlpha = 1;
-  }
+function drawPropSprite(ctx, prop) {
+  const { visual, tx, ty, canvas } = prop;
+  ctx.drawImage(
+    canvas,
+    (tx + 0.5 - visual.width / 2) * T,
+    (ty + 1 - visual.yOffset - visual.height / 2) * T,
+    visual.width * T,
+    visual.height * T,
+  );
 }
 
-function drawPath(ctx, x, y, palette) {
-  const c = palette.path;
-  ctx.fillStyle = c[Math.floor(seededRng(x, y) * c.length)];
-  ctx.fillRect(x * T, y * T, T, T);
-  if (seededRng(x + 50, y + 50) > 0.4) {
-    ctx.fillStyle = c[0]; ctx.globalAlpha = 0.5;
-    ctx.fillRect(x * T + 12, y * T + 20, 6, 4); ctx.globalAlpha = 1;
-  }
+function drawWaterShimmer(ctx, cells, frame) {
+  ctx.fillStyle = "rgba(255, 255, 255, 0.3)";
+  cells.forEach(({ x, y }) => {
+    const a = ((Math.floor(frame / 9) + x * 5 + y * 3) % 12) * 3;
+    const b = ((Math.floor(frame / 11) + x * 3 + y * 7 + 6) % 13) * 3;
+    ctx.fillRect(x * T + a, y * T + 12, 9, 3);
+    ctx.fillRect(x * T + b, y * T + 30, 6, 3);
+  });
 }
 
-function drawWater(ctx, x, y, frame, palette) {
-  ctx.fillStyle = palette.water.base;
-  ctx.fillRect(x * T, y * T, T, T);
-  const off = ((frame * 0.025 + x * 0.5) % 1) * T;
-  ctx.fillStyle = palette.water.highlight;
-  ctx.globalAlpha = 0.35;
-  ctx.fillRect(x * T + off, y * T + 10, 12, 3);
-  ctx.fillRect(x * T + ((off + 20) % T), y * T + 28, 10, 3);
-  ctx.globalAlpha = 1;
+// Flames inside the fireplace sprite's firebox (sprite px x 5..10, y 9..15).
+function drawFireplaceFlames(ctx, fireplaces, frame) {
+  const sw = T / 16;
+  const sh = T / 16;
+  fireplaces.forEach(({ x, y, visual }) => {
+    const left = (x + 0.5 - visual.width / 2) * T;
+    const top = (y + 1 - visual.yOffset - visual.height / 2) * T;
+    const p = (sx, sy, color) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(left + sx * sw, top + sy * sh, Math.ceil(sw), Math.ceil(sh));
+    };
+    const t = Math.floor(frame / 6) % 4;
+    const heights = [[3, 5, 4, 2], [4, 3, 5, 3], [2, 4, 3, 5], [5, 3, 4, 3]][t];
+    heights.forEach((hgt, i) => {
+      const fx = 6 + i;
+      for (let k = 0; k < hgt; k++) {
+        const fy = 14 - k;
+        p(fx, fy, k >= hgt - 1 ? "#ffe27a" : k > 1 ? "#ffb43a" : "#ff7a1a");
+      }
+    });
+    p(5, 14, "#ff7a1a");
+    p(10, 14, "#ff7a1a");
+  });
 }
 
-function drawTree(ctx, x, y, palette) {
-  drawGrass(ctx, x, y, palette);
-  const cx = x * T + T / 2;
-  const by = y * T + T - 3;
-  ctx.fillStyle = palette.trunk;
-  ctx.fillRect(cx - 4, by - 24, 8, 18);
-  const lc = palette.leaves;
-  ctx.fillStyle = lc[0]; ctx.beginPath(); ctx.arc(cx, by - 30, 16, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = lc[1]; ctx.beginPath(); ctx.arc(cx - 6, by - 27, 10, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = lc[2]; ctx.beginPath(); ctx.arc(cx + 7, by - 26, 9, 0, Math.PI * 2); ctx.fill();
-}
-
-function drawFlower(ctx, x, y, palette) {
-  drawGrass(ctx, x, y, palette);
-  const flowerColors = ["#e85d9a", "#f0c040", "#ff6b6b", "#a06ef0", "#ff9050", "#60c0f0"];
-  const count = seededRng(x + 200, y + 200) > 0.5 ? 3 : 2;
-  for (let i = 0; i < count; i++) {
-    const fx = x * T + 6 + seededRng(x + i * 13, y) * (T - 12);
-    const fy = y * T + 6 + seededRng(x, y + i * 17) * (T - 12);
-    const fc = flowerColors[Math.floor(seededRng(x + i, y + i) * flowerColors.length)];
-    ctx.fillStyle = palette.grass[0]; ctx.fillRect(fx, fy, 3, 9);
-    ctx.fillStyle = fc; ctx.fillRect(fx - 3, fy - 3, 9, 6); ctx.fillRect(fx, fy - 6, 3, 3);
-  }
-}
-
-function drawSign(ctx, x, y, palette, isIndoor) {
-  if (isIndoor) drawFloor(ctx, x, y); else drawGrass(ctx, x, y, palette);
-  const cx = x * T + T / 2; const by = y * T + T - 3;
-  ctx.fillStyle = "#6b4e1f"; ctx.fillRect(cx - 3, by - 30, 6, 27);
-  ctx.fillStyle = "#8b6914"; ctx.fillRect(cx - 15, by - 38, 30, 14);
-  ctx.fillStyle = "#a07a20"; ctx.fillRect(cx - 13, by - 36, 26, 10);
-  ctx.fillStyle = "#fff"; ctx.fillRect(cx - 2, by - 35, 3, 6); ctx.fillRect(cx - 2, by - 28, 3, 2);
-}
-
-function drawChest(ctx, x, y, palette, isIndoor) {
-  if (isIndoor) drawFloor(ctx, x, y); else drawGrass(ctx, x, y, palette);
-  const cx = x * T + T / 2; const by = y * T + T - 6;
-  ctx.fillStyle = "#b8860b"; ctx.fillRect(cx - 12, by - 16, 24, 14);
-  ctx.fillStyle = "#c89620"; ctx.fillRect(cx - 13, by - 22, 26, 8);
-  ctx.fillStyle = "#ffd700"; ctx.fillRect(cx - 3, by - 16, 6, 4);
-  ctx.fillStyle = "#00000020"; ctx.fillRect(cx - 12, by - 2, 24, 3);
-}
-
-function drawRock(ctx, x, y, palette) {
-  drawGrass(ctx, x, y, palette);
-  const cx = x * T + T / 2; const by = y * T + T - 6;
-  ctx.fillStyle = "#7a7a7a"; ctx.beginPath(); ctx.ellipse(cx, by - 8, 14, 10, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#8a8a8a"; ctx.beginPath(); ctx.ellipse(cx - 3, by - 11, 8, 6, -0.3, 0, Math.PI * 2); ctx.fill();
-}
-
-function drawBridge(ctx, x, y, palette) {
-  ctx.fillStyle = palette.water.base; ctx.fillRect(x * T, y * T, T, T);
-  ctx.fillStyle = "#8b6d4a"; ctx.fillRect(x * T + 3, y * T, T - 6, T);
-  ctx.fillStyle = "#9c7e5a";
-  for (let i = 0; i < T; i += 12) ctx.fillRect(x * T + 3, y * T + i, T - 6, 1);
-  ctx.fillStyle = palette.trunk;
-  ctx.fillRect(x * T + 1, y * T, 3, T); ctx.fillRect(x * T + T - 4, y * T, 3, T);
-}
-
-function drawLamp(ctx, x, y, frame, palette, isIndoor) {
-  if (isIndoor) drawFloor(ctx, x, y); else drawGrass(ctx, x, y, palette);
-  const cx = x * T + T / 2; const by = y * T + T - 3;
-  ctx.fillStyle = "#4a4a4a"; ctx.fillRect(cx - 3, by - 36, 6, 33);
-  ctx.fillStyle = "#3a3a3a"; ctx.fillRect(cx - 7, by - 40, 14, 7);
-  const ga = 0.25 + Math.sin(frame * 0.05) * 0.1;
-  ctx.fillStyle = `rgba(255, 220, 100, ${ga})`;
-  ctx.beginPath(); ctx.arc(cx, by - 36, 18, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#ffe066"; ctx.fillRect(cx - 4, by - 39, 8, 4);
-}
-
-function drawDoor(ctx, x, y, frame, palette, isIndoor) {
-  if (isIndoor) {
-    drawFloor(ctx, x, y);
-    const cx = x * T + T / 2; const by = y * T + T;
-    ctx.fillStyle = "#8b5a2b"; ctx.fillRect(cx - 14, by - 6, 28, 6);
+function drawExitGlow(ctx, exits, frame) {
+  exits.forEach(({ x, y }) => {
+    const cx = x * T + T / 2;
+    const by = y * T + T;
     const ga = 0.25 + Math.sin(frame * 0.06) * 0.15;
-    ctx.fillStyle = `rgba(100, 200, 255, ${ga})`; ctx.fillRect(cx - 12, by - 5, 24, 4);
-    ctx.fillStyle = `rgba(255, 255, 255, ${0.5 + Math.sin(frame * 0.08) * 0.3})`;
-    ctx.font = `bold ${Math.round(T * 0.4)}px monospace`; ctx.textAlign = "center";
-    ctx.fillText("↓", cx, by - 10);
-  } else {
-    drawGrass(ctx, x, y, palette);
-    const cx = x * T + T / 2; const by = y * T + T - 3;
-    ctx.fillStyle = "#6b4226"; ctx.fillRect(cx - 14, by - 36, 28, 36);
-    ctx.fillStyle = "#8b5a2b"; ctx.fillRect(cx - 11, by - 33, 22, 33);
-    ctx.fillStyle = "#7a4a20";
-    ctx.fillRect(cx - 8, by - 30, 7, 10); ctx.fillRect(cx + 1, by - 30, 7, 10);
-    ctx.fillRect(cx - 8, by - 16, 7, 10); ctx.fillRect(cx + 1, by - 16, 7, 10);
-    ctx.fillStyle = "#daa520"; ctx.fillRect(cx + 6, by - 18, 3, 3);
-    const ga = 0.3 + Math.sin(frame * 0.06) * 0.15;
-    ctx.fillStyle = `rgba(255, 220, 100, ${ga})`; ctx.fillRect(cx - 11, by - 1, 22, 2);
+    ctx.fillStyle = `rgba(120, 210, 255, ${ga})`;
+    ctx.fillRect(cx - 15, by - 6, 30, 3);
+    const bob = Math.round(Math.sin(frame * 0.08) * 1.5) * 3;
+    ctx.fillStyle = `rgba(255, 255, 255, ${0.65 + Math.sin(frame * 0.08) * 0.25})`;
+    // pixel arrow pointing down (the way out)
+    ctx.fillRect(cx - 3, by - 33 + bob, 6, 12);
+    ctx.fillRect(cx - 9, by - 21 + bob, 18, 3);
+    ctx.fillRect(cx - 6, by - 18 + bob, 12, 3);
+    ctx.fillRect(cx - 3, by - 15 + bob, 6, 3);
+  });
+}
+
+// The companion uses the game's world-grid pet art: a 24×24-texel cell drawn
+// at the loader's 3 screen px per texel, feet on its tile.
+let petCell = null;
+function drawLoaderPet(ctx, petType, tileX, tileY, dir, frame) {
+  if (!petCell) {
+    petCell = document.createElement("canvas");
+    petCell.width = GRID_PET_SPRITE.width;
+    petCell.height = GRID_PET_SPRITE.height;
   }
-}
-
-// ─── Indoor tiles ───────────────────────────────────────────────────────────
-function drawFloor(ctx, x, y) {
-  const floors = ["#b89a72", "#a88a62", "#c8aa82"];
-  ctx.fillStyle = floors[Math.floor(seededRng(x, y) * floors.length)];
-  ctx.fillRect(x * T, y * T, T, T);
-  ctx.fillStyle = "#a08050"; ctx.globalAlpha = 0.2;
-  for (let i = 0; i < T; i += 8) ctx.fillRect(x * T, y * T + i, T, 1);
-  ctx.globalAlpha = 1;
-}
-
-function drawWallTop(ctx, x, y) {
-  ctx.fillStyle = "#5a4a3a"; ctx.fillRect(x * T, y * T, T, T);
-  ctx.fillStyle = "#4a3a2a"; ctx.fillRect(x * T, y * T + T - 3, T, 3);
-  ctx.fillStyle = "#6a5a4a"; ctx.globalAlpha = 0.3;
-  const off = (y % 2) * (T / 2);
-  for (let bx = 0; bx < T; bx += T / 2) ctx.fillRect(x * T + bx + off, y * T, 1, T);
-  ctx.globalAlpha = 1;
-}
-
-function drawBookshelf(ctx, x, y) {
-  drawWallTop(ctx, x, y);
-  const bx = x * T + 4; const by = y * T + 4; const bw = T - 8; const bh = T - 6;
-  ctx.fillStyle = "#6b4226"; ctx.fillRect(bx, by, bw, bh);
-  ctx.fillStyle = "#8b5a2b"; ctx.fillRect(bx + 2, by + 2, bw - 4, bh - 4);
-  ctx.fillStyle = "#6b4226";
-  const shelfH = Math.floor(bh / 3);
-  for (let i = 1; i < 3; i++) ctx.fillRect(bx + 2, by + shelfH * i, bw - 4, 2);
-  const bookColors = ["#c0392b", "#2980b9", "#27ae60", "#8e44ad", "#f39c12", "#e74c3c"];
-  for (let s = 0; s < 3; s++) {
-    const sy = by + shelfH * s + 4; let bkx = bx + 4;
-    for (let b = 0; b < 5; b++) {
-      const w = 3 + seededRng(x + b, y + s) * 4;
-      ctx.fillStyle = bookColors[Math.floor(seededRng(x * 7 + b, y * 3 + s) * bookColors.length)];
-      ctx.fillRect(bkx, sy, w, shelfH - 6); bkx += w + 1;
-      if (bkx > bx + bw - 6) break;
-    }
-  }
-}
-
-function drawTable(ctx, x, y) {
-  drawFloor(ctx, x, y);
-  const cx = x * T + T / 2; const by = y * T + T - 8;
-  ctx.fillStyle = "#5a3a1a"; ctx.fillRect(cx - 14, by + 2, 4, 6); ctx.fillRect(cx + 10, by + 2, 4, 6);
-  ctx.fillStyle = "#8b6d4a"; ctx.fillRect(cx - 16, by - 6, 32, 8);
-  ctx.fillStyle = "#9c7e5a"; ctx.fillRect(cx - 14, by - 5, 28, 6);
-}
-
-function drawRug(ctx, x, y) {
-  drawFloor(ctx, x, y);
-  ctx.fillStyle = "#8b2252"; ctx.globalAlpha = 0.6; ctx.fillRect(x * T + 2, y * T + 2, T - 4, T - 4);
-  ctx.fillStyle = "#cd5c5c"; ctx.globalAlpha = 0.5; ctx.fillRect(x * T + 6, y * T + 6, T - 12, T - 12);
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = "#daa520"; ctx.globalAlpha = 0.4;
-  ctx.fillRect(x * T + 4, y * T + 4, T - 8, 2); ctx.fillRect(x * T + 4, y * T + T - 6, T - 8, 2);
-  ctx.fillRect(x * T + 4, y * T + 4, 2, T - 8); ctx.fillRect(x * T + T - 6, y * T + 4, 2, T - 8);
-  ctx.globalAlpha = 1;
-}
-
-function drawFireplace(ctx, x, y, frame) {
-  drawWallTop(ctx, x, y);
-  const cx = x * T + T / 2; const by = y * T + T - 2;
-  ctx.fillStyle = "#6a6a6a"; ctx.fillRect(cx - 16, by - 34, 32, 34);
-  ctx.fillStyle = "#5a5a5a"; ctx.fillRect(cx - 12, by - 30, 24, 26);
-  ctx.fillStyle = "#1a1a1a"; ctx.fillRect(cx - 10, by - 24, 20, 20);
-  const fl = Math.sin(frame * 0.12) * 3;
-  ctx.fillStyle = "#ff4500"; ctx.beginPath(); ctx.ellipse(cx, by - 14 + fl, 7, 10, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#ff8c00"; ctx.beginPath(); ctx.ellipse(cx - 2, by - 12 - fl, 4, 7, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#ffd700"; ctx.beginPath(); ctx.ellipse(cx + 1, by - 10, 3, 5, 0, 0, Math.PI * 2); ctx.fill();
-}
-
-function drawSofa(ctx, x, y) {
-  drawFloor(ctx, x, y);
-  const cx = x * T + T / 2; const by = y * T + T - 6;
-  ctx.fillStyle = "#6a3030"; ctx.fillRect(cx - 16, by - 18, 32, 8);
-  ctx.fillStyle = "#8b4040"; ctx.fillRect(cx - 16, by - 10, 32, 12);
-  ctx.fillStyle = "#7a3535"; ctx.fillRect(cx, by - 10, 2, 12);
-  ctx.fillStyle = "#6a3030"; ctx.fillRect(cx - 18, by - 14, 4, 16); ctx.fillRect(cx + 14, by - 14, 4, 16);
-}
-
-function drawBed(ctx, x, y) {
-  drawFloor(ctx, x, y);
-  const cx = x * T + T / 2; const by = y * T + T - 4;
-  ctx.fillStyle = "#5a3a1a"; ctx.fillRect(cx - 16, by - 28, 32, 28);
-  ctx.fillStyle = "#e8e0d0"; ctx.fillRect(cx - 14, by - 26, 28, 22);
-  ctx.fillStyle = "#f0f0f0"; ctx.fillRect(cx - 10, by - 24, 20, 8);
-  ctx.fillStyle = "#4a7abc"; ctx.fillRect(cx - 14, by - 12, 28, 10);
-}
-
-function drawWindowTile(ctx, x, y) {
-  drawWallTop(ctx, x, y);
-  const cx = x * T + T / 2; const cy = y * T + T / 2;
-  ctx.fillStyle = "#8b6d4a"; ctx.fillRect(cx - 12, cy - 14, 24, 22);
-  ctx.fillStyle = "#87ceeb"; ctx.fillRect(cx - 10, cy - 12, 20, 18);
-  ctx.fillStyle = "#8b6d4a"; ctx.fillRect(cx - 1, cy - 12, 2, 18); ctx.fillRect(cx - 10, cy - 1, 20, 2);
-}
-
-function drawDesk(ctx, x, y) {
-  drawFloor(ctx, x, y);
-  const cx = x * T + T / 2; const by = y * T + T - 6;
-  ctx.fillStyle = "#4a3020"; ctx.fillRect(cx - 14, by, 4, 6); ctx.fillRect(cx + 10, by, 4, 6);
-  ctx.fillStyle = "#6b4226"; ctx.fillRect(cx - 16, by - 8, 32, 8);
-  ctx.fillStyle = "#7a522e"; ctx.fillRect(cx - 14, by - 7, 28, 6);
-  ctx.fillStyle = "#f0f0e0"; ctx.fillRect(cx - 8, by - 12, 10, 6);
-  ctx.fillStyle = "#333"; ctx.fillRect(cx + 6, by - 10, 2, 6);
-}
-
-function drawPlantPot(ctx, x, y) {
-  drawFloor(ctx, x, y);
-  const cx = x * T + T / 2; const by = y * T + T - 6;
-  ctx.fillStyle = "#b05030"; ctx.fillRect(cx - 8, by - 10, 16, 12);
-  ctx.fillStyle = "#c06040"; ctx.fillRect(cx - 6, by - 8, 12, 8);
-  ctx.fillStyle = "#b05030"; ctx.fillRect(cx - 9, by - 12, 18, 4);
-  ctx.fillStyle = "#3a8a44"; ctx.beginPath(); ctx.arc(cx, by - 20, 10, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#4a9c54";
-  ctx.beginPath(); ctx.arc(cx - 4, by - 22, 7, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(cx + 5, by - 18, 6, 0, Math.PI * 2); ctx.fill();
-}
-
-// Tile dispatch
-function drawTile(ctx, x, y, tile, frame, palette, isIndoor) {
-  switch (tile) {
-    case GRASS: return drawGrass(ctx, x, y, palette);
-    case PATH: return drawPath(ctx, x, y, palette);
-    case WATER: return drawWater(ctx, x, y, frame, palette);
-    case TREE: return drawTree(ctx, x, y, palette);
-    case FLOWER: return drawFlower(ctx, x, y, palette);
-    case SIGN: return drawSign(ctx, x, y, palette, isIndoor);
-    case CHEST: return drawChest(ctx, x, y, palette, isIndoor);
-    case ROCK: return drawRock(ctx, x, y, palette);
-    case BRIDGE: return drawBridge(ctx, x, y, palette);
-    case LAMP: return drawLamp(ctx, x, y, frame, palette, isIndoor);
-    case DOOR: return drawDoor(ctx, x, y, frame, palette, isIndoor);
-    case FLOOR: return drawFloor(ctx, x, y);
-    case WALL_TOP: return drawWallTop(ctx, x, y);
-    case BOOKSHELF: return drawBookshelf(ctx, x, y);
-    case TABLE: return drawTable(ctx, x, y);
-    case RUG: return drawRug(ctx, x, y);
-    case FIREPLACE: return drawFireplace(ctx, x, y, frame);
-    case SOFA: return drawSofa(ctx, x, y);
-    case BED: return drawBed(ctx, x, y);
-    case WINDOW_TILE: return drawWindowTile(ctx, x, y);
-    case DESK: return drawDesk(ctx, x, y);
-    case PLANT_POT: return drawPlantPot(ctx, x, y);
-    default: return drawGrass(ctx, x, y, palette);
-  }
+  const pctx = petCell.getContext("2d", { willReadFrequently: true });
+  pctx.imageSmoothingEnabled = false;
+  pctx.clearRect(0, 0, petCell.width, petCell.height);
+  drawGridPetFrame(pctx, petType, dir, frame);
+  const k = T / 16;
+  ctx.drawImage(
+    petCell,
+    tileX * T + T / 2 - (GRID_PET_SPRITE.width / 2) * k,
+    (tileY + 1) * T - (GRID_PET_SPRITE.footY + 2) * k,
+    GRID_PET_SPRITE.width * k,
+    GRID_PET_SPRITE.height * k,
+  );
 }
 
 function drawInteractHint(ctx, tileX, tileY, frame) {
-  const cx = tileX * T + T / 2; const cy = tileY * T - 6;
-  const bounce = Math.sin(frame * 0.08) * 4;
-  ctx.save(); ctx.globalAlpha = 0.6 + Math.sin(frame * 0.1) * 0.3;
-  ctx.fillStyle = "#ffd700"; ctx.font = `bold ${Math.round(T * 0.45)}px monospace`;
-  ctx.textAlign = "center"; ctx.fillText("!", cx, cy + bounce); ctx.restore();
+  const size = (12 / 16) * T;
+  const bounce = Math.round(Math.sin(frame * 0.08) * 1.5) * 3;
+  ctx.drawImage(
+    getLoaderIndicatorCanvas(),
+    tileX * T + T / 2 - size / 2,
+    tileY * T - size * 0.95 + bounce,
+    size,
+    size,
+  );
 }
 
 function drawTransition(ctx, w, h, progress) {
@@ -1487,6 +1299,8 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
 
   // Generate world once on mount with random seed
   const world = useMemo(() => generateWorld(Date.now()), []);
+  // Bake every room once with the RPG game's painters (floor, walls, props).
+  const worldArt = useMemo(() => bakeWorldArt(world), [world]);
 
   const stateRef = useRef({
     px: world.rooms.outdoor.startX,
@@ -1677,14 +1491,15 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
     const pixelY = (clientY - rect.top) * (canvas.height / rect.height);
     const worldX = (pixelX - (s.camX || 0)) / (s.scaleVal || 1);
     const worldY = (pixelY - (s.camY || 0)) / (s.scaleVal || 1);
+    const topRows = worldArt[s.currentRoom]?.topRows || 0;
     const tileX = Math.floor(worldX / T);
-    const tileY = Math.floor(worldY / T);
+    const tileY = Math.floor(worldY / T) - topRows;
     const mapW = room.map[0].length;
     const mapH = room.map.length;
 
     if (tileX < 0 || tileX >= mapW || tileY < 0 || tileY >= mapH) return null;
     return { tileX, tileY, room };
-  }, [world]);
+  }, [world, worldArt]);
 
   const handleTileSelection = useCallback((tileX, tileY, room) => {
     const s = stateRef.current;
@@ -1816,25 +1631,52 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
       else if (keys.has("arrowright") || keys.has("d")) tryMove("right");
 
       const room = world.rooms[s.currentRoom];
+      const art = worldArt[s.currentRoom];
       const mapW = room.map[0].length; const mapH = room.map.length;
-      const mapPixelW = mapW * T; const mapPixelH = mapH * T;
-      const isIndoor = s.currentRoom !== "outdoor";
+      const topRows = art.topRows;
+      const mapPixelW = mapW * T; const mapPixelH = (mapH + topRows) * T;
 
-      const scaleVal = Math.max(cw / mapPixelW, ch / mapPixelH);
+      // Whole screen pixels per art texel (16 texels per tile = T/3 units),
+      // so the loader stays as crisp and chunky as the game.
+      const texelPx = Math.max(1, Math.ceil(Math.max(cw / mapPixelW, ch / mapPixelH) * (T / 16)));
+      const scaleVal = texelPx / (T / 16);
       const playerCenterX = (s.px + 0.5) * T * scaleVal;
-      const playerCenterY = (s.py + 0.5) * T * scaleVal;
+      const playerCenterY = (s.py + topRows + 0.5) * T * scaleVal;
       const scaledMapW = mapPixelW * scaleVal; const scaledMapH = mapPixelH * scaleVal;
-      let camX = Math.min(0, Math.max(cw - scaledMapW, cw / 2 - playerCenterX));
-      let camY = Math.min(0, Math.max(ch - scaledMapH, ch / 2 - playerCenterY));
+      const camX = Math.round(Math.min(0, Math.max(cw - scaledMapW, cw / 2 - playerCenterX)));
+      const camY = Math.round(Math.min(0, Math.max(ch - scaledMapH, ch / 2 - playerCenterY)));
       s.camX = camX; s.camY = camY; s.scaleVal = scaleVal;
 
       ctx.clearRect(0, 0, cw, ch);
-      ctx.fillStyle = isIndoor ? "#3a2a1a" : "#08142b"; ctx.fillRect(0, 0, cw, ch);
+      ctx.fillStyle = "#1a1a2e"; ctx.fillRect(0, 0, cw, ch);
 
       ctx.save(); ctx.translate(camX, camY); ctx.scale(scaleVal, scaleVal);
-      for (let y = 0; y < mapH; y++) {
-        for (let x = 0; x < mapW; x++) drawTile(ctx, x, y, room.map[y][x], s.frame, world.palette, isIndoor);
-      }
+      ctx.drawImage(art.floor, 0, 0, mapPixelW, mapPixelH);
+      ctx.translate(0, topRows * T);
+      drawWaterShimmer(ctx, art.water, s.frame);
+      drawExitGlow(ctx, art.exits, s.frame);
+
+      // Props and the companion share one depth order (by map row).
+      const drawables = art.props.map((prop) => ({
+        row: prop.ty,
+        draw: () => drawPropSprite(ctx, prop),
+      }));
+      const pt = petTypeRef.current;
+      const ambientPet =
+        pt === "ghost" || pt === "robot" || pt === "slime" || pt === "axolotl";
+      // Ambient pets tick at ~130ms like the game; walkers hold their stride
+      // pose between steps instead of flashing it for a single frame.
+      const charFrame = ambientPet
+        ? Math.floor(s.frame / 8)
+        : Date.now() - s.lastMove < MOVE_COOLDOWN + 40
+          ? s.walkFrame % 6
+          : 0;
+      drawables.push({
+        row: s.py + 0.5,
+        draw: () => drawLoaderPet(ctx, pt, s.px, s.py, s.dir, charFrame),
+      });
+      drawables.sort((a, b) => a.row - b.row).forEach((d) => d.draw());
+      drawFireplaceFlames(ctx, art.fireplaces, s.frame);
 
       const fdx = { left: -1, right: 1, up: 0, down: 0 }[s.dir];
       const fdy = { left: 0, right: 0, up: -1, down: 1 }[s.dir];
@@ -1842,27 +1684,6 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
       if (fx >= 0 && fx < mapW && fy >= 0 && fy < mapH && INTERACT_TILES.has(room.map[fy][fx])) {
         drawInteractHint(ctx, fx, fy, s.frame);
       }
-
-      const pt = petTypeRef.current;
-      const drawCharacter =
-        pt === "axolotl"
-          ? drawAxolotlCharacter
-          : pt === "alien"
-          ? drawAlienCharacter
-          : pt === "ghost"
-            ? drawGhostCharacter
-            : pt === "robot"
-              ? drawRobotCharacter
-              : pt === "slime"
-                ? drawSlimeCharacter
-                : drawDogCharacter;
-      const charFrame =
-        pt === "ghost" || pt === "robot" || pt === "slime" || pt === "axolotl"
-          ? s.frame
-          : s.moving
-            ? s.walkFrame
-            : 0;
-      drawCharacter(ctx, s.px, s.py, s.dir, charFrame);
       ctx.restore();
 
       if (s.transitioning) drawTransition(ctx, cw, ch, s.transitionProgress);
@@ -1871,7 +1692,7 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
 
     animId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(animId);
-  }, [tryMove, supportLang, showRoomName, world]);
+  }, [tryMove, supportLang, showRoomName, world, worldArt]);
 
   useEffect(() => {
     return () => {
@@ -1891,7 +1712,7 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
       position="relative"
       w="100%"
       h="100%"
-      bg={isLightTheme ? "#e7dcc3" : "#08142b"}
+      bg={isLightTheme ? "var(--app-bg)" : "#1a1a2e"}
       overflow="hidden"
     >
       <canvas

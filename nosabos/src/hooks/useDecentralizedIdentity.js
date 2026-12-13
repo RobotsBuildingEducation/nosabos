@@ -3,22 +3,60 @@ import { useState, useEffect, useCallback } from "react";
 import { Buffer } from "buffer";
 import { bech32 } from "bech32";
 
-import NDK, {
-  NDKPrivateKeySigner,
-  NDKNip07Signer,
-  NDKKind,
-  NDKEvent,
-} from "@nostr-dev-kit/ndk";
+const DEFAULT_NOSTR_RELAYS = [
+  "wss://relay.ditto.pub",
+  "wss://relay.primal.net",
+  "wss://nos.lol",
+];
 
-const ndk = new NDK({
-  explicitRelayUrls: [
-    "wss://relay.ditto.pub",
-    "wss://relay.primal.net",
-    "wss://nos.lol",
-  ],
-});
+let ndkRuntimePromise = null;
+let sharedNdk = null;
+let ndkConnectPromise = null;
 
-console.log("ndk created:", ndk);
+function loadNdkRuntime() {
+  if (!ndkRuntimePromise) {
+    ndkRuntimePromise = import("@nostr-dev-kit/ndk")
+      .then((mod) => {
+        const NDK = mod.default;
+        if (!sharedNdk) {
+          sharedNdk = new NDK({
+            explicitRelayUrls: DEFAULT_NOSTR_RELAYS,
+          });
+        }
+        return {
+          ndk: sharedNdk,
+          NDK,
+          NDKPrivateKeySigner: mod.NDKPrivateKeySigner,
+          NDKNip07Signer: mod.NDKNip07Signer,
+          NDKKind: mod.NDKKind,
+          NDKEvent: mod.NDKEvent,
+        };
+      })
+      .catch((err) => {
+        ndkRuntimePromise = null;
+        throw err;
+      });
+  }
+  return ndkRuntimePromise;
+}
+
+// Without a limit, NDK waits for EVERY relay to connect, so one relay that
+// never answers (relay.primal.net, 2026-12-09) left every post, including
+// saving a profile name, waiting forever. After this long it goes ahead with
+// the relays that answered; the others keep connecting in the background.
+const NDK_CONNECT_TIMEOUT_MS = 3000;
+
+const ensureNdkConnected = async () => {
+  const runtime = await loadNdkRuntime();
+  if (!ndkConnectPromise) {
+    ndkConnectPromise = runtime.ndk.connect(NDK_CONNECT_TIMEOUT_MS).catch((err) => {
+      ndkConnectPromise = null;
+      throw err;
+    });
+  }
+  await ndkConnectPromise;
+  return runtime;
+};
 
 export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
   const [isConnected, setIsConnected] = useState(false);
@@ -27,10 +65,11 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
   const [nostrPrivKey, setNostrPrivKey] = useState(initialNsec || "");
 
   useEffect(() => {
-    // Load keys from local storage if they exist
+    // Hydrate local identity keys immediately without eagerly downloading NDK
+    // or opening 3 relay WebSockets on cold boot. NDK connects on demand when
+    // an actual Nostr read/write/sign operation is invoked.
     const storedNpub = localStorage.getItem("local_npub");
     const storedNsec = localStorage.getItem("local_nsec");
-    const isNip07 = localStorage.getItem("nip07_signer") === "true";
 
     if (storedNpub) {
       setNostrPubKey(storedNpub);
@@ -39,46 +78,11 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
     if (storedNsec && storedNsec !== "nip07") {
       setNostrPrivKey(storedNsec);
     }
-
-    const initializeConnection = async () => {
-      try {
-        await ndk.connect();
-        setIsConnected(true);
-
-        if (isNip07 && typeof window !== "undefined" && window.nostr) {
-          const signer = new NDKNip07Signer();
-          await signer.blockUntilReady();
-          ndk.signer = signer;
-          const user = await signer.user();
-          ndk.activeUser = user; // Add this
-          console.log("NIP-07 signer initialized");
-        } else if (
-          storedNsec &&
-          storedNsec !== "nip07" &&
-          storedNsec.startsWith("nsec")
-        ) {
-          const { words: nsecWords } = bech32.decode(storedNsec);
-          const hexNsec = Buffer.from(bech32.fromWords(nsecWords)).toString(
-            "hex",
-          );
-          const signer = new NDKPrivateKeySigner(hexNsec);
-          await signer.blockUntilReady();
-          ndk.signer = signer;
-          const user = await signer.user();
-          ndk.activeUser = user; // Add this
-          console.log("Private key signer initialized");
-        }
-      } catch (err) {
-        console.error("Error connecting to Nostr:", err);
-        setErrorMessage(err.message);
-      }
-    };
-
-    initializeConnection();
   }, []);
 
   const generateNostrKeys = async (userDisplayName = null) => {
     console.log("[GENERATE_KEYS] Generating NEW nostr keys...");
+    const { NDKPrivateKeySigner } = await loadNdkRuntime();
     const privateKeySigner = NDKPrivateKeySigner.generate();
 
     const privateKey = privateKeySigner.privateKey;
@@ -178,16 +182,12 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
           "hex",
         );
 
-        // Create a new NDK instance
-        const ndkInstance = new NDK({
-          explicitRelayUrls: [
-            "wss://relay.ditto.pub",
-            "wss://relay.primal.net",
-            "wss://nos.lol",
-          ],
-        });
-
-        await ndkInstance.connect();
+        // Reuse the shared NDK instance instead of creating a new WebSocket pool per call
+        const {
+          ndk: ndkInstance,
+          NDKPrivateKeySigner,
+          NDKNip07Signer,
+        } = await ensureNdkConnected();
 
         setIsConnected(true);
 
@@ -228,6 +228,8 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
         "[AUTH] Starting auth with nsec:",
         nsec?.substring(0, 20) + "...",
       );
+
+      const { ndk, NDKPrivateKeySigner } = await loadNdkRuntime();
 
       // Decode nsec to hex
       const { words: nsecWords } = bech32.decode(nsec);
@@ -272,6 +274,7 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
 
   // Helper to ensure the signer is ready (initializes NIP-07 signer if needed)
   const ensureSigner = async () => {
+    const { ndk, NDKPrivateKeySigner, NDKNip07Signer } = await loadNdkRuntime();
     if (ndk.signer) return ndk.signer;
 
     if (isNip07Mode() && isNip07Available()) {
@@ -309,6 +312,7 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
         );
       }
 
+      const { ndk, NDKNip07Signer } = await loadNdkRuntime();
       const signer = new NDKNip07Signer();
       await signer.blockUntilReady();
       ndk.signer = signer;
@@ -335,12 +339,15 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
 
   const postNostrContent = async (
     content,
-    kind = NDKKind.Text,
+    kind = 1,
     npubRef = null,
     nsecRef = null,
     tags = [],
   ) => {
     try {
+      const { ndk, NDKEvent } = await ensureNdkConnected();
+      setIsConnected(true);
+
       // If a nsecRef is provided and it's a valid nsec, login with it
       if (nsecRef && nsecRef.startsWith("nsec")) {
         const loginResult = await auth(nsecRef);
@@ -402,6 +409,10 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
       return;
     }
 
+    const { ndk, NDKPrivateKeySigner, NDKKind, NDKEvent } =
+      await ensureNdkConnected();
+    setIsConnected(true);
+
     const { words: nsecWords } = bech32.decode(ownerNsec);
     const hexNsec = Buffer.from(bech32.fromWords(nsecWords)).toString("hex");
 
@@ -449,13 +460,15 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
     }
   };
 
-  const getBadgeData = async (addy) => {
+  const getBadgeData = async (addy, existingNdkInstance = null) => {
     try {
-      // Connect to Nostr
-      const connection = await connectToNostr();
-      if (!connection) return [];
-
-      const { ndkInstance } = connection;
+      const { NDKKind } = await loadNdkRuntime();
+      let ndkInstance = existingNdkInstance;
+      if (!ndkInstance) {
+        const connection = await connectToNostr();
+        if (!connection) return [];
+        ndkInstance = connection.ndkInstance;
+      }
 
       // const addressPointer = await getAddressPointer(addy);
       let addressPointer = addy.split(":");
@@ -499,7 +512,10 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
   };
   const getUserBadges = async (npub = localStorage.getItem("local_npub")) => {
     try {
-      const connection = await connectToNostr();
+      const [{ NDKKind }, connection] = await Promise.all([
+        loadNdkRuntime(),
+        connectToNostr(),
+      ]);
       if (!connection) return [];
 
       const { ndkInstance } = connection;
@@ -539,7 +555,7 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
       ];
 
       let badgeData = uniqueNAddresses.map((naddress) =>
-        getBadgeData(naddress),
+        getBadgeData(naddress, ndkInstance),
       );
 
       let resolvedBadges = await Promise.all(badgeData);
@@ -585,7 +601,10 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
     npub = localStorage.getItem("local_npub"),
   ) => {
     try {
-      const connection = await connectToNostr();
+      const [{ NDKKind }, connection] = await Promise.all([
+        loadNdkRuntime(),
+        connectToNostr(),
+      ]);
       if (!connection) return [];
 
       const { ndkInstance } = connection;
@@ -627,7 +646,10 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
   const getGlobalNotesWithProfilesByHashtag = useCallback(
     async (hashtag = "LearnWithNostr") => {
       try {
-        const connection = await connectToNostr();
+        const [{ NDKKind }, connection] = await Promise.all([
+          loadNdkRuntime(),
+          connectToNostr(),
+        ]);
         if (!connection) return [];
 
         const { ndkInstance } = connection;
@@ -725,6 +747,6 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
     getLastNotesByNpub,
     getGlobalNotesWithProfilesByHashtag,
     connectToNostr,
-    ndk,
+    ndk: sharedNdk,
   };
 };

@@ -12,10 +12,12 @@ import {
 import useSoundSettings from "../hooks/useSoundSettings";
 import { submitActionSound } from "../constants/sounds";
 import RandomCharacter from "./RandomCharacter";
+import NotebookIllustration from "./NotebookIllustration";
 import { useThemeStore } from "../useThemeStore";
-import { t as tFn } from "../utils/translation";
+import { registerLocaleOverrides, t as tFn } from "../utils/translation";
 import { PAPER_PENCIL_MODAL_TRANSLATIONS } from "../utils/paperPencilModalTranslations";
-import paperPencilMangaArt from "../assets/paper_pencil_manga.webp";
+
+registerLocaleOverrides(PAPER_PENCIL_MODAL_TRANSLATIONS);
 import { APP_BUTTON_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
 import {
   nativeModalMotionProps,
@@ -26,39 +28,6 @@ const APP_SURFACE_ELEVATED = "var(--app-surface-elevated)";
 const APP_BORDER = "var(--app-border)";
 const APP_TEXT_PRIMARY = "var(--app-text-primary)";
 const APP_SHADOW = "var(--app-shadow-soft)";
-
-// Pre-warm the illustration off the main thread so it appears without a layout shift
-if (typeof window !== "undefined" && typeof Image !== "undefined") {
-  const prewarm = () => {
-    const img = new Image();
-    img.decoding = "async";
-    img.src = paperPencilMangaArt;
-  };
-  if (typeof requestIdleCallback === "function") {
-    requestIdleCallback(prewarm, { timeout: 2500 });
-  } else {
-    setTimeout(prewarm, 1000);
-  }
-}
-
-function AnimePencilSketchDisplay() {
-  return (
-    <Box
-      as="img"
-      src={paperPencilMangaArt}
-      alt=""
-      aria-hidden="true"
-      w="100%"
-      maxH={{ base: "172px", sm: "196px" }}
-      objectFit="contain"
-      objectPosition="center center"
-      display="block"
-      mx="auto"
-      loading="eager"
-      decoding="async"
-    />
-  );
-}
 
 export default function PaperPencilModal({
   isOpen,
@@ -235,7 +204,10 @@ export default function PaperPencilModal({
           }}
         >
           <VStack spacing={{ base: 4, md: 5 }} align="stretch">
-            <AnimePencilSketchDisplay />
+            <NotebookIllustration
+              isLightTheme={isLightTheme}
+              maxH={{ base: "172px", sm: "196px" }}
+            />
 
             <Text
               fontSize={{ base: "xs", sm: "sm" }}

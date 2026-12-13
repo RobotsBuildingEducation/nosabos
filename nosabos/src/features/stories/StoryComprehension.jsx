@@ -39,8 +39,21 @@ import FeedbackRail from "../../components/FeedbackRail";
 import { t } from "../../utils/translation";
 import { useSoundSettings } from "../../hooks/useSoundSettings";
 import { useSpeechPractice } from "../../hooks/useSpeechPractice";
+import useHandsFreeVoiceStore, {
+  noteHandsFreeAudioTap,
+  noteHandsFreeHandAction,
+  useHandsFreeVoiceAdapter,
+  waitForHandsFreeSpeechToFinish,
+} from "../../hooks/useHandsFreeVoiceStore";
+import { voiceHandBeat } from "../../utils/lessonVoiceHands";
+import {
+  buildStoryComprehensionVoiceConfig,
+  evaluateStorySpeechTurn,
+  resolveStoryComprehensionAnswer,
+  storyQuestionRelay,
+} from "./storyComprehensionVoice";
 import VoiceWaveIcon from "../../components/VoiceWaveIcon";
-import { speechReasonTips } from "../../utils/speechEvaluation";
+import { evaluateAttemptStrict, speechReasonTips } from "../../utils/speechEvaluation";
 import { normalizeSupportLanguage } from "../../constants/languages";
 import { selectSound, submitActionSound, completeSound, clickSound, nextButtonSound } from "../../constants/sounds";
 
@@ -72,6 +85,8 @@ const resolveStoryTitleText = (value, uiLang = "en", supportLang = "en", targetL
   return str === "[object Object]" ? "" : str;
 };
 
+const speechTranslationKey = (turn) => `speech:${turn?.target || ""}`;
+
 export default function StoryComprehension({ mode, targetLang, supportLang, targetName, supportName, uiLang, cefrLevel, npub, lesson, lessonContent, onSkip, onNewStory, lessonEarnedXp = 0, services = storyServices, useSpeech = useSpeechPractice }) {
   const user = useUserStore((s) => s.user);
   const preparedQuestion = usePreparedLessonQuestion("stories", lesson);
@@ -79,6 +94,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
   const effectiveLang = normalizeSupportLanguage(supportLang || uiLang, "en");
   const copy = storyCopy(effectiveLang);
   const [episode, setEpisode] = useState(null);
+  const [episodeReady, setEpisodeReady] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [generationError, setGenerationError] = useState(false);
   const [part, setPart] = useState(0);
@@ -131,44 +147,94 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     }
   }, [playSound, revealedTranslations, turnTranslations, services, targetName, targetLang, supportName, supportLang]);
 
-  const toggleSpeechTranslation = useCallback(async (turn) => {
+  // Shows the "Your turn" line's translation. Resolves to the text on screen
+  // ("" if none) so the voice can press Translate and read what appeared.
+  // Cached per line: a later turn never shows an earlier turn's translation.
+  const revealSpeechTranslation = async (turn) => {
+    setSpeechTranslation(true);
+    const key = speechTranslationKey(turn);
+    const existing = turnTranslations[key] || turn?.support || "";
+    if (existing) return existing;
+    if (typeof services?.translate !== "function" || !turn?.target) return "";
+    setTranslatingKeys((value) => ({ ...value, [key]: true }));
+    try {
+      const translated = await services.translate(
+        turn.target,
+        targetName || targetLang,
+        supportName || supportLang
+      );
+      if (translated) {
+        setTurnTranslations((value) => ({ ...value, [key]: translated }));
+        return translated;
+      }
+      return "";
+    } catch (err) {
+      console.warn("[Stories] Speech translation request failed", err);
+      return "";
+    } finally {
+      setTranslatingKeys((value) => ({ ...value, [key]: false }));
+    }
+  };
+
+  const toggleSpeechTranslation = (turn) => {
     playSound(selectSound);
     if (speechTranslation) {
       setSpeechTranslation(false);
       return;
     }
-    setSpeechTranslation(true);
-    if (turnTranslations["speech"] || turn?.support) return;
-
-    if (typeof services?.translate === "function" && turn?.target) {
-      setTranslatingKeys((value) => ({ ...value, speech: true }));
-      try {
-        const translated = await services.translate(
-          turn.target,
-          targetName || targetLang,
-          supportName || supportLang
-        );
-        if (translated) {
-          setTurnTranslations((value) => ({ ...value, speech: translated }));
-        }
-      } catch (err) {
-        console.warn("[Stories] Speech translation request failed", err);
-      } finally {
-        setTranslatingKeys((value) => ({ ...value, speech: false }));
-      }
-    }
-  }, [playSound, speechTranslation, turnTranslations, services, targetName, targetLang, supportName, supportLang]);
+    void revealSpeechTranslation(turn);
+  };
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [reward, setReward] = useState(0);
   const awarded = useRef(false);
   const savingRef = useRef(false);
+  const checkedPartRef = useRef(-1);
   const mounted = useRef(true);
   const episodeRef = useRef(null);
   const currentPartRef = useRef(null);
   const speechTurnRef = useRef(null);
+  const playbackWaitersRef = useRef(new Set());
+  const previewWaitersRef = useRef(new Set());
+  const audioErrorRef = useRef(false);
+  const previewErrorRef = useRef(false);
+  const audioMuteReleaseRef = useRef(null);
   episodeRef.current = episode;
+
+  const settlePlaybackWaiters = useCallback((outcome) => {
+    const waiters = [...playbackWaitersRef.current];
+    playbackWaitersRef.current.clear();
+    waiters.forEach((resolve) => resolve(outcome));
+  }, []);
+
+  const waitForAudioSettle = useCallback(
+    () =>
+      new Promise((resolve) => {
+        playbackWaitersRef.current.add(resolve);
+      }),
+    [],
+  );
+
+  const settlePreviewWaiters = useCallback((outcome) => {
+    const waiters = [...previewWaitersRef.current];
+    previewWaitersRef.current.clear();
+    waiters.forEach((resolve) => resolve(outcome));
+  }, []);
+
+  const waitForPreviewSettle = useCallback(
+    () =>
+      new Promise((resolve) => {
+        previewWaitersRef.current.add(resolve);
+      }),
+    [],
+  );
+
+  const releaseAudioMute = useCallback(() => {
+    const release = audioMuteReleaseRef.current;
+    audioMuteReleaseRef.current = null;
+    release?.();
+  }, []);
 
   const getPlayer = useCallback((turn) => {
     const voice = getStoryCharacterVoice(turn.speaker, user);
@@ -186,10 +252,23 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
   const previewAudio = useMemo(() => createStoryAudio({
     getPlayer,
     onPlayer: setPreviewElement,
-    onState: (state, name, turn) => setPreview(state === "idle" ? null : { state, speaker: name, turn }),
-    onError: () => setAudioError(true),
-  }), [getPlayer]);
-  const stopPreview = useCallback(() => { previewAudio.stop(); setPreview(null); }, [previewAudio]);
+    onState: (state, name, turn) => {
+      setPreview(state === "idle" ? null : { state, speaker: name, turn });
+      if (state === "idle" || state === "paused") {
+        settlePreviewWaiters({ outcome: state });
+      }
+    },
+    onError: (error) => {
+      previewErrorRef.current = true;
+      setAudioError(true);
+      settlePreviewWaiters({ outcome: "error", error });
+    },
+  }), [getPlayer, settlePreviewWaiters]);
+  const stopPreview = useCallback(() => {
+    previewAudio.stop();
+    setPreview(null);
+    settlePreviewWaiters({ outcome: "stopped" });
+  }, [previewAudio, settlePreviewWaiters]);
 
   const audio = useMemo(() => createStoryAudio({
     getPlayer,
@@ -208,13 +287,20 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
       } else if (turn) {
         setCurrentTurn(turn);
       }
+      if (state === "awaiting_speech") {
+        settlePlaybackWaiters({ outcome: "awaiting_speech", turn });
+      } else if (state === "idle" || state === "paused") {
+        settlePlaybackWaiters({ outcome: state });
+      }
     },
     onError: (error) => {
+      audioErrorRef.current = true;
       setIsReplaying(false);
       console.warn("[Stories] Audio playback failed", { mode, targetLang, message: error.message });
       setAudioError(true);
+      settlePlaybackWaiters({ outcome: "error", error });
     },
-  }), [targetLang, getPlayer, mode]);
+  }), [targetLang, getPlayer, mode, settlePlaybackWaiters]);
 
   const awaitingSpeech = playback === "awaiting_speech";
   const { startRecording, stopRecording, cancelRecording, isRecording, isConnecting, isEvaluating, stream } = useSpeech({
@@ -238,10 +324,45 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     },
   });
 
+  const voiceActive = useHandsFreeVoiceStore((s) => s.active);
+  const shouldMuteVoiceGuide =
+    playback === "loading" ||
+    playback === "playing" ||
+    preview?.state === "loading" ||
+    preview?.state === "playing" ||
+    isConnecting ||
+    isRecording ||
+    isEvaluating;
+
+  // Mute the hands-free voice guide (and interrupt its speech) for the full
+  // duration of story character audio or manual recording, releasing as soon
+  // as playback pauses for a learner turn, finishes, errors, or unmounts.
+  useEffect(() => {
+    if (voiceActive && shouldMuteVoiceGuide) {
+      if (!audioMuteReleaseRef.current) {
+        void useHandsFreeVoiceStore.getState().runWithMicMuted(
+          () =>
+            new Promise((resolve) => {
+              audioMuteReleaseRef.current = resolve;
+            }),
+        );
+      }
+    } else {
+      releaseAudioMute();
+    }
+  }, [voiceActive, shouldMuteVoiceGuide, releaseAudioMute]);
+
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; audio.stop(); previewAudio.stop(); };
-  }, [audio, previewAudio]);
+    return () => {
+      mounted.current = false;
+      audio.stop();
+      previewAudio.stop();
+      settlePlaybackWaiters({ outcome: "stopped" });
+      settlePreviewWaiters({ outcome: "stopped" });
+      releaseAudioMute();
+    };
+  }, [audio, previewAudio, settlePlaybackWaiters, settlePreviewWaiters, releaseAudioMute]);
 
   useEffect(() => {
     if (part > 0) currentPartRef.current?.scrollIntoView({ block: "start", behavior: "auto" });
@@ -252,6 +373,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
 
   useEffect(() => {
     let cancelled = false;
+    setEpisodeReady(false);
     const generate = async () => {
       try {
         const plan = (await preparedQuestion.ticket?.promise)?.storyPlan || createStoryPlan({ lessonContent: JSON.parse(context), lessonId, npub, targetLang, mode });
@@ -332,6 +454,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
             }
             recordStoryHistory(plan, storySessionCandidate(draftEpisode));
             setEpisode(structuredClone(draftEpisode));
+            setEpisodeReady(true);
             return;
           }
         } catch (streamErr) {
@@ -363,6 +486,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
           if (!cancelled && parsed) {
             recordStoryHistory(plan, storySessionCandidate(parsed));
             setEpisode(parsed);
+            setEpisodeReady(true);
           }
         }
       } catch (error) {
@@ -397,7 +521,8 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     setSpeechResult(null);
     stopPreview();
     audio.stop(); setPlayback("idle");
-  }, [audio, cancelRecording, stopPreview]);
+    settlePlaybackWaiters({ outcome: "stopped" });
+  }, [audio, cancelRecording, stopPreview, settlePlaybackWaiters]);
   const play = (turns, onComplete) => {
     primeTTSAudio();
     if (mode === "radio") primeStoryAudioLevels();
@@ -410,6 +535,22 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
       audio.play(turns, onComplete);
     }
   };
+  const playPreviewAndWait = async (turns) => {
+    primeTTSAudio();
+    if (mode === "radio") primeStoryAudioLevels();
+    setAudioError(false);
+    stopPreview();
+    previewErrorRef.current = false;
+    const settledPromise = waitForPreviewSettle();
+    const playPromise = previewAudio.play(turns);
+    const settled = await Promise.race([
+      settledPromise,
+      playPromise.then(() => ({ outcome: "idle" })),
+    ]);
+    return {
+      outcome: previewErrorRef.current ? "error" : settled?.outcome || "idle",
+    };
+  };
   const startSegment = (section, replay = false) => {
     setHasPlayed(true);
     stop();
@@ -420,6 +561,36 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     audio.play(turns, () => { setHeard(true); setQuestionVisible(true); }, {
       requiresSpeech: (turn) => !replay && isUserCharacter(turn.speaker),
     });
+  };
+  const startSegmentAndWait = async (section, replay = false) => {
+    if (!section?.turns?.length) return { outcome: "idle" };
+    setHasPlayed(true);
+    stop();
+    primeTTSAudio();
+    if (mode === "radio") primeStoryAudioLevels();
+    setAudioError(false); setSpeechError("");
+    audioErrorRef.current = false;
+    let completed = false;
+    const turns = replay ? section.turns.filter((turn) => !isUserCharacter(turn.speaker)) : section.turns;
+    const settledPromise = waitForAudioSettle();
+    const playPromise = audio.play(
+      turns,
+      () => {
+        completed = true;
+        setHeard(true);
+        setQuestionVisible(true);
+      },
+      {
+        requiresSpeech: (turn) => !replay && isUserCharacter(turn.speaker),
+      },
+    );
+    const settled = await Promise.race([
+      settledPromise,
+      playPromise.then(() => ({ outcome: completed ? "completed" : "idle" })),
+    ]);
+    if (completed) return { outcome: "completed" };
+    if (audioErrorRef.current) return { outcome: "error" };
+    return settled || { outcome: "idle" };
   };
   const playSegment = () => {
     setHasPlayed(true);
@@ -444,7 +615,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     }
   };
   const continueSpeech = () => {
-    if (!speechResult?.correct) return;
+    if (!speechResult?.correct) return false;
     stopPreview();
     primeTTSAudio();
     if (mode === "radio") primeStoryAudioLevels();
@@ -455,7 +626,9 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
       stop();
       setHeard(true);
       setQuestionVisible(true);
+      return false;
     }
+    return true;
   };
   const retrySpeech = () => {
     stopPreview();
@@ -564,11 +737,20 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     playSegment();
   };
 
-  const check = () => {
-    if (result !== null || !questionVisible) return;
+  const check = (selectedOverride = null) => {
+    if (result !== null || !questionVisible || checkedPartRef.current === part) {
+      return null;
+    }
+    const effectiveSelected = Array.isArray(selectedOverride)
+      ? selectedOverride
+      : selected;
+    checkedPartRef.current = part;
     stop();
     playSound(submitActionSound);
-    const correct = isStoryAnswerCorrect(question, selected);
+    if (Array.isArray(selectedOverride)) {
+      setSelected(effectiveSelected);
+    }
+    const correct = isStoryAnswerCorrect(question, effectiveSelected);
     setResult(correct);
     if (correct) {
       playSound(completeSound);
@@ -576,6 +758,11 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     } else {
       playSound(clickSound);
     }
+    return {
+      ok: true,
+      correct,
+      explanation: question?.explanation || "",
+    };
   };
   const finish = async () => {
     if (savingRef.current) return;
@@ -607,13 +794,17 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
       }
     }
   };
-  const advance = () => {
+  const advance = async (options = {}) => {
+    const waitForAudio = Boolean(
+      options && typeof options === "object" && options.waitForAudio,
+    );
     setIsReplaying(false);
     playSound(nextButtonSound);
+    checkedPartRef.current = -1;
     const nextPart = part + 1;
     if (nextPart >= (episode?.segments?.length || 0)) {
-      finish();
-      return;
+      await finish();
+      return { outcome: "finished" };
     }
     setPart(nextPart);
     setSelected([]);
@@ -622,12 +813,21 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     setHeard(false);
     setQuestionVisible(false);
     setAudioError(false);
+    if (waitForAudio) {
+      return useHandsFreeVoiceStore
+        .getState()
+        .runWithMicMuted(() =>
+          startSegmentAndWait(episode.segments[nextPart], false),
+        );
+    }
     startSegment(episode.segments[nextPart]);
+    return { outcome: "started" };
   };
   const restart = () => {
     setIsReplaying(false);
     playSound(nextButtonSound);
-    stop(); setEpisode(null); setGenerationError(false); setPart(0); setHeard(false);
+    checkedPartRef.current = -1;
+    stop(); setEpisode(null); setEpisodeReady(false); setGenerationError(false); setPart(0); setHeard(false);
     setQuestionVisible(false); setSelected([]); setResult(null); setScore(0);
     setReward(0); setSaveError(false); setAudioError(false); setRevealedTranslations({}); awarded.current = false;
     setCurrentTurn(null); setSpeaker("");
@@ -635,15 +835,356 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     setGeneration((value) => value + 1);
   };
 
+  const listeningQuestion = Boolean(question && ["select_words", "order_words"].includes(question.type));
+  const rawTitle =
+    resolveStoryTitleText(episode?.title, uiLang, supportLang, targetLang) ||
+    resolveStoryTitleText(lessonContent?.title, uiLang, supportLang, targetLang) ||
+    resolveStoryTitleText(lesson?.title, uiLang, supportLang, targetLang);
+  const prefix = mode === "radio" ? (copy.call || "Call") : (copy.story || "Story");
+  const escapedPrefixes = ["sentence practice", "practice", "call", "story", copy.call, copy.practice, copy.story, copy.speaking]
+    .filter(Boolean)
+    .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|");
+  const cleanTitle = rawTitle.replace(new RegExp(`^(?:${escapedPrefixes}):\\s*`, "i"), "").trim();
+  const displayTitle = cleanTitle ? `${prefix}: ${cleanTitle}` : prefix;
+
+  // ---- On-screen taps in voice mode ----
+  // Buttons that move the story on (Next, Finish, Skip, Try again): the voice
+  // drops its old sentence and hosts the next screen as the learner's tap.
+  // Buttons that start the app's own audio or mic (Play, Replay, a line's
+  // speaker, Listen, Record, Retry): the voice goes quiet so two voices never
+  // overlap. Voice tools call the underlying actions directly instead.
+  const isFinalPart = part >= (episode?.segments?.length || 1) - 1;
+  const playTap = () => {
+    noteHandsFreeAudioTap("Play");
+    togglePlayback();
+  };
+  const replayTap = () => {
+    noteHandsFreeAudioTap("Replay");
+    replaySegment();
+  };
+  const playTurnTap = (turns) => {
+    noteHandsFreeAudioTap("Play line");
+    play(turns);
+  };
+  const recordTap = () => {
+    noteHandsFreeAudioTap("Record");
+    recordLine();
+  };
+  const retrySpeechTap = () => {
+    noteHandsFreeAudioTap("Retry");
+    retrySpeech();
+  };
+  const continueSpeechTap = () => {
+    noteHandsFreeHandAction("Next");
+    continueSpeech();
+  };
+  const nextPartTap = () => {
+    noteHandsFreeHandAction(isFinalPart ? "Finish" : "Next");
+    if (isFinalPart) finish();
+    else advance();
+  };
+  const skipTap = () => {
+    noteHandsFreeHandAction("Skip");
+    stop();
+    onSkip?.();
+  };
+  const retryStoryTap = () => {
+    noteHandsFreeHandAction("Try again");
+    (onNewStory || restart)();
+  };
+
+  // ---- Hands-free voice: relays this screen and acts as the learner's hands ----
+  const voiceTotalParts = episode?.segments?.length || 0;
+  const voiceProgressPercent =
+    voiceTotalParts > 0
+      ? awaitingSpeech
+        ? Math.min(100, Math.round(((part + (speechResult?.correct ? 0.5 : 0)) / voiceTotalParts) * 100))
+        : Math.round(((part + (result === true ? 1 : 0)) / voiceTotalParts) * 100)
+      : null;
+  const speechKey = speechTranslationKey(currentTurn);
+
+  const voiceConfig = buildStoryComprehensionVoiceConfig({
+    mode,
+    episode,
+    episodeReady,
+    generationError,
+    part,
+    segment,
+    question,
+    displayTitle,
+    hasPlayed,
+    playback,
+    awaitingSpeech,
+    currentTurn,
+    speechResult,
+    speechTranslationText: turnTranslations[speechKey] || currentTurn?.support || "",
+    speechTranslationShown: speechTranslation,
+    translating: Boolean(translatingKeys[speechKey]),
+    selected,
+    questionVisible,
+    result,
+    canSkip: Boolean(onSkip),
+    audioError,
+    saveError,
+    screenMicListening: isRecording || isConnecting,
+    progressPercent: voiceProgressPercent,
+    errorMessage: copy.generationError,
+    labels: {
+      play: copy.play,
+      replay: copy.replay,
+      listen: copy.listen,
+      record: copy.record,
+      check: copy.check,
+      next: copy.next,
+      finish: copy.finish,
+      retry: copy.retry,
+      skip: copy.skip,
+      correct: copy.correct,
+      incorrect: copy.incorrect,
+      speechIncorrect: copy.speechIncorrect,
+    },
+  });
+
+  useHandsFreeVoiceAdapter({
+    ...voiceConfig,
+    handlers: {
+      recover: async () => {
+        (onNewStory || restart)();
+        return { ok: true, recovered: true };
+      },
+      submitAnswer: async (payload = {}) => {
+        if (awaitingSpeech && currentTurn) {
+          if (speechResult?.correct === true) {
+            return { ok: false, error: "This line was already completed." };
+          }
+          const evalRes = evaluateStorySpeechTurn(currentTurn, payload, {
+            targetLang,
+            effectiveLang,
+            targetName,
+            copy,
+            evaluateAttempt: evaluateAttemptStrict,
+            getReasonTips: speechReasonTips,
+          });
+          if (!evalRes.ok) return evalRes;
+          // Hands: a failed card clears (as Retry does), a beat, then the
+          // app's verdict lands — the same moves as an on-screen attempt.
+          stopPreview();
+          speechTurnRef.current = null;
+          setSpeechError("");
+          if (speechResult) setSpeechResult(null);
+          await voiceHandBeat();
+          setSpeechResult({
+            correct: evalRes.correct,
+            explanation: evalRes.explanation,
+          });
+          playSound(evalRes.correct ? completeSound : clickSound);
+          const pct =
+            voiceTotalParts > 0
+              ? Math.min(100, Math.round(((part + (evalRes.correct ? 0.5 : 0)) / voiceTotalParts) * 100))
+              : null;
+          const relay = evalRes.correct
+            ? [`${copy.correct || "Correct"}.`, pct !== null ? `Story progress: ${pct}%.` : ""]
+                .filter(Boolean)
+                .join(" ")
+            : [`${copy.speechIncorrect || "Not quite"}.`, evalRes.explanation || ""]
+                .filter(Boolean)
+                .join(" ");
+          return {
+            ok: true,
+            correct: evalRes.correct,
+            score: evalRes.score,
+            lineToSay: evalRes.lineToSay,
+            relay,
+            ...(evalRes.correct ? {} : { feedback: evalRes.explanation }),
+            instruction: evalRes.correct
+              ? "First relay the feedback card (`relay`) in 1 short sentence, then ask if they're ready to hear the rest of the scene. DO NOT call next_item until they confirm — next_item presses 'Next' and the scene continues."
+              : "First relay the tips on screen (`relay`) in 1 short sentence. Offer to play the line (play_reference_audio) and invite them to say it again; call submit_answer with their next attempt.",
+          };
+        }
+        if (questionVisible && question) {
+          if (result !== null || checkedPartRef.current === part) {
+            return { ok: false, error: "This question has already been graded." };
+          }
+          const resolved = resolveStoryComprehensionAnswer(question, payload, selected);
+          if (!resolved.ok) return resolved;
+          // Hands: the picked tiles light up / land in the answer box first.
+          setSelected(resolved.selected);
+          if (!resolved.readyToSubmit) {
+            return { ok: true, partial: true, message: resolved.message };
+          }
+          await voiceHandBeat();
+          const graded = check(resolved.selected);
+          if (!graded) {
+            return { ok: false, error: "This question has already been graded." };
+          }
+          const pct =
+            voiceTotalParts > 0
+              ? Math.round(((part + (graded.correct ? 1 : 0)) / voiceTotalParts) * 100)
+              : null;
+          return {
+            ok: true,
+            correct: Boolean(graded.correct),
+            explanation: graded.explanation,
+            relay: storyQuestionRelay(question, Boolean(graded.correct), {
+              correctLabel: copy.correct,
+              incorrectLabel: copy.incorrect,
+              progressPercent: pct,
+            }),
+            instruction: `First relay the feedback card (\`relay\`) in 1-2 short sentences${graded.correct ? ", celebrating briefly" : ""}. Then ask if they're ready to ${isFinalPart ? "finish the story" : "hear the next part"}. Do NOT offer to retry this question and DO NOT call next_item until they confirm.`,
+          };
+        }
+        return {
+          ok: false,
+          error: "The question isn't on screen yet — the scene plays first (play_reference_audio).",
+        };
+      },
+      playReferenceClip: async () => {
+        if (awaitingSpeech && currentTurn) {
+          const res = await playPreviewAndWait([currentTurn]);
+          if (res.outcome === "error") {
+            return { ok: false, error: "Could not play the line right now." };
+          }
+          return {
+            ok: true,
+            played: currentTurn.target,
+            instruction:
+              "The line just played. Stay quiet or say 'Your turn.' and wait for the learner to say it.",
+          };
+        }
+        if (questionVisible && question) {
+          const excerptTurn =
+            listeningQuestion && segment?.turns?.[question.audioTurn]
+              ? segment.turns[question.audioTurn]
+              : null;
+          if (!excerptTurn) setIsReplaying(true);
+          const res = excerptTurn
+            ? await playPreviewAndWait([excerptTurn])
+            : await startSegmentAndWait(segment, true);
+          if (res.outcome === "error") {
+            return { ok: false, error: "Could not replay the story audio right now." };
+          }
+          return {
+            ok: true,
+            played: true,
+            instruction: "The audio just finished. Stay brief and wait for the learner's answer.",
+          };
+        }
+        if (segment) {
+          const res = await startSegmentAndWait(segment, false);
+          if (res.outcome === "error") {
+            return {
+              ok: false,
+              error: "Story audio failed to play. Offer to try again or skip.",
+            };
+          }
+          if (res.outcome === "completed" || res.outcome === "awaiting_speech") {
+            // The scene ended on a question or paused for the learner's line:
+            // the store hands that screen to the voice in this same reply.
+            return { ok: true, played: true, stage: res.outcome, screenAdvanced: true };
+          }
+          return { ok: true, played: true };
+        }
+        return { ok: false, error: "Story audio is not ready yet." };
+      },
+      // The "Your turn" Translate button: the voice reads what appears.
+      reveal: async () => {
+        if (!awaitingSpeech || !currentTurn) {
+          return { ok: false, error: "There's no line to translate on screen right now." };
+        }
+        if (translatingKeys[speechKey]) {
+          return {
+            ok: false,
+            error: "The translation is still appearing on screen. Say it's coming and ask again in a moment.",
+          };
+        }
+        const text = await revealSpeechTranslation(currentTurn);
+        if (!text) {
+          return {
+            ok: false,
+            error: "The translation didn't load on screen. Don't make one up; offer to try again.",
+          };
+        }
+        return {
+          ok: true,
+          translation: text,
+          instruction:
+            "The translation now shows under the line. Read it aloud naturally in the support language, then go back to their turn.",
+        };
+      },
+      // Every voice-started story audio waits for the voice's own sentence
+      // to finish first, so the hand-over never clips it.
+      nextItem: async () => {
+        if (generationError && !episode) {
+          (onNewStory || restart)();
+          return { ok: true, recovered: true };
+        }
+        if (!questionVisible && !awaitingSpeech && segment) {
+          await waitForHandsFreeSpeechToFinish();
+          const res = await useHandsFreeVoiceStore
+            .getState()
+            .runWithMicMuted(() => startSegmentAndWait(segment, false));
+          if (res.outcome === "error") {
+            return { ok: false, error: "Story audio failed to play." };
+          }
+          return { ok: true };
+        }
+        if (awaitingSpeech) {
+          if (!speechResult?.correct) {
+            return {
+              ok: false,
+              error:
+                "The learner hasn't passed this spoken line yet. Invite them to say the line again and call submit_answer, or use skip_item.",
+            };
+          }
+          await waitForHandsFreeSpeechToFinish();
+          audioErrorRef.current = false;
+          const settlePromise = waitForAudioSettle();
+          const resumed = continueSpeech();
+          if (resumed) {
+            await useHandsFreeVoiceStore.getState().runWithMicMuted(() => settlePromise);
+          }
+          return { ok: true };
+        }
+        if (questionVisible && result !== null) {
+          const willAward = Boolean(npub) && !awarded.current;
+          const finalScore = score;
+          await waitForHandsFreeSpeechToFinish();
+          const res = await advance({ waitForAudio: true });
+          if (res?.outcome === "finished") {
+            return {
+              ok: true,
+              storyFinished: true,
+              relay: `Story complete: ${finalScore} of ${voiceTotalParts} checkpoints right${willAward ? ", +6 XP" : ""}.`,
+            };
+          }
+          return { ok: true };
+        }
+        return { ok: false, error: "Cannot advance yet." };
+      },
+      skipItem: async () => {
+        stop();
+        if (onSkip) {
+          onSkip();
+        } else if (onNewStory) {
+          onNewStory();
+        } else {
+          restart();
+        }
+        return { ok: true };
+      },
+    },
+  });
+
   if (!episode) {
     return (
       <StoryLoadingScreen
         title={copy.loading}
         subtitle={copy.loadingSub}
         error={generationError ? copy.generationError : null}
-        onRetry={onNewStory || restart}
+        onRetry={retryStoryTap}
         retryLabel={copy.retry}
-        onSkip={onSkip}
+        onSkip={onSkip ? skipTap : null}
         skipLabel={copy.skip}
         variant={mode === "radio" ? "radio" : "conversation"}
         minH="60vh"
@@ -657,7 +1198,6 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
   const isAudioSessionActive = displayPlayback !== "idle";
   const normName = (s) => (s || "").trim().toLowerCase();
   const activeAudio = displayPlayback === "playing";
-  const listeningQuestion = Boolean(question && ["select_words", "order_words"].includes(question.type));
   const canCheck = question ? (question.type === "order_words" || question.type === "select_words" ? selected.length === (question.answer?.length || 0) : selected.length === 1) : false;
   const displayedParts = episode.segments.slice(0, part + 1);
 
@@ -694,17 +1234,6 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
         }
       : null;
 
-  const rawTitle =
-    resolveStoryTitleText(episode?.title, uiLang, supportLang, targetLang) ||
-    resolveStoryTitleText(lessonContent?.title, uiLang, supportLang, targetLang) ||
-    resolveStoryTitleText(lesson?.title, uiLang, supportLang, targetLang);
-  const prefix = mode === "radio" ? (copy.call || "Call") : (copy.story || "Story");
-  const escapedPrefixes = ["sentence practice", "practice", "call", "story", copy.call, copy.practice, copy.story, copy.speaking]
-    .filter(Boolean)
-    .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join("|");
-  const cleanTitle = rawTitle.replace(new RegExp(`^(?:${escapedPrefixes}):\\s*`, "i"), "").trim();
-  const displayTitle = cleanTitle ? `${prefix}: ${cleanTitle}` : prefix;
   const isStopAction = !questionVisible && awaitingSpeech && isRecording;
 
   return <VStack align="stretch" spacing={5} maxW="760px" mx="auto" w="100%" color="var(--app-text-primary)">
@@ -808,7 +1337,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
           variant="ghost"
           leftIcon={isReplaying && (playback === "playing" || playback === "loading") ? <Spinner size="xs" /> : <FiRotateCcw />}
           isDisabled={saving || playback === "playing" || playback === "loading"}
-          onClick={replaySegment}
+          onClick={replayTap}
           aria-label={copy.replay || "Replay"}
         >
           {copy.replay || "Replay"}
@@ -839,7 +1368,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
                     variant="ghost"
                     aria-label={`${copy.play}: ${speakerDisplay}`}
                     icon={<FiVolume2 />}
-                    onClick={() => play([turn])}
+                    onClick={() => playTurnTap([turn])}
                     isDisabled={saving || (!heard && isAudioSessionActive && !awaitingSpeech)}
                   />
                   <IconButton
@@ -892,7 +1421,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
                     variant="ghost"
                     aria-label={`${copy.play}: ${copy.you || "You"}`}
                     icon={<FiVolume2 />}
-                    onClick={() => play([{ speaker: "You", target: question.options[question.answer[0]], support: question.explanation }])}
+                    onClick={() => playTurnTap([{ speaker: "You", target: question.options[question.answer[0]], support: question.explanation }])}
                     isDisabled={saving}
                   />
                   {question.explanation && (
@@ -936,7 +1465,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
         variant="ghost"
         leftIcon={isReplaying && (playback === "playing" || playback === "loading") ? <Spinner size="xs" /> : <FiRotateCcw />}
         isDisabled={saving || playback === "playing" || playback === "loading"}
-        onClick={replaySegment}
+        onClick={replayTap}
         aria-label={copy.replay || "Replay"}
       >
         {copy.replay || "Replay"}
@@ -949,7 +1478,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
           <IconButton
             size="sm" variant="ghost" icon={<FiVolume2 />}
             aria-label={`${copy.play}: ${isUserCharacter(currentTurn.speaker, user) ? (copy.you || currentTurn.speaker) : currentTurn.speaker}`}
-            onClick={() => play([currentTurn])} isDisabled={saving}
+            onClick={() => playTurnTap([currentTurn])} isDisabled={saving}
           />
           <IconButton
             size="sm" variant="ghost" icon={<MdOutlineTranslate size={18} />}
@@ -963,13 +1492,13 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
       <Text fontSize="lg" {...getBidiTextProps(targetLang)}>{currentTurn.target}</Text>
       {speechTranslation && (
         <Box mt={2}>
-          {translatingKeys["speech"] ? (
+          {translatingKeys[speechTranslationKey(currentTurn)] ? (
             <Box py={1}>
               <AnimatedEllipsis color="teal.400" ariaLabel={copy.preparingAudio || "Loading"} justify="flex-start" />
             </Box>
           ) : (
             <Text color="var(--app-text-secondary)" {...getBidiTextProps(supportLang)}>
-              {turnTranslations["speech"] || currentTurn.support}
+              {turnTranslations[speechTranslationKey(currentTurn)] || currentTurn.support}
             </Text>
           )}
         </Box>
@@ -979,7 +1508,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     {audioError && <Text role="alert" color="orange.400">{copy.audioError}</Text>}
     {questionVisible && question && <VStack {...panel} p={{ base: 4, md: 6 }} align="stretch" spacing={4}>
       <Text fontSize="lg" fontWeight="600" {...getBidiTextProps(supportLang)}>{question.prompt}</Text>
-      {listeningQuestion && <Button variant="outline" alignSelf="start" leftIcon={<FiVolume2 />} isDisabled={saving} onClick={() => play([segment.turns[question.audioTurn]])}>{copy.listen}</Button>}
+      {listeningQuestion && <Button variant="outline" alignSelf="start" leftIcon={<FiVolume2 />} isDisabled={saving} onClick={() => playTurnTap([segment.turns[question.audioTurn]])}>{copy.listen}</Button>}
       {question.type === "order_words" && <Box p={3} minH="60px" borderWidth="1px" borderColor="var(--app-border)" rounded="xl" aria-label={copy.answer}>
         <HStack flexWrap="wrap" {...getBidiTextProps(targetLang)}>{selected.map((index) => <Button key={index} size="sm" isDisabled={result !== null} onClick={() => { playSound(selectSound); setSelected((value) => value.filter((i) => i !== index)); }}>{question.options[index]}</Button>)}</HStack>
       </Box>}
@@ -1125,7 +1654,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
                   (!questionVisible && (playback === "loading" || playback === "playing"))
                 }
                 leftIcon={!questionVisible ? (awaitingSpeech ? (!isRecording ? <FiMic /> : undefined) : <FiPlay />) : undefined}
-                onClick={questionVisible ? check : awaitingSpeech ? recordLine : togglePlayback}
+                onClick={questionVisible ? check : awaitingSpeech ? recordTap : playTap}
                 aria-label={
                   !questionVisible && !awaitingSpeech
                     ? (playback === "playing" ? "Playing..." : copy.play)
@@ -1150,10 +1679,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
               <Button
                 variant="ghost"
                 isDisabled={saving}
-                onClick={() => {
-                  stop();
-                  onSkip();
-                }}
+                onClick={skipTap}
               >
                 {copy.skip}
               </Button>
@@ -1190,7 +1716,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
           explanationText={speechResult.explanation}
           lessonProgress={speechProgress}
           showNext={true}
-          onNext={speechResult.correct ? continueSpeech : retrySpeech}
+          onNext={speechResult.correct ? continueSpeechTap : retrySpeechTap}
           nextLabel={speechResult.correct ? copy.next : copy.retry}
           t={(k) => t(effectiveLang, k)}
           userLanguage={effectiveLang}
@@ -1208,7 +1734,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
           }
           lessonProgress={storyProgress}
           showNext={true}
-          onNext={part === episode.segments.length - 1 ? finish : advance}
+          onNext={nextPartTap}
           nextLabel={part === episode.segments.length - 1 ? copy.finish : copy.next}
           t={(k) => t(effectiveLang, k)}
           userLanguage={effectiveLang}

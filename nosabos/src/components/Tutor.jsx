@@ -41,6 +41,7 @@ import {
   Box,
   Button,
   Center,
+  Flex,
   Heading,
   HStack,
   IconButton,
@@ -98,7 +99,7 @@ import {
 import {
   appCheckFetch,
   database,
-  analytics,
+  logAnalyticsEvent,
   gradingLiteModel,
   simplemodel,
 } from "../firebaseResources/firebaseResources";
@@ -106,7 +107,6 @@ import {
 // bridge) so the tool's parameter schema matches what the Live model expects —
 // not the @firebase/vertexai Schema re-exported by firebaseResources.
 import { Schema } from "firebase/ai";
-import { logEvent } from "firebase/analytics";
 
 import useUserStore from "../hooks/useUserStore";
 import VoiceOrb from "./VoiceOrbNext";
@@ -169,7 +169,7 @@ import {
 } from "../utils/tts";
 import { createGeminiLiveRealtimeBridge } from "../utils/geminiLiveBridge";
 import { createOpenAIRealtimeBridge } from "../utils/openaiRealtimeBridge";
-import { normalizeGeminiLiveVoice } from "../utils/geminiLiveVoices";
+import { resolveGeminiLiveSessionVoices } from "../utils/geminiLiveVoices";
 import {
   normalizeOpenAITutorVoice,
   normalizeTutorVoice,
@@ -228,6 +228,22 @@ import {
 } from "../data/skillTree/index.js";
 import { createUnitRenderProgressSelector } from "../utils/skillTreeRenderProgress";
 import useSoundSettings from "../hooks/useSoundSettings";
+import useHandsFreeVoiceStore, {
+  useHandsFreeCallControls,
+  useHandsFreeScreenCommand,
+  useHandsFreeSurfaceCallReport,
+  useHandsFreeVoiceAdapter,
+  waitForHandsFreeSpeechToFinish,
+} from "../hooks/useHandsFreeVoiceStore";
+import { buildSpeakingSurfaceVoiceConfig } from "../utils/speakingSurfaceVoice";
+import { resolveTutorLessonsVoiceCommand } from "../utils/tutorLessonsVoice";
+import {
+  buildVoiceAppLineResponse,
+  buildVoicePanelQuestionResponse,
+  traceVoiceRoute,
+  VOICE_PANEL_CLARIFICATION,
+} from "../utils/handsFreeVoice";
+import useModalStore from "../hooks/useModalStore";
 import { listeningCueSound, submitActionSound } from "../constants/sounds";
 import XpProgressHeader from "./XpProgressHeader";
 import { WaveBar } from "./WaveBar";
@@ -254,6 +270,8 @@ import {
   TUTOR_LESSON_LAUNCH_MODE,
 } from "../utils/tutorLessonLaunch";
 import { getResponsesUrl } from "../utils/proxyEndpoints";
+import { getReportedMicIssue } from "../utils/micAccess";
+import { getMicAccessInlineText } from "../utils/micAccessCopy";
 
 const MotionBox = motion.create(Box);
 
@@ -336,11 +354,11 @@ function TutorGameReviewLoadingExperience({ supportLang = "en", onCancel = null 
             <Button
               size="sm"
               variant="ghost"
-              color="whiteAlpha.900"
+              color="#FFFFFF"
               onClick={onCancel}
               flexShrink={0}
-              _hover={{ bg: "whiteAlpha.200" }}
-              _active={{ bg: "whiteAlpha.300" }}
+              _hover={{ bg: "rgba(255, 255, 255, 0.16)", color: "#FFFFFF" }}
+              _active={{ bg: "rgba(255, 255, 255, 0.24)", color: "#FFFFFF" }}
             >
               {cancelLabel}
             </Button>
@@ -3642,6 +3660,32 @@ function TutorPathLessonNode({
   );
 }
 
+// A lesson is open once the one before it is done (or a test/placement
+// unlocked the level). Shared by the list and by voice picking.
+function getTutorPathLessonStatus({
+  unit,
+  unitIndex,
+  lessonIndex,
+  lessonProgressById,
+  previousUnitLastLessonStatus,
+  isTestUnlocked,
+  isPlacementUnlocked,
+}) {
+  const status = lessonProgressById?.[unit.lessons[lessonIndex]?.id]?.status;
+  if (status === SKILL_STATUS.COMPLETED || status === SKILL_STATUS.IN_PROGRESS) {
+    return status;
+  }
+  const previousCompleted =
+    isTestUnlocked ||
+    isPlacementUnlocked ||
+    (lessonIndex === 0
+      ? unitIndex === 0 ||
+        previousUnitLastLessonStatus === SKILL_STATUS.COMPLETED
+      : lessonProgressById?.[unit.lessons[lessonIndex - 1]?.id]?.status ===
+        SKILL_STATUS.COMPLETED);
+  return previousCompleted ? SKILL_STATUS.AVAILABLE : SKILL_STATUS.LOCKED;
+}
+
 const TutorPathUnit = React.memo(function TutorPathUnit({
   unit,
   unitIndex,
@@ -3769,23 +3813,15 @@ const TutorPathUnit = React.memo(function TutorPathUnit({
         <Box position="relative" py={4} minH="200px">
           {unit.lessons.map((lesson, lessonIndex) => {
             const lessonProgress = lessonProgressById?.[lesson.id];
-            let status = lessonProgress?.status;
-            if (
-              status !== SKILL_STATUS.COMPLETED &&
-              status !== SKILL_STATUS.IN_PROGRESS
-            ) {
-              const previousCompleted =
-                isTestUnlocked ||
-                isPlacementUnlocked ||
-                (lessonIndex === 0
-                  ? unitIndex === 0 ||
-                    previousUnitLastLessonStatus === SKILL_STATUS.COMPLETED
-                  : lessonProgressById?.[unit.lessons[lessonIndex - 1]?.id]
-                      ?.status === SKILL_STATUS.COMPLETED);
-              status = previousCompleted
-                ? SKILL_STATUS.AVAILABLE
-                : SKILL_STATUS.LOCKED;
-            }
+            const status = getTutorPathLessonStatus({
+              unit,
+              unitIndex,
+              lessonIndex,
+              lessonProgressById,
+              previousUnitLastLessonStatus,
+              isTestUnlocked,
+              isPlacementUnlocked,
+            });
             const earnedPercent =
               status === SKILL_STATUS.COMPLETED
                 ? 100
@@ -3883,7 +3919,10 @@ export default function Tutor({
   onDailyGoalCelebration,
   onConnectionStatusChange,
   isActive = true,
+  plateSessionActive = false,
 }) {
+  const plateSessionActiveRef = useRef(plateSessionActive);
+  plateSessionActiveRef.current = plateSessionActive;
   const aliveRef = useRef(false);
   const autoStopTimerRef = useRef(null);
   const playSound = useSoundSettings((s) => s.playSound);
@@ -3936,6 +3975,7 @@ export default function Tutor({
   const recChunksRef = useRef(new Map());
   const recTailRef = useRef(new Map());
   const replayRidSetRef = useRef(new Set());
+  const voicePanelQuestionRidRef = useRef(null);
   const ignoredRidSetRef = useRef(new Set());
   const replayAudioRef = useRef(null);
   const replayAudioUrlRef = useRef("");
@@ -4085,6 +4125,8 @@ export default function Tutor({
 
   // Live refs
   const voiceRef = useRef(voice);
+  // Gemini 4 Live voice picked per practice language (progress.tutorVoiceByLang).
+  const voiceByLangRef = useRef(user?.progress?.tutorVoiceByLang || null);
   const voicePersonaRef = useRef(voicePersona);
   const targetLangRef = useRef(targetLang);
   const supportLangRef = useRef(supportLang || "");
@@ -4111,6 +4153,7 @@ export default function Tutor({
     const selectedVoice =
       user?.progress?.tutorVoice || user?.progress?.voice || "";
     if (selectedVoice) setVoice(normalizeTutorVoice(selectedVoice));
+    voiceByLangRef.current = user?.progress?.tutorVoiceByLang || null;
     const selectedPersona =
       user?.progress?.tutorVoicePersona ?? user?.progress?.voicePersona;
     if (typeof selectedPersona === "string" && selectedPersona.trim()) {
@@ -4118,6 +4161,7 @@ export default function Tutor({
     }
   }, [
     user?.progress?.tutorVoice,
+    user?.progress?.tutorVoiceByLang,
     user?.progress?.voice,
     user?.progress?.tutorVoicePersona,
     user?.progress?.voicePersona,
@@ -4153,11 +4197,9 @@ export default function Tutor({
     };
   }, [targetLang, user?.progress]);
 
-  const {
-    isOpen: isTutorPathOpen,
-    onOpen: openTutorPath,
-    onClose: closeTutorPath,
-  } = useDisclosure();
+  const isTutorPathOpen = useModalStore((s) => s.tutorLessonsOpen);
+  const openTutorPath = useModalStore((s) => s.openTutorLessons);
+  const closeTutorPath = useModalStore((s) => s.closeTutorLessons);
   const initialTutorLevel = clampTutorLevelToUnlocked(
     readStoredTutorLevel(targetLang) ||
       getUnlockedTutorLevel(maxProficiencyLevel),
@@ -4185,6 +4227,7 @@ export default function Tutor({
   const previewedTutorObjectivesScrollRef = useRef(null);
   const [isStartingPreviewedLesson, setIsStartingPreviewedLesson] =
     useState(false);
+  const startingTutorPreviewRef = useRef(null);
   const [tutorGameLaunch, setTutorGameLaunch] = useState(null);
   const tutorGameLaunchTokenRef = useRef(0);
   const tutorGameCompletionInFlightRef = useRef(false);
@@ -4901,6 +4944,20 @@ export default function Tutor({
     writeStoredTutorLevel(targetLang, nextLevel);
   }
 
+  // Voice "go to B2" on the tutor (App's browse_level, which already checked
+  // the level is unlocked): switch level and show the tutor skill tree.
+  const voiceTutorLevelRef = useRef(null);
+  voiceTutorLevelRef.current = (level) => {
+    handleTutorLevelChange(level);
+    openTutorPath();
+  };
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const onVoiceLevel = (event) => voiceTutorLevelRef.current?.(event?.detail?.level);
+    window.addEventListener("nosabos:tutor-level", onVoiceLevel);
+    return () => window.removeEventListener("nosabos:tutor-level", onVoiceLevel);
+  }, []);
+
   const handleTutorLessonPreview = useCallback((lesson, unit, status) => {
     if (!lesson) return;
     setPreviewedTutorObjectivesExpanded(false);
@@ -4914,11 +4971,16 @@ export default function Tutor({
     setPreviewedTutorLesson(null);
   }
 
-  async function handlePreviewedTutorLessonStart() {
-    const preview = previewedTutorLesson;
-    if (!preview?.lesson || preview.status === SKILL_STATUS.LOCKED) return;
+  function handlePreviewedTutorLessonStart() {
+    return startTutorLessonPreview(previewedTutorLesson);
+  }
+
+  async function startTutorLessonPreview(preview) {
+    if (!preview?.lesson || preview.status === SKILL_STATUS.LOCKED || startingTutorPreviewRef.current) return false;
     const launchMode = getTutorLessonLaunchMode(preview.lesson);
 
+    const attempt = {};
+    startingTutorPreviewRef.current = attempt;
     setIsStartingPreviewedLesson(true);
     try {
       if (launchMode === TUTOR_LESSON_LAUNCH_MODE.RPG_GAME) {
@@ -4994,7 +5056,7 @@ export default function Tutor({
           scenario,
           GameRouterComponent,
         });
-        return;
+        return true;
       }
 
       await handleTutorLessonSelect(
@@ -5005,6 +5067,7 @@ export default function Tutor({
       setPreviewedTutorObjectivesExpanded(false);
       setPreviewedTutorLesson(null);
       closeTutorPath();
+      return true;
     } catch (error) {
       console.error("Failed to start previewed Tutor lesson:", error);
       if (launchMode === TUTOR_LESSON_LAUNCH_MODE.RPG_GAME) {
@@ -5026,12 +5089,17 @@ export default function Tutor({
           }),
         );
       }
+      return false;
     } finally {
-      setIsStartingPreviewedLesson(false);
+      if (startingTutorPreviewRef.current === attempt) {
+        startingTutorPreviewRef.current = null;
+        setIsStartingPreviewedLesson(false);
+      }
     }
   }
 
   function handleCancelTutorGameLoading() {
+    startingTutorPreviewRef.current = null;
     tutorGameLaunchTokenRef.current += 1;
     setIsStartingPreviewedLesson(false);
     setTutorGameLaunch(null);
@@ -5925,6 +5993,9 @@ export default function Tutor({
               ),
             );
           }
+          if (data.progress?.tutorVoiceByLang) {
+            voiceByLangRef.current = data.progress.tutorVoiceByLang;
+          }
           if (data.progress?.tutorVoicePersona || data.progress?.voicePersona) {
             setVoicePersona(
               data.progress.tutorVoicePersona || data.progress.voicePersona,
@@ -6562,6 +6633,12 @@ export default function Tutor({
     setUiState("idle");
     setMood("thoughtful");
     try {
+      if (useHandsFreeVoiceStore.getState().active) {
+        await useHandsFreeVoiceStore
+          .getState()
+          .yieldToNativeVoiceSurface("tutor", getHandsFreeYieldHandlers());
+        if (connectionEpoch !== connectionEpochRef.current) return;
+      }
       await ensureSelectedTutorLessonStarted();
       if (connectionEpoch !== connectionEpochRef.current) return;
       assistantInputLockedRef.current = resumeSpeech;
@@ -6661,13 +6738,24 @@ export default function Tutor({
           : await createGeminiLiveRealtimeBridge({
               audioElement: audioRef.current,
               inputAudioEnabled: !resumeMuted && !resumeSpeech,
+              allowBargeIn: useHandsFreeVoiceStore.getState().active,
+              // Lowest thinking the model allows (3.8 extended thinking → "low").
+              minimizeThinking: true,
               initialInstructions: buildLanguageInstructions(),
               responseInstructionsSuffix:
                 buildTutorResponseInstructionsSuffix(),
-              voice: normalizeGeminiLiveVoice(voiceRef.current),
+              // Gemini 4 Live voice for the practice language, plus the
+              // backup voice 3.1 / 3.8 use if 4 can't connect.
+              ...resolveGeminiLiveSessionVoices({
+                voiceByLang: voiceByLangRef.current,
+                classicVoice: voiceRef.current,
+                targetLang: targetLangRef.current || targetLang,
+              }),
               inputLanguageCodes: inputLanguageCodes.length
                 ? inputLanguageCodes
                 : null,
+              // In Voice-Only Mode the voice guide owns navigation and call
+              // controls, so the tutor model gets no navigate tool to race it.
               tools: TUTOR_TOOL_GRADING_ENABLED ? [TUTOR_LIVE_TOOLS] : undefined,
               onEvent: (event) => {
                 if (connectionEpoch !== connectionEpochRef.current || isPausedRef.current) return;
@@ -6707,13 +6795,261 @@ export default function Tutor({
       setUiState("idle");
       micAnalyserRef.current = null;
       micFloatBufRef.current = null;
-      setErr(e?.message || String(e));
+      setErr(
+        getMicAccessInlineText(getReportedMicIssue(e), uiLang) ||
+          e?.message ||
+          String(e),
+      );
     } finally {
       connectionTransitionRef.current = false;
     }
   }
 
+  const handsFreeVoiceActive = useHandsFreeVoiceStore((s) => s.active);
+  useHandsFreeCallControls({
+    surface: "tutor", isActive, status, isMutedRef, start, stop, togglePause, toggleMute,
+    switching: isStartingPreviewedLesson,
+    startSelected: async () => {
+      if (!isTutorPathOpen && !previewedTutorLesson) return null;
+      if (!previewedTutorLesson) return { ok: false, message: "Choose a Tutor lesson first." };
+      const started = await handlePreviewedTutorLessonStart();
+      if (!started) return { ok: false, message: "The selected Tutor lesson could not start." };
+      if (getTutorLessonLaunchMode(previewedTutorLesson.lesson) === TUTOR_LESSON_LAUNCH_MODE.VOICE) void start();
+      return { ok: true, handingOff: true, instruction: "The selected Tutor lesson is starting." };
+    },
+  });
+  useHandsFreeSurfaceCallReport("tutor", isActive && (status === "connected" || status === "connecting"));
+  // What the voice guide says about this screen while the call is off.
+  const tutorVoiceStage = !isActive
+    ? ""
+    : previewedTutorLesson
+      ? "preview"
+      : isTutorPathOpen
+        ? "lessons"
+        : isPaused || status === "paused"
+          ? "paused"
+          : status === "disconnected"
+            ? "ready"
+            : "live";
+  useHandsFreeVoiceAdapter(
+    tutorVoiceStage
+      ? {
+          ...buildSpeakingSurfaceVoiceConfig({
+            surface: "tutor",
+            stage: tutorVoiceStage,
+            title: previewedTutorLesson
+              ? getTutorDisplayText(previewedTutorLesson.lesson?.title, uiLang)
+              : selectedTutorLesson
+                ? getTutorDisplayText(selectedTutorLesson.title, uiLang)
+                : "",
+            level: activeTutorLevel,
+          }),
+          handlers: {
+            // Start / Resume, pressed only when the learner asks.
+            nextItem: async () => {
+              await waitForHandsFreeSpeechToFinish();
+              return useHandsFreeVoiceStore
+                .getState()
+                .controlVoiceActivity(tutorVoiceStage === "paused" ? "resume" : "start", "tutor");
+            },
+          },
+        }
+      : null,
+  );
+
+  // Voice on the Tutor lessons list and its lesson preview, during the live
+  // call (from handleRealtimeEvent) or while the voice guide has the mic.
+  const tutorLessonsPickerOpen = isActive && (isTutorPathOpen || Boolean(previewedTutorLesson));
+  const tutorLessonsPickerOpenRef = useRef(false);
+  tutorLessonsPickerOpenRef.current = tutorLessonsPickerOpen;
+  const tutorLessonsVoiceRef = useRef(null);
+  // Which level the list shows and whether its lessons have rendered, for a
+  // voice level switch that then picks a lesson on the new level.
+  const tutorPathViewRef = useRef(null);
+  tutorPathViewRef.current = {
+    level: activeTutorLevel,
+    ready: !isTutorPathLoading && !isTutorProgressLoading && visibleTutorUnits.length > 0,
+  };
+  async function waitForTutorLevel(level) {
+    for (let waited = 0; waited < 5000; waited += 100) {
+      const view = tutorPathViewRef.current;
+      if (view?.level === level && view.ready) return true;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return false;
+  }
+  tutorLessonsVoiceRef.current = async (text, claimTurn) => {
+    if (!tutorLessonsPickerOpen) return null;
+    const lessons = visibleTutorUnits.flatMap((unit, unitIndex) => {
+      const progress = tutorUnitRenderProgress[unitIndex] || {};
+      return unit.lessons.map((lesson, lessonIndex) => {
+        const title = getTutorDisplayText(lesson.title, uiLang);
+        const otherTitles = lesson.title && typeof lesson.title === "object" ? Object.values(lesson.title) : [];
+        return {
+          lesson,
+          unit,
+          title,
+          titles: [title, ...otherTitles].filter((value) => typeof value === "string" && value),
+          status: getTutorPathLessonStatus({
+            unit,
+            unitIndex,
+            lessonIndex,
+            lessonProgressById: progress.lessonProgressById,
+            previousUnitLastLessonStatus: progress.previousUnitLastLessonStatus,
+            isTestUnlocked: isTutorTestUnlockActive(),
+            isPlacementUnlocked: isContentUnlockedByPlacement(tutorPlacementLevel, unit.cefrLevel),
+          }),
+        };
+      });
+    });
+    const command = resolveTutorLessonsVoiceCommand(text, {
+      lessons,
+      previewOpen: Boolean(previewedTutorLesson),
+      supportLang: uiLang,
+    });
+    if (!command) return null;
+    claimTurn?.();
+    if (command.action === "ambiguous") {
+      return { ok: false, line: "More than one Tutor lesson matches. Ask for its lesson number or full name." };
+    }
+    if (command.action === "already_open") {
+      return {
+        ok: true,
+        line: previewedTutorLesson
+          ? `"${getTutorDisplayText(previewedTutorLesson.lesson?.title, uiLang)}" is open. Say start to begin it, or go back.`
+          : `The Tutor lessons for ${activeTutorLevel} are open. Say a lesson's number or name.`,
+      };
+    }
+    if (command.action === "level") {
+      const index = TUTOR_CEFR_LEVELS.indexOf(activeTutorLevel);
+      const level = command.level === "+1"
+        ? TUTOR_CEFR_LEVELS[index + 1]
+        : command.level === "-1"
+          ? TUTOR_CEFR_LEVELS[index - 1]
+          : command.level;
+      if (!level || !TUTOR_CEFR_LEVELS.includes(level)) {
+        return { ok: false, line: `There's no level ${command.level === "-1" ? "before" : "after"} ${activeTutorLevel}.` };
+      }
+      if (clampTutorLevelToUnlocked(level, maxProficiencyLevel) !== level) {
+        return { ok: false, line: `${level} is locked for now. You're on ${activeTutorLevel}.` };
+      }
+      if (previewedTutorLesson) closeTutorLessonPreview();
+      if (level !== activeTutorLevel) {
+        handleTutorLevelChange(level);
+        if (!(await waitForTutorLevel(level))) return { ok: true, line: `Switching to ${level}.` };
+      }
+      const showing = `Showing ${level} lessons. Say a lesson's number or name.`;
+      if (!command.then) return { ok: true, line: showing };
+      // The rest ("let me see the second lesson") runs on the new level's list.
+      const next = await tutorLessonsVoiceRef.current?.(command.then);
+      return next ? { ...next, line: `${level}. ${next.line}` } : { ok: true, line: showing };
+    }
+    if (command.action === "close_preview") {
+      closeTutorLessonPreview();
+      return { ok: true, line: "Closed that lesson. Say another lesson's number or name, or close." };
+    }
+    if (command.action === "close_list") {
+      closeTutorPath();
+      return { ok: true, line: "Closed Tutor lessons." };
+    }
+    const entry = command.index >= 0 ? lessons[command.index] : null;
+    const number = command.index + 1;
+    if (entry?.status === SKILL_STATUS.LOCKED) {
+      return { ok: false, line: `Lesson ${number}, "${entry.title}", is locked. Finish the lessons before it first.` };
+    }
+    if (command.action === "preview") {
+      handleTutorLessonPreview(entry.lesson, entry.unit, entry.status);
+      return { ok: true, line: `Showing lesson ${number}, "${entry.title}". Say start to begin, or go back.` };
+    }
+    const preview = entry
+      ? { lesson: entry.lesson, unit: entry.unit, status: entry.status }
+      : previewedTutorLesson;
+    if (!preview) return { ok: false, line: "Pick a lesson first: say its number or name." };
+    if (entry) handleTutorLessonPreview(entry.lesson, entry.unit, entry.status);
+    const started = await startTutorLessonPreview(preview);
+    if (!started) return { ok: false, line: "That lesson could not start. Try again in a moment." };
+    if (getTutorLessonLaunchMode(preview.lesson) === TUTOR_LESSON_LAUNCH_MODE.VOICE) void start();
+    return { ok: true, handingOff: true, line: `Starting "${getTutorDisplayText(preview.lesson.title, uiLang)}".` };
+  };
+  useHandsFreeScreenCommand(
+    handsFreeVoiceActive && tutorLessonsPickerOpen ? "tutor_lessons" : "",
+    (...args) => tutorLessonsVoiceRef.current?.(...args),
+    { fallbackLine: "You're in the Tutor lessons list. Say a lesson's number or name, start, or close." },
+  );
+  const handsFreeAutoStartedRef = useRef(false);
+  const handsFreeStopRef = useRef(null);
+  const handsFreeStartRef = useRef(null);
+  handsFreeStopRef.current = stop;
+  handsFreeStartRef.current = start;
+  function getHandsFreeYieldHandlers() {
+    return {
+      onReclaim: async () => {
+        if (aliveRef.current || connectionTransitionRef.current || dcRef.current) {
+          await handsFreeStopRef.current?.({ preservePause: true });
+        }
+      },
+      onResume: async () => {
+        if (!connectionTransitionRef.current && !aliveRef.current) {
+          await handsFreeStartRef.current?.({ resume: true });
+        }
+      },
+    };
+  }
+  // Declared before the hands-free effect so its cleanup runs first on
+  // unmount; the unmount effect above already stops the session then.
+  const handsFreeUnmountingRef = useRef(false);
+  useEffect(() => {
+    handsFreeUnmountingRef.current = false;
+    return () => {
+      handsFreeUnmountingRef.current = true;
+    };
+  }, []);
+  async function stopHiddenHandsFreeSession() {
+    if (handsFreeUnmountingRef.current) return;
+    if (aliveRef.current || connectionTransitionRef.current || dcRef.current) {
+      await handsFreeStopRef.current?.();
+    }
+  }
+  const handsFreeEntryRef = useRef({ voice: false, isActive: false });
+  useEffect(() => {
+    const previous = handsFreeEntryRef.current;
+    handsFreeEntryRef.current = { voice: handsFreeVoiceActive, isActive };
+    if (!handsFreeVoiceActive || !isActive) {
+      handsFreeAutoStartedRef.current = false;
+      return undefined;
+    }
+    let cancelled = false;
+    // Voice mode was just turned on while this screen was already open: the
+    // guide describes the screen and waits for "start". Only arriving here
+    // (by voice or the Daily Focus flow) applies the screen's entry policy.
+    const turnedOnHere = !previous.voice && previous.isActive;
+    const callIsOff = !aliveRef.current && !connectionTransitionRef.current;
+    if (turnedOnHere && callIsOff) handsFreeAutoStartedRef.current = true;
+    else (async () => {
+      await useHandsFreeVoiceStore
+        .getState()
+        .yieldToNativeVoiceSurface("tutor", getHandsFreeYieldHandlers());
+      if (cancelled || handsFreeAutoStartedRef.current) return;
+      handsFreeAutoStartedRef.current = true;
+      if (status === "disconnected" && !connectionTransitionRef.current) {
+        void start();
+      }
+    })();
+    return () => {
+      cancelled = true;
+      // Tutor stays mounted (hidden) when the learner taps to another mode:
+      // close its own live session before the orchestrator reconnects.
+      void useHandsFreeVoiceStore
+        .getState()
+        .leaveNativeVoiceSurface("tutor", stopHiddenHandsFreeSession);
+    };
+    // Intentionally triggers when Tutor becomes active under Voice-Only Mode
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handsFreeVoiceActive, isActive]);
+
   async function stop({ preservePause = false } = {}) {
+    useHandsFreeVoiceStore.getState().clearVoicePanelChoice("tutor");
+    voicePanelQuestionRidRef.current = null;
     const stopEpoch = ++connectionEpochRef.current;
     connectionTransitionRef.current = true;
     aliveRef.current = false;
@@ -6861,9 +7197,23 @@ export default function Tutor({
         stopRef.current?.();
       }
     };
+    const handlePlateCourseComplete = (event) => {
+      const kind = event?.detail?.kind;
+      if (
+        (kind === "speak" || kind === "goal" || kind === "repair") &&
+        aliveRef.current
+      ) {
+        void stopRef.current?.();
+      }
+    };
     document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("plate:courseComplete", handlePlateCourseComplete);
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener(
+        "plate:courseComplete",
+        handlePlateCourseComplete,
+      );
     };
   }, []);
 
@@ -7179,7 +7529,7 @@ export default function Tutor({
         "# Lesson and level",
         tutorLessonContext,
         proficiencyHint,
-        `Internal Elo and compact performance memory: ${JSON.stringify(generationPerformanceContextFor(useUserStore.getState().user, tLang, { curriculumCefrLevel: unit?.cefrLevel || selectedTutorLessonRef.current?.cefrLevel }))}. Adapt the support and question complexity to this performance signal while keeping the selected lesson objective.`,
+        `Internal Elo and compact performance memory: ${JSON.stringify(generationPerformanceContextFor(useUserStore.getState().user, tLang, { curriculumCefrLevel: unit?.cefrLevel || selectedTutorLessonRef.current?.cefrLevel, mode: "tutor" }))}. Adapt the support and question complexity to this performance signal while keeping the selected lesson objective.`,
         preA1HardCeiling,
         customSubjectsContext,
         "# Progress and evaluation",
@@ -7215,7 +7565,7 @@ export default function Tutor({
       teacherTalkLanguageInstruction,
       codeSwitchingAudioInstruction,
       proficiencyHint,
-      `Internal Elo and compact performance memory: ${JSON.stringify(generationPerformanceContextFor(useUserStore.getState().user, tLang, { curriculumCefrLevel: unit?.cefrLevel || selectedTutorLessonRef.current?.cefrLevel }))}. Adapt the support and question complexity to this performance signal while keeping the selected lesson objective.`,
+      `Internal Elo and compact performance memory: ${JSON.stringify(generationPerformanceContextFor(useUserStore.getState().user, tLang, { curriculumCefrLevel: unit?.cefrLevel || selectedTutorLessonRef.current?.cefrLevel, mode: "tutor" }))}. Adapt the support and question complexity to this performance signal while keeping the selected lesson objective.`,
       preA1HardCeiling,
       customSubjectsContext,
       tutorLessonContext,
@@ -8235,8 +8585,19 @@ export default function Tutor({
       : { type: "server_vad" };
   }
 
+  function isHandsFreeBargeInActive() {
+    return (
+      useHandsFreeVoiceStore.getState().active &&
+      realtimeProviderRef.current !== "openai"
+    );
+  }
+
   function buildTurnDetectionConfig() {
-    if (isMutedRef.current || isPausedRef.current || assistantInputLockedRef.current) {
+    if (
+      isMutedRef.current ||
+      isPausedRef.current ||
+      (assistantInputLockedRef.current && !isHandsFreeBargeInActive())
+    ) {
       return null;
     }
     return buildEnabledTurnDetectionConfig();
@@ -8247,7 +8608,7 @@ export default function Tutor({
       enabled,
       muted: isMutedRef.current,
       paused: isPausedRef.current,
-      locked: assistantInputLockedRef.current,
+      locked: assistantInputLockedRef.current && !isHandsFreeBargeInActive(),
     });
     // Route mic state through the Gemini bridge so "muted" also means no
     // billable input-audio stream.
@@ -8272,11 +8633,13 @@ export default function Tutor({
     }
   }
 
-  // Prevent background sounds from barging in while the assistant is speaking.
+  // Prevent background sounds from barging in while the assistant is speaking
+  // (unless Voice-Only Mode Smart Barge-In is active so learners can interrupt
+  // or skip tasks naturally).
   function setAssistantInputLocked(locked, opts = {}) {
     const { clearBuffer = false, updateSession = true } = opts;
     assistantInputLockedRef.current = locked;
-    if (locked) setLocalMicEnabled(false);
+    if (locked && !isHandsFreeBargeInActive()) setLocalMicEnabled(false);
     try {
       if (updateSession && dcRef.current?.readyState === "open") {
         if (locked && clearBuffer) {
@@ -8394,10 +8757,17 @@ export default function Tutor({
 
     // Same per-provider mapping as connect, so a mid-session policy update
     // repeats the session's own voice instead of pushing a foreign name.
-    const voiceName =
+    const geminiVoices =
       realtimeProviderRef.current === "openai"
-        ? normalizeOpenAITutorVoice(voiceRef.current)
-        : normalizeGeminiLiveVoice(voiceRef.current);
+        ? null
+        : resolveGeminiLiveSessionVoices({
+            voiceByLang: voiceByLangRef.current,
+            classicVoice: voiceRef.current,
+            targetLang: targetLangRef.current || targetLang,
+          });
+    const voiceName = geminiVoices
+      ? geminiVoices.voice
+      : normalizeOpenAITutorVoice(voiceRef.current);
     // OpenAI: the compact policy is BOTH the session instructions and the
     // per-response prefix, mirroring a clean Playground session — the legacy
     // Gemini-tuned pile must never ride an OpenAI session, even dormant.
@@ -8438,6 +8808,9 @@ export default function Tutor({
             instructions,
             modalities: ["audio", "text"],
             voice: voiceName,
+            ...(geminiVoices
+              ? { classic_voice: geminiVoices.classicVoice }
+              : {}),
             turn_detection: buildTurnDetectionConfig(),
             input_audio_transcription: inputAudioTranscription,
             output_audio_format: "pcm16",
@@ -8469,7 +8842,7 @@ export default function Tutor({
       targetLang: tLang,
       kind: "tutor_kickoff",
     });
-    logEvent(analytics, "tutor_lesson_kickoff_requested", {
+    logAnalyticsEvent("tutor_lesson_kickoff_requested", {
       lessonId: selectedTutorLessonRef.current?.id || "",
     });
   }
@@ -8498,7 +8871,7 @@ export default function Tutor({
           },
         }),
       );
-      logEvent(analytics, "tutor_lesson_welcome_requested", {
+      logAnalyticsEvent("tutor_lesson_welcome_requested", {
         lessonId: selectedTutorLessonRef.current?.id || "",
       });
     } catch {
@@ -8572,7 +8945,7 @@ export default function Tutor({
         }),
       );
       tutorRestoredConversationNeedsContextRef.current = false;
-      logEvent(analytics, "tutor_lesson_kickoff_requested", {
+      logAnalyticsEvent("tutor_lesson_kickoff_requested", {
         lessonId: selectedTutorLessonRef.current?.id || "",
       });
     } catch (error) {
@@ -8722,6 +9095,7 @@ export default function Tutor({
 
   /** Disable VAD and detach mic track so the user cannot interrupt AI speech. */
   function disableVAD() {
+    if (isHandsFreeBargeInActive()) return;
     setLocalMicEnabled(false);
     if (!dcRef.current || dcRef.current.readyState !== "open") return;
     try {
@@ -9160,6 +9534,11 @@ export default function Tutor({
             lesson,
             npub,
             targetLang: targetLangRef.current,
+            evidence: lesson.repairEvidence || {
+              success: true,
+              support: "prompted",
+              observation: `Completed ${xpRequired} XP of Tutor repair practice with successful spoken turns.`,
+            },
           });
         }
         if (!lesson.isGoal && xpRequired > 0) {
@@ -9185,7 +9564,7 @@ export default function Tutor({
           );
           await syncTutorDailyGoalXpFromFirestore(npub);
         }
-        logEvent(analytics, lesson.isGoal ? "tutor_goal_completed" : "tutor_repair_completed", {
+        logAnalyticsEvent(lesson.isGoal ? "tutor_goal_completed" : "tutor_repair_completed", {
           lessonId: lesson.id,
           xpRequired,
         });
@@ -9272,6 +9651,23 @@ export default function Tutor({
           "tutor_lesson_final_turn_local",
         );
       });
+      // Daily plate: notify the Focus Flow conductor of earned XP + title right
+      // before flipping the speak counter so the unified Focus Transition card
+      // can celebrate immediately without stacking redundant Tutor modals.
+      const deferToFocusFlow =
+        Boolean(plateSessionActiveRef.current) &&
+        !isTutorStarterAgendaLesson(lesson);
+      if (deferToFocusFlow && typeof window !== "undefined") {
+        window.dispatchEvent(
+          new CustomEvent("plate:courseReward", {
+            detail: {
+              kind: "speak",
+              title: getTutorDisplayText(lesson.title, uiLang),
+              xpEarned: xpRequired,
+            },
+          }),
+        );
+      }
       // Daily plate: a completed Tutor lesson fills the Tutor course.
       void recordPlateActivity(npub, "speak", targetLangRef.current);
       if (xpRequired > 0) {
@@ -9297,26 +9693,28 @@ export default function Tutor({
         );
         await syncTutorDailyGoalXpFromFirestore(npub);
       }
-      setCompletedTutorLessonData({
-        title: lesson.title,
-        xpEarned: xpRequired,
-        lessonId: lesson.id,
-        unitTitle: unit?.title,
-      });
-      if (isTutorStarterAgendaLesson(lesson)) {
-        pendingFirstLessonCompletionFlowRef.current = true;
-      }
-      setCompletedTutorAgendaData(
-        buildTutorCompletedAgendaData({
-          lesson,
-          unit,
-          targetLang: targetLangRef.current,
-          supportLang: resolvedSupportLang,
-          starterProgress: tutorStarterAgendaProgressRef.current,
+      if (!deferToFocusFlow) {
+        setCompletedTutorLessonData({
+          title: lesson.title,
           xpEarned: xpRequired,
-          forceComplete: true,
-        }),
-      );
+          lessonId: lesson.id,
+          unitTitle: unit?.title,
+        });
+        if (isTutorStarterAgendaLesson(lesson)) {
+          pendingFirstLessonCompletionFlowRef.current = true;
+        }
+        setCompletedTutorAgendaData(
+          buildTutorCompletedAgendaData({
+            lesson,
+            unit,
+            targetLang: targetLangRef.current,
+            supportLang: resolvedSupportLang,
+            starterProgress: tutorStarterAgendaProgressRef.current,
+            xpEarned: xpRequired,
+            forceComplete: true,
+          }),
+        );
+      }
       if (nextTutorLesson?.lesson) {
         const nextProgress = nextProgressLessons[nextTutorLesson.lesson.id];
         const nextEarned =
@@ -9363,8 +9761,14 @@ export default function Tutor({
       } else {
         writeStoredTutorLessonId(targetLangRef.current, lesson.id);
       }
-      setShowTutorLessonComplete(true);
-      logEvent(analytics, "tutor_lesson_completed", {
+      if (deferToFocusFlow) {
+        if (aliveRef.current) {
+          void stopRef.current?.();
+        }
+      } else {
+        setShowTutorLessonComplete(true);
+      }
+      logAnalyticsEvent("tutor_lesson_completed", {
         lessonId: lesson.id,
         xpRequired,
       });
@@ -9835,7 +10239,11 @@ export default function Tutor({
           } else {
             // Fallback: the focus rode on a regular lesson (no usable repair
             // phrases to build a session from) — silently bank the step.
-            void completeRepairFocus();
+            void completeRepairFocus({
+              success: true,
+              support: "prompted",
+              observation: userMessage.slice(0, 600),
+            });
           }
         }
       }
@@ -10180,7 +10588,7 @@ export default function Tutor({
           },
         });
         await syncTutorDailyGoalXpFromFirestore(npub);
-        logEvent(analytics, "conversation_turn_xp", { xp: xpGain });
+        logAnalyticsEvent("conversation_turn_xp", { xp: xpGain });
         return awardResult;
       } catch (error) {
         console.error("Failed to award Tutor turn XP:", error);
@@ -10204,6 +10612,36 @@ export default function Tutor({
   /* ---------------------------
      Realtime event handler
   --------------------------- */
+  // The app speaks one line through the live call (a question or what it
+  // just did on screen). The model's own reply to that utterance is dropped.
+  function sendTutorAppLine(response) {
+    const channel = dcRef.current;
+    if (channel?.readyState !== "open") return false;
+    try {
+      channel.claimLearnerTurn?.();
+      setAssistantInputLocked(true, { clearBuffer: false, updateSession: false });
+      channel.send(JSON.stringify(response));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // The guide handled the learner's words: say what it needs through the
+  // call (a question or what it did), or just keep listening.
+  function applyTutorVoiceDecision(decision) {
+    try {
+      dcRef.current?.claimLearnerTurn?.();
+    } catch { /* The call may already be closed. */ }
+    if (!aliveRef.current || decision.handingOff || decision.leftSurface) return;
+    const spoken = decision.question
+      ? sendTutorAppLine(buildVoicePanelQuestionResponse(decision.question, supportLangRef.current))
+      : decision.line
+        ? sendTutorAppLine(buildVoiceAppLineResponse(decision.line, supportLangRef.current))
+        : false;
+    if (!spoken) resumeListeningWithAutoStop();
+  }
+
   async function handleRealtimeEvent(evt) {
     const eventEpoch = connectionEpochRef.current;
     if (isPausedRef.current) return;
@@ -10373,6 +10811,16 @@ export default function Tutor({
       return;
     }
 
+    if (t === "input_audio_buffer.barge_in") {
+      clearAssistantUnlockTimer();
+      assistantSpeakingRef.current = false;
+      assistantInputLockedRef.current = false;
+      clearAutoStopTimer();
+      setUiState("listening");
+      setMood("neutral");
+      return;
+    }
+
     if (t === "input_audio_buffer.speech_stopped") {
       commitPendingUserSpeech();
       return;
@@ -10447,6 +10895,12 @@ export default function Tutor({
         updateSession: false,
       });
       const mdKind = data?.response?.metadata?.kind;
+      if (mdKind === VOICE_PANEL_CLARIFICATION) {
+        voicePanelQuestionRidRef.current = rid;
+        setUiState("speaking");
+        setMood("happy");
+        return;
+      }
       if (mdKind === "replay") {
         replayRidSetRef.current.add(rid);
         const mid = data?.response?.metadata?.mid;
@@ -10476,6 +10930,17 @@ export default function Tutor({
     ) {
       pendingUserAudioCommitRef.current = false;
       const text = (data.transcript || "").trim();
+      const voice = useHandsFreeVoiceStore.getState();
+      if (text && voice.active) {
+        // Voice-Only Mode: the voice guide decides what the learner meant
+        // before the tutor may answer. Only practice reaches the tutor.
+        traceVoiceRoute(`tutor received "${text}" (target ${targetLangRef.current})`);
+        const decision = await voice.decideLiveUtterance("tutor", text);
+        if (!decision.practice) {
+          applyTutorVoiceDecision(decision);
+          return;
+        }
+      }
       if (
         text &&
         hasUnexpectedTutorTranscriptScript(
@@ -10824,6 +11289,11 @@ export default function Tutor({
       return;
     }
 
+    if (rid && rid === voicePanelQuestionRidRef.current) {
+      if (t !== "response.completed" && t !== "response.done" && t !== "response.canceled") return;
+      voicePanelQuestionRidRef.current = null;
+    }
+
     if (rid && replayRidSetRef.current.has(rid)) {
       if (
         t === "response.completed" ||
@@ -10970,7 +11440,7 @@ export default function Tutor({
           refreshOpenAITutorTranscriptionContext();
         }
         void recoverFromSemanticTutorClosingAct(rid, mid);
-        logEvent(analytics, "conversation_turn", {
+        logAnalyticsEvent("conversation_turn", {
           action: "turn_completed",
         });
 
@@ -11824,7 +12294,7 @@ export default function Tutor({
       <ArchiveTextAnimation animation={archiveAnimation} />
 
       <Modal
-        isOpen={isTutorPathOpen}
+        isOpen={isActive && isTutorPathOpen}
         onClose={closeTutorPath}
         size="full"
         scrollBehavior="inside"

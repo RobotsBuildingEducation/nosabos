@@ -18,10 +18,12 @@ import {
   FaBullseye,
   FaVolumeUp,
   FaGamepad,
+  FaHeadphones,
   FaMicrophone,
   FaBookmark,
   FaCalendarCheck,
   FaPaw,
+  FaSeedling,
   FaRoute,
   FaGlobeAmericas,
   FaChartLine,
@@ -48,7 +50,6 @@ import { MdSupportAgent } from "react-icons/md";
 import { detectUserLanguage } from "../utils/languageDetection";
 import { usePublicIdentity } from "../features/publicStartup/usePublicIdentity.jsx";
 import useSoundSettings from "../hooks/useSoundSettings";
-import * as Tone from "tone";
 import { useThemeStore } from "../useThemeStore";
 import { getThemeModeToggleProps } from "../utils/themeModeToggleStyle";
 import {
@@ -933,32 +934,35 @@ const LandingPage = ({ onAuthenticated }) => {
     usePublicIdentity();
   const playSound = useSoundSettings((s) => s.playSound);
   const warmupAudio = useSoundSettings((s) => s.warmupAudio);
+  const preloadAudio = useSoundSettings((s) => s.preloadAudio);
   const themeMode = useThemeStore((s) => s.themeMode);
   const syncThemeMode = useThemeStore((s) => s.syncThemeMode);
 
-  // Warm up the audio context on the first interaction so the very first sound
-  // (e.g. the sign-in/create button) plays cleanly instead of glitching with a
-  // hum while a cold AudioContext unlocks. Mirrors the main app's warmup, which
-  // never ran here because LandingPage renders before <App /> mounts.
+  // Preload Tone.js during idle time after first paint so soundManagerInstance
+  // is ready synchronously inside the user's first gesture (required on iOS).
+  // Keep gesture listeners attached until warmupAudio() confirms the context is running.
   useEffect(() => {
+    let active = true;
+    const idleTimer = window.setTimeout(() => {
+      if (active) preloadAudio();
+    }, 1500);
+    const cleanupListeners = () => {
+      document.removeEventListener("pointerdown", handleFirstInteraction);
+      document.removeEventListener("keydown", handleFirstInteraction);
+    };
     const handleFirstInteraction = () => {
-      // Tone.start() synchronously inside the gesture (required on iOS/mobile).
-      Tone.start();
-      warmupAudio();
-      document.removeEventListener("pointerdown", handleFirstInteraction);
-      document.removeEventListener("keydown", handleFirstInteraction);
+      void warmupAudio().then((running) => {
+        if (running) cleanupListeners();
+      });
     };
-    document.addEventListener("pointerdown", handleFirstInteraction, {
-      once: true,
-    });
-    document.addEventListener("keydown", handleFirstInteraction, {
-      once: true,
-    });
+    document.addEventListener("pointerdown", handleFirstInteraction);
+    document.addEventListener("keydown", handleFirstInteraction);
     return () => {
-      document.removeEventListener("pointerdown", handleFirstInteraction);
-      document.removeEventListener("keydown", handleFirstInteraction);
+      active = false;
+      window.clearTimeout(idleTimer);
+      cleanupListeners();
     };
-  }, [warmupAudio]);
+  }, [preloadAudio, warmupAudio]);
 
   const [lang, commitLang] = useState(() => {
     // Respect a language already chosen elsewhere (e.g. on /links or a previous
@@ -1120,6 +1124,11 @@ const LandingPage = ({ onAuthenticated }) => {
       desc: copy.feature_tutor_desc,
     },
     {
+      icon: <FaHeadphones />,
+      title: copy.feature_voice_orchestrator,
+      desc: copy.feature_voice_orchestrator_desc,
+    },
+    {
       icon: <FaBookmark />,
       title: copy.feature_memory,
       desc: copy.feature_memory_desc,
@@ -1228,6 +1237,11 @@ const LandingPage = ({ onAuthenticated }) => {
       icon: <FaGamepad />,
       title: copy.feature_game_review,
       desc: copy.feature_game_review_desc,
+    },
+    {
+      icon: <FaSeedling />,
+      title: copy.feature_nahuatl_story_game,
+      desc: copy.feature_nahuatl_story_game_desc,
     },
   ];
 

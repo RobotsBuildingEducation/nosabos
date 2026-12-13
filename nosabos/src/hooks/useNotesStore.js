@@ -17,6 +17,8 @@ import { create } from "zustand";
 const STORAGE_KEY = "nosabo_notes";
 let doneAnimationTimer = null;
 let doneAnimationRestartTimer = null;
+let lockInTimer = null;
+let lockInSeq = 0;
 
 // Load notes from localStorage
 const loadNotes = () => {
@@ -89,6 +91,27 @@ const useNotesStore = create((set, get) => ({
 
   // Set done state (for the capture celebration)
   setDone: (done) => set({ isDone: done }),
+
+  // The companion-memory payoff: a slip passed its follow-up check and is
+  // "locked in". Replays the crystal gather and holds a caption for the app
+  // shell to render. { id, concept, count } | null.
+  lockInCelebration: null,
+  triggerLockInCelebration: ({ concept = "", count = 1 } = {}) => {
+    lockInSeq += 1;
+    if (lockInTimer) clearTimeout(lockInTimer);
+    set({
+      lockInCelebration: {
+        id: lockInSeq,
+        concept: String(concept || "").slice(0, 80),
+        count: Math.max(1, Number(count) || 1),
+      },
+    });
+    get().triggerDoneAnimation();
+    lockInTimer = setTimeout(() => {
+      lockInTimer = null;
+      set({ lockInCelebration: null });
+    }, 4200);
+  },
 
   // Trigger the capture celebration. The 3.07s window lets the extended
   // crystal gather finish, then holds the bright state for about 300ms.

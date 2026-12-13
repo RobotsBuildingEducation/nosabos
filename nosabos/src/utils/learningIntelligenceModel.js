@@ -67,12 +67,24 @@ function seededGoalRandom(seed = "") {
 
 // Stable for a goal/day so refreshes and multiple devices never reshuffle an
 // in-flight bundle. The selection still varies randomly from one day to the
-// next and always contains between two and all five available modalities.
+const GOAL_MODE_TO_SKILL = Object.freeze({
+  tutor: "speaking",
+  lesson: "grammar",
+  flashcards: "vocabulary",
+  phonics: "pronunciation",
+});
+
+// Stable for a goal/day so refreshes and multiple devices never reshuffle an
+// in-flight bundle. The selection still varies randomly from one day to the
+// next and always contains between two and all available modalities. When a
+// learner's sub-skill profile is present, complementary modes gently favor
+// weaker skills after the primary mode.
 export function selectGoalModes({
   goalId = "goal",
   dayKey = "today",
   preferredMode = "",
   allowFocusedCards = true,
+  skillProfile = null,
 } = {}) {
   const available = GOAL_MODES.filter(
     (mode) => allowFocusedCards || !["phonics", "flashcards"].includes(mode),
@@ -85,10 +97,24 @@ export function selectGoalModes({
   }
   const minimum = Math.min(2, shuffled.length);
   const count = minimum + Math.floor(random() * (shuffled.length - minimum + 1));
+  const hasSkillProfile =
+    skillProfile && typeof skillProfile === "object" && Object.keys(skillProfile).length > 0;
+  const orderComplementary = (modes) => {
+    if (!hasSkillProfile) return modes;
+    return [...modes].sort((left, right) => {
+      const leftOffset = Number(skillProfile[GOAL_MODE_TO_SKILL[left]]?.offset);
+      const rightOffset = Number(skillProfile[GOAL_MODE_TO_SKILL[right]]?.offset);
+      const l = Number.isFinite(leftOffset) ? leftOffset : 0;
+      const r = Number.isFinite(rightOffset) ? rightOffset : 0;
+      if (Math.abs(l - r) < 20) return 0; // preserve deterministic shuffle on near-ties
+      return l - r; // weaker skill (more negative offset) comes earlier
+    });
+  };
   if (GOAL_MODES.includes(preferredMode) && shuffled.includes(preferredMode)) {
-    return [preferredMode, ...shuffled.filter((mode) => mode !== preferredMode)].slice(0, count);
+    const rest = orderComplementary(shuffled.filter((mode) => mode !== preferredMode));
+    return [preferredMode, ...rest].slice(0, count);
   }
-  return shuffled.slice(0, count);
+  return orderComplementary(shuffled).slice(0, count);
 }
 
 export function goalModesFor(blueprint = {}) {
@@ -147,13 +173,128 @@ export function composeQuestKinds(
   ];
 }
 
+const ARCHIVED_GOALS_MAX = 12;
+
+function normalizeGoalTokens(value = "") {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    .trim()
+    .split(/\s+/u)
+    .filter(Boolean);
+}
+
+/**
+ * Distinguish a minor wording refinement/typo fix on an existing goal from a
+ * genuinely different new goal, so auto-saving text edits never accidentally
+ * wipe accumulated goalProgress.
+ */
+export function isGoalRefinement(previousText = "", nextText = "") {
+  const prevTokens = normalizeGoalTokens(previousText);
+  const nextTokens = normalizeGoalTokens(nextText);
+  if (!prevTokens.length || !nextTokens.length) return false;
+  if (prevTokens.join(" ") === nextTokens.join(" ")) return true;
+  if (prevTokens.length < 3 || nextTokens.length < 3) return false;
+  const prevSet = new Set(prevTokens);
+  const nextSet = new Set(nextTokens);
+  let shared = 0;
+  for (const token of prevSet) {
+    if (nextSet.has(token)) shared += 1;
+  }
+  const union = new Set([...prevSet, ...nextSet]).size;
+  const jaccard = union > 0 ? shared / union : 0;
+  const containment = shared / Math.min(prevSet.size, nextSet.size);
+  return jaccard >= 0.6 || (containment >= 0.8 && Math.min(prevSet.size, nextSet.size) >= 3);
+}
+
+function buildArchivedGoalEntry(previous, goalProgress, endStatus, now) {
+  const cleanText = text(previous?.text, 160);
+  if (!previous?.id || !cleanText) return null;
+  const demonstrated = Array.isArray(goalProgress?.demonstrated)
+    ? goalProgress.demonstrated
+    : [];
+  return {
+    id: text(previous.id, 80),
+    text: cleanText,
+    status: endStatus,
+    createdAt: text(previous.createdAt, 30),
+    endedAt: text(now, 30),
+    demonstratedCount: demonstrated.length,
+    topDemonstrated: demonstrated
+      .slice(0, 2)
+      .map((entry) => text(typeof entry === "string" ? entry : entry?.target, 80))
+      .filter(Boolean),
+  };
+}
+
+function appendArchivedGoal(existing = [], entry) {
+  const prior = Array.isArray(existing) ? existing : [];
+  if (!entry) return prior.slice(0, ARCHIVED_GOALS_MAX);
+  return [entry, ...prior.filter((item) => item?.id !== entry.id)].slice(
+    0,
+    ARCHIVED_GOALS_MAX,
+  );
+}
+
 export function changeGoal(
   bucket = {},
-  { text: goalText, status = "active", id, now = new Date().toISOString() },
+  {
+    text: goalText,
+    status = "active",
+    id,
+    preserveProgress = null,
+    now = new Date().toISOString(),
+  },
 ) {
   const value = text(goalText, 600);
   const previous = bucket.activeGoal;
-  const replaced = previous?.text !== value || !previous?.id;
+  const normalizedStatus = ["active", "paused", "achieved"].includes(status)
+    ? status
+    : "active";
+  const sameOrRefined =
+    Boolean(previous?.id && value) &&
+    (previous.text === value ||
+      preserveProgress === true ||
+      (preserveProgress !== false && isGoalRefinement(previous.text, value)));
+  const replaced = !sameOrRefined;
+
+  let archivedGoals = Array.isArray(bucket.archivedGoals)
+    ? bucket.archivedGoals.slice(0, ARCHIVED_GOALS_MAX)
+    : undefined;
+  if (previous?.text && previous?.id) {
+    if (!value) {
+      archivedGoals = appendArchivedGoal(
+        bucket.archivedGoals,
+        buildArchivedGoalEntry(previous, bucket.goalProgress, previous.status === "achieved" ? "achieved" : "cleared", now),
+      );
+    } else if (replaced) {
+      archivedGoals = appendArchivedGoal(
+        bucket.archivedGoals,
+        buildArchivedGoalEntry(previous, bucket.goalProgress, previous.status === "achieved" ? "achieved" : "replaced", now),
+      );
+    } else if (normalizedStatus === "achieved" && previous.status !== "achieved") {
+      archivedGoals = appendArchivedGoal(
+        bucket.archivedGoals,
+        buildArchivedGoalEntry({ ...previous, text: value }, bucket.goalProgress, "achieved", now),
+      );
+    }
+  }
+
+  const nextDailyGoal =
+    replaced || !value
+      ? null
+      : bucket.dailyGoal?.blueprint && value !== previous?.text
+        ? {
+            ...bucket.dailyGoal,
+            blueprint: {
+              ...bucket.dailyGoal.blueprint,
+              goalText: value,
+            },
+          }
+        : bucket.dailyGoal;
+
   return {
     ...bucket,
     version: INTELLIGENCE_VERSION,
@@ -161,9 +302,7 @@ export function changeGoal(
       ? {
           id: replaced ? id : previous.id,
           text: value,
-          status: ["active", "paused", "achieved"].includes(status)
-            ? status
-            : "active",
+          status: normalizedStatus,
           createdAt: replaced ? now : previous.createdAt,
           updatedAt: now,
         }
@@ -172,7 +311,12 @@ export function changeGoal(
       replaced || !value
         ? emptySummary("goal")
         : compactSummary(bucket.goalProgress, "goal"),
-    ...(replaced || !value ? { dailyGoal: null } : {}),
+    ...(archivedGoals ? { archivedGoals } : {}),
+    ...(replaced || !value
+      ? { dailyGoal: null }
+      : nextDailyGoal !== undefined
+        ? { dailyGoal: nextDailyGoal }
+        : {}),
   };
 }
 
@@ -180,7 +324,41 @@ export function emptySummary(kind) {
   return compactSummary({}, kind);
 }
 
-// Both the categorized source and its prompt prose share a 200-word budget.
+const normalizeTagSlug = (value) => {
+  const raw = String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9:_-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[-:]+|[-:]+$/g, "");
+  return raw.length >= 2 ? raw.slice(0, 40) : "";
+};
+
+const normalizeMatchText = (value) =>
+  String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+
+const VERIFICATION_STATES = new Set(["pending_check", "verified"]);
+const GUIDANCE_WORD_RESERVE = 36;
+const SECTION_WORD_CAPS = Object.freeze({
+  goal: {
+    demonstrated: 46,
+    openCapabilities: 46,
+    usefulLanguage: 32,
+    modeEvidence: 40,
+  },
+  repair: {
+    openPatterns: 60,
+    recentlyRepaired: 60,
+    effectiveSupports: 44,
+  },
+});
+
+// Both the categorized source and its prompt prose share a 200-word budget,
+// with a dedicated 36-word reserve for next-step guidance so verbose earlier
+// sections can never starve guidance to empty.
 export function compactSummary(
   raw = {},
   kind = "repair",
@@ -188,24 +366,59 @@ export function compactSummary(
 ) {
   raw = raw && typeof raw === "object" ? raw : {};
   const result = { version: INTELLIGENCE_VERSION };
-  let remaining = 200;
-  const take = (value) => {
-    const bounded = capWords(text(value, 500), Math.min(remaining, 32));
-    remaining -= words(bounded).length;
+  const guidanceKey =
+    kind === "goal" ? "nextGoalGuidance" : "nextRepairGuidance";
+  let guidanceRemaining = GUIDANCE_WORD_RESERVE;
+  const takeGuidance = (value, maxFieldWords) => {
+    const bounded = capWords(
+      text(value, 300),
+      Math.min(guidanceRemaining, maxFieldWords),
+    );
+    guidanceRemaining -= words(bounded).length;
     return bounded;
   };
+  const guidance = {
+    target: takeGuidance(raw[guidanceKey]?.target, 14),
+    support: takeGuidance(raw[guidanceKey]?.support, 12),
+    avoid: takeGuidance(raw[guidanceKey]?.avoid, 10),
+  };
+
+  let totalArrayRemaining = 200 - (GUIDANCE_WORD_RESERVE - guidanceRemaining);
   const keys =
     kind === "goal"
       ? ["demonstrated", "openCapabilities", "usefulLanguage", "modeEvidence"]
       : ["openPatterns", "recentlyRepaired", "effectiveSupports"];
+  const caps = SECTION_WORD_CAPS[kind] || SECTION_WORD_CAPS.repair;
+  let rollover = 0;
+
   for (const key of keys) {
+    let sectionRemaining = Math.min(
+      totalArrayRemaining,
+      (caps[key] || 40) + rollover,
+    );
+    const takeSection = (value) => {
+      const bounded = capWords(
+        text(value, 500),
+        Math.min(sectionRemaining, totalArrayRemaining, 24),
+      );
+      const used = words(bounded).length;
+      sectionRemaining -= used;
+      totalArrayRemaining -= used;
+      return bounded;
+    };
     result[key] = (Array.isArray(raw[key]) ? raw[key] : [])
       .slice(0, key === "openPatterns" ? 3 : 4)
       .map((entry) => {
-        if (typeof entry === "string") return take(entry);
+        if (typeof entry === "string") return takeSection(entry);
+        const skillTag = normalizeTagSlug(entry?.skillTag);
+        const verificationState = VERIFICATION_STATES.has(entry?.verificationState)
+          ? entry.verificationState
+          : "";
+        const verifyAfter = text(entry?.verifyAfter, 30);
         return {
-          target: take(entry?.target),
-          example: take(entry?.example),
+          target: takeSection(entry?.target),
+          ...(skillTag ? { skillTag } : {}),
+          example: takeSection(entry?.example),
           stage: SUPPORT_LEVELS.includes(entry?.stage)
             ? entry.stage
             : "prompted",
@@ -218,21 +431,18 @@ export function compactSummary(
               ? "independent production"
               : "production with help",
           mode: GOAL_MODES.includes(entry?.mode) ? entry.mode : "lesson",
-          domain: take(entry?.domain),
+          domain: takeSection(entry?.domain),
           recurrence: Math.min(99, Math.max(1, Number(entry?.recurrence) || 1)),
           severity: Math.min(3, Math.max(1, Number(entry?.severity) || 1)),
+          ...(verificationState ? { verificationState } : {}),
+          ...(verifyAfter ? { verifyAfter } : {}),
           lastSeen: text(entry?.lastSeen, 30),
         };
       })
       .filter(Boolean);
+    rollover = Math.max(0, sectionRemaining);
   }
-  const guidanceKey =
-    kind === "goal" ? "nextGoalGuidance" : "nextRepairGuidance";
-  result[guidanceKey] = {
-    target: take(raw[guidanceKey]?.target),
-    support: take(raw[guidanceKey]?.support),
-    avoid: take(raw[guidanceKey]?.avoid),
-  };
+  result[guidanceKey] = guidance;
   result.eventIds = list(raw.eventIds, 24);
   result.updatedAt = now;
   const prose = keys.flatMap((key) =>
@@ -251,6 +461,64 @@ export function compactSummary(
   return result;
 }
 
+// Single source for "when should the cold retention check happen?". Both the
+// companion memory notes (which own the per-note lifecycle) and the compact
+// repair summary used in prompts schedule from this so they never drift.
+export function verificationDelayDaysForSupport(support = "prompted") {
+  return ["modeled", "prompted"].includes(support) ? 3 : 5;
+}
+
+export function getDueVerificationPatterns(summary = {}, now = new Date().toISOString()) {
+  const nowMs = Date.parse(now);
+  if (!Number.isFinite(nowMs)) return [];
+  const cutoff = nowMs - 45 * 86400000;
+  const repaired = Array.isArray(summary?.recentlyRepaired)
+    ? summary.recentlyRepaired
+    : [];
+  return repaired.filter((entry) => {
+    if (!entry || typeof entry !== "object") return false;
+    if (entry.verificationState !== "pending_check") return false;
+    const verifyMs = Date.parse(entry.verifyAfter || "");
+    const seenMs = Date.parse(entry.lastSeen || "");
+    return (
+      Number.isFinite(verifyMs) &&
+      verifyMs <= nowMs &&
+      (!Number.isFinite(seenMs) || seenMs >= cutoff)
+    );
+  });
+}
+
+export function applySummaryConsolidation(
+  summary = {},
+  synthesis = null,
+  kind = "repair",
+  now = new Date().toISOString(),
+) {
+  if (!synthesis || typeof synthesis !== "object") {
+    return compactSummary(summary, kind, now);
+  }
+  const guidanceKey =
+    kind === "goal" ? "nextGoalGuidance" : "nextRepairGuidance";
+  const incoming = synthesis.nextGuidance || synthesis[guidanceKey];
+  if (!incoming || typeof incoming !== "object") {
+    return compactSummary(summary, kind, now);
+  }
+  const prevGuidance = summary?.[guidanceKey] || {};
+  const mergedGuidance = {
+    target: text(incoming.target, 200) || prevGuidance.target || "",
+    support: text(incoming.support, 200) || prevGuidance.support || "",
+    avoid: text(incoming.avoid, 200) || prevGuidance.avoid || "",
+  };
+  return compactSummary(
+    {
+      ...summary,
+      [guidanceKey]: mergedGuidance,
+    },
+    kind,
+    now,
+  );
+}
+
 export function mergeEvidence(
   summary,
   event,
@@ -261,7 +529,16 @@ export function mergeEvidence(
   if (!event?.id || previous.eventIds.includes(event.id)) return previous;
   const target = text(event.target);
   if (!target) return previous;
-  const cutoff = Date.parse(now) - 45 * 86400000;
+  const skillTag = normalizeTagSlug(event.skillTag);
+  const targetNorm = normalizeMatchText(target);
+  const matchesEntry = (e) => {
+    if (!e || typeof e === "string") return false;
+    const entryTag = normalizeTagSlug(e.skillTag);
+    if (skillTag && entryTag && skillTag === entryTag) return true;
+    return normalizeMatchText(e.target) === targetNorm;
+  };
+  const nowMs = Date.parse(now);
+  const cutoff = nowMs - 45 * 86400000;
   const unresolvedKey = kind === "goal" ? "openCapabilities" : "openPatterns";
   const resolvedKey = kind === "goal" ? "demonstrated" : "recentlyRepaired";
   if (kind === "repair")
@@ -271,26 +548,52 @@ export function mergeEvidence(
   const open = previous[unresolvedKey].filter(
     (e) => typeof e !== "string" && Date.parse(e.lastSeen) >= cutoff,
   );
-  const earlier = open.find((e) => e.target === target);
+  const earlier = open.find(matchesEntry);
+  const priorResolved = previous[resolvedKey].find(matchesEntry);
   const observed =
     event.success === true && Boolean(text(event.observation, 600));
+  const stage = SUPPORT_LEVELS.includes(event.support) ? event.support : "prompted";
+  let verificationFields = {};
+  if (kind === "repair" && observed) {
+    const alreadyPending = priorResolved?.verificationState === "pending_check";
+    if (alreadyPending || stage === "transferred") {
+      verificationFields = { verificationState: "verified", verifyAfter: "" };
+    } else {
+      const delayDays = verificationDelayDaysForSupport(stage);
+      const verifyAfter = Number.isFinite(nowMs)
+        ? new Date(nowMs + delayDays * 86400000).toISOString()
+        : "";
+      verificationFields = {
+        verificationState: "pending_check",
+        verifyAfter,
+      };
+    }
+  }
   const entry = {
     target,
+    ...(skillTag
+      ? { skillTag }
+      : earlier?.skillTag
+        ? { skillTag: earlier.skillTag }
+        : priorResolved?.skillTag
+          ? { skillTag: priorResolved.skillTag }
+          : {}),
     example: text(event.observation || event.expectedAnswer),
-    stage: SUPPORT_LEVELS.includes(event.support) ? event.support : "prompted",
+    stage,
     mode: event.mode,
     domain: text(event.domain),
     severity: event.severity,
     recurrence: (earlier?.recurrence || 0) + 1,
+    ...verificationFields,
     lastSeen: now,
   };
   const next = { ...previous, eventIds: [event.id, ...previous.eventIds] };
   next[unresolvedKey] = observed
-    ? open.filter((e) => e.target !== target)
-    : [entry, ...open.filter((e) => e.target !== target)];
+    ? open.filter((e) => !matchesEntry(e))
+    : [entry, ...open.filter((e) => !matchesEntry(e))];
   next[resolvedKey] = observed
-    ? [entry, ...previous[resolvedKey].filter((e) => e.target !== target)]
-    : previous[resolvedKey].filter((e) => e.target !== target);
+    ? [entry, ...previous[resolvedKey].filter((e) => !matchesEntry(e))]
+    : previous[resolvedKey].filter((e) => !matchesEntry(e));
   if (kind === "goal") {
     next.modeEvidence = [
       `${event.mode}: ${observed ? entry.stage : "needs practice"} — ${target}`,
@@ -316,9 +619,13 @@ export function mergeEvidence(
       }`,
       ...previous.effectiveSupports,
     ];
+    const dueCheck = getDueVerificationPatterns(next, now)[0];
     next.nextRepairGuidance = {
       target:
-        next.openPatterns[0]?.target || `Check later transfer of ${target}`,
+        next.openPatterns[0]?.target ||
+        (dueCheck
+          ? `Cold retention check: ${dueCheck.target}`
+          : `Check later transfer of ${target}`),
       support: observed
         ? "Retention check with less help"
         : "Model then elicit",
@@ -351,6 +658,7 @@ export function normalizeGoalBlueprint(
     dayKey,
     preferredMode,
     allowFocusedCards: targetLanguage.length > 0,
+    skillProfile: performance?.skillProfile || null,
   });
   return {
     version: INTELLIGENCE_VERSION,

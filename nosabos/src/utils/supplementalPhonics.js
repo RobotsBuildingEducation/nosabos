@@ -1,7 +1,8 @@
-import { PHONICS_LEVELS, PHONICS_SUPPORTS, PHONICS_TARGETS } from '../data/phonics/index.js';
+import { PHONICS_LEVELS, PHONICS_SUPPORTS, PHONICS_TARGETS } from '../data/phonics/constants.js';
 
 export const SUPPLEMENTAL_PHONICS_VERSION = 'phonics-extra-v1';
 export const SUPPLEMENTAL_DECK_SIZE = 6;
+export const MAX_SUPPLEMENTAL_DECKS_PER_SCOPE = 12;
 const scripts = { hi: /[\u0900-\u097f]/u, ar: /[\u0600-\u06ff]/u, ja: /[\u3040-\u30ff\u3400-\u9fff]/u, zh: /[\u3400-\u9fff]/u, ru: /[\u0400-\u04ff]/u, el: /[\u0370-\u03ff]/u };
 const clean = value => typeof value === 'string' ? value.trim() : '';
 const wordKey = value => clean(value).normalize('NFKC').toLocaleLowerCase();
@@ -72,6 +73,37 @@ export function restoreSupplementalPhonics(target, support, level, records) {
     } catch { /* Invalid or partially saved batches cannot replace authored cards. */ }
   }
   return cards;
+}
+
+export function staleSupplementalRecordIds(
+  records = [],
+  { target, support, level, maxDecks = MAX_SUPPLEMENTAL_DECKS_PER_SCOPE } = {},
+) {
+  const keep = Math.max(1, Math.floor(Number(maxDecks) || 1));
+  const groups = new Map();
+  for (const record of records) {
+    if (
+      record?.generated !== true ||
+      record.targetLang !== target ||
+      record.supportLanguage !== support ||
+      record.cefrLevel !== level
+    ) {
+      continue;
+    }
+    const match = /^gen_(\d{13,16})_([0-5])$/.exec(record.letterId || '');
+    if (!match) continue;
+    const batchId = match[1];
+    const ids = groups.get(batchId) || new Set();
+    ids.add(record.letterId);
+    groups.set(batchId, ids);
+  }
+  const batchIds = [...groups.keys()].sort((a, b) => a.localeCompare(b));
+  if (batchIds.length <= keep) return [];
+  const stale = [];
+  for (const batchId of batchIds.slice(0, batchIds.length - keep)) {
+    stale.push(...groups.get(batchId));
+  }
+  return stale;
 }
 
 export function supplementalPhonicsEvents(target, records) {

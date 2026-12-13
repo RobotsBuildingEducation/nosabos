@@ -14,6 +14,7 @@ export default function CompactActionBar({ children, dir = "ltr" }) {
   const isLightTheme = useThemeStore((s) => s.themeMode === "light");
   const reduceMotion = useReducedMotion();
   const activityOwnsBar = useQuestionActionStore((state) => state.ownerId !== null);
+
   // The compact bar can stay mounted beneath a temporary feedback rail. Take
   // back the shared dimensions when that rail releases ownership.
   const dimensions = useActionBarDimensions({ active: !activityOwnsBar, reduceMotion });
@@ -42,6 +43,7 @@ export default function CompactActionBar({ children, dir = "ltr" }) {
         >
           <MotionBox
             data-action-bar-surface="compact"
+            position="relative"
             initial={false}
             pointerEvents="auto"
             mx="auto"

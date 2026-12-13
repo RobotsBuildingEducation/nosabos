@@ -8,7 +8,7 @@ import {
   writeAccountScopedJson,
 } from "./dailyQuestState";
 import { getLocalDayKey } from "./flashcardReview";
-import { getAuthoredPhonicsFocusCards, PHONICS_VERSION, PHONICS_LEVELS, getAuthoredPhonicsDeck } from "../data/phonics/index.js";
+import { getAuthoredPhonicsFocusCards, loadPhonicsLanguage, PHONICS_VERSION, PHONICS_LEVELS, getAuthoredPhonicsDeck } from "../data/phonics/loader.js";
 
 function goalPromptData(blueprint) {
   const data = { ...blueprint };
@@ -151,6 +151,7 @@ export async function resetFocusedPracticeArtifacts(npub, targetLang) {
 }
 
 export async function getFocusedPhonicsDeck(focus, alphabet = []) {
+  await loadPhonicsLanguage(focus.targetLang);
   const localizedFocus = { ...focus, supportLang: alphabet[0]?.supportLanguage || focus.supportLang };
   const selected = getAuthoredPhonicsFocusCards(localizedFocus);
   if (!selected.length) return { cards: [], outcomes: {}, requiresTutor: true };

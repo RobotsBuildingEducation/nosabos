@@ -24,9 +24,276 @@ export const SCORE_LEVEL_DEFAULTS = Object.freeze({
 const QUESTION_DIFFICULTY = { "Pre-A1": 7, A1: 21, A2: 35, B1: 49, B2: 63, C1: 77, C2: 93 };
 const LEGACY_SCORE_POINTS = [[600, 1], [800, 1], [1000, 125], [1100, 175], [1200, 225], [1400, 325], [1500, 375], [1600, 425], [1700, 475], [1800, 525], [1900, 575], [2000, 625], [2200, 700]];
 export const SCORE_SCALE_VERSION = 4;
-// Small Elo updates keep course-wide progress from racing across CEFR bands
-// after a handful of answers. The first beginner success is a special case.
+// Small steady-state Elo updates keep course-wide progress from racing across
+// CEFR bands after a handful of answers. Glicko-style uncertainty (`rd`) lets
+// new, returning, or misplaced learners calibrate faster before settling to K=4.
 const K_FACTOR = 4;
+const MAX_K_FACTOR = 10;
+export const INITIAL_RD = 120;
+const MIN_RD = 40;
+const MAX_RD = 200;
+const IDLE_RD_GRACE_DAYS = 14;
+const IDLE_RD_PER_DAY = 1.5;
+const SKILL_OFFSET_BOUND = 250;
+const EWMA_ALPHA = 0.15;
+
+export const ELO_SKILLS = Object.freeze([
+  "speaking",
+  "grammar",
+  "vocabulary",
+  "comprehension",
+  "pronunciation",
+]);
+
+const MODE_TO_SKILL = Object.freeze({
+  tutor: "speaking",
+  conversation: "speaking",
+  realtime: "speaking",
+  speak: "speaking",
+  speaking: "speaking",
+  production: "speaking",
+  grammar: "grammar",
+  lesson: "grammar",
+  writing: "grammar",
+  vocabulary: "vocabulary",
+  flashcards: "vocabulary",
+  flashcard: "vocabulary",
+  review: "vocabulary",
+  reading: "comprehension",
+  stories: "comprehension",
+  story: "comprehension",
+  listening: "comprehension",
+  history: "comprehension",
+  phonics: "pronunciation",
+  alphabet: "pronunciation",
+  pronunciation: "pronunciation",
+});
+
+export function skillForMode(mode) {
+  const raw = String(mode || "").trim().toLowerCase();
+  if (!raw) return null;
+  const cleaned = raw.replace(/^(goal|repair)[:_-]?/, "");
+  return MODE_TO_SKILL[cleaned] || MODE_TO_SKILL[raw] || null;
+}
+
+export function normalizeSkillTag(tag) {
+  const raw = String(tag || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9:_-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[-:]+|[-:]+$/g, "");
+  return raw.length >= 2 ? raw.slice(0, 40) : "";
+}
+
+function effectiveRdForBucket(bucket = {}, nowIso = null) {
+  const totalGraded = Math.max(0, Number(bucket?.elo?.totalGraded) || 0);
+  const storedRd = Number(bucket?.elo?.rd);
+  let rd = Number.isFinite(storedRd)
+    ? Math.max(MIN_RD, Math.min(MAX_RD, storedRd))
+    : Math.max(MIN_RD, INITIAL_RD * (0.94 ** Math.min(totalGraded, 40)));
+  const updatedMs = Date.parse(bucket?.elo?.updatedAt || "");
+  const nowMs = nowIso ? Date.parse(nowIso) : Date.now();
+  if (Number.isFinite(updatedMs) && Number.isFinite(nowMs) && nowMs > updatedMs) {
+    const idleDays = (nowMs - updatedMs) / 86400000;
+    if (idleDays > IDLE_RD_GRACE_DAYS) {
+      rd = Math.min(MAX_RD, rd + (idleDays - IDLE_RD_GRACE_DAYS) * IDLE_RD_PER_DAY);
+    }
+  }
+  return rd;
+}
+
+function adaptiveKFactor(bucket = {}, { rating, difficulty, success = null, now = null } = {}) {
+  const rd = effectiveRdForBucket(bucket, now);
+  // High uncertainty gives a modest calibration speedup (up to ~1.3x at initial
+  // rd=120, up to ~1.6x at max rd=200), decaying smoothly to 1.0x as rd -> 40.
+  let multiplier = 1 + ((rd - MIN_RD) / (MAX_RD - MIN_RD)) * 0.6;
+  // Cross-level evidence (more than ~1 CEFR band away from current rating)
+  // carries stronger placement signal and accelerates self-correction — but
+  // only while the rating is still calibrating. A settled learner reviewing
+  // below-level material (Repair, follow-up checks, old flashcards) must not
+  // lose ~1.5x Score for a single slip, so the boost fades to zero as rd
+  // settles and returns if they come back after a long break.
+  const calibration = Math.max(0, Math.min(1, (rd - MIN_RD) / (INITIAL_RD - MIN_RD)));
+  if (
+    calibration > 0 &&
+    Number.isFinite(rating) &&
+    Number.isFinite(difficulty) &&
+    Math.abs(difficulty - rating) >= 180
+  ) {
+    multiplier += 0.55 * calibration;
+  }
+  // Sustained extreme streak while still calibrating (rd > 70) speeds up
+  // convergence for misplaced learners without making steady-state Score noisy.
+  const recent = Array.isArray(bucket?.performanceSummary?.recentResults)
+    ? bucket.performanceSummary.recentResults.slice(0, 10)
+    : [];
+  if (rd > 70 && recent.length >= 6) {
+    const acc = recent.reduce((sum, v) => sum + Number(v || 0), 0) / recent.length;
+    if ((success === true && acc >= 0.9) || (success === false && acc <= 0.15) ||
+        (success === null && (acc >= 0.9 || acc <= 0.15))) {
+      multiplier += 0.45;
+    }
+  }
+  return Math.max(K_FACTOR, Math.min(MAX_K_FACTOR, K_FACTOR * multiplier));
+}
+
+// Sub-skills are a shared-ability model: every answer moves the overall
+// rating, and the answer's own skill ALSO keeps an offset — how much better or
+// worse that skill does than the overall rating predicts. The offset learns
+// only from its own surprise (result minus what overall+offset expected), so
+// it is never cancelled out by the overall rating moving on the same answer.
+// A learner who practices a single skill converges back to offset 0, because
+// the overall rating catches up and the surprise disappears.
+const SKILL_K_EARLY = 12; // first SKILL_K_EARLY_COUNT answers in a skill
+const SKILL_K_EARLY_COUNT = 15;
+const SKILL_K = 8;
+// Gentle pull toward 0 on each update so old evidence fades and one lucky
+// streak cannot pin a skill far from the overall rating forever.
+const SKILL_OFFSET_RETENTION = 0.98;
+
+// Learner-facing Strength / Focus area is a confidence test, not a fixed gap:
+// each skill keeps a fading tally of how its answers beat or missed what the
+// OVERALL rating predicted (n, surprise, variance; recent ~50 answers weigh
+// most). A skill is tagged only when its average surprise differs from the
+// learner's other practiced skills by SKILL_SIGNAL_Z standard errors — so a
+// big gap shows after a handful of answers, a small one needs many, and equal
+// skills almost never get tagged by luck. Comparing against the other skills
+// (not the overall rating) cancels the overall rating's deliberate slowness.
+const SKILL_STATS_DECAY = 0.98;
+export const SKILL_SIGNAL_Z = 2.2;
+export const SKILL_SIGNAL_MIN_EVIDENCE = 5;
+
+const round3 = (value) => Math.round(value * 1000) / 1000;
+
+function updateSkillOffsets(existingSkills = {}, { skill, rating, difficulty, success, supportWeight }) {
+  if (!skill || !ELO_SKILLS.includes(skill)) return existingSkills || {};
+  const current = existingSkills?.[skill] || {};
+  const count = Math.max(0, Number(current.count) || 0);
+  const priorOffset = Number.isFinite(Number(current.offset))
+    ? Math.max(-SKILL_OFFSET_BOUND, Math.min(SKILL_OFFSET_BOUND, Number(current.offset)))
+    : 0;
+  const skillRating = Math.max(MIN_RATING, Math.min(MAX_RATING, rating + priorOffset));
+  const expected = 1 / (1 + 10 ** ((difficulty - skillRating) / 400));
+  const skillK = count < SKILL_K_EARLY_COUNT ? SKILL_K_EARLY : SKILL_K;
+  const surprise = success ? (1 - expected) * supportWeight : -expected;
+  const rawOffset = priorOffset * SKILL_OFFSET_RETENTION + skillK * surprise;
+  const nextOffset = Math.round(
+    Math.max(-SKILL_OFFSET_BOUND, Math.min(SKILL_OFFSET_BOUND, rawOffset)) * 10,
+  ) / 10;
+  // Display statistics: surprise against the overall rating alone, with the
+  // binary outcome (support lowers the answer's WEIGHT, never its result, so
+  // always-modeled modes like phonics are not biased toward "focus area").
+  const overallExpected = 1 / (1 + 10 ** ((difficulty - rating) / 400));
+  const weight = Math.max(0.1, Math.min(1, Number(supportWeight) || 1));
+  const finite = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+  const n = finite(current.n) * SKILL_STATS_DECAY + weight;
+  const surpriseSum = finite(current.surprise) * SKILL_STATS_DECAY +
+    weight * ((success ? 1 : 0) - overallExpected);
+  const variance = finite(current.variance) * SKILL_STATS_DECAY +
+    weight * weight * overallExpected * (1 - overallExpected);
+  return {
+    ...(existingSkills || {}),
+    [skill]: {
+      offset: nextOffset,
+      count: Math.min(99999, count + 1),
+      n: round3(n),
+      surprise: round3(surpriseSum),
+      variance: round3(variance),
+    },
+  };
+}
+
+export function skillEloForUser(user, targetLang, mode) {
+  const lang = String(targetLang || "es").toLowerCase();
+  const base = internalEloForUser(user, lang);
+  const skill = skillForMode(mode);
+  if (!skill) return base;
+  const entry = user?.learningIntelligence?.[lang]?.elo?.skills?.[skill];
+  const offset = Number(entry?.offset);
+  if (!entry || (Number(entry.count) || 0) < 2 || !Number.isFinite(offset)) return base;
+  return Math.max(MIN_RATING, Math.min(MAX_RATING, base + offset));
+}
+
+// Evidence-only profile for AI context and planning: a skill appears once it
+// has at least 2 graded answers; `level` is its own effective level.
+export function skillProfileForUser(user, targetLang) {
+  const lang = String(targetLang || "es").toLowerCase();
+  const base = internalEloForUser(user, lang);
+  const skills = user?.learningIntelligence?.[lang]?.elo?.skills || {};
+  const profile = {};
+  for (const skill of ELO_SKILLS) {
+    const entry = skills[skill];
+    const count = Math.max(0, Number(entry?.count) || 0);
+    const offset = Number(entry?.offset);
+    if (count < 2 || !Number.isFinite(offset)) continue;
+    const effectiveRating = Math.max(MIN_RATING, Math.min(MAX_RATING, base + offset));
+    profile[skill] = {
+      level: practiceLevelForElo(eloToScore(effectiveRating)),
+      offset: Math.round(offset),
+    };
+  }
+  return profile;
+}
+
+// Learner-facing "Your skills": always all five skills, starting at the
+// learner's starting proficiency (placement / self-report → overall rating),
+// so the section is there from day one. A skill gets a Strength / Focus area
+// signal only when the confidence test above says the gap from the learner's
+// other practiced skills is real. Untagged skills read at the overall level,
+// so a small wobble near a band edge never shows a different level; a tagged
+// skill shows its own level only when it moves in the tag's direction.
+export function skillDisplayProfileForUser(user, targetLang) {
+  const lang = String(targetLang || "es").toLowerCase();
+  const base = internalEloForUser(user, lang);
+  const overallLevel = practiceLevelForElo(eloToScore(base));
+  const skills = user?.learningIntelligence?.[lang]?.elo?.skills || {};
+  const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+  const entries = ELO_SKILLS.map((skill) => {
+    const entry = skills[skill] || {};
+    return {
+      skill,
+      count: Math.max(0, num(entry.count)),
+      offset: num(entry.offset),
+      n: Math.max(0, num(entry.n)),
+      surprise: num(entry.surprise),
+      variance: Math.max(0, num(entry.variance)),
+    };
+  });
+  const practiced = entries.filter((entry) => entry.n >= SKILL_SIGNAL_MIN_EVIDENCE);
+  const meanOffset = practiced.length
+    ? practiced.reduce((sum, entry) => sum + entry.offset, 0) / practiced.length
+    : 0;
+  const overallIndex = ELO_LEVELS.indexOf(overallLevel);
+  return entries.map((entry) => {
+    let signal = null;
+    if (practiced.length >= 2 && entry.n >= SKILL_SIGNAL_MIN_EVIDENCE) {
+      const rest = practiced.filter((other) => other.skill !== entry.skill)
+        .reduce((acc, other) => ({
+          n: acc.n + other.n,
+          surprise: acc.surprise + other.surprise,
+          variance: acc.variance + other.variance,
+        }), { n: 0, surprise: 0, variance: 0 });
+      const gap = entry.surprise / entry.n - rest.surprise / rest.n;
+      const standardError = Math.sqrt(
+        entry.variance / (entry.n * entry.n) + rest.variance / (rest.n * rest.n),
+      );
+      const z = standardError > 0 ? gap / standardError : 0;
+      if (z >= SKILL_SIGNAL_Z) signal = "strength";
+      else if (z <= -SKILL_SIGNAL_Z) signal = "focus";
+    }
+    let level = overallLevel;
+    if (signal) {
+      const own = practiceLevelForElo(eloToScore(
+        Math.max(MIN_RATING, Math.min(MAX_RATING, base + entry.offset - meanOffset)),
+      ));
+      const ownIndex = ELO_LEVELS.indexOf(own);
+      if ((signal === "strength" && ownIndex > overallIndex) ||
+          (signal === "focus" && ownIndex < overallIndex)) level = own;
+    }
+    return { skill: entry.skill, level, signal, count: entry.count };
+  });
+}
 const ELO_SUPPORT_WEIGHTS = Object.freeze({
   modeled: 0.55,
   prompted: 0.7,
@@ -174,32 +441,44 @@ export function practiceLevelForElo(rating) {
 
 export const practiceLevelForScore = practiceLevelForElo;
 
-export function eloDelta({ rating, questionLevel, difficultyScore, success, support = "independent" }) {
+function difficultyRatingFor(questionLevel, difficultyScore = null) {
   const assessed = Number(difficultyScore);
-  const difficulty = difficultyScore != null && Number.isFinite(assessed) && assessed >= 0 && assessed <= 100
+  return difficultyScore != null && Number.isFinite(assessed) && assessed >= 0 && assessed <= 100
     ? MIN_RATING + assessed * ELO_PER_SCORE
     : scoreToElo(QUESTION_DIFFICULTY[normalizeEloLevel(questionLevel)] || QUESTION_DIFFICULTY.A1);
+}
+
+export function eloDelta({ rating, questionLevel, difficultyScore, success, support = "independent", kFactor = K_FACTOR }) {
+  const difficulty = difficultyRatingFor(questionLevel, difficultyScore);
   const expected = 1 / (1 + 10 ** ((difficulty - rating) / 400));
   // A supported answer is evidence of partial capability, not independent
   // mastery. A miss always counts as a miss regardless of offered support.
   const supportWeight = ELO_SUPPORT_WEIGHTS[support] ?? ELO_SUPPORT_WEIGHTS.prompted;
-  return success ? K_FACTOR * (1 - expected) * supportWeight : -K_FACTOR * expected;
+  const k = Number.isFinite(Number(kFactor))
+    ? Math.max(K_FACTOR, Math.min(MAX_K_FACTOR, Number(kFactor)))
+    : K_FACTOR;
+  return success ? k * (1 - expected) * supportWeight : -k * expected;
 }
 
 // Quote the question's Elo value when it is created. The model chooses the
 // content and challenge; the app owns the point economy. All numbers are
 // internal Elo points, not visible 0–100 Score points.
 export function questionWorthForUser(user, targetLang, questionLevel, assessment = null) {
-  const rating = internalEloForUser(user, targetLang);
+  const lang = String(targetLang || "es").toLowerCase();
+  const bucket = user?.learningIntelligence?.[lang] || {};
+  const rating = internalEloForUser(user, lang);
   const level = normalizeEloLevel(questionLevel, practiceLevelForElo(eloToScore(rating)));
   const rawDifficulty = Number(assessment?.difficultyScore);
   const difficultyScore = assessment?.difficultyScore != null &&
     Number.isFinite(rawDifficulty) && rawDifficulty >= 0 && rawDifficulty <= 100
     ? rawDifficulty : null;
+  const difficulty = difficultyRatingFor(level, difficultyScore);
+  const kWin = adaptiveKFactor(bucket, { rating, difficulty, success: true });
+  const kLoss = adaptiveKFactor(bucket, { rating, difficulty, success: false });
   const gainBySupport = Object.fromEntries(Object.keys(ELO_SUPPORT_WEIGHTS).map((support) => {
     const delta = rating === MIN_RATING
       ? scoreToElo(1) - MIN_RATING
-      : eloDelta({ rating, questionLevel: level, difficultyScore, success: true, support });
+      : eloDelta({ rating, questionLevel: level, difficultyScore, success: true, support, kFactor: kWin });
     return [support, Math.max(0, Math.min(MAX_RATING - rating, delta))];
   }));
   return {
@@ -211,7 +490,7 @@ export function questionWorthForUser(user, targetLang, questionLevel, assessment
     difficultySource: difficultyScore === null ? "cefr_fallback" : "model_assessment",
     gainBySupport,
     loss: Math.max(0, Math.min(rating - MIN_RATING,
-      -eloDelta({ rating, questionLevel: level, difficultyScore, success: false }))),
+      -eloDelta({ rating, questionLevel: level, difficultyScore, success: false, kFactor: kLoss }))),
   };
 }
 
@@ -222,11 +501,30 @@ function quotedEloDelta(worth, questionLevel, success, support) {
       worth.ratingAtGeneration < MIN_RATING || worth.ratingAtGeneration > MAX_RATING) return null;
   const gain = worth.gainBySupport?.[support] ?? worth.gainBySupport?.prompted;
   if (!Number.isFinite(gain) || gain < 0 || gain > scoreToElo(1) - MIN_RATING ||
-      !Number.isFinite(worth.loss) || worth.loss < 0 || worth.loss > K_FACTOR) return null;
+      !Number.isFinite(worth.loss) || worth.loss < 0 || worth.loss > MAX_K_FACTOR) return null;
   return success ? gain : -worth.loss;
 }
 
 const clean = (value, max = 100) => String(value || "").trim().slice(0, max);
+const normalizeConceptLookup = (value) =>
+  String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+
+function nextEwma(prior, success) {
+  const value = success ? 1 : 0;
+  const prev = Number(prior);
+  const updated = Number.isFinite(prev)
+    ? prev * (1 - EWMA_ALPHA) + value * EWMA_ALPHA
+    : value;
+  return Math.round(updated * 1000) / 1000;
+}
+
+// Seed a learner's first graded answer from the same placement score the UI shows.
+export function applyUserGradedOutcome(bucket, user, targetLang, event) {
+  const seeded = bucket.elo?.rating == null
+    ? { ...bucket, elo: { ...bucket.elo, rating: internalEloForUser(user, targetLang), scaleVersion: SCORE_SCALE_VERSION } }
+    : bucket;
+  return applyGradedOutcome(seeded, event, initialEloLevelForUser(user, targetLang));
+}
 
 export function applyGradedOutcome(bucket = {}, event, fallbackLevel = "A1", now = new Date().toISOString()) {
   if (!event || typeof event.success !== "boolean") return bucket;
@@ -236,29 +534,62 @@ export function applyGradedOutcome(bucket = {}, event, fallbackLevel = "A1", now
   if (!id || recentEventIds.includes(id)) return bucket;
   const questionLevel = normalizeEloLevel(event.questionLevel, normalizeEloLevel(fallbackLevel));
   const rating = storedRating(bucket) ?? scoreToElo(initialEloRating(fallbackLevel));
-  const quotedDelta = quotedEloDelta(event.worth, questionLevel, event.success, event.support || "independent");
-  const evidenceLevel = quotedDelta !== null &&
+  const support = event.support || "independent";
+  const quotedDelta = quotedEloDelta(event.worth, questionLevel, event.success, support);
+  const difficultyScore = quotedDelta !== null &&
     Number.isFinite(event.worth?.difficultyScore) &&
     event.worth.difficultyScore >= 0 && event.worth.difficultyScore <= 100
-    ? practiceLevelForElo(event.worth.difficultyScore) : questionLevel;
+    ? event.worth.difficultyScore : null;
+  const evidenceLevel = difficultyScore !== null
+    ? practiceLevelForElo(difficultyScore) : questionLevel;
+  const difficulty = difficultyRatingFor(questionLevel, difficultyScore);
+  const kFactor = adaptiveKFactor(bucket, { rating, difficulty, success: event.success, now });
   const delta = quotedDelta
-    ?? eloDelta({ rating, questionLevel, success: event.success, support: event.support });
+    ?? eloDelta({ rating, questionLevel, difficultyScore, success: event.success, support, kFactor });
   const nextRating = rating === MIN_RATING && event.success && quotedDelta === null
     ? scoreToElo(1)
     : Math.max(MIN_RATING, Math.min(MAX_RATING, rating + delta));
+  const currentRd = effectiveRdForBucket(bucket, now);
+  const nextRd = Math.max(MIN_RD, Math.round(currentRd * 0.94 * 10) / 10);
+  const supportWeight = ELO_SUPPORT_WEIGHTS[support] ?? ELO_SUPPORT_WEIGHTS.prompted;
+  const skill = skillForMode(event.mode);
+  const nextSkills = updateSkillOffsets(bucket.elo?.skills, {
+    skill,
+    rating,
+    difficulty,
+    success: event.success,
+    supportWeight,
+  });
   const previous = bucket.performanceSummary || {};
   const byLevel = { ...(previous.byLevel || {}) };
   const levelCounts = byLevel[evidenceLevel] || { correct: 0, missed: 0 };
   byLevel[evidenceLevel] = {
     correct: (Number(levelCounts.correct) || 0) + (event.success ? 1 : 0),
     missed: (Number(levelCounts.missed) || 0) + (event.success ? 0 : 1),
+    ewma: nextEwma(levelCounts.ewma, event.success),
   };
   const concept = clean(event.concept);
-  const weakConcepts = (Array.isArray(previous.weakConcepts) ? previous.weakConcepts : [])
-    .filter((item) => item.concept !== concept && Date.parse(item.lastSeen) >= Date.parse(now) - 45 * 86400000);
-  if (concept && !event.success) {
-    const prior = previous.weakConcepts?.find((item) => item.concept === concept);
-    weakConcepts.unshift({ concept, questionLevel: evidenceLevel, misses: Math.min(99, (prior?.misses || 0) + 1), lastSeen: now });
+  const skillTag = normalizeSkillTag(event.skillTag);
+  const conceptLookup = normalizeConceptLookup(concept);
+  const matchesWeakItem = (item) => {
+    if (!item) return false;
+    const itemTag = normalizeSkillTag(item.skillTag);
+    if (skillTag && itemTag && skillTag === itemTag) return true;
+    return Boolean(conceptLookup) && normalizeConceptLookup(item.concept) === conceptLookup;
+  };
+  const priorWeakList = Array.isArray(previous.weakConcepts) ? previous.weakConcepts : [];
+  const priorMatch = priorWeakList.find(matchesWeakItem);
+  const weakConcepts = priorWeakList.filter(
+    (item) => !matchesWeakItem(item) && Date.parse(item.lastSeen) >= Date.parse(now) - 45 * 86400000,
+  );
+  if ((concept || skillTag) && !event.success) {
+    weakConcepts.unshift({
+      concept: concept || skillTag,
+      ...(skillTag ? { skillTag } : priorMatch?.skillTag ? { skillTag: priorMatch.skillTag } : {}),
+      questionLevel: evidenceLevel,
+      misses: Math.min(99, (priorMatch?.misses || 0) + 1),
+      lastSeen: now,
+    });
   }
   return {
     ...bucket,
@@ -266,6 +597,9 @@ export function applyGradedOutcome(bucket = {}, event, fallbackLevel = "A1", now
     elo: {
       rating: nextRating,
       scaleVersion: SCORE_SCALE_VERSION,
+      rd: nextRd,
+      ...(Object.keys(nextSkills).length ? { skills: nextSkills } : {}),
+      ...(bucket.elo?.initializedFrom ? { initializedFrom: bucket.elo.initializedFrom } : {}),
       updatedAt: now,
       totalGraded: (Number(bucket.elo?.totalGraded) || 0) + 1,
       recentEventIds: [id, ...recentEventIds].slice(0, 40),
@@ -274,15 +608,16 @@ export function applyGradedOutcome(bucket = {}, event, fallbackLevel = "A1", now
       byLevel,
       weakConcepts: weakConcepts.slice(0, 5),
       recentResults: [event.success ? 1 : 0, ...(previous.recentResults || [])].slice(0, 10),
+      ewmaAccuracy: nextEwma(previous.ewmaAccuracy, event.success),
       lastQuestionLevel: evidenceLevel,
       lastMode: clean(event.mode, 32),
-      lastSupport: event.success ? clean(event.support || "independent", 32) : "missed",
+      lastSupport: event.success ? clean(support, 32) : "missed",
       updatedAt: now,
     },
   };
 }
 
-export function performanceContextFor(user, targetLang) {
+export function performanceContextFor(user, targetLang, { mode } = {}) {
   const lang = String(targetLang || "es").toLowerCase();
   const eloRating = internalEloForUser(user, lang);
   const score = eloToScore(eloRating);
@@ -290,18 +625,26 @@ export function performanceContextFor(user, targetLang) {
   const curriculumCefrLevel = curriculumLevels.overall;
   const bucket = user?.learningIntelligence?.[lang] || {};
   const summary = bucket.performanceSummary || {};
+  const skillProfile = skillProfileForUser(user, lang);
+  const modeSkill = skillForMode(mode);
+  const modeSuggestedLevel = modeSkill && skillProfile[modeSkill]
+    ? skillProfile[modeSkill].level
+    : practiceLevelForElo(score);
+  const ewma = Number(summary.ewmaAccuracy);
   return {
     score,
     eloRating: Math.round(eloRating),
     curriculumCefrLevel,
     curriculumLevels,
-    suggestedQuestionLevel: practiceLevelForElo(score),
-    ratingGuide: "Elo is the internal 800–2200 estimate of demonstrated ability across all CEFR question levels. Score is its 0–100 learner-facing projection; fractional Elo changes accumulate between Score points. Use Elo, recent accuracy and weak concepts to choose challenge and support; keep the curriculum CEFR as the course objective, not a difficulty ceiling. A miss on an easy question is stronger negative evidence than a miss on a hard one. Self-report and placement are initial estimates until practice confirms them.",
+    suggestedQuestionLevel: modeSuggestedLevel,
+    skillProfile,
+    ratingGuide: "Elo is the internal 800–2200 estimate of demonstrated ability across all CEFR question levels. Score is its 0–100 learner-facing projection; fractional Elo changes accumulate between Score points. Use Elo, skillProfile, recent accuracy and weak concepts to choose challenge and support; keep the curriculum CEFR as the course objective, not a difficulty ceiling. A miss on an easy question is stronger negative evidence than a miss on a hard one. Self-report and placement are initial estimates until practice confirms them.",
     selfReportedStatements: bucket.selfAssessment?.selectedIds || [],
     weakConcepts: (Array.isArray(summary.weakConcepts) ? summary.weakConcepts : []).slice(0, 5),
     recentAccuracy: Array.isArray(summary.recentResults) && summary.recentResults.length
       ? summary.recentResults.slice(0, 10).reduce((sum, value) => sum + Number(value || 0), 0) / Math.min(10, summary.recentResults.length)
       : null,
+    ewmaAccuracy: Number.isFinite(ewma) ? Math.round(ewma * 100) / 100 : null,
     byLevel: summary.byLevel || {},
   };
 }
@@ -309,8 +652,8 @@ export function performanceContextFor(user, targetLang) {
 // The generation payload omits the public Score, historical counters, and
 // repeated explanatory prose. Grading uses the stored Elo directly and never
 // calls a model with this context.
-export function generationPerformanceContextFor(user, targetLang, { curriculumCefrLevel } = {}) {
-  const context = performanceContextFor(user, targetLang);
+export function generationPerformanceContextFor(user, targetLang, { curriculumCefrLevel, mode } = {}) {
+  const context = performanceContextFor(user, targetLang, { mode });
   const results = user?.learningIntelligence?.[String(targetLang || "es").toLowerCase()]?.performanceSummary?.recentResults;
   return {
     eloRating: context.eloRating,
@@ -320,7 +663,9 @@ export function generationPerformanceContextFor(user, targetLang, { curriculumCe
       : context.curriculumCefrLevel,
     curriculumLevels: context.curriculumLevels,
     suggestedQuestionLevel: context.suggestedQuestionLevel,
+    ...(Object.keys(context.skillProfile || {}).length ? { skillProfile: context.skillProfile } : {}),
     recentAccuracy: context.recentAccuracy,
+    ...(context.ewmaAccuracy !== null ? { ewmaAccuracy: context.ewmaAccuracy } : {}),
     recentAccuracySampleCount: Array.isArray(results) ? Math.min(10, results.length) : 0,
     weakConcepts: context.weakConcepts.slice(0, 3).map(({ concept, questionLevel, misses }) => ({
       concept, questionLevel, misses,
@@ -330,6 +675,7 @@ export function generationPerformanceContextFor(user, targetLang, { curriculumCe
       .map(([level, counts]) => [level, {
         correct: Math.max(0, Number(counts?.correct) || 0),
         missed: Math.max(0, Number(counts?.missed) || 0),
+        ...(Number.isFinite(Number(counts?.ewma)) ? { ewma: Math.round(Number(counts.ewma) * 100) / 100 } : {}),
       }])),
     selfReportedStatements: context.selfReportedStatements.slice(0, 10),
   };

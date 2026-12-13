@@ -1,3 +1,5 @@
+import { reportMicAccessFailure } from "./micAccess.js";
+
 // Native Web Speech recognition for Reading. Android's continuous recognizer
 // can replay final results or end mid-paragraph. Use individual utterances there
 // and keep the user's recording active across native recognition sessions.
@@ -103,6 +105,9 @@ export function createReadingSpeechRecorder({
         waitForEnd(session);
         return;
       }
+      // "service-not-allowed" is the speech service (e.g. Siri/Dictation
+      // off), not the mic, so only "not-allowed" opens the mic help.
+      if (error === "not-allowed") reportMicAccessFailure({ code: error });
       fail(error === "network" ? "connection-failed"
         : ["not-allowed", "service-not-allowed"].includes(error) ? "mic-denied"
         : "recording-failed", event.message || error);
@@ -122,6 +127,7 @@ export function createReadingSpeechRecorder({
       restartTimer = setTimer(() => { restartTimer = null; begin(); }, session.text ? 100 : 300);
     };
     try { rec.start(); } catch (error) {
+      reportMicAccessFailure(error);
       fail(error.name === "NotAllowedError" ? "mic-denied" : "recording-failed", error.message);
     }
   };

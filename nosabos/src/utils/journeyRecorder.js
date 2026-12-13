@@ -1,4 +1,5 @@
 import { JOURNEY_MAX_AUDIO_BYTES, JOURNEY_MAX_SECONDS } from "./voiceJourneyModel.js";
+import { reportMicAccessFailure } from "./micAccess.js";
 
 export function createJourneyRecorder({
   onState, onRecording,
@@ -50,7 +51,12 @@ export function createJourneyRecorder({
         } catch {
           // Best-effort; getUserMedia will surface real failures.
         }
-        run.stream = await mediaDevices.getUserMedia({ audio: true });
+        try {
+          run.stream = await mediaDevices.getUserMedia({ audio: true });
+        } catch (error) {
+          reportMicAccessFailure(error); // opens the mic-help modal
+          throw error;
+        }
         if (disposed || current !== run) { release(run); return; }
         const mimeType = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"].find(type => Recorder.isTypeSupported?.(type));
         run.recorder = new Recorder(run.stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 48000 });

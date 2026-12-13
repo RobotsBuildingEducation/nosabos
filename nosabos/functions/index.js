@@ -38,6 +38,17 @@ const PATREON_TOKEN_ENCRYPTION_KEY = defineSecret(
   "PATREON_TOKEN_ENCRYPTION_KEY",
 );
 const PATREON_WEBHOOK_SECRET = defineSecret("PATREON_WEBHOOK_SECRET");
+const GEMINI_API_KEY = defineSecret("GEMINI_API_KEY");
+const ALLOWED_GEMINI_LIVE_MODELS = new Set([
+  "gemini-3.8-live",
+  "gemini-3.8-live-extended-thinking",
+  "gemini-3.1-flash-live-preview",
+  "gemini-4-live",
+]);
+const GEMINI_LIVE_AUTH_TOKENS_URL =
+  "https://generativelanguage.googleapis.com/v1alpha/auth_tokens";
+const GEMINI_LIVE_CONSTRAINED_WS_URL =
+  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained";
 const CORS_ORIGINS = [
   "http://localhost:5173",
   "http://localhost:3000",
@@ -767,6 +778,118 @@ exports.patreonAuth = onRequest(
           process.env.PATREON_WEBHOOK_SECRET,
       }),
   }),
+);
+
+// ======================================================
+// Gemini Live Ephemeral Token Minting (App Check-gated)
+//    Keeps GEMINI_API_KEY server-side and returns a single-use,
+//    model-locked ephemeral token for direct browser WebSockets.
+// ------------------------------------------------------
+exports.createGeminiLiveToken = onRequest(
+  {
+    region: REGION,
+    minInstances: 0,
+    maxInstances: 10,
+    concurrency: 80,
+    cors: false,
+    timeoutSeconds: 30,
+    memory: "256MiB",
+    secrets: [GEMINI_API_KEY],
+  },
+  async (req, res) => {
+    if (applyCors(req, res)) return;
+    if (req.method !== "POST") {
+      return res.status(405).json({ error: "Method Not Allowed" });
+    }
+    if (!(await verifyAppCheck(req, res))) return;
+
+    const apiKey = (
+      GEMINI_API_KEY.value() ||
+      process.env.GEMINI_API_KEY ||
+      ""
+    ).trim();
+    if (!apiKey) {
+      return res
+        .status(503)
+        .json({ error: "Gemini Live token service is not configured." });
+    }
+
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const rawModel = typeof body.model === "string" ? body.model.trim() : "";
+    const model = (rawModel || "gemini-3.8-live").replace(/^models\//, "");
+    if (!ALLOWED_GEMINI_LIVE_MODELS.has(model)) {
+      return res.status(400).json({
+        error: `Model '${model}' not allowed. Allowed: ${Array.from(
+          ALLOWED_GEMINI_LIVE_MODELS,
+        ).join(", ")}`,
+      });
+    }
+
+    const nowMs = Date.now();
+    const expireTime = new Date(nowMs + 30 * 60 * 1000).toISOString();
+    const newSessionExpireTime = new Date(nowMs + 2 * 60 * 1000).toISOString();
+
+    let upstream;
+    try {
+      upstream = await fetch(GEMINI_LIVE_AUTH_TOKENS_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          uses: 1,
+          expireTime,
+          newSessionExpireTime,
+          bidiGenerateContentSetup: {
+            model: `models/${model}`,
+          },
+          fieldMask: "model",
+        }),
+        redirect: "manual",
+      });
+    } catch (e) {
+      functions.logger.error(
+        "Gemini Live token upstream fetch failed:",
+        e?.message || e,
+      );
+      return res
+        .status(502)
+        .json({ error: "Gemini Live token provider is unavailable." });
+    }
+
+    if (!upstream.ok) {
+      const errText = await upstream.text().catch(() => "");
+      functions.logger.error(
+        "Gemini Live token upstream non-OK:",
+        upstream.status,
+        errText,
+      );
+      return res
+        .status(upstream.status === 429 ? 429 : 502)
+        .json({ error: "Gemini Live provider could not mint a session token." });
+    }
+
+    const payload = await upstream.json().catch(() => null);
+    const tokenName =
+      typeof payload?.name === "string" ? payload.name.trim() : "";
+    if (!tokenName || !tokenName.startsWith("auth_tokens/")) {
+      return res
+        .status(502)
+        .json({ error: "Invalid Gemini Live token response." });
+    }
+
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(200).json({
+      token: tokenName,
+      model,
+      expireTime: payload?.expireTime || expireTime,
+      newSessionExpireTime:
+        payload?.newSessionExpireTime || newSessionExpireTime,
+      wsUrl: GEMINI_LIVE_CONSTRAINED_WS_URL,
+    });
+  },
 );
 
 // ======================================================

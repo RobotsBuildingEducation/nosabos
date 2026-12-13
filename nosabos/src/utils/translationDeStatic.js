@@ -111,8 +111,8 @@ export const TRANSLATION_DE_STATIC = {
   onboarding_voice_persona_placeholder:
     "z. B. freundlich, klar und motivierend",
   onboarding_persona_default_example:
-    "Ein freundlicher und hilfreicher Assistent",
-  DEFAULT_PERSONA: "Ein freundlicher und hilfreicher Assistent",
+    "Ein freundlicher, hilfreicher und professioneller Assistent",
+  DEFAULT_PERSONA: "Ein freundlicher, hilfreicher und professioneller Assistent",
   onboarding_vad_label: "Pause bei Sprachaktivität",
   onboarding_vad_hint:
     "Kürzer = reagiert schneller; länger = gibt dir Zeit, auszusprechen. 0,6 Sekunden werden für eine schnelle Antwort empfohlen.",

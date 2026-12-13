@@ -1,5 +1,5 @@
 import { eloForUser, practiceLevelForElo } from '../../utils/performanceEloModel.js';
-import { DELIGHT_VARIANT_IDS } from '../../utils/delightQuestionVariants.js';
+import { DELIGHT_VARIANT_IDS } from '../../utils/delightQuestionVariantCatalog.js';
 import { extractCEFRLevel } from '../../utils/cefrUtils.js';
 import { chooseStoryMode } from '../stories/storySession.js';
 export function createQuestionOptionSelector() {

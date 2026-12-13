@@ -103,6 +103,7 @@ export class LandingTutorDemoSession {
       const bridge = await this.createBridge({
         signal: run.controller.signal,
         inputAudioEnabled: false,
+        minimizeThinking: true,
         initialInstructions: buildLandingTutorInstructions({ targetLanguage, supportLanguage }),
         inputLanguageCodes,
         onEvent: (event) => this.handleEvent(run, event),

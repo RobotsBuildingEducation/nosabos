@@ -80,6 +80,46 @@ function hashSeed(value) {
   );
 }
 
+// Units' candidate lists are affinity-ranked, and the old "always take #1"
+// rule sent ~half of all game lessons to the same episode. Spread each
+// lesson evenly across its top candidates (all affinity-matched), stable per
+// lesson so its prepared story cache keeps working.
+function pickEpisodeId(game, lessonId) {
+  const candidates = (game.episodeCandidates || []).filter(Boolean).slice(0, 4);
+  if (!candidates.length) return "marketRush";
+  return candidates[hashSeed(`${lessonId || "harness"}:episode-pick`) % candidates.length];
+}
+
+// The map's look (layout variant, palette, outdoor dressing) varies between
+// sessions but stays fixed within one, whichever code path builds it.
+const sessionWorldNonces = new Map();
+function sessionWorldSeed(key) {
+  if (!sessionWorldNonces.has(key)) {
+    sessionWorldNonces.set(key, Math.floor(Math.random() * 2147483647));
+  }
+  return hashSeed(`${key}:${sessionWorldNonces.get(key)}`);
+}
+
+// A fetch beat survives the prepared-story pass as an on-foot errand: keep
+// the base "gather" node (item, decoys, wrong-item line) and take only the
+// story caption and the persona's success line from the prepared beat.
+function keepGatherStep(scenario, beat, index, prepared) {
+  const baseStep = scenario.quest.steps.find((step) => step.id === beat.id);
+  const baseNode = baseStep?.nodes?.[0];
+  if (baseNode?.responseMode !== "gather") return null;
+  return {
+    ...baseStep,
+    nodes: [
+      {
+        ...baseNode,
+        sceneLine:
+          beat.sceneLine || (index === 0 ? prepared.intro?.support || "" : ""),
+        gatherSuccessText: beat.right || baseNode.gatherSuccessText,
+      },
+    ],
+  };
+}
+
 function makeRng(seed) {
   let state = seed || 1;
   return () => {
@@ -295,7 +335,7 @@ function applyPreparedBeats(scenario, prepared) {
         [scenario.quest.storySeed, prepared.intro?.target]
           .filter(Boolean)
           .join(" ") || scenario.quest.storySeed,
-      steps: preparedBeats.map((beat, index) => ({
+      steps: preparedBeats.map((beat, index) => keepGatherStep(scenario, beat, index, prepared) || ({
         id: beat.id,
         npcIdx: index % npcCount,
         title: beat.concept,
@@ -373,15 +413,17 @@ export function buildLegacyEpisodeScenario({
   const episodeId =
     forcedEpisodeId ||
     game.episodeOverride ||
-    game.episodeCandidates?.[0] ||
-    "marketRush";
+    pickEpisodeId(game, lesson?.id);
   const manifest = getEpisodeManifest(episodeId);
   const level =
     lesson?.gameReviewContext?.cefrLevel || game.cefrLevel || "A1";
   const seed =
     requestedSeed ?? hashSeed(`${lesson?.id || "harness"}:${episodeId}:${targetLang}`);
   const rng = makeRng(seed);
-  const world = buildEpisodeWorld(manifest, seed);
+  const world = buildEpisodeWorld(
+    manifest,
+    requestedSeed ?? sessionWorldSeed(`${lesson?.id || "harness"}:${episodeId}`),
+  );
   const run = dealRun({
     manifest,
     targetLang,
@@ -402,7 +444,71 @@ export function buildLegacyEpisodeScenario({
     mapId,
   }));
 
-  const steps = run.beats.map((beat) => {
+  // Fetch beats are real errands: the requested item and two decoys lie on
+  // the map (revealed when that step's conversation opens) and the player
+  // carries one back. Items take the world's reachable spawn cells.
+  const gatherItem = (itemId, isCorrect, stepIdx) => ({
+    name: getItemName(itemId, targetLang),
+    supportName: getItemName(itemId, supportLang),
+    episodeItemId: itemId,
+    sprite: `episode:${itemId}`,
+    isCorrect,
+    stepIdx,
+  });
+  const placeRng = makeRng((seed ^ 0x9e3779b9) >>> 0);
+  const spawnCells = [...(world.itemSpawnCells || [])];
+  for (let i = spawnCells.length - 1; i > 0; i--) {
+    const j = Math.floor(placeRng() * (i + 1));
+    [spawnCells[i], spawnCells[j]] = [spawnCells[j], spawnCells[i]];
+  }
+  const gatherPlacements = [];
+  const fetchOnFoot = new Set();
+  run.beats.forEach((beat, stepIdx) => {
+    if (beat.kind !== "fetch" || !beat.answerItemId) return;
+    const itemIds = [beat.answerItemId, ...(beat.decoyItemIds || [])];
+    if (spawnCells.length < itemIds.length) return; // falls back to choices
+    itemIds.forEach((itemId) => {
+      const cell = spawnCells.shift();
+      gatherPlacements.push({
+        ...gatherItem(itemId, itemId === beat.answerItemId, stepIdx),
+        tx: cell.x,
+        ty: cell.y,
+        mapId,
+      });
+    });
+    fetchOnFoot.add(stepIdx);
+  });
+
+  const steps = run.beats.map((beat, stepIdx) => {
+    if (fetchOnFoot.has(stepIdx)) {
+      return {
+        id: beat.id,
+        npcIdx: beat.npcIdx % Math.max(npcs.length, 1),
+        title: beat.conceptLabel,
+        weight: beat.isFinale ? 2 : 1,
+        conceptLabel: beat.conceptLabel,
+        expectedAnswer: beat.expectedAnswer,
+        primitive: beat.primitive,
+        nodes: [
+          {
+            id: `${beat.id}-fetch`,
+            responseMode: "gather",
+            npcLine: beat.promptTarget,
+            prompt: beat.promptTarget,
+            supportLine: beat.promptSupport,
+            gatherItem: gatherItem(beat.answerItemId, true, stepIdx),
+            gatherWrongItemTemplate: `${run.reactions.wrong} ${beat.promptTarget}`,
+            gatherSuccessText: run.reactions.right,
+            choices: [],
+            nextNodeId: null,
+            weight: beat.isFinale ? 2 : 1,
+            conceptLabel: beat.conceptLabel,
+            expectedAnswer: beat.expectedAnswer,
+            primitive: beat.primitive,
+          },
+        ],
+      };
+    }
     const choices = beatChoices(beat, run, targetLang, rng).map((choice) => ({
       ...choice,
       npcReply: choice.correct ? run.reactions.right : run.reactions.wrong,
@@ -469,6 +575,7 @@ export function buildLegacyEpisodeScenario({
     tiles: world.tileLibrary,
     environment: world.blueprint,
     objects: world.objects || [],
+    gatherPlacements,
     maps: [map],
     generate: map.generate,
     npcs,
