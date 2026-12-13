@@ -37,8 +37,9 @@ import { getVillageCornCopy } from "./villageCornCopy.js";
 import { getVillageIntroCopy } from "./villageIntroCopy.js";
 import { getVillageNoteCopy, huitzilinNote } from "./villageNoteCopy.js";
 import { getVillageGuideCopy } from "./villageGuideCopy.js";
-import { nextObjective } from "./villageGuide.js";
+import { guideExit, nextObjective } from "./villageGuide.js";
 import { useVillageGuide } from "./useVillageGuide.js";
+import VillageGuideBubble, { QuestMark, TapCue } from "./VillageGuideBubble.jsx";
 import VillageSettings from "./VillageSettings.jsx";
 import { VillageOnboarding, VillageSaveKey, VillageWelcome } from "./VillageAccount.jsx";
 import {
@@ -51,8 +52,8 @@ import {
 import { getVillageCopy } from "./villageCopy.js";
 import {
   BIRD_STAGES, BONE_STAGES, CORN_STAGES, NOTE_STAGES, boneReviewStart, restoreBirdQuest, restoreBoneQuest, restoreCornEars,
-  restoreCornQuest, restoreFirstQuest, restoreNoteQuest, saveBirdQuest, saveBoneQuest, saveCornEars, saveCornQuest,
-  saveFirstQuest, saveNoteQuest,
+  restoreCornQuest, restoreFirstQuest, restoreFirstWalkDone, restoreNoteQuest, saveBirdQuest, saveBoneQuest, saveCornEars,
+  saveCornQuest, saveFirstQuest, saveFirstWalkDone, saveNoteQuest,
 } from "./villageQuest.js";
 import { farmEars } from "./villageQuestProps.js";
 import {
@@ -70,6 +71,7 @@ import { VillageSayContext } from "./villageSayContext.js";
 import { createVillageMusic, cue, musicPreference, saveMusicPreference, unlockSound } from "./villageAudio.js";
 import { bitcoinIcon, scrollIcon, settingsIcon } from "./villageIcons.js";
 import { PICKUPS, createVillageScene } from "./villageScene.js";
+import { STICK_RADIUS, createTouchStickController } from "./touchStick.js";
 import "./NahuatlVillage.css";
 
 // The purse (the app's wallet as a codex page) loads the first time the coin
@@ -79,7 +81,6 @@ const NutzapTransactionsDrawer = lazy(() => import("../../components/NutzapTrans
 
 // Sign-in, key and profile messages come up as the game's own toasts.
 const PROFILE_OPTIONS = { toast: villageToast };
-const STICK_RADIUS = 46;
 // Panels with a full backdrop hide the scene, so it stops drawing behind them.
 // Dialogue and quest notices sit under the HUD over a live scene.
 const COVERING_PANELS = new Set([
@@ -97,60 +98,131 @@ const STORY_CHAIN = ["introduction", "omitl", "centli", "amatl", "huitzilin", ..
 // The hint a level's trial is explained with. (The words level's own key is
 // the count shown for each word caught, so it opens with "crops".)
 const hintKey = (trial) => trial.watcher || (trial.kind === "words" ? "crops" : trial.kind);
+// The quest steps the first walk coaches: Xochitl, then the portal to Xolotl.
+const FIRST_WALK_STEPS = new Set(["introduction:locked", "introduction:active", "omitl:locked"]);
 const WALLET_DELAY_MS = 1600;
 // Once Huitzilin's note is done, the hummingbird leaves the shawl this long
 // after the scene is clear.
 const SUMMON_DELAY_MS = 900;
-const DEAD_ZONE = 0.14;
+// Visual knob travel stays tucked inside the compact floating ring while
+// steering keeps the full STICK_RADIUS analog range.
+const VISUAL_KNOB_SCALE = 20 / STICK_RADIUS;
 
-// Touch steering stays anchored while a sideways drag on the right moves the dog.
-function TouchStick({ onSteer }) {
+function isTouchLike(event) {
+  if (event.pointerType === "touch" || event.pointerType === "pen") return true;
+  return event.pointerType === "mouse" && event.button === 0
+    && typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+}
+
+// Floating touch steering: dragging anywhere on the stage spawns the analog
+// stick right under the player's thumb and fades it out on release. Short taps
+// on world targets (whirlpools, NPCs, doors, pickups) pass straight through,
+// while dragging from on top of one switches smoothly to walking. (The quest
+// helper's bubble over the dog says "drag to move" on the first walk.)
+function TouchStick({ onSteer, disabled = false, children }) {
+  const stage = useRef(null);
+  const stickLayer = useRef(null);
   const base = useRef(null);
   const knob = useRef(null);
-  const touch = useRef(null);
+  const suppressTimer = useRef(0);
+  const controller = useMemo(() => createTouchStickController(), []);
+
+  const hideStick = useCallback(() => {
+    base.current?.classList.remove("is-held");
+    stickLayer.current?.classList.remove("is-active");
+    if (knob.current) knob.current.style.transform = "";
+  }, []);
+
+  const showStickAt = useCallback((clientX, clientY) => {
+    const rect = stage.current?.getBoundingClientRect();
+    if (!rect || !base.current) return;
+    base.current.style.left = `${clientX - rect.left}px`;
+    base.current.style.top = `${clientY - rect.top}px`;
+    base.current.classList.add("is-held");
+    stickLayer.current?.classList.add("is-active");
+  }, []);
+
+  useEffect(() => {
+    if (!disabled) return;
+    const { wasDragging } = controller.cancel();
+    window.clearTimeout(suppressTimer.current);
+    if (wasDragging) {
+      hideStick();
+      onSteer(0);
+    }
+  }, [controller, disabled, hideStick, onSteer]);
+
+  useEffect(() => () => {
+    window.clearTimeout(suppressTimer.current);
+    const { wasDragging } = controller.cancel();
+    if (wasDragging) onSteer(0);
+  }, [controller, onSteer]);
+
+  function capture(pointerId) {
+    try {
+      stage.current?.setPointerCapture(pointerId);
+    } catch {
+      // The pointer may already be gone; moves still arrive while it's down.
+    }
+  }
+
+  function down(event) {
+    if (disabled || !isTouchLike(event)) return;
+    window.clearTimeout(suppressTimer.current);
+    const onTarget = Boolean(event.target instanceof Element && event.target.closest(".nahuatl-npc"));
+    const started = controller.down({ id: event.pointerId, x: event.clientX, y: event.clientY, onTarget });
+    if (!started) return;
+    if (started.capture) capture(event.pointerId);
+    if (started.show) {
+      if (knob.current) knob.current.style.transform = "";
+      showStickAt(started.originX, started.originY);
+    }
+  }
 
   function move(event) {
-    const t = touch.current;
-    if (!t || event.pointerId !== t.id) return;
-    let dx = event.clientX - t.x,
-      dy = event.clientY - t.y;
-    const length = Math.hypot(dx, dy);
-    if (length > STICK_RADIUS) {
-      dx *= STICK_RADIUS / length;
-      dy *= STICK_RADIUS / length;
+    const update = controller.move({ id: event.pointerId, x: event.clientX, y: event.clientY });
+    if (!update) return;
+    if (update.capture) capture(event.pointerId);
+    if (update.startedDrag) showStickAt(update.originX, update.originY);
+    if (knob.current) {
+      knob.current.style.transform = `translate(${update.knobX * VISUAL_KNOB_SCALE}px, ${update.knobY * VISUAL_KNOB_SCALE}px)`;
     }
-    knob.current.style.transform = `translate(${dx}px, ${dy}px)`;
-    const amount = Math.abs(dx) / STICK_RADIUS;
-    const walk = amount < DEAD_ZONE ? 0 : (amount - DEAD_ZONE) / (1 - DEAD_ZONE);
-    onSteer(Math.sign(dx) * walk);
+    onSteer(update.steer);
   }
 
   function end(event) {
-    if (!touch.current || event.pointerId !== touch.current.id) return;
-    touch.current = null;
-    base.current.classList.remove("is-held");
-    knob.current.style.transform = "";
-    onSteer(0);
+    const ended = controller.up({ id: event.pointerId });
+    if (!ended) return;
+    if (ended.wasDragging) {
+      hideStick();
+      onSteer(0);
+    }
+    if (ended.suppressClick) {
+      window.clearTimeout(suppressTimer.current);
+      suppressTimer.current = window.setTimeout(() => controller.clearSuppressedClick(), 400);
+    }
+  }
+
+  function swallowDraggedClick(event) {
+    if (!controller.consumeSuppressedClick()) return;
+    window.clearTimeout(suppressTimer.current);
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   return (
-    <div className="nahuatl-stick" aria-hidden="true"
-      onPointerDown={(event) => {
-        if (touch.current || (event.pointerType === "mouse" && event.button !== 0)) return;
-        try {
-          event.currentTarget.setPointerCapture(event.pointerId);
-        } catch {
-          // The pointer may already be gone; moves still arrive while it's down.
-        }
-        touch.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
-        base.current.classList.add("is-held");
-      }}
+    <div className="nahuatl-stage" ref={stage}
+      onPointerDown={down}
       onPointerMove={move}
       onPointerUp={end}
       onPointerCancel={end}
-      onLostPointerCapture={end}>
-      <div className="nahuatl-stick-base" ref={base}>
-        <i ref={knob} />
+      onLostPointerCapture={end}
+      onClickCapture={swallowDraggedClick}>
+      {children}
+      <div className="nahuatl-stick" ref={stickLayer} aria-hidden="true">
+        <div className="nahuatl-stick-base" ref={base}>
+          <i ref={knob} />
+        </div>
       </div>
     </div>
   );
@@ -258,6 +330,7 @@ export default function NahuatlVillage() {
   const descentTarget = useRef(null);
   const upTarget = useRef(null);
   const downTarget = useRef(null);
+  const dogHintTarget = useRef(null);
   const [place, setPlace] = useState("village");
   const [enteredPlace, setEnteredPlace] = useState(null);
   const [location, setLocation] = useState(1);
@@ -276,6 +349,8 @@ export default function NahuatlVillage() {
   const [introduction, setIntroduction] = useState("");
   const [firstQuest, setFirstQuest] = useState(restoreFirstQuest);
   const firstQuestRef = useRef(firstQuest);
+  // The first walk's coaching is over once the dog has been through a portal.
+  const [firstWalkDone, setFirstWalkDone] = useState(restoreFirstWalkDone);
   const boneSlides = useRef(new Set());
   const recordBoneSlide = useCallback((id) => { boneSlides.current.add(id); }, []);
   const [boneQuest, setBoneQuest] = useState(restoreBoneQuest);
@@ -300,8 +375,6 @@ export default function NahuatlVillage() {
   const [later, setLater] = useState(null);
   // The open note offers to translate it for Xochitl (opened beside her).
   const [letterTranslates, setLetterTranslates] = useState(false);
-  // The realm banner is on screen (the quest helper waits for it).
-  const [bannerUp, setBannerUp] = useState(false);
   // The ears of corn already picked up (indices into farmEars).
   const [ears, setEars] = useState(restoreCornEars);
   const earsRef = useRef(ears);
@@ -502,11 +575,15 @@ export default function NahuatlVillage() {
     earsRef.current = [];
     setEars([]);
     saveCornEars([]);
+    // The first walk's coaching comes back too.
+    saveFirstWalkDone(false);
+    setFirstWalkDone(false);
     const npub = accountRef.current?.npub;
     if (npub) {
       saveStoryProgress(npub, {
         firstQuest: "locked", boneQuest: "locked", cornQuest: "locked", noteQuest: "locked", birdQuest: "locked",
         mictlan: Object.fromEntries(LEVELS.map((level) => [level.id, "locked"])), endingQuest: "locked",
+        firstWalk: { completed: false },
       });
     }
     closePanel();
@@ -600,6 +677,10 @@ export default function NahuatlVillage() {
     if (LEVELS.some((level) => levelStages[level.id] !== levelsRef.current[level.id])) restoreLevels(levelStages);
     const endingStage = furthestQuest(endingRef.current, saved.story?.endingQuest, ENDING_STAGES);
     if (endingStage !== endingRef.current) restoreEndingStage(endingStage);
+    if (saved.story?.firstWalk?.completed === true) {
+      saveFirstWalkDone();
+      setFirstWalkDone(true);
+    }
     setXp(saved.xp);
     // Quests finished before joining (or before the game kept its own XP)
     // are paid now, without a sat or the +XP flourish.
@@ -729,6 +810,7 @@ export default function NahuatlVillage() {
       targets: {
         npc: npcTarget.current, portal: portalTarget.current, door: doorTarget.current,
         descent: descentTarget.current, up: upTarget.current, down: downTarget.current,
+        dogHint: dogHintTarget.current,
         ...Object.fromEntries(PICKUPS.map(({ name }) => [name, pickupTargets.current[name].current])),
       },
     });
@@ -842,7 +924,27 @@ export default function NahuatlVillage() {
   const objective = useMemo(() => nextObjective({
     intro: firstQuest, bone: boneQuest, corn: cornQuest, note: noteQuest, bird: birdQuest, ears, levels, ending, answered,
   }), [answered, birdQuest, boneQuest, cornQuest, ears, ending, firstQuest, levels, noteQuest]);
-  useVillageGuide({ objective, panel, place, scene, copy, guide, bannerUp });
+  const firstWalk = !firstWalkDone && FIRST_WALK_STEPS.has(objective?.key);
+  // After Xolotl's quest the helper only says the next step for a moment.
+  const { bubble: guideBubble, tap: guideTap } = useVillageGuide({
+    objective, panel, place, scene, copy, guide, tutorial: firstWalk, brief: boneQuest === "learned",
+  });
+  // Who wears a quest marker (the step is a word with them), and which way
+  // out the helper is pointing to.
+  const questHere = Boolean(objective?.talks && objective.place === place);
+  const nextExit = guideExit(objective, place)?.name ?? null;
+  const exitCue = (name) => (
+    <TapCue next={nextExit === name} label={guideTap?.target === name ? guideTap.label : undefined} />
+  );
+
+  // Through the first portal, the first walk is done.
+  useEffect(() => {
+    if (firstWalkDone || place !== "mictlan") return;
+    setFirstWalkDone(true);
+    saveFirstWalkDone();
+    const npub = accountRef.current?.npub;
+    if (npub) saveStoryProgress(npub, { firstWalk: { completed: true, completedAt: new Date().toISOString() } });
+  }, [firstWalkDone, place]);
 
   // Music is on by default. Browsers hold it until the first tap or key,
   // so every gesture also nudges it (and the sound effects) awake.
@@ -1328,32 +1430,49 @@ export default function NahuatlVillage() {
   // The quest log: until the note is translated it's read; after, its lesson
   // opens (noteDone, above).
 
+  const steerScene = useCallback((value) => {
+    scene.current?.steer(value);
+  }, []);
+
   return (
     <main className="nahuatl-village" lang={locale.language} aria-label={placeName}>
       <VillageSayContext.Provider value={listen}>
       {identity.identityRuntime}
-      <canvas ref={canvas} role="img" aria-label={placeName} />
-      <p className="nahuatl-sr" aria-live="polite">{zoneNames[location]}</p>
-      <TouchStick onSteer={(value) => scene.current?.steer(value)} />
-      <button ref={npcTarget} hidden type="button" className="nahuatl-npc"
-        aria-label={npcName} aria-haspopup="dialog" onClick={talkToNpc} />
-      <button ref={portalTarget} hidden type="button" className="nahuatl-npc nahuatl-portal" aria-label={copy.portal}
-        onClick={enterPortal} />
-      <button ref={doorTarget} hidden type="button" className="nahuatl-npc" aria-label={copy.door}
-        onClick={enterDoor} />
-      {PICKUPS.map((item) => (
-        <button key={item.name} ref={pickupTargets.current[item.name]} hidden type="button" className="nahuatl-npc"
-          aria-label={pickupLabel(item)} onClick={() => pickUp(item.name)} />
-      ))}
-      <button ref={descentTarget} hidden type="button" className="nahuatl-npc nahuatl-portal" aria-label={copy.descent}
-        onClick={enterDescent} />
-      <button ref={upTarget} hidden type="button" className="nahuatl-npc nahuatl-portal" aria-label={copy.ascent}
-        onClick={() => enterPassage("up")} />
-      <button ref={downTarget} hidden type="button" className="nahuatl-npc nahuatl-portal" aria-label={copy.descent}
-        onClick={() => enterPassage("down")} />
+      <TouchStick disabled={Boolean(panel)} onSteer={steerScene}>
+        <canvas ref={canvas} role="img" aria-label={placeName} />
+        <p className="nahuatl-sr" aria-live="polite">{zoneNames[location]}</p>
+        <button ref={npcTarget} hidden type="button" className="nahuatl-npc"
+          aria-label={npcName} aria-haspopup="dialog" onClick={talkToNpc}>
+          {guideTap?.target === "npc" ? <TapCue label={guideTap.label} /> : questHere ? <QuestMark /> : null}
+        </button>
+        <button ref={portalTarget} hidden type="button" className="nahuatl-npc nahuatl-portal nahuatl-exit"
+          aria-label={copy.portal} onClick={enterPortal}>
+          {exitCue("portal")}
+        </button>
+        <button ref={doorTarget} hidden type="button" className="nahuatl-npc nahuatl-exit nahuatl-exit--door"
+          aria-label={copy.door} onClick={enterDoor}>
+          {exitCue("door")}
+        </button>
+        {PICKUPS.map((item) => (
+          <button key={item.name} ref={pickupTargets.current[item.name]} hidden type="button" className="nahuatl-npc"
+            aria-label={pickupLabel(item)} onClick={() => pickUp(item.name)} />
+        ))}
+        <button ref={descentTarget} hidden type="button" className="nahuatl-npc nahuatl-portal nahuatl-exit"
+          aria-label={copy.descent} onClick={enterDescent}>
+          {exitCue("descent")}
+        </button>
+        <button ref={upTarget} hidden type="button" className="nahuatl-npc nahuatl-portal nahuatl-exit"
+          aria-label={copy.ascent} onClick={() => enterPassage("up")}>
+          {exitCue("up")}
+        </button>
+        <button ref={downTarget} hidden type="button" className="nahuatl-npc nahuatl-portal nahuatl-exit"
+          aria-label={copy.descent} onClick={() => enterPassage("down")}>
+          {exitCue("down")}
+        </button>
+        <VillageGuideBubble anchorRef={dogHintTarget} bubble={guideBubble} />
+      </TouchStick>
       <VillageXpBar xp={xp} gain={xpGain} copy={copy} />
-      <VillageZoneBanner place={enteredPlace} blocked={COVERING_PANELS.has(panel) || panel === "later"} copy={copy}
-        onShowing={setBannerUp} />
+      <VillageZoneBanner place={enteredPlace} blocked={COVERING_PANELS.has(panel) || panel === "later"} copy={copy} />
       <VillageToasts />
       <nav className="nahuatl-hud" inert={panel === "finale" || panel === "later"}>
         <button type="button" className="nahuatl-hud-button" aria-label={copy.log} title={copy.log}

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isLevel } from "./mictlanLevels.js";
+import { holdToastsForBanner, TOASTS_ON_BANNER } from "./villageToasts.js";
 
 const INITIAL_DELAY_MS = 280;
 // Lets the ripple portal open over the sky before the zone title fades in.
@@ -18,9 +19,7 @@ function realmOf(place) {
 // new realm. Both the village (Xochitl) and the farm (Abuelo) belong to
 // Tlaltícpac; Mictlan (Xolotl) is Itzcuintlan; below it, where Huitzilin
 // waits, is Apanohuayan.
-// onShowing(true / false) says when the banner is on screen, so the quest
-// helper can wait for it.
-export default function VillageZoneBanner({ place, blocked, copy, onShowing }) {
+export default function VillageZoneBanner({ place, blocked, copy }) {
   const [banner, setBanner] = useState(null);
   const lastRealm = useRef(null);
   const seq = useRef(0);
@@ -48,10 +47,17 @@ export default function VillageZoneBanner({ place, blocked, copy, onShowing }) {
   }, [banner, blocked]);
 
   const info = banner && !blocked ? copy?.realms?.[banner.realm] : null;
-  const showing = Boolean(info);
-  useEffect(() => {
-    onShowing?.(showing);
-  }, [onShowing, showing]);
+  // A title is due from the moment the dog arrives, before it fades in, so
+  // nothing slips onto its spot in between.
+  const realm = realmOf(place);
+  const due = Boolean(realm) && !blocked && lastRealm.current !== realm;
+  const showing = Boolean(info) || due;
+  // On phones the toasts drop onto the title's spot, so they wait it out
+  // (before paint, so a toast sent on the way in never flashes over it).
+  useLayoutEffect(() => {
+    if (!showing || !window.matchMedia?.(TOASTS_ON_BANNER).matches) return undefined;
+    return holdToastsForBanner();
+  }, [showing]);
 
   if (!info) return null;
 

@@ -19,7 +19,11 @@ const people = {
   abuelo: { name: "Weyitatah", place: "farm", x: abuelo.x },
 };
 
-const talk = (who) => ({ action: "talkTo", name: people[who].name, place: people[who].place, xs: [people[who].x] });
+// `talks`: the step is a word with the person standing in that place, who
+// wears a quest marker until it's done.
+const talk = (who) => ({
+  action: "talkTo", name: people[who].name, place: people[who].place, xs: [people[who].x], talks: true,
+});
 const bring = (action, who) => ({ ...talk(who), action });
 
 function objectiveFor(quest, stage, ears) {
@@ -69,23 +73,28 @@ export function nextObjective({
       return { key: `${level.id}:carrying`, ...bring("bringNote", level.recipient) };
     }
     // On the ninth, Mictecacihuatl first; her question answered, the memory.
-    const at = level.trial.kind === "answer" && !answered ? mictecacihuatl.x : noteXOf(level);
-    return { key: `${level.id}:${stage}`, action: "findMemory", place: level.id, xs: [at] };
+    const asks = level.trial.kind === "answer" && !answered;
+    return {
+      key: `${level.id}:${stage}`, action: "findMemory", place: level.id, xs: [asks ? mictecacihuatl.x : noteXOf(level)],
+      talks: asks,
+    };
   }
-  if (ending === "active") return { key: "ending:active", action: "visitHuitzilin", place: "apanohuayan", xs: [huitzilin.x] };
+  if (ending === "active") {
+    return { key: "ending:active", action: "visitHuitzilin", place: "apanohuayan", xs: [huitzilin.x], talks: true };
+  }
   return null;
 }
 
-// Each place's ways out, and where they lead.
+// Each place's ways out, where they lead, and the scene's name for each.
 const links = {};
-for (const exits of [portals, doors, descents]) {
-  for (const [place, exit] of Object.entries(exits)) (links[place] ||= []).push({ to: exit.to, x: exit.x });
+for (const [name, exits] of [["portal", portals], ["door", doors], ["descent", descents]]) {
+  for (const [place, exit] of Object.entries(exits)) (links[place] ||= []).push({ to: exit.to, x: exit.x, name });
 }
 // Each level is reached from the deep portal at the east end of Apanohuayan,
 // and left by the one at its own west end.
 for (const level of LEVELS) {
-  links.apanohuayan.push({ to: level.id, x: DOWN_PORTAL.x });
-  links[level.id] = [{ to: "apanohuayan", x: UP_PORTAL.x }];
+  links.apanohuayan.push({ to: level.id, x: DOWN_PORTAL.x, name: "down" });
+  links[level.id] = [{ to: "apanohuayan", x: UP_PORTAL.x, name: "up" }];
 }
 
 // The first way out of `from` on the shortest road to `to`.
@@ -118,6 +127,14 @@ export function guideHeading(objective, place, x) {
   }
   const exit = firstExit(place, objective.place);
   return exit ? headingTo(exit.x, x) : null;
+}
+
+// The way out of `place` the next step needs ("portal", "door", "descent",
+// "up" or "down"), with its x; null when the step is in this place.
+export function guideExit(objective, place) {
+  if (!objective || !place || place === objective.place) return null;
+  const exit = firstExit(place, objective.place);
+  return exit ? { name: exit.name, x: exit.x } : null;
 }
 
 // Both the village and the farm are in Tlaltícpac; Mictlan's black river is

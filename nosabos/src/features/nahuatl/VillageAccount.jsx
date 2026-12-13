@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import VillageApps from "./VillageApps.jsx";
 import VillageScroll, { ScrollClose } from "./VillageScroll.jsx";
 import { cue } from "./villageAudio.js";
-import { paintCodexIcon, paintSecretKey } from "./villageIcons.js";
+import { paintCodexIcon, paintSecretKey, settingsIcon } from "./villageIcons.js";
 
 function Portrait({ kind }) {
   const canvas = useRef(null);
@@ -102,6 +102,26 @@ function SecretKeyArt() {
   return <canvas ref={canvas} aria-hidden="true" />;
 }
 
+function SettingsIcon() {
+  const canvas = useRef(null);
+  useEffect(() => settingsIcon(canvas.current), []);
+  return <canvas ref={canvas} aria-hidden="true" />;
+}
+
+function KeyLaterNote({ text, settingsLabel }) {
+  const [before, after = ""] = text.split("{settings}");
+  return (
+    <p className="village-key-later">
+      {before}
+      <span className="village-inline-settings">
+        <SettingsIcon />
+        <span>{settingsLabel}</span>
+      </span>
+      {after}
+    </p>
+  );
+}
+
 const ONBOARDING_STEPS = ["thanks", "name", "key"];
 // Escape (or the dialog's cancel) steps back a page; the first page has no way out.
 const PREVIOUS_STEP = { name: "thanks", key: "name" };
@@ -126,12 +146,12 @@ export function VillageOnboarding({ copy, locale, profile, onFinish }) {
     return saved.startsWith("nsec") ? saved : "";
   });
   const heading = useRef(null);
-  const nameInput = useRef(null);
   const stepChanged = useRef(false);
 
-  // Each page starts at its heading; the username page, ready to type.
+  // Each page starts at its heading. The name field waits for a tap, so a
+  // phone's keyboard doesn't jump up over the page as it opens.
   useEffect(() => {
-    if (stepChanged.current) (step === "name" ? nameInput : heading).current?.focus();
+    if (stepChanged.current) heading.current?.focus();
   }, [step]);
 
   function goTo(next) {
@@ -169,7 +189,6 @@ export function VillageOnboarding({ copy, locale, profile, onFinish }) {
             <span className="village-story-ring"><Portrait kind="itskwintsin" /></span>
           </div>
           <h2 ref={heading} tabIndex={-1} data-scroll-focus>{copy.thanksTitle}</h2>
-          <p>{copy.thanksBody}</p>
           <div className="village-onboarding-footer">
             <Pips step={step} />
             <button type="button" className="codex-action" onClick={() => goTo("name")}>{copy.next}</button>
@@ -183,13 +202,13 @@ export function VillageOnboarding({ copy, locale, profile, onFinish }) {
             <span className="village-name-plate">{name || "…"}</span>
           </div>
           <h2 ref={heading} tabIndex={-1}>{copy.nameTitle}</h2>
-          <label className="village-field village-name-field">
-            <span>{locale.translations.username}</span>
-            <input ref={nameInput} value={profile.usernameInput} placeholder={locale.translations.enterUsername}
-              maxLength={40}
+          {/* The heading already says what goes here, so the field has no label of its own. */}
+          <div className="village-field village-name-field">
+            <input value={profile.usernameInput} placeholder={locale.translations.enterUsername}
+              aria-label={locale.translations.username} maxLength={40}
               autoComplete="nickname" autoCapitalize="words" spellCheck={false} required
               onChange={(event) => profile.setUsernameInput(event.target.value)} />
-          </label>
+          </div>
           <div className="village-onboarding-footer">
             <Pips step={step} />
             <button type="submit" className="codex-action" disabled={!name || profile.isSaving}
@@ -203,6 +222,7 @@ export function VillageOnboarding({ copy, locale, profile, onFinish }) {
           <div className="village-key-plate"><SecretKeyArt /></div>
           <h2 ref={heading} tabIndex={-1}>{copy.keyTitle}</h2>
           <p>{copy.keyBody}</p>
+          <KeyLaterNote text={copy.keyLater} settingsLabel={copy.settings} />
           {/* Masked throughout: the key is copied, never shown. */}
           {nsec && (
             <input className="village-key-field" type="password" readOnly value={nsec} dir="ltr"

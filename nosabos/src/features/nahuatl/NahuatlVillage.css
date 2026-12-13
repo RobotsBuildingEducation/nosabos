@@ -43,65 +43,71 @@
   white-space: nowrap;
 }
 
-/* Touch walking: a fixed stick with a right-side gesture area. */
-.nahuatl-stick {
-  display: none;
+/* Playable scene wrapper: holds canvas, world targets, and floating touch stick. */
+.nahuatl-stage {
   position: absolute;
-  z-index: 1;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 46%;
+  inset: 0;
   touch-action: none;
 }
-@media (pointer: coarse) {
-  .nahuatl-stick { display: block; }
+
+/* Floating touch walking: dragging anywhere on the stage spawns the analog
+   stick under the player's thumb and fades it out on release. */
+.nahuatl-stick {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
 }
 .nahuatl-stick-base {
   position: absolute;
-  right: max(32px, env(safe-area-inset-right) + 24px);
-  bottom: max(46px, env(safe-area-inset-bottom) + 34px);
-  width: 92px;
-  height: 92px;
+  left: 0;
+  top: 0;
+  width: 60px;
+  height: 60px;
   border-radius: 50%;
   corner-shape: round;
-  border: 1.5px solid #fff0d473;
-  background: radial-gradient(circle, #14202426 0%, #1420240d 62%, transparent 70%);
-  opacity: .42;
-  transition: opacity .35s ease;
+  border: 1px solid #fff0d44d;
+  background: radial-gradient(circle, #1420241c 0%, #14202408 62%, transparent 72%);
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  transition: opacity .22s ease;
 }
 .nahuatl-stick-base::before,
 .nahuatl-stick-base::after {
   content: "";
   position: absolute;
   top: 50%;
-  width: 6px;
-  height: 6px;
-  border: solid #fff0d499;
-  border-width: 0 0 1.5px 1.5px;
+  width: 4px;
+  height: 4px;
+  border: solid #fff0d46e;
+  border-width: 0 0 1.25px 1.25px;
   transform: translateY(-50%) rotate(45deg);
 }
-.nahuatl-stick-base::before { left: 11px; }
-.nahuatl-stick-base::after { right: 11px; transform: translateY(-50%) rotate(-135deg); }
+.nahuatl-stick-base::before { left: 8px; }
+.nahuatl-stick-base::after { right: 8px; transform: translateY(-50%) rotate(-135deg); }
 .nahuatl-stick-base i {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 38px;
-  height: 38px;
-  margin: -19px 0 0 -19px;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
   border-radius: 50%;
   corner-shape: round;
   background: radial-gradient(circle at 38% 34%, #fff8e4, #ffdf9e 58%, #f3b765);
-  box-shadow: 0 0 18px #ffd08a8c, 0 0 2px #6b4a2a;
+  box-shadow: 0 0 10px #ffd08a59, 0 0 1.5px #6b4a2a80;
   transition: transform .18s cubic-bezier(.3, 1.4, .5, 1);
 }
 .nahuatl-stick-base.is-held {
-  opacity: 1;
+  opacity: .68;
   transition: none;
 }
 .nahuatl-stick-base.is-held i {
   transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nahuatl-stick-base { transition: none; }
 }
 
 /* This target follows the NPC as the camera moves. */
@@ -115,7 +121,7 @@
   border-radius: 12px;
   background: transparent;
   cursor: pointer;
-  touch-action: manipulation;
+  touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
 .nahuatl-npc:focus-visible {
@@ -1627,6 +1633,21 @@
   .village-key-plate::after { animation: none; }
 }
 /* The key itself, masked from end to end. */
+.village-key-later { color: var(--codex-ink-soft); }
+.village-inline-settings {
+  white-space: nowrap;
+  font-weight: 700;
+  color: var(--codex-ink);
+}
+.village-inline-settings canvas {
+  display: inline-block;
+  width: 24px;
+  height: 24px;
+  margin-inline-end: 4px;
+  vertical-align: -6px;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 1px 0 #140e1a44);
+}
 .village-key-field {
   box-sizing: border-box;
   width: 100%;
@@ -2517,26 +2538,202 @@
   font: 700 clamp(16px, 3.4vw, 20px)/1.32 "DM Sans", sans-serif;
 }
 
-/* The quest helper: a toast whose plum tile holds a gold arrow marching the
-   way to go. Pointing right, the tile sits at the plate's right end. */
-.village-toast--guide {
-  --toast-tile: #6a3f78;
-  box-shadow: inset 0 0 0 1px #ffd45c8c, inset 0 3px 0 #ffffff12, 3px 3px 0 #241b17, 0 10px 24px #0000004d,
-    0 0 16px #ffc55740;
+/* The quest helper: a speech bubble over the dog's head, its plum tile
+   holding a gold arrow that marches the way to go (pointing right, the tile
+   sits at the bubble's right end). The scene keeps the anchor over his head. */
+.village-dog-guide {
+  position: absolute;
+  z-index: 3;
+  width: 0;
+  height: 0;
+  pointer-events: none;
 }
-.village-toast--guide.is-right:dir(ltr),
-.village-toast--guide.is-left:dir(rtl) {
+.village-guide-bubble {
+  position: absolute;
+  left: 0;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(260px, 72vw);
+  padding: 5px 11px 5px 5px;
+  border: 2px solid #241b17;
+  border-radius: 4px;
+  color: #fff0d4;
+  background: linear-gradient(#3d2e45f7, #251b2df7);
+  box-shadow: inset 0 0 0 1px #ffd45c8c, inset 0 3px 0 #ffffff12, 3px 3px 0 #241b17, 0 8px 18px #0000004d;
+  font: 400 12px/1.3 "DM Sans", sans-serif;
+  text-align: start;
+  opacity: 0;
+  transform: translate(-50%, 6px) scale(.94);
+  transform-origin: 50% 100%;
+  transition: opacity .22s ease, transform .3s cubic-bezier(.2, 1.5, .4, 1);
+}
+.village-guide-bubble.is-shown {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .village-guide-bubble { transition: opacity .22s ease; transform: translate(-50%, 0); }
+}
+/* The bubble's tail, down at his head. */
+.village-guide-bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 9px;
+  height: 9px;
+  border: solid #241b17;
+  border-width: 0 2px 2px 0;
+  background: #251b2d;
+  transform: translateX(-50%) rotate(45deg);
+}
+.village-guide-bubble.is-right:dir(ltr),
+.village-guide-bubble.is-left:dir(rtl) {
   flex-direction: row-reverse;
+  padding: 5px 5px 5px 11px;
 }
-.village-guide-arrow { overflow: hidden; }
-.village-guide-arrow canvas {
+.village-guide-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  overflow: hidden;
+  border: 2px solid #241b17;
+  border-radius: 3px;
+  background: #6a3f78;
+  box-shadow: inset 0 0 0 2px #ffffff26;
+}
+.village-guide-tile canvas {
+  width: 22px;
+  height: 22px;
+  image-rendering: pixelated;
   animation: village-guide-march .9s ease-in-out infinite;
 }
-.village-toast--guide.is-left .village-guide-arrow canvas {
+.village-guide-bubble.is-left .village-guide-tile canvas {
   transform: scaleX(-1);
   animation-name: village-guide-march-left;
 }
-.village-toast--guide.is-here .village-guide-arrow canvas { animation-name: village-guide-bob; }
+.village-guide-bubble.is-here .village-guide-tile canvas { animation-name: village-guide-bob; }
+/* "Drag to move": a thumb's dot gliding between two chevrons. */
+.village-guide-drag {
+  position: relative;
+  width: 42px;
+}
+.village-guide-drag::before,
+.village-guide-drag::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border: solid #ffe2a0;
+  border-width: 0 0 1.5px 1.5px;
+  transform: translateY(-50%) rotate(45deg);
+}
+.village-guide-drag::before { left: 6px; }
+.village-guide-drag::after { right: 6px; transform: translateY(-50%) rotate(-135deg); }
+.village-guide-drag i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: radial-gradient(circle at 38% 34%, #fff8e4, #ffdf9e 58%, #f3b765);
+  box-shadow: 0 0 6px #ffd08a80;
+  animation: village-guide-glide 2.4s ease-in-out infinite;
+}
+.village-guide-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.village-guide-text strong {
+  color: #ffe2a0;
+  font-size: 13px;
+  font-weight: 800;
+  text-shadow: 0 1px 0 #140e1a;
+}
+.village-guide-text span { color: #fff0d4d9; font-size: 11px; }
+/* Up on a timer: the toasts' gold fuse, burning down along the foot. */
+.village-guide-bubble.has-fuse { padding-bottom: 9px; }
+.village-guide-fuse {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+  height: 3px;
+  background: linear-gradient(90deg, #f0a63a, #ffe48a);
+  transform-origin: left;
+  animation: village-toast-fuse var(--fuse-ms, 4000ms) linear both;
+}
+[dir="rtl"] .village-guide-fuse { transform-origin: right; }
+
+/* Over a person or a way out: a gold arrow bobbing down at it, brighter on
+   the way the helper points, with words when it asks for the tap. */
+.village-tap-cue {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 4px);
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  opacity: .62;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: village-tap-bob 1.2s ease-in-out infinite;
+}
+.village-tap-cue canvas {
+  width: 20px;
+  height: 20px;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 1px 0 #241b17) drop-shadow(0 0 4px #ffcf5580);
+}
+.village-tap-cue.is-next { opacity: 1; }
+.village-tap-cue.is-next canvas { width: 26px; height: 26px; }
+/* The door's lit diamond floats just over it, so its arrow goes higher. */
+.nahuatl-exit--door .village-tap-cue { bottom: calc(100% + 18px); }
+.village-tap-label {
+  padding: 4px 10px;
+  border: 2px solid #241b17;
+  border-radius: 4px;
+  color: #ffe2a0;
+  background: linear-gradient(#3d2e45f7, #251b2df7);
+  box-shadow: inset 0 0 0 1px #ffd45c8c, 3px 3px 0 #241b17, 0 6px 14px #0000004d;
+  font: 800 13px/1.25 "DM Sans", sans-serif;
+  white-space: nowrap;
+  text-shadow: 0 1px 0 #140e1a;
+}
+/* Over someone the next step needs a word with. */
+.village-quest-mark {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 4px);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 25px;
+  border: 2px solid #241b17;
+  border-radius: 4px;
+  color: #241b17;
+  background: linear-gradient(#ffe48a, #f0a63a);
+  box-shadow: inset 0 0 0 1px #fff6c8, 2px 2px 0 #241b17, 0 0 12px #ffcf5573;
+  font: 900 16px/1 "DM Sans", sans-serif;
+  transform: translateX(-50%);
+  pointer-events: none;
+  animation: village-tap-bob 1.5s ease-in-out infinite;
+}
+@keyframes village-tap-bob {
+  0%, 100% { transform: translate(-50%, -3px); }
+  50% { transform: translate(-50%, 2px); }
+}
+@keyframes village-guide-glide {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(8px); }
+  75% { transform: translateX(-8px); }
+}
 @keyframes village-guide-march {
   0%, 100% { transform: translateX(-3px); }
   50% { transform: translateX(3px); }
@@ -2650,7 +2847,10 @@
   to { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .village-guide-arrow canvas,
+  .village-guide-tile canvas,
+  .village-guide-drag i,
+  .village-tap-cue,
+  .village-quest-mark,
   .village-letter-sheet,
   .village-letter-char,
   .village-letter-signature,

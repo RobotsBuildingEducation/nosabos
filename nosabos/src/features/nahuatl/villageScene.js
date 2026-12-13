@@ -577,6 +577,7 @@ export function createVillageScene(canvas, {
     const herGone = placeId === "apanohuayan" && endingStage === "learned";
     placeTarget("npc", npc.x - left, layout.ground + npc.lift, npc.width, npc.height,
       open && npc.talks !== false && !herGone && !finale);
+    placeTarget("dogHint", x + facing * 6 - left, groundAt(x) - 46, 0, 0, open && !finale);
     for (const name of EXITS) {
       const exit = exits[name];
       placeTarget(name, exit ? exit.x - left : 0, exit?.anchor ?? 0, exit?.box.w ?? 0, exit?.box.h ?? 0, open && Boolean(exit));

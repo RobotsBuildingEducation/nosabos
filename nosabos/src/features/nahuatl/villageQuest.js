@@ -21,6 +21,27 @@ export function saveFirstQuest(status) {
   }
 }
 
+// The first walk (drag to move, Xochitl, the portal) is done once the dog
+// has been through a portal; it's also kept on the account.
+const FIRST_WALK_KEY = "nahuatl-village:first-walk";
+
+export function restoreFirstWalkDone() {
+  try {
+    return localStorage.getItem(FIRST_WALK_KEY) === "done";
+  } catch {
+    return false;
+  }
+}
+
+export function saveFirstWalkDone(done = true) {
+  try {
+    if (done) localStorage.setItem(FIRST_WALK_KEY, "done");
+    else localStorage.removeItem(FIRST_WALK_KEY);
+  } catch {
+    // It just shows again on the next visit.
+  }
+}
+
 // Only jump to the new thank-you material after seeing the core lesson.
 // This is reading progress, separate from quest completion and rewards.
 export const BONE_LESSON = ["lines", "blocks", "intransitive", "magnet", "general", "pointer", "warning", "swap"];
