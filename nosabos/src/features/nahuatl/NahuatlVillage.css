@@ -2899,6 +2899,27 @@
 }
 
 /* Act 2: meanings under Nahuatl lines, Mictecacihuatl's question, the end. */
+/* She rises well above the other speakers. Keep her face and the light
+   in her hands visible while the question and answers are on screen. */
+[data-place="chicunamictlan"] .village-scroll--under-hud.codex-tone--jade {
+  --scroll-bottom: max(16px, env(safe-area-inset-bottom));
+  inset: auto 0 var(--scroll-bottom);
+}
+/* At this width the arch stays in the right half even at the east edge. */
+@media (min-aspect-ratio: 3/2) and (min-width: 640px) {
+  [data-place="chicunamictlan"] .village-scroll--under-hud.codex-tone--jade {
+    width: min(540px, 42vw);
+    inset: var(--scroll-top) auto var(--scroll-bottom) max(4vw, env(safe-area-inset-left));
+    margin: auto 0;
+  }
+}
+/* The question has no close button to reserve space for. Keep the three
+   answers in reach, at their usual touch size, on short screens. */
+@media (max-height: 760px) {
+  [data-place="chicunamictlan"] .codex-tone--jade .village-quest-header { padding: 4px 10px; }
+  [data-place="chicunamictlan"] .codex-tone--jade .village-quest-header h2 { font-size: 22px; margin: 0; }
+  [data-place="chicunamictlan"] .village-choices { gap: 4px; }
+}
 .village-gloss {
   margin: 2px 0 0;
   font-size: 0.86em;

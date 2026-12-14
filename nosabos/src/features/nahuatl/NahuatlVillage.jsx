@@ -1401,7 +1401,7 @@ export default function NahuatlVillage() {
   }, []);
 
   return (
-    <main className="nahuatl-village" lang={locale.language} aria-label={placeName}>
+    <main className="nahuatl-village" data-place={place} lang={locale.language} aria-label={placeName}>
       <VillageSayContext.Provider value={listen}>
       {identity.identityRuntime}
       <TouchStick disabled={Boolean(panel)} onSteer={steerScene}>

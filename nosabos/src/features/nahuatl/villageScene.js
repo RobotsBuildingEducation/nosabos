@@ -244,6 +244,7 @@ export function createVillageScene(canvas, {
   let gait = 0;
   let trot = 0;
   let elapsed = saved?.elapsed ?? 0;
+  let enteredAt = elapsed;
   let lastSave = elapsed;
   let lastTime = 0;
   let idleTime = 0;
@@ -344,6 +345,7 @@ export function createVillageScene(canvas, {
     const place = PLACES[id];
     const leaving = placeId;
     placeId = id;
+    enteredAt = elapsed;
     layout = place.layout;
     npc = place.npc;
     npcMotion = id === "village" || id === "farm" ? createDialogueMotion() : null;
@@ -548,6 +550,7 @@ export function createVillageScene(canvas, {
       const talking = greeting && greetingNpc;
       npc.draw(ctx, npc.x - left, layout.ground + npc.lift, waiting ? 1 : x <= npc.x ? -1 : 1, time,
         talking, {
+          timeHere: Math.max(0, time - enteredAt),
           met: birdStage === "learned", expression: npcExpression,
           pose: npcMotion?.(talking ? npcExpression || "listen" : null, elapsed, reducedMotion.matches),
           trail: npcMotion?.trail,
