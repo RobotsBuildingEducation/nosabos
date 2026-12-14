@@ -10,7 +10,7 @@ import { getVillageNoteCopy, huitzilinNote } from "./villageNoteCopy.js";
 import { BONE_LESSON, boneReviewStart, introductionLine } from "./villageQuest.js";
 import { getLessonSpellings } from "./villageSpellings.js";
 import {
-  dogTranslationLines, finaleLines, greeting, huitzilinNoteVoiceLines, memoryNoteVoiceLines,
+  deliveryLines, dogTranslationLines, finaleLines, greeting, huitzilinNoteVoiceLines, memoryNoteVoiceLines,
   memorySceneLines, noteReadingLines, reunionLines, weyitatahReply, xolotlEating, xolotlGreeting, xolotlThanks,
 } from "./villageVoice.js";
 
@@ -39,6 +39,20 @@ test("the identity answer uses the opening name, independent of the learner's pr
   const answer = MICTECACIHUATL.answers[MICTECACIHUATL.correct];
   assert.equal(answer, "Notokaj Itskwintsin.");
   assert.ok(greeting[0].text.endsWith(answer.slice(0, -1)));
+});
+
+test("only Xochitl's last line after ¿Na? cuts to the shared photo in every language", () => {
+  for (const language of languages) {
+    const words = getVillageDescentCopy(language);
+    const lines = LEVELS.flatMap((level) => deliveryLines(level, words, language));
+    assert.equal(lines.at(-2).text, "¿Na?");
+    const last = lines.at(-1);
+    assert.equal(last.speaker, "Xochitl");
+    assert.equal(last.text, words.reveal[2]);
+    assert.deepEqual(lines.filter((line) => line.ofrendaAlt), [last]);
+    assert.equal(last.ofrendaAlt, words.ofrendaAlt);
+    assert.equal(last.hold, undefined);
+  }
 });
 
 test("reviews distinguish each speaker from Huitzilin's written lines in every language", () => {

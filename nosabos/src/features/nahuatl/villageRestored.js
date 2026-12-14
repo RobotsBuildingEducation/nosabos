@@ -1,6 +1,7 @@
-import { blit, line, oval, polygon, rect } from "./pixelArt.js";
+import { bakeSmooth, blit, line, oval, polygon, rect, surface } from "./pixelArt.js";
 import { celFill } from "./smoothArt.js";
 import { glowSprite } from "./villageMagic.js";
+import { paintFamilyPhoto } from "./villageOfrenda.js";
 
 // What comes back to life up top as Huitzilin's notes come home (map
 // coordinates; the scene draws these over the place, behind its people):
@@ -9,7 +10,7 @@ import { glowSprite } from "./villageMagic.js";
 //   ofrenda    an ofrenda in the courtyard with her photo, marigolds, candles
 //   slate      a slate of Nahuatl words Xochitl is studying, by the house
 //   lullaby    Xochitl hums: small lights drift up from her
-//   photo      (the ending) the dog's photo beside hers, a tortilla and water
+//   photo      (the ending) the photo of them together, a tortilla and water
 //   eats       a bowl and a cup by Weyitatah: he eats again
 //   beans      beans and squash planted at the edge of the milpa
 export const RESTORED = {
@@ -64,20 +65,19 @@ function cloth({ x, y }, ctx, t) {
   for (let i = 0; i < 8; i++) line(ctx, "#bf877e", x - 7 + sway + i * 2, y + 18, x - 7 + sway + i * 2, y + 20 + (i % 2));
 }
 
-// A small framed photo: `who` is "her" (silver braids) or "dog".
-function photo(ctx, x, y, who) {
+// Her portrait until the last note brings home the photo of them together.
+let familyPhoto;
+function photo(ctx, x, y, together) {
+  if (together) {
+    familyPhoto ||= bakeSmooth(2, () => surface(46, 32, paintFamilyPhoto));
+    blit(ctx, familyPhoto, x - 9, y - 10, 18, 12.5);
+    return;
+  }
   rect(ctx, "#6a4a2e", x - 4, y - 6, 8, 9);
   rect(ctx, "#e8dcc0", x - 3, y - 5, 6, 7);
-  if (who === "her") {
-    oval(ctx, "#e6e2dc", x, y - 2, 2, 2);
-    rect(ctx, "#a8694a", x - 1, y - 2, 2, 2);
-    rect(ctx, "#3a4f86", x - 2, y, 4, 2);
-  } else {
-    rect(ctx, "#3a3038", x - 2, y - 1, 4, 2);
-    rect(ctx, "#3a3038", x - 2, y - 3, 1, 2);
-    rect(ctx, "#3a3038", x + 1, y - 3, 1, 2);
-    rect(ctx, "#e6b65e", x - 1, y + 1, 2, 1);
-  }
+  oval(ctx, "#e6e2dc", x, y - 2, 2, 2);
+  rect(ctx, "#a8694a", x - 1, y - 2, 2, 2);
+  rect(ctx, "#3a4f86", x - 2, y, 4, 2);
 }
 
 function ofrenda(ctx, { x, y }, t, dogToo) {
@@ -93,15 +93,14 @@ function ofrenda(ctx, { x, y }, t, dogToo) {
   rect(ctx, "#f4eee0", x - 11, y - 16, 22, 2);
   for (let i = 0; i < 6; i++) rect(ctx, ["#d84f8a", "#f49b2a", "#5fc9c0"][i % 3], x - 15 + i * 5, y - 36 + (i % 2), 4, 4);
   line(ctx, "#5a4466", x - 16, y - 36, x + 16, y - 36);
-  // Marigolds, candles, her photo; at the end, his beside it.
+  // Marigolds, candles and a single frame.
   for (let i = 0; i < 9; i++) oval(ctx, i % 2 ? "#f49b2a" : "#e0662a", x - 16 + i * 4, y - 9, 1.5, 1.5);
-  photo(ctx, dogToo ? x - 4 : x, y - 18, "her");
+  photo(ctx, x, y - 18, dogToo);
   if (dogToo) {
-    photo(ctx, x + 6, y - 18, "dog");
-    // A tortilla before his photo, and a bowl of water nobody drinks.
+    // A tortilla before them, and a bowl of water nobody drinks.
     oval(ctx, "#e8c88a", x + 6, y - 11, 3, 1);
-    oval(ctx, "#6a8aa8", x + 13, y - 10, 2, 1);
-    rect(ctx, "#bfe6ee", x + 12, y - 11, 2, 1);
+    oval(ctx, "#6a8aa8", x - 5, y - 11, 2, 1);
+    rect(ctx, "#bfe6ee", x - 6, y - 12, 2, 1);
   }
   for (const dx of [-13, 13]) {
     rect(ctx, "#efe4cc", x + dx, y - 14, 1, 5);

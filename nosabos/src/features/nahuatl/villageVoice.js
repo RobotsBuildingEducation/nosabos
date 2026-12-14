@@ -448,7 +448,11 @@ export function deliveryLines(level, words, language) {
     ? [
       ...xochitlSays(words.reveal.slice(0, 2), language, "sad", "A girl, gently, telling her dog something hard and true."),
       { ...dogSaysNahuatl("¿Na?", words.gloss.me, "A dog, stunned, quietly understanding."), mood: "listen" },
-      ...xochitlSays([words.reveal[2]], language, "tender", "A girl, tender, through tears."),
+      {
+        ...xochitlSays([words.reveal[2]], language, "tender", "A girl, tender, through tears.")[0],
+        ofrendaAlt: words.ofrendaAlt,
+        minimumMs: 6500, // Linger on the shared photo before the lesson opens.
+      },
     ]
     : [];
   const opener = words.xochitlOpen?.[level.id] || words.xochitl.open;

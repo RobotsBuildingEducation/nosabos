@@ -989,8 +989,11 @@ export default function NahuatlVillage() {
   }
 
   // The person on the path reacts even when someone else is speaking.
-  const followLine = useCallback((line) => {
+  const followLine = useCallback((line, coversScene) => {
     scene.current?.setNpcMood(line?.mood);
+    // The last shot covers the whole courtyard. The next panel resumes
+    // normal drawing when the player continues or closes the dialogue.
+    if (coversScene) scene.current?.setFrozen(true);
   }, []);
 
   // Huitzilin's note, in Nahuatl. Opened beside Xochitl, it offers to

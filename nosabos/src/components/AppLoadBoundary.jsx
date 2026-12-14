@@ -1,5 +1,6 @@
 import { Component } from "react";
 import { appUpdateCoordinator } from "../pwa/appUpdateCoordinator";
+import { recordCrashlyticsError } from "../firebaseResources/crashlytics.js";
 
 import {
   CHUNK_RELOAD_KEY,
@@ -48,14 +49,23 @@ export default class AppLoadBoundary extends Component {
     }
   }
 
-  componentDidCatch(error) {
+  componentDidCatch(error, errorInfo) {
     console.error("Unable to load Piyali:", error);
-    if (isChunkLoadError(error) && import.meta.env.DEV) {
+    const chunkError = isChunkLoadError(error);
+    void recordCrashlyticsError(error, {
+      error_boundary: "AppLoadBoundary",
+      is_chunk_load_error: chunkError,
+      pathname: typeof window !== "undefined" ? window.location.pathname : "",
+      component_stack: errorInfo?.componentStack
+        ? String(errorInfo.componentStack).slice(0, 1000)
+        : undefined,
+    });
+    if (chunkError && import.meta.env.DEV) {
       this.recoverDevelopmentChunkFailure();
       return;
     }
     // If a chunk load failed and we are online, proactively check for an app update
-    if (isChunkLoadError(error) && navigator?.onLine) {
+    if (chunkError && navigator?.onLine) {
       appUpdateCoordinator.checkForUpdate({ force: true, reason: "chunk_error" }).catch(() => {});
     }
   }
@@ -73,7 +83,16 @@ export default class AppLoadBoundary extends Component {
 
   handlePreloadError(event) {
     console.warn("Vite preload error encountered:", event);
-    const error = new Error("Failed to fetch dynamically imported module");
+    const error =
+      event?.payload instanceof Error
+        ? event.payload
+        : new Error("Failed to fetch dynamically imported module");
+    void recordCrashlyticsError(error, {
+      error_boundary: "AppLoadBoundary",
+      error_source: "vite:preloadError",
+      is_chunk_load_error: true,
+      pathname: typeof window !== "undefined" ? window.location.pathname : "",
+    });
     this.setState({ error });
     if (import.meta.env.DEV) this.recoverDevelopmentChunkFailure();
   }

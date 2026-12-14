@@ -2,6 +2,7 @@ import { Component } from "react";
 import { Box, Button, Text, VStack } from "@chakra-ui/react";
 import { appUpdateCoordinator } from "../pwa/appUpdateCoordinator";
 import { isChunkLoadError } from "../pwa/staleAssetRecovery";
+import { recordCrashlyticsError } from "../firebaseResources/crashlytics.js";
 
 /**
  * Lightweight local error boundary for lazy-loaded feature surfaces (tabs,
@@ -20,9 +21,18 @@ export default class FeatureErrorBoundary extends Component {
     return { error };
   }
 
-  componentDidCatch(error) {
+  componentDidCatch(error, errorInfo) {
     console.error("[FeatureErrorBoundary] Feature failed to load:", error);
-    if (isChunkLoadError(error) && typeof navigator !== "undefined" && navigator.onLine) {
+    const chunkError = isChunkLoadError(error);
+    void recordCrashlyticsError(error, {
+      error_boundary: "FeatureErrorBoundary",
+      is_chunk_load_error: chunkError,
+      pathname: typeof window !== "undefined" ? window.location.pathname : "",
+      component_stack: errorInfo?.componentStack
+        ? String(errorInfo.componentStack).slice(0, 1000)
+        : undefined,
+    });
+    if (chunkError && typeof navigator !== "undefined" && navigator.onLine) {
       appUpdateCoordinator
         .checkForUpdate({ force: true, reason: "chunk_error" })
         .catch(() => {});

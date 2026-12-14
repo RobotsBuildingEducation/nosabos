@@ -9,6 +9,7 @@ export default function VillageScroll({
   label,
   onClose,
   closeOnBackdropClick = false,
+  unframed = false,
   className = "",
   // The trim's color: "jade" for dialogue, "gold" for lessons and quests,
   // "crimson" for the HUD's own pages.
@@ -38,9 +39,11 @@ export default function VillageScroll({
       onClick={closeOnBackdropClick ? (event) => {
         if (event.target === event.currentTarget) onClose?.();
       } : undefined}>
-      <div className="codex">
-        <div className="codex-paper">{children}</div>
-      </div>
+      {unframed ? children : (
+        <div className="codex">
+          <div className="codex-paper">{children}</div>
+        </div>
+      )}
       <VillageToasts inPage />
     </dialog>
   );

@@ -2591,7 +2591,7 @@ const RUFF = ruffPath(11);
 const RUFF_IN = ruffPath(8);
 const BLOOM_DEEP = [["#7a2c10", "#a8481a", "#cc6a26"], ["#8a3412", "#b8561c", "#d9772a"]];
 const BLOOM_LIT = [["#b44c16", "#e07c26", "#ffad42"], ["#c05a1a", "#ec9030", "#ffc256"], ["#a8420f", "#d86c22", "#ff9e3a"]];
-function cempasuchil(ctx, x, y, r, [deep, mid, lit], angle = 0) {
+export function cempasuchil(ctx, x, y, r, [deep, mid, lit], angle = 0) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
@@ -2752,7 +2752,7 @@ function archFoot(ctx, px) {
 // `top`: white cloth over it and hanging down its front in soft folds, a
 // cut-paper hem pinned along the edge, the cloth's corner hanging at the
 // outer end.
-function ofrendaStep(ctx, x0, x1, top, hem, side) {
+export function ofrendaStep(ctx, x0, x1, top, hem, side) {
   const l = Math.min(x0, x1), r = Math.max(x0, x1);
   ctx.fillStyle = verticalCel(ctx, top, top + 8, [[0, "#d6cab4"], [0.55, "#b4a68e"], [1, "#7e705e"]]);
   ctx.fillRect(l, top, r - l, 8);
@@ -2788,7 +2788,7 @@ function ofrendaStep(ctx, x0, x1, top, hem, side) {
   strokePath(ctx, [[ox + side * 0.5, top + 0.6], [ox + side * 0.6, top + 5.4]], rgba("#a89a84", 0.8), 0.3);
 }
 
-function candleStick(ctx, cx, base, h) {
+export function candleStick(ctx, cx, base, h) {
   const w = h > 9 ? 1.25 : 1.05;
   disc(ctx, "#8a7652", cx, base - 0.1, w + 1, 0.5);
   ctx.beginPath();
@@ -2868,7 +2868,7 @@ function retrato(ctx, x, base, w, h, who, lean) {
 }
 
 // A clay jar of cempasuchil.
-function florero(ctx, x, base) {
+export function florero(ctx, x, base) {
   for (const [dx, tx, ty] of [[-0.6, -2.4, -6], [0, -0.3, -8.6], [0.5, 2, -6.8], [0.2, 2.8, -4.8], [-0.3, -2.8, -4.4]]) {
     strokePath(ctx, [[x + dx, base - 3.6], [x + tx * 0.6, base - 4.6 + ty * 0.4], [x + tx, base + ty]], "#3a5a2a", 0.4);
   }
