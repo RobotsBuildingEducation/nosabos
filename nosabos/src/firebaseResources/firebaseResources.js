@@ -5,6 +5,12 @@ import {
   initializeAppCheck,
   ReCaptchaV3Provider,
 } from "firebase/app-check";
+import {
+  flushCrashlytics,
+  initCrashlytics,
+  logCrashlyticsMessage,
+  recordCrashlyticsError,
+} from "./crashlytics.js";
 
 import {
   connectFirestoreEmulator,
@@ -175,6 +181,7 @@ function startAnalyticsWhenIdle() {
 }
 
 startAnalyticsWhenIdle();
+void initCrashlytics(app);
 
 // Lazy Firebase AI Logic (Vertex AI backend) loader: keeps firebase/ai out
 // of cold startup until an AI generation method is actually called, and uses
@@ -366,4 +373,8 @@ export {
   gradingLiteModel,
   citizenshipAssistantModel,
   simplemodel3,
+  flushCrashlytics,
+  initCrashlytics,
+  logCrashlyticsMessage,
+  recordCrashlyticsError,
 };

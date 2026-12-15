@@ -111,8 +111,9 @@ const descentCopy = {
     "reveal": [
       "She wants me to give you a tortilla… but you never eat.",
       "Grandpa told me. You were with her that night, and you never left her side.",
-      "So I’ll put it here, by your photo. Next to hers."
+      "So I’ll put it here, by your photo. You’re right beside her."
     ],
+    "ofrendaAlt": "On the candlelit ofrenda, one framed photo shows Huitzilin cupping Itskwintsin’s chin, their noses touching. A tortilla and a bowl of water sit in front.",
     "gloss": {
       "findWords": "Find my words. Give them to Xochi.",
       "identity": "My name is Itskwintsin.",
@@ -333,8 +334,9 @@ const descentCopy = {
     "reveal": [
       "Quiere que te dé una tortilla… pero tú nunca comes.",
       "El abuelo me lo contó. Estabas con ella esa noche, y nunca te separaste de su lado.",
-      "Así que la pondré aquí, junto a tu foto. Al lado de la suya."
+      "Así que la pondré aquí, junto a tu foto. Ahí estás, a su lado."
     ],
+    "ofrendaAlt": "En la ofrenda iluminada por velas hay una foto de Huitzilin e Itskwintsin. Ella le sostiene la barbilla y sus narices se tocan. Delante hay una tortilla y un cuenco de agua.",
     "gloss": {
       "findWords": "Busca mis palabras. Dáselas a Xochi.",
       "identity": "Me llamo Itskwintsin.",
@@ -555,8 +557,9 @@ const descentCopy = {
     "reveal": [
       "Ela quer que eu te dê uma tortilla… mas você nunca come.",
       "O vovô me contou. Você estava com ela naquela noite, e nunca saiu do lado dela.",
-      "Então vou colocar aqui, perto da sua foto. Ao lado da dela."
+      "Então vou colocar aqui, perto da sua foto. Olha você, bem do lado dela."
     ],
+    "ofrendaAlt": "Na foto sobre o altar à luz de velas, Huitzilin segura o queixo de Itskwintsin e os dois encostam os narizes. Na frente há uma tortilla e uma tigela de água.",
     "gloss": {
       "findWords": "Procure minhas palavras. Entregue-as a Xochi.",
       "identity": "Meu nome é Itskwintsin.",
@@ -777,8 +780,9 @@ const descentCopy = {
     "reveal": [
       "Vuole che ti dia una tortilla… ma tu non mangi mai.",
       "Il nonno me l’ha detto. Eri con lei quella notte, e non ti sei mai allontanato da lei.",
-      "Allora la metto qui, vicino alla tua foto. Accanto alla sua."
+      "Allora la metto qui, vicino alla tua foto. Sei proprio accanto a lei."
     ],
+    "ofrendaAlt": "Nella foto sull’altare illuminato dalle candele, Huitzilin tiene il mento di Itskwintsin nella mano e i loro nasi si toccano. Davanti alla foto ci sono una tortilla e una ciotola d’acqua.",
     "gloss": {
       "findWords": "Cerca le mie parole. Portale a Xochi.",
       "identity": "Mi chiamo Itskwintsin.",
@@ -999,8 +1003,9 @@ const descentCopy = {
     "reveal": [
       "Elle veut que je te donne une tortilla… mais tu ne manges jamais.",
       "Grand-père me l’a dit. Tu étais avec elle cette nuit-là, et tu ne l’as jamais quittée.",
-      "Alors je la pose ici, près de ta photo. À côté de la sienne."
+      "Alors je la pose ici, près de ta photo. Tu es juste à côté d’elle."
     ],
+    "ofrendaAlt": "Sur la photo posée sur l’autel éclairé aux bougies, Huitzilin tient le menton d’Itskwintsin dans sa main. Leurs nez se touchent. Devant la photo, une tortilla et un bol d’eau.",
     "gloss": {
       "findWords": "Retrouve mes paroles. Transmets-les à Xochi.",
       "identity": "Je m’appelle Itskwintsin.",
@@ -1221,8 +1226,9 @@ const descentCopy = {
     "reveal": [
       "Sie möchte, dass ich dir eine Tortilla gebe… aber du isst ja nie.",
       "Opa hat es mir erzählt. Du warst in jener Nacht bei ihr und bist nie von ihrer Seite gewichen.",
-      "Also lege ich sie hierher, zu deinem Foto. Neben ihres."
+      "Also lege ich sie hierher, zu deinem Foto. Da bist du, direkt neben ihr."
     ],
+    "ofrendaAlt": "Auf dem Foto auf dem Altar hält Huitzilin Itskwintsins Kinn in der Hand. Ihre Nasen berühren sich. Davor stehen im Kerzenschein eine Tortilla und eine Schale Wasser.",
     "gloss": {
       "findWords": "Finde meine Worte. Gib sie Xochi.",
       "identity": "Ich heiße Itskwintsin.",
@@ -1443,8 +1449,9 @@ const descentCopy = {
     "reveal": [
       "あなたにトルティーヤをあげてって… でも、あなたは何も食べないよね。",
       "おじいちゃんが教えてくれた。あの夜、あなたはおばあちゃんと一緒にいて、そばを離れなかったって。",
-      "だから、ここに置くね。あなたの写真のそば。おばあちゃんの写真の隣に。"
+      "だから、ここに置くね。あなたの写真のそばに。おばあちゃんのすぐ隣にいるね。"
     ],
+    "ofrendaAlt": "ろうそくの灯る祭壇に飾られた一枚の写真。HuitzilinがItskwintsinのあごに手を添え、ふたりの鼻が触れ合っている。手前にはトルティーヤと水を入れた器がある。",
     "gloss": {
       "findWords": "私の言葉を探して、Xochi に届けて。",
       "identity": "私の名前は Itskwintsin です。",
@@ -1665,8 +1672,9 @@ const descentCopy = {
     "reveal": [
       "वो चाहती हैं कि मैं तुम्हें एक तोर्तिया दूँ… पर तुम तो कभी खाते ही नहीं।",
       "दादाजी ने मुझे बताया। उस रात तुम उनके साथ थे, और तुमने कभी उनका साथ नहीं छोड़ा।",
-      "तो मैं इसे यहाँ रखूँगी, तुम्हारी तस्वीर के पास। उनकी तस्वीर के बगल में।"
+      "तो मैं इसे यहाँ रखूँगी, तुम्हारी तस्वीर के पास। देखो, तुम उनके बिल्कुल बगल में हो।"
     ],
+    "ofrendaAlt": "मोमबत्तियों की रोशनी में वेदी पर एक तस्वीर है। उसमें Huitzilin ने Itskwintsin की ठुड्डी थाम रखी है और दोनों की नाक एक-दूसरे से छू रही हैं। सामने एक तोर्तिया और पानी का कटोरा है।",
     "gloss": {
       "findWords": "मेरे शब्द ढूँढ़ो। उन्हें Xochi तक पहुँचा दो।",
       "identity": "मेरा नाम Itskwintsin है।",
@@ -1887,8 +1895,9 @@ const descentCopy = {
     "reveal": [
       "عايزاني أدّيك تورتيا… بس إنت عمرك ما بتاكل.",
       "جدّو قالّي. كنت معاها الليلة دي، وعمرك ما سبت جنبها.",
-      "فهحطها هنا، جنب صورتك. جنب صورتها."
+      "فهحطها هنا، جنب صورتك. أهو إنت جنبها بالظبط."
     ],
+    "ofrendaAlt": "في الصورة اللي على المذبح في ضوء الشموع، ‎Huitzilin‎ ساندة دقن ‎Itskwintsin‎ بإيدها ومناخيرهم لامسة بعض. قدّام الصورة رغيف تورتيا وطبق فيه ميّه.",
     "gloss": {
       "findWords": "ابحث عن كلماتي وأوصلها إلى ‎Xochi.",
       "identity": "اسمي ‎Itskwintsin.",
@@ -2109,8 +2118,9 @@ const descentCopy = {
     "reveal": [
       "她要我给你一张玉米饼……可你从来不吃东西。",
       "爷爷告诉我了。那天晚上你和她在一起，一直没有离开她身边。",
-      "所以我把它放在这里，你的照片旁边。挨着她的照片。"
+      "所以我把它放在这儿，你的照片旁边。看，你就依偎在她身边。"
     ],
+    "ofrendaAlt": "烛光下，供桌上摆着一张合照。Huitzilin 托着 Itskwintsin 的下巴，鼻尖相触。照片前放着一张玉米饼和一碗水。",
     "gloss": {
       "findWords": "找到我留下的话，交给 Xochi。",
       "identity": "我叫 Itskwintsin。",

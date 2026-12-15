@@ -117,7 +117,7 @@ All Nahuatl below is a draft that needs a speaker check. Standardized lesson ort
 
 ## Act 3: The crossing *(first pass built 2026-12-09)*
 
-1. **The reveal.** The last note asks Xochitl to give the dog a tortilla. She says he never eats. Grandpa told her the dog was with Huitzilin that night and never left her side. Dog: *¿Na?* ("Me?"). She sets the tortilla on the ofrenda by his photo, next to Huitzilin's, with a bowl of water nobody drinks.
+1. **The reveal.** The last note asks Xochitl to give the dog a tortilla. She says he never eats. Grandpa told her the dog was with Huitzilin that night and never left her side. Dog: *¿Na?* ("Me?"). She sets the tortilla on the ofrenda beside a framed photo of the two of them and a bowl of water nobody drinks. In the photo, Huitzilin cups his chin and their noses touch.
 2. **Peace.** Every note is home, so her bundle is gone. At Apanohuayan:
    - Huitzilin: *Itskwintsin. Nimitschiyaya.* ("I was waiting for you.")
    - Dog: *Noijki na.* ("Me too.")

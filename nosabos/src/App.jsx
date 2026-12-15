@@ -1,5 +1,8 @@
 import { PreparedLessonContext } from "./features/lessonPreparation/PreparedLessonContext";
-import { preparationContext, prepareSkillTreeLesson } from "./features/lessonPreparation/runtime";
+import {
+  preparationContext,
+  prepareSkillTreeLesson,
+} from "./features/lessonPreparation/runtime";
 import { lessonPreparationScope } from "./features/lessonPreparation/session";
 import usePiyaliAchievements from "./hooks/usePiyaliAchievements.js";
 import useAccountSnapshot from "./hooks/useAccountSnapshot.js";
@@ -146,7 +149,15 @@ import {
   PiSealQuestionDuotone,
   PiDotsNineBold,
 } from "react-icons/pi";
-import { FiClock, FiCompass, FiHeadphones, FiPause, FiPlay, FiTarget, FiX } from "react-icons/fi";
+import {
+  FiClock,
+  FiCompass,
+  FiHeadphones,
+  FiPause,
+  FiPlay,
+  FiTarget,
+  FiX,
+} from "react-icons/fi";
 import { FaCalendarAlt, FaCalendarCheck } from "react-icons/fa";
 import { TbHeartHandshake } from "react-icons/tb";
 
@@ -473,25 +484,25 @@ const IdentityPanel = lazy(() =>
   })),
 );
 const DailyGoalModal = lazy(() => import("./components/DailyGoalModal"));
-const DailyGoalPetPanel = lazy(() =>
-  import("./components/DailyGoalPetPanel.jsx"),
+const DailyGoalPetPanel = lazy(
+  () => import("./components/DailyGoalPetPanel.jsx"),
 );
-const CompanionRepairModal = lazy(() =>
-  import("./components/CompanionRepairModal"),
+const CompanionRepairModal = lazy(
+  () => import("./components/CompanionRepairModal"),
 );
 const SessionTimerModal = lazy(() => import("./components/SessionTimerModal"));
-const CommunityLanguageResourcesModal = lazy(() =>
-  import("./components/CommunityLanguageResourcesModal"),
+const CommunityLanguageResourcesModal = lazy(
+  () => import("./components/CommunityLanguageResourcesModal"),
 );
-const ProficiencyTestModal = lazy(() =>
-  import("./components/ProficiencyTestModal"),
+const ProficiencyTestModal = lazy(
+  () => import("./components/ProficiencyTestModal"),
 );
 const PaperPencilModal = lazy(() => import("./components/PaperPencilModal"));
-const GettingStartedModal = lazy(() =>
-  import("./components/GettingStartedModal"),
+const GettingStartedModal = lazy(
+  () => import("./components/GettingStartedModal"),
 );
-const BitcoinSupportModal = lazy(() =>
-  import("./components/BitcoinSupportModal"),
+const BitcoinSupportModal = lazy(
+  () => import("./components/BitcoinSupportModal"),
 );
 const GrammarBook = lazy(() => import("./components/GrammarBook"));
 const RealTimeTest = lazy(() => import("./components/RealTimeTest"));
@@ -1269,7 +1280,11 @@ async function ensureOnboardingField(db, id, data) {
 // Offer a retry after 20 seconds while the original account read continues.
 const USER_DOC_SLOW_LOAD_MS = 20000;
 
-async function loadUserObjectFromDB(db, id, { allowBootPrefetch = false } = {}) {
+async function loadUserObjectFromDB(
+  db,
+  id,
+  { allowBootPrefetch = false } = {},
+) {
   if (!id) return null;
   const ref = doc(db, "users", id);
   // Only the initial boot load may reuse the read started in main.jsx while
@@ -1425,7 +1440,9 @@ function voiceActiveButtonStyle(themeMode) {
     sx: {
       "@keyframes voiceButtonBreathe": {
         "0%, 100%": { boxShadow: `0 0 0 0 rgba(${glow}, 0)` },
-        "50%": { boxShadow: `0 0 10px 1px rgba(${glow}, ${light ? 0.22 : 0.3})` },
+        "50%": {
+          boxShadow: `0 0 10px 1px rgba(${glow}, ${light ? 0.22 : 0.3})`,
+        },
       },
       animation: "voiceButtonBreathe 3.2s ease-in-out infinite",
       "@media (prefers-reduced-motion: reduce)": {
@@ -1516,8 +1533,7 @@ function TopBar({
   const playSliderTick = useSoundSettings((s) => s.playSliderTick);
   const toast = useToast();
   const navigate = useNavigate();
-  const { isUpdateReady, uiState, errorMessage, applyUpdate } =
-    useAppUpdate();
+  const { isUpdateReady, uiState, errorMessage, applyUpdate } = useAppUpdate();
   const showUpdateBar = Boolean(isUpdateReady);
   const t = translations[appLanguage] || translations.en;
   const isRtlApp = getLanguageDirection(appLanguage) === "rtl";
@@ -2290,7 +2306,10 @@ function TopBar({
                         aria-label={handsFreeCopy(appLanguage, "exitAria")}
                         title={handsFreeCopy(appLanguage, "exitAria")}
                         _hover={{ boxShadow: "none" }}
-                        _active={{ boxShadow: "none", transform: "scale(0.96)" }}
+                        _active={{
+                          boxShadow: "none",
+                          transform: "scale(0.96)",
+                        }}
                         onClick={() => {
                           playSound?.(selectSound);
                           void stopVoiceSession();
@@ -2306,7 +2325,11 @@ function TopBar({
                         minW="36px"
                         borderRadius="14px"
                         colorScheme="teal"
-                        variant={isVoiceRestingStatus(voiceStatus) ? "solid" : "outline"}
+                        variant={
+                          isVoiceRestingStatus(voiceStatus)
+                            ? "solid"
+                            : "outline"
+                        }
                         icon={
                           isVoiceRestingStatus(voiceStatus) ? (
                             <FiPlay size={15} />
@@ -2317,14 +2340,21 @@ function TopBar({
                         boxShadow="none"
                         aria-label={handsFreeCopy(
                           appLanguage,
-                          isVoiceRestingStatus(voiceStatus) ? "resumeAria" : "pauseAria",
+                          isVoiceRestingStatus(voiceStatus)
+                            ? "resumeAria"
+                            : "pauseAria",
                         )}
                         title={handsFreeCopy(
                           appLanguage,
-                          isVoiceRestingStatus(voiceStatus) ? "resumeAria" : "pauseAria",
+                          isVoiceRestingStatus(voiceStatus)
+                            ? "resumeAria"
+                            : "pauseAria",
                         )}
                         _hover={{ boxShadow: "none" }}
-                        _active={{ boxShadow: "none", transform: "scale(0.96)" }}
+                        _active={{
+                          boxShadow: "none",
+                          transform: "scale(0.96)",
+                        }}
                         onClick={() => {
                           playSound?.(selectSound);
                           toggleVoicePause();
@@ -3409,7 +3439,9 @@ export default function App() {
       if (!payload) return "";
       if (typeof window !== "undefined") {
         window.dispatchEvent(
-          new CustomEvent("nosabos:activity-menu", { detail: { action: "close" } }),
+          new CustomEvent("nosabos:activity-menu", {
+            detail: { action: "close" },
+          }),
         );
       }
       setHelpChatMounted(true);
@@ -3675,11 +3707,15 @@ export default function App() {
   const hasSpendableBalance = Boolean(cashuWallet) && totalWalletBalance >= 1;
 
   // DID / auth
-  const { generateNostrKeys, auth, postNostrContent, getGlobalNotesWithProfilesByHashtag } =
-    useDecentralizedIdentity(
-      typeof window !== "undefined" ? localStorage.getItem("local_npub") : "",
-      typeof window !== "undefined" ? localStorage.getItem("local_nsec") : "",
-    );
+  const {
+    generateNostrKeys,
+    auth,
+    postNostrContent,
+    getGlobalNotesWithProfilesByHashtag,
+  } = useDecentralizedIdentity(
+    typeof window !== "undefined" ? localStorage.getItem("local_npub") : "",
+    typeof window !== "undefined" ? localStorage.getItem("local_nsec") : "",
+  );
 
   // Active identity (npub/nsec)
   const [activeNpub, setActiveNpub] = useState(
@@ -3694,7 +3730,8 @@ export default function App() {
   );
 
   const hasUserHydrated = Boolean(user);
-  const activeTeamsPreload = teamsPreload?.npub === activeNpub ? teamsPreload : null;
+  const activeTeamsPreload =
+    teamsPreload?.npub === activeNpub ? teamsPreload : null;
   const teamsPreloadComplete = activeTeamsPreload?.memberProgress != null;
 
   useEffect(() => {
@@ -3708,9 +3745,8 @@ export default function App() {
     const delayMs = teamsOpen ? 0 : 2500;
     const timerId = setTimeout(async () => {
       try {
-        const { getUserTeams, getTeamMemberProgress } = await import(
-          "./utils/teams"
-        );
+        const { getUserTeams, getTeamMemberProgress } =
+          await import("./utils/teams");
         const teams = await getUserTeams(activeNpub);
         if (!active) return;
         setTeamsPreload({ npub: activeNpub, teams, memberProgress: null });
@@ -3735,26 +3771,41 @@ export default function App() {
         setTeamsPreload({ npub: activeNpub, teams, memberProgress });
       } catch (error) {
         console.error("Preload teams error", error);
-        if (active) setTeamsPreload({ npub: activeNpub, teams: [], memberProgress: {} });
+        if (active)
+          setTeamsPreload({ npub: activeNpub, teams: [], memberProgress: {} });
       }
     }, delayMs);
     return () => {
       active = false;
       clearTimeout(timerId);
     };
-  }, [activeNpub, teamsOpen, isLoadingApp, hasUserHydrated, teamsPreloadComplete]);
+  }, [
+    activeNpub,
+    teamsOpen,
+    isLoadingApp,
+    hasUserHydrated,
+    teamsPreloadComplete,
+  ]);
 
   useEffect(() => {
     if (!activeNpub) return undefined;
     if (!teamsOpen && (isLoadingApp || !hasUserHydrated)) return undefined;
     const delayMs = teamsOpen ? 0 : 3000;
     const timerId = setTimeout(() => {
-      void loadGlobalTeamFeed(getGlobalNotesWithProfilesByHashtag).catch((error) => {
-        console.error("Preload global team feed error", error);
-      });
+      void loadGlobalTeamFeed(getGlobalNotesWithProfilesByHashtag).catch(
+        (error) => {
+          console.error("Preload global team feed error", error);
+        },
+      );
     }, delayMs);
     return () => clearTimeout(timerId);
-  }, [activeNpub, teamsOpen, isLoadingApp, hasUserHydrated, getGlobalNotesWithProfilesByHashtag]);
+  }, [
+    activeNpub,
+    teamsOpen,
+    isLoadingApp,
+    hasUserHydrated,
+    getGlobalNotesWithProfilesByHashtag,
+  ]);
 
   const isTestUnlockActive = useMemo(
     () => isMasterUnlockActive(activeNpub),
@@ -3812,7 +3863,8 @@ export default function App() {
   const memoryLockIn = useNotesStore((s) => s.lockInCelebration);
   const lastLockInToastRef = useRef(0);
   useEffect(() => {
-    if (!memoryLockIn?.id || lastLockInToastRef.current === memoryLockIn.id) return;
+    if (!memoryLockIn?.id || lastLockInToastRef.current === memoryLockIn.id)
+      return;
     lastLockInToastRef.current = memoryLockIn.id;
     toast({
       id: `memory-lock-in-${memoryLockIn.id}`,
@@ -4944,11 +4996,19 @@ export default function App() {
     );
   }, [activeLesson]);
 
-  const lessonPreparationContext = preparationContext({ lesson: activeLesson, account: activeNpub,
-    targetLang: resolvedTargetLang, supportLang: resolvedSupportLang, user });
+  const lessonPreparationContext = preparationContext({
+    lesson: activeLesson,
+    account: activeNpub,
+    targetLang: resolvedTargetLang,
+    supportLang: resolvedSupportLang,
+    user,
+  });
   const lessonPreparationKey = lessonPreparationScope(lessonPreparationContext);
-  const currentPreparedTicket = lessonPreparationRef.current?.matches(lessonPreparationContext)
-    && preparedLessonTicket?.mode === currentTab ? preparedLessonTicket : null;
+  const currentPreparedTicket =
+    lessonPreparationRef.current?.matches(lessonPreparationContext) &&
+    preparedLessonTicket?.mode === currentTab
+      ? preparedLessonTicket
+      : null;
 
   const lessonCompletionTriggeredRef = useRef(false);
   const activeLessonLanguageRef = useRef(resolvedTargetLang);
@@ -4970,11 +5030,20 @@ export default function App() {
     let cancelled = false;
     const current = preparedLessonTicket;
     current?.promise.then(() => {
-      if (!cancelled && session.current === current && !lessonCompletionTriggeredRef.current) {
-        session.prepareNext(current.mode, { ...lessonPreparationContext, user: useUserStore.getState().user });
+      if (
+        !cancelled &&
+        session.current === current &&
+        !lessonCompletionTriggeredRef.current
+      ) {
+        session.prepareNext(current.mode, {
+          ...lessonPreparationContext,
+          user: useUserStore.getState().user,
+        });
       }
     });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
     // Rating updates do not invalidate prepared content; quotes use the latest
     // rating when the prepared exercise is actually activated.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -5485,7 +5554,11 @@ export default function App() {
     const timerId = setTimeout(async () => {
       if (cancelled || useNostrWalletStore.getState().isWalletReady) return;
       const connected = await init();
-      if (!cancelled && connected && !useNostrWalletStore.getState().cashuWallet) {
+      if (
+        !cancelled &&
+        connected &&
+        !useNostrWalletStore.getState().cashuWallet
+      ) {
         await initWallet();
       }
     }, 4000);
@@ -5618,13 +5691,11 @@ export default function App() {
 
   isInActiveStudyRef.current = Boolean(
     viewMode === "lesson" ||
-      (viewMode === "skillTree" &&
-        (pathMode === "tutor" || pathMode === "conversations")) ||
-      proficiencyTestOpen ||
-      useModalStore.getState().flashcardPracticeOpen ||
-      ["speaking", "thinking"].includes(
-        useHandsFreeVoiceStore.getState().status,
-      ),
+    (viewMode === "skillTree" &&
+      (pathMode === "tutor" || pathMode === "conversations")) ||
+    proficiencyTestOpen ||
+    useModalStore.getState().flashcardPracticeOpen ||
+    ["speaking", "thinking"].includes(useHandsFreeVoiceStore.getState().status),
   );
 
   useEffect(() => {
@@ -5636,7 +5707,11 @@ export default function App() {
       (timerDurationSeconds > 0 || pendingTimeUp?.durationMinutes > 0)
     ) {
       timerAwardedSessionIdRef.current = timerSessionIdRef.current;
-      void awardProgressionAchievements({ npub: activeNpub, source: "nosabos", events: [{ metric: "session_timers", id: timerSessionIdRef.current }] }).catch(error => console.warn("Timer achievement:", error));
+      void awardProgressionAchievements({
+        npub: activeNpub,
+        source: "nosabos",
+        events: [{ metric: "session_timers", id: timerSessionIdRef.current }],
+      }).catch((error) => console.warn("Timer achievement:", error));
     }
   }, [timeUpOpen, pendingTimeUp, timerDurationSeconds, activeNpub]);
 
@@ -5850,7 +5925,13 @@ export default function App() {
         setHasTimer(true);
       });
     },
-    [activeNpub, handleResetTimer, runAfterNextPaint, setTimerModalOpen, timerMinutes],
+    [
+      activeNpub,
+      handleResetTimer,
+      runAfterNextPaint,
+      setTimerModalOpen,
+      timerMinutes,
+    ],
   );
 
   const handleCloseTimeUp = useCallback(() => {
@@ -5937,7 +6018,13 @@ export default function App() {
       clearInterval(id);
       timerIntervalRef.current = null;
     };
-  }, [timerActive, timerPaused, timerEndsAt, timerDurationSeconds, timerMinutes]);
+  }, [
+    timerActive,
+    timerPaused,
+    timerEndsAt,
+    timerDurationSeconds,
+    timerMinutes,
+  ]);
 
   const handleTogglePauseTimer = useCallback(() => {
     const remaining = getRemainingSeconds();
@@ -6690,7 +6777,10 @@ export default function App() {
 
   // Handle starting a lesson from the skill tree
   const handleStartLesson = async (
-    lesson, preGeneratedScenario = null, preparationSession = null, requestedMode = "",
+    lesson,
+    preGeneratedScenario = null,
+    preparationSession = null,
+    requestedMode = "",
   ) => {
     if (!lesson) return false;
     // Ephemeral repair lessons aren't part of the learning path: no game-review
@@ -6699,7 +6789,8 @@ export default function App() {
       lesson.isRepair || lesson.isGoal
         ? lesson
         : await enrichLessonForGameReview(lesson);
-    if (requestedMode && !enrichedLesson.modes?.includes(requestedMode)) return false;
+    if (requestedMode && !enrichedLesson.modes?.includes(requestedMode))
+      return false;
 
     // Store pre-generated scenario for game lessons. Start the multi-module
     // tutorial's game preparation before awaiting the client chunk,
@@ -6821,10 +6912,17 @@ export default function App() {
         patchUser?.({ progress: freshProgressSource });
       }
 
-      const preparation = preparationContext({ lesson: enrichedLesson, account: activeNpub,
-        targetLang: resolvedTargetLang, supportLang: resolvedSupportLang });
-      const adoptedSession = preparationSession?.matches(preparation) ? preparationSession : null;
-      if (lessonPreparationRef.current !== adoptedSession) lessonPreparationRef.current?.dispose();
+      const preparation = preparationContext({
+        lesson: enrichedLesson,
+        account: activeNpub,
+        targetLang: resolvedTargetLang,
+        supportLang: resolvedSupportLang,
+      });
+      const adoptedSession = preparationSession?.matches(preparation)
+        ? preparationSession
+        : null;
+      if (lessonPreparationRef.current !== adoptedSession)
+        lessonPreparationRef.current?.dispose();
       lessonPreparationRef.current = adoptedSession;
       skillTreePreparationEnabledRef.current = Boolean(adoptedSession);
       if (adoptedSession) adoptedSession.started = true;
@@ -6935,7 +7033,9 @@ export default function App() {
           resolvedTargetLang || "es",
         ).toLowerCase();
 
-        await awardPiyaliFlashcardProgress({ npub, language: activityLanguageKey,
+        await awardPiyaliFlashcardProgress({
+          npub,
+          language: activityLanguageKey,
           cards: [{ ...card, ...reviewPatch }],
         });
 
@@ -7209,18 +7309,21 @@ export default function App() {
               // Reaching this branch means the repair lesson's objective was
               // passed; without explicit evidence the learning model used to
               // record every completed repair as a failure.
-              evidence: activeLesson?.repairEvidence &&
+              evidence:
+                activeLesson?.repairEvidence &&
                 typeof activeLesson.repairEvidence === "object"
-                ? activeLesson.repairEvidence
-                : {
-                    success: true,
-                    support: "prompted",
-                    observation: `Passed the repair lesson "${
-                      typeof activeLesson?.title === "string"
-                        ? activeLesson.title
-                        : activeLesson?.title?.en || activeLesson?.id || "repair"
-                    }".`.slice(0, 600),
-                  },
+                  ? activeLesson.repairEvidence
+                  : {
+                      success: true,
+                      support: "prompted",
+                      observation: `Passed the repair lesson "${
+                        typeof activeLesson?.title === "string"
+                          ? activeLesson.title
+                          : activeLesson?.title?.en ||
+                            activeLesson?.id ||
+                            "repair"
+                      }".`.slice(0, 600),
+                    },
             }),
             awardXp(npub, activeLesson.xpReward, lessonLang, "repairLesson"),
           ]);
@@ -7387,7 +7490,8 @@ export default function App() {
     // Read the latest store: a click may race the render that replaces the
     // engine with the completion screen. Never enqueue another question then.
     if (
-      lessonCompletionTriggeredRef.current || isGoalLessonReady(
+      lessonCompletionTriggeredRef.current ||
+      isGoalLessonReady(
         useUserStore.getState().user?.learningIntelligence?.[
           resolvedTargetLang
         ],
@@ -7398,19 +7502,33 @@ export default function App() {
 
     const availableModes = activeLesson.modes;
     const preparedSession = lessonPreparationRef.current;
-    const nextContext = preparationContext({ lesson: activeLesson, account: activeNpub,
-      targetLang: resolvedTargetLang, supportLang: resolvedSupportLang });
+    const nextContext = preparationContext({
+      lesson: activeLesson,
+      account: activeNpub,
+      targetLang: resolvedTargetLang,
+      supportLang: resolvedSupportLang,
+    });
     let nextTicket = null;
     if (preparedSession?.matches(nextContext)) {
-      nextTicket = preparedSession.advance(preparedLessonTicket?.id, nextContext);
+      nextTicket = preparedSession.advance(
+        preparedLessonTicket?.id,
+        nextContext,
+      );
     } else if (skillTreePreparationEnabledRef.current) {
       // Settings or a manually selected tab can invalidate a queued draft.
       // Resume the one-ahead pipeline with the next actual module.
       preparedSession?.dispose();
-      const candidates = isTutorialMode && activeLesson.isTutorial
-        ? availableModes.slice(availableModes.indexOf(currentTab) + 1, availableModes.indexOf(currentTab) + 2)
-        : availableModes.length > 1 ? availableModes.filter(mode => mode !== currentTab) : availableModes;
-      const nextMode = candidates[Math.floor(Math.random() * candidates.length)];
+      const candidates =
+        isTutorialMode && activeLesson.isTutorial
+          ? availableModes.slice(
+              availableModes.indexOf(currentTab) + 1,
+              availableModes.indexOf(currentTab) + 2,
+            )
+          : availableModes.length > 1
+            ? availableModes.filter((mode) => mode !== currentTab)
+            : availableModes;
+      const nextMode =
+        candidates[Math.floor(Math.random() * candidates.length)];
       if (nextMode) {
         const session = prepareSkillTreeLesson(nextContext, nextMode);
         session.started = true;
@@ -8340,267 +8458,262 @@ export default function App() {
     prevXpRef.current = null;
     rootMigrationInFlightRef.current = "";
   }, [activeNpub]);
-  useAccountSnapshot(
-    activeNpub,
-    (snap) => {
-      const data = snap.exists() ? snap.data() : {};
-      if (
-        snap.exists() &&
-        rootMigrationInFlightRef.current !== activeNpub &&
-        (Number(data?.schemaVersion || 1) < USER_SCHEMA_VERSION ||
-          hasLegacyRootData(data))
-      ) {
-        rootMigrationInFlightRef.current = activeNpub;
-        void migrateUserToSchemaV2(database, activeNpub, data)
-          .catch((error) => {
-            if (rootMigrationInFlightRef.current === activeNpub) {
-              rootMigrationInFlightRef.current = "";
-            }
-            console.warn("Deferred root user cleanup failed:", error);
-          });
-      }
-      const newXp = Number(data?.xp || 0);
-      const latestUser = useUserStore.getState()?.user || {};
-      const existingProgress = latestUser?.progress || {};
-      const rawProgress = data?.progress || { totalXp: newXp };
-
-      // The user document's progress field may contain stale languageLessons/
-      // tutorLanguageLessons/languageFlashcards data written by saveGlobalSettings. The subcollection
-      // listeners and loadUserObjectFromDB are the only sources of truth for
-      // these maps, so strip them from rawProgress before merging.
-      const {
-        languageLessons: _rawLL,
-        tutorLanguageLessons: _rawTLL,
-        languageFlashcards: _rawLF,
-        courseProgress: _rawCourseProgress,
-        ...rawProgressWithoutSubcollections
-      } = rawProgress;
-
-      const progressPayload = {
-        ...existingProgress,
-        ...rawProgressWithoutSubcollections,
-        languageLessons: existingProgress?.languageLessons ?? {},
-        tutorLanguageLessons: existingProgress?.tutorLanguageLessons ?? {},
-        languageFlashcards: existingProgress?.languageFlashcards ?? {},
-        courseProgress: existingProgress?.courseProgress ?? {},
-      };
-      // Keep global user store in sync with Firestore changes.
-      // IMPORTANT: root user snapshots do not include subcollection-backed lesson/
-      // flashcard progress, so avoid blindly overwriting `progress` before hydration.
-      const patch = {
-        xp: newXp,
-      };
-      const hasHydratedProgressState =
-        Object.keys(existingProgress?.courseProgress || {}).length > 0 ||
-        Object.keys(existingProgress?.languageLessons || {}).length > 0 ||
-        Object.keys(existingProgress?.tutorLanguageLessons || {}).length > 0 ||
-        Object.keys(existingProgress?.languageFlashcards || {}).length > 0;
-      if (hasHydratedProgressState) patch.progress = progressPayload;
-
-      if (typeof data?.streak === "number") patch.streak = data.streak;
-      if (typeof data?.dailyXp === "number") patch.dailyXp = data.dailyXp;
-      if (typeof data?.dailyGoalXp === "number")
-        patch.dailyGoalXp = data.dailyGoalXp;
-      if (typeof data?.dailyGoalPetHealth === "number")
-        patch.dailyGoalPetHealth = data.dailyGoalPetHealth;
-      if (typeof data?.dailyGoalPetName === "string")
-        patch.dailyGoalPetName = data.dailyGoalPetName;
-      if (typeof data?.dailyGoalPetType === "string")
-        patch.dailyGoalPetType = normalizePetType(data.dailyGoalPetType);
-      if (typeof data?.dailyGoalPetLastDelta === "number")
-        patch.dailyGoalPetLastDelta = data.dailyGoalPetLastDelta;
-      if (typeof data?.dailyGoalPetLastOutcome === "string")
-        patch.dailyGoalPetLastOutcome = data.dailyGoalPetLastOutcome;
-      if (data?.dailyGoalPetLastUpdatedAt)
-        patch.dailyGoalPetLastUpdatedAt = data.dailyGoalPetLastUpdatedAt;
-      if (typeof data?.dailyGoalPetLastAccountedDay === "string")
-        patch.dailyGoalPetLastAccountedDay = data.dailyGoalPetLastAccountedDay;
-      if (typeof data?.dailyGoalPetTrackedDay === "string")
-        patch.dailyGoalPetTrackedDay = data.dailyGoalPetTrackedDay;
-      if (typeof data?.dailyGoalPetStartedFull === "boolean")
-        patch.dailyGoalPetStartedFull = data.dailyGoalPetStartedFull;
-      if (Array.isArray(data?.dailyGoalPetHealthyDates))
-        patch.dailyGoalPetHealthyDates = data.dailyGoalPetHealthyDates;
-      if (Array.isArray(data?.dailyGoalPetReachedDates))
-        patch.dailyGoalPetReachedDates = data.dailyGoalPetReachedDates;
-      if (typeof data?.goalStreakCount === "number")
-        patch.goalStreakCount = data.goalStreakCount;
-      if (typeof data?.lastGoalDayKey === "string")
-        patch.lastGoalDayKey = data.lastGoalDayKey;
-      if (data?.dailyXpRecent && typeof data.dailyXpRecent === "object")
-        patch.dailyXpRecent = data.dailyXpRecent;
-      patch.dailyXpHistory =
-        data?.dailyXpHistory && typeof data.dailyXpHistory === "object"
-          ? data.dailyXpHistory
-          : undefined;
-      patch.completedGoalDates = Array.isArray(data?.completedGoalDates)
-        ? data.completedGoalDates
-        : undefined;
-      if (data?.dailyQuestBlueprint !== undefined)
-        patch.dailyQuestBlueprint = data.dailyQuestBlueprint;
-      if (data?.dailyQuestRepair !== undefined)
-        patch.dailyQuestRepair = data.dailyQuestRepair;
-      if (data?.dailyQuestExplanations !== undefined)
-        patch.dailyQuestExplanations = data.dailyQuestExplanations;
-      if (data?.companionMemory !== undefined)
-        patch.companionMemory = data.companionMemory;
-      if (data?.dailyResetAt !== undefined)
-        patch.dailyResetAt = data.dailyResetAt;
-      if (typeof data?.schemaVersion === "number")
-        patch.schemaVersion = data.schemaVersion;
-      if (
-        data?.companionUnlocksCelebrated &&
-        typeof data.companionUnlocksCelebrated === "object"
-      )
-        patch.companionUnlocksCelebrated = data.companionUnlocksCelebrated;
-      if (data?.stats) patch.stats = data.stats;
-      if (data?.learningIntelligence)
-        patch.learningIntelligence = data.learningIntelligence;
-      if (typeof data?.paperPencilModalShown === "boolean")
-        patch.paperPencilModalShown = data.paperPencilModalShown;
-      if (typeof data?.gettingStartedModalShown === "boolean")
-        patch.gettingStartedModalShown = data.gettingStartedModalShown;
-      if (typeof data?.proficiencyModalShown === "boolean")
-        patch.proficiencyModalShown = data.proficiencyModalShown;
-      if (typeof data?.proficiencyPlacement === "string")
-        patch.proficiencyPlacement = data.proficiencyPlacement;
-      if (
-        data?.proficiencyPlacements &&
-        typeof data.proficiencyPlacements === "object"
-      )
-        patch.proficiencyPlacements = data.proficiencyPlacements;
-      if (data?.updatedAt) patch.updatedAt = data.updatedAt;
-      if (data?.appLanguage) patch.appLanguage = data.appLanguage;
-
-      const patchHasChanges = Object.entries(patch).some(([key, value]) => {
-        const current = latestUser?.[key];
-        if (key === "progress" && value && typeof value === "object") {
-          // Subcollection maps are preserved by reference from existingProgress;
-          // skip serializing them on every root-document snapshot.
-          const stripSubcollections = (obj) => {
-            if (!obj || typeof obj !== "object") return obj;
-            const {
-              languageLessons: _ll,
-              tutorLanguageLessons: _tll,
-              languageFlashcards: _lf,
-              courseProgress: _cp,
-              ...rest
-            } = obj;
-            return rest;
-          };
-          try {
-            return (
-              JSON.stringify(stripSubcollections(current)) !==
-              JSON.stringify(stripSubcollections(value))
-            );
-          } catch {
-            return true;
-          }
+  useAccountSnapshot(activeNpub, (snap) => {
+    const data = snap.exists() ? snap.data() : {};
+    if (
+      snap.exists() &&
+      rootMigrationInFlightRef.current !== activeNpub &&
+      (Number(data?.schemaVersion || 1) < USER_SCHEMA_VERSION ||
+        hasLegacyRootData(data))
+    ) {
+      rootMigrationInFlightRef.current = activeNpub;
+      void migrateUserToSchemaV2(database, activeNpub, data).catch((error) => {
+        if (rootMigrationInFlightRef.current === activeNpub) {
+          rootMigrationInFlightRef.current = "";
         }
-        if (value && typeof value === "object") {
-          try {
-            return JSON.stringify(current) !== JSON.stringify(value);
-          } catch {
-            return true;
-          }
-        }
-        return current !== value;
+        console.warn("Deferred root user cleanup failed:", error);
       });
+    }
+    const newXp = Number(data?.xp || 0);
+    const latestUser = useUserStore.getState()?.user || {};
+    const existingProgress = latestUser?.progress || {};
+    const rawProgress = data?.progress || { totalXp: newXp };
 
-      if (patchHasChanges) {
-        patchUser?.(patch);
-      }
+    // The user document's progress field may contain stale languageLessons/
+    // tutorLanguageLessons/languageFlashcards data written by saveGlobalSettings. The subcollection
+    // listeners and loadUserObjectFromDB are the only sources of truth for
+    // these maps, so strip them from rawProgress before merging.
+    const {
+      languageLessons: _rawLL,
+      tutorLanguageLessons: _rawTLL,
+      languageFlashcards: _rawLF,
+      courseProgress: _rawCourseProgress,
+      ...rawProgressWithoutSubcollections
+    } = rawProgress;
 
-      if (prevXpRef.current == null) {
-        prevXpRef.current = newXp;
-        return;
-      }
+    const progressPayload = {
+      ...existingProgress,
+      ...rawProgressWithoutSubcollections,
+      languageLessons: existingProgress?.languageLessons ?? {},
+      tutorLanguageLessons: existingProgress?.tutorLanguageLessons ?? {},
+      languageFlashcards: existingProgress?.languageFlashcards ?? {},
+      courseProgress: existingProgress?.courseProgress ?? {},
+    };
+    // Keep global user store in sync with Firestore changes.
+    // IMPORTANT: root user snapshots do not include subcollection-backed lesson/
+    // flashcard progress, so avoid blindly overwriting `progress` before hydration.
+    const patch = {
+      xp: newXp,
+    };
+    const hasHydratedProgressState =
+      Object.keys(existingProgress?.courseProgress || {}).length > 0 ||
+      Object.keys(existingProgress?.languageLessons || {}).length > 0 ||
+      Object.keys(existingProgress?.tutorLanguageLessons || {}).length > 0 ||
+      Object.keys(existingProgress?.languageFlashcards || {}).length > 0;
+    if (hasHydratedProgressState) patch.progress = progressPayload;
 
-      const previousXp = prevXpRef.current;
-      const diff = newXp - previousXp;
-      prevXpRef.current = newXp;
+    if (typeof data?.streak === "number") patch.streak = data.streak;
+    if (typeof data?.dailyXp === "number") patch.dailyXp = data.dailyXp;
+    if (typeof data?.dailyGoalXp === "number")
+      patch.dailyGoalXp = data.dailyGoalXp;
+    if (typeof data?.dailyGoalPetHealth === "number")
+      patch.dailyGoalPetHealth = data.dailyGoalPetHealth;
+    if (typeof data?.dailyGoalPetName === "string")
+      patch.dailyGoalPetName = data.dailyGoalPetName;
+    if (typeof data?.dailyGoalPetType === "string")
+      patch.dailyGoalPetType = normalizePetType(data.dailyGoalPetType);
+    if (typeof data?.dailyGoalPetLastDelta === "number")
+      patch.dailyGoalPetLastDelta = data.dailyGoalPetLastDelta;
+    if (typeof data?.dailyGoalPetLastOutcome === "string")
+      patch.dailyGoalPetLastOutcome = data.dailyGoalPetLastOutcome;
+    if (data?.dailyGoalPetLastUpdatedAt)
+      patch.dailyGoalPetLastUpdatedAt = data.dailyGoalPetLastUpdatedAt;
+    if (typeof data?.dailyGoalPetLastAccountedDay === "string")
+      patch.dailyGoalPetLastAccountedDay = data.dailyGoalPetLastAccountedDay;
+    if (typeof data?.dailyGoalPetTrackedDay === "string")
+      patch.dailyGoalPetTrackedDay = data.dailyGoalPetTrackedDay;
+    if (typeof data?.dailyGoalPetStartedFull === "boolean")
+      patch.dailyGoalPetStartedFull = data.dailyGoalPetStartedFull;
+    if (Array.isArray(data?.dailyGoalPetHealthyDates))
+      patch.dailyGoalPetHealthyDates = data.dailyGoalPetHealthyDates;
+    if (Array.isArray(data?.dailyGoalPetReachedDates))
+      patch.dailyGoalPetReachedDates = data.dailyGoalPetReachedDates;
+    if (typeof data?.goalStreakCount === "number")
+      patch.goalStreakCount = data.goalStreakCount;
+    if (typeof data?.lastGoalDayKey === "string")
+      patch.lastGoalDayKey = data.lastGoalDayKey;
+    if (data?.dailyXpRecent && typeof data.dailyXpRecent === "object")
+      patch.dailyXpRecent = data.dailyXpRecent;
+    patch.dailyXpHistory =
+      data?.dailyXpHistory && typeof data.dailyXpHistory === "object"
+        ? data.dailyXpHistory
+        : undefined;
+    patch.completedGoalDates = Array.isArray(data?.completedGoalDates)
+      ? data.completedGoalDates
+      : undefined;
+    if (data?.dailyQuestBlueprint !== undefined)
+      patch.dailyQuestBlueprint = data.dailyQuestBlueprint;
+    if (data?.dailyQuestRepair !== undefined)
+      patch.dailyQuestRepair = data.dailyQuestRepair;
+    if (data?.dailyQuestExplanations !== undefined)
+      patch.dailyQuestExplanations = data.dailyQuestExplanations;
+    if (data?.companionMemory !== undefined)
+      patch.companionMemory = data.companionMemory;
+    if (data?.dailyResetAt !== undefined)
+      patch.dailyResetAt = data.dailyResetAt;
+    if (typeof data?.schemaVersion === "number")
+      patch.schemaVersion = data.schemaVersion;
+    if (
+      data?.companionUnlocksCelebrated &&
+      typeof data.companionUnlocksCelebrated === "object"
+    )
+      patch.companionUnlocksCelebrated = data.companionUnlocksCelebrated;
+    if (data?.stats) patch.stats = data.stats;
+    if (data?.learningIntelligence)
+      patch.learningIntelligence = data.learningIntelligence;
+    if (typeof data?.paperPencilModalShown === "boolean")
+      patch.paperPencilModalShown = data.paperPencilModalShown;
+    if (typeof data?.gettingStartedModalShown === "boolean")
+      patch.gettingStartedModalShown = data.gettingStartedModalShown;
+    if (typeof data?.proficiencyModalShown === "boolean")
+      patch.proficiencyModalShown = data.proficiencyModalShown;
+    if (typeof data?.proficiencyPlacement === "string")
+      patch.proficiencyPlacement = data.proficiencyPlacement;
+    if (
+      data?.proficiencyPlacements &&
+      typeof data.proficiencyPlacements === "object"
+    )
+      patch.proficiencyPlacements = data.proficiencyPlacements;
+    if (data?.updatedAt) patch.updatedAt = data.updatedAt;
+    if (data?.appLanguage) patch.appLanguage = data.appLanguage;
 
-      if (diff > 0) {
-        const previousCompanionXp = getLanguageXp(
-          existingProgress,
-          resolvedTargetLang,
-        );
-        const nextCompanionXp = getLanguageXp(
-          progressPayload,
-          resolvedTargetLang,
-        );
-        if (nextCompanionXp > previousCompanionXp) {
-          const previousCompanionLevel =
-            getCompanionLevelFromXp(previousCompanionXp);
-          const nextCompanionLevel = getCompanionLevelFromXp(nextCompanionXp);
-          const newlyUnlockedPets = getNewlyUnlockedPetTypes(
-            previousCompanionLevel,
-            nextCompanionLevel,
+    const patchHasChanges = Object.entries(patch).some(([key, value]) => {
+      const current = latestUser?.[key];
+      if (key === "progress" && value && typeof value === "object") {
+        // Subcollection maps are preserved by reference from existingProgress;
+        // skip serializing them on every root-document snapshot.
+        const stripSubcollections = (obj) => {
+          if (!obj || typeof obj !== "object") return obj;
+          const {
+            languageLessons: _ll,
+            tutorLanguageLessons: _tll,
+            languageFlashcards: _lf,
+            courseProgress: _cp,
+            ...rest
+          } = obj;
+          return rest;
+        };
+        try {
+          return (
+            JSON.stringify(stripSubcollections(current)) !==
+            JSON.stringify(stripSubcollections(value))
           );
-          queueCompanionUnlocks(newlyUnlockedPets, nextCompanionLevel, {
-            expectsModal: viewMode === "lesson" && Boolean(activeLesson),
-          });
+        } catch {
+          return true;
         }
-
-        const recentlySent =
-          Date.now() - lastLocalXpEventRef.current <= 1500 &&
-          lastLocalXpEventRef.current !== 0;
-
-        if (hasSpendableBalance && !recentlySent) {
-          const mark = Date.now();
-          lastLocalXpEventRef.current = mark;
-          const recipientNpub =
-            typeof latestUser?.identity === "string" &&
-            latestUser.identity.trim()
-              ? latestUser.identity.trim()
-              : undefined;
-          Promise.resolve(sendOneSatToNpub(recipientNpub)).catch((error) => {
-            console.error("Failed to send sat on XP update", error);
-            if (lastLocalXpEventRef.current === mark) {
-              lastLocalXpEventRef.current = 0;
-            }
-          });
-        }
-
-        if (currentTab === "random") {
-          const title =
-            t?.random_toast_title ??
-            uiCopy(appLanguage, {
-              en: "Nice job!",
-              es: "¡Buen trabajo!",
-              it: "Ottimo lavoro!",
-              fr: "Bien joue !",
-              ja: "よくできました！",
-              zh: "做得好！",
-            });
-          const descTpl =
-            t?.random_toast_desc ??
-            uiCopy(appLanguage, {
-              en: "You earned +{xp} XP.",
-              es: "Ganaste +{xp} XP.",
-              it: "Hai guadagnato +{xp} XP.",
-              fr: "Tu as gagne +{xp} XP.",
-              ja: "+{xp} XPを獲得しました。",
-              zh: "你获得了 +{xp} XP。",
-            });
-          const description = descTpl.replace("{xp}", String(diff));
-
-          toast({
-            title,
-            description,
-            status: "success",
-            duration: 1800,
-            isClosable: true,
-            position: "top",
-          });
-          // Immediately pick the next randomized activity
-          pickRandomFeature();
-        }
-
-        maybePostNostrProgress({ totalXp: newXp });
       }
-    },
-  );
+      if (value && typeof value === "object") {
+        try {
+          return JSON.stringify(current) !== JSON.stringify(value);
+        } catch {
+          return true;
+        }
+      }
+      return current !== value;
+    });
+
+    if (patchHasChanges) {
+      patchUser?.(patch);
+    }
+
+    if (prevXpRef.current == null) {
+      prevXpRef.current = newXp;
+      return;
+    }
+
+    const previousXp = prevXpRef.current;
+    const diff = newXp - previousXp;
+    prevXpRef.current = newXp;
+
+    if (diff > 0) {
+      const previousCompanionXp = getLanguageXp(
+        existingProgress,
+        resolvedTargetLang,
+      );
+      const nextCompanionXp = getLanguageXp(
+        progressPayload,
+        resolvedTargetLang,
+      );
+      if (nextCompanionXp > previousCompanionXp) {
+        const previousCompanionLevel =
+          getCompanionLevelFromXp(previousCompanionXp);
+        const nextCompanionLevel = getCompanionLevelFromXp(nextCompanionXp);
+        const newlyUnlockedPets = getNewlyUnlockedPetTypes(
+          previousCompanionLevel,
+          nextCompanionLevel,
+        );
+        queueCompanionUnlocks(newlyUnlockedPets, nextCompanionLevel, {
+          expectsModal: viewMode === "lesson" && Boolean(activeLesson),
+        });
+      }
+
+      const recentlySent =
+        Date.now() - lastLocalXpEventRef.current <= 1500 &&
+        lastLocalXpEventRef.current !== 0;
+
+      if (hasSpendableBalance && !recentlySent) {
+        const mark = Date.now();
+        lastLocalXpEventRef.current = mark;
+        const recipientNpub =
+          typeof latestUser?.identity === "string" && latestUser.identity.trim()
+            ? latestUser.identity.trim()
+            : undefined;
+        Promise.resolve(sendOneSatToNpub(recipientNpub)).catch((error) => {
+          console.error("Failed to send sat on XP update", error);
+          if (lastLocalXpEventRef.current === mark) {
+            lastLocalXpEventRef.current = 0;
+          }
+        });
+      }
+
+      if (currentTab === "random") {
+        const title =
+          t?.random_toast_title ??
+          uiCopy(appLanguage, {
+            en: "Nice job!",
+            es: "¡Buen trabajo!",
+            it: "Ottimo lavoro!",
+            fr: "Bien joue !",
+            ja: "よくできました！",
+            zh: "做得好！",
+          });
+        const descTpl =
+          t?.random_toast_desc ??
+          uiCopy(appLanguage, {
+            en: "You earned +{xp} XP.",
+            es: "Ganaste +{xp} XP.",
+            it: "Hai guadagnato +{xp} XP.",
+            fr: "Tu as gagne +{xp} XP.",
+            ja: "+{xp} XPを獲得しました。",
+            zh: "你获得了 +{xp} XP。",
+          });
+        const description = descTpl.replace("{xp}", String(diff));
+
+        toast({
+          title,
+          description,
+          status: "success",
+          duration: 1800,
+          isClosable: true,
+          position: "top",
+        });
+        // Immediately pick the next randomized activity
+        pickRandomFeature();
+      }
+
+      maybePostNostrProgress({ totalXp: newXp });
+    }
+  });
 
   const RandomHeader = (
     <Box
@@ -10498,7 +10611,10 @@ export default function App() {
 
   // Keep the persistent hands-free VoiceSessionConductor synced with the
   // latest Today's Focus course progress, target/support languages, and pet.
-  const handsFreeVoices = handsFreeVoicesFor(user?.progress, resolvedTargetLang);
+  const handsFreeVoices = handsFreeVoicesFor(
+    user?.progress,
+    resolvedTargetLang,
+  );
   const handsFreeVoice = handsFreeVoices.voice;
   const handsFreeClassicVoice = handsFreeVoices.classicVoice;
   const handsFreePersona = handsFreePersonaFor(user?.progress, appLanguage);
@@ -10557,11 +10673,16 @@ export default function App() {
     [handleReturnToSkillTree, setPathMode, viewMode],
   );
 
-  const handlePhonicsFocusUnavailable = useCallback((focus) => {
-    if (focus.blueprint) useGoalFocusStore.getState().setFocus({ ...focus, surface: "tutor" });
-    else useRepairFocusStore.getState().setFocus({ ...focus, surface: "tutor" });
-    goToSkillTreeMode("tutor");
-  }, [goToSkillTreeMode]);
+  const handlePhonicsFocusUnavailable = useCallback(
+    (focus) => {
+      if (focus.blueprint)
+        useGoalFocusStore.getState().setFocus({ ...focus, surface: "tutor" });
+      else
+        useRepairFocusStore.getState().setFocus({ ...focus, surface: "tutor" });
+      goToSkillTreeMode("tutor");
+    },
+    [goToSkillTreeMode],
+  );
 
   // Preloaded first-lesson preparation session warmed while FocusTransitionOverlay
   // is showing with next === "learn", so entering Lessons starts immediately
@@ -10731,10 +10852,14 @@ export default function App() {
           user?.proficiencyPlacements?.[resolvedTargetLang],
         );
         if (latestUnlocked?.lesson) {
-          if (requestedMode && !latestUnlocked.lesson.modes?.includes(requestedMode)) {
+          if (
+            requestedMode &&
+            !latestUnlocked.lesson.modes?.includes(requestedMode)
+          ) {
             return {
               ok: false,
-              error: "The next unlocked lesson doesn't offer that module. Ask the learner to open a lesson that offers it.",
+              error:
+                "The next unlocked lesson doesn't offer that module. Ask the learner to open a lesson that offers it.",
             };
           }
           const preloaded = platePreloadedLessonRef.current;
@@ -10760,14 +10885,19 @@ export default function App() {
             ) {
               platePreloadedLessonRef.current = null;
             }
-            return requestedMode ? { ok: true, destination: requestedMode } : undefined;
+            return requestedMode
+              ? { ok: true, destination: requestedMode }
+              : undefined;
           }
         }
       } catch (error) {
         console.warn("Direct focus lesson launch fallback:", error);
       }
       if (requestedMode) {
-        return { ok: false, error: "No unlocked lesson offering that module could open." };
+        return {
+          ok: false,
+          error: "No unlocked lesson offering that module could open.",
+        };
       }
       goToSkillTreeMode("path");
       setScrollToLatestTrigger((prev) => prev + 1);
@@ -10805,8 +10935,7 @@ export default function App() {
     setIsLaunchingPlateCourse(true);
     try {
       if (voiceOnlyRequested && !useHandsFreeVoiceStore.getState().active) {
-        const startsOnNativeVoice =
-          next === "speak" || next === "conversation";
+        const startsOnNativeVoice = next === "speak" || next === "conversation";
         const startedVoice = await useHandsFreeVoiceStore
           .getState()
           .startSession({
@@ -10905,19 +11034,28 @@ export default function App() {
   // can operate the entire app hands-free.
   useEffect(() => {
     const modals = useModalStore.getState();
-    if (modals.tutorLessonsOpen && (viewMode !== "skillTree" || pathMode !== "tutor")) {
+    if (
+      modals.tutorLessonsOpen &&
+      (viewMode !== "skillTree" || pathMode !== "tutor")
+    ) {
       modals.closeTutorLessons();
     }
-    if (modals.conversationSettingsOpen && (viewMode !== "skillTree" || pathMode !== "conversations")) {
+    if (
+      modals.conversationSettingsOpen &&
+      (viewMode !== "skillTree" || pathMode !== "conversations")
+    ) {
       modals.closeConversationSettings();
     }
-    return () => useHandsFreeVoiceStore.getState().clearVoicePanelChoice(pathMode);
+    return () =>
+      useHandsFreeVoiceStore.getState().clearVoicePanelChoice(pathMode);
   }, [viewMode, pathMode]);
 
   const closeAllVoiceOverlays = () => {
     if (typeof window !== "undefined") {
       window.dispatchEvent(
-        new CustomEvent("nosabos:activity-menu", { detail: { action: "close" } }),
+        new CustomEvent("nosabos:activity-menu", {
+          detail: { action: "close" },
+        }),
       );
     }
     setTeamsOpen(false);
@@ -10944,9 +11082,15 @@ export default function App() {
   const globalVoiceNavRef = useRef({});
   globalVoiceNavRef.current = {
     navigateApp: async (destination) => {
-      if (destination !== "menu" && destination !== "modes" && typeof window !== "undefined") {
+      if (
+        destination !== "menu" &&
+        destination !== "modes" &&
+        typeof window !== "undefined"
+      ) {
         window.dispatchEvent(
-          new CustomEvent("nosabos:activity-menu", { detail: { action: "close" } }),
+          new CustomEvent("nosabos:activity-menu", {
+            detail: { action: "close" },
+          }),
         );
       }
       const wasFlashcardPracticeOpen = Boolean(
@@ -10954,12 +11098,12 @@ export default function App() {
       );
       const wasRepairActive = Boolean(
         repairModalOpen ||
-          useRepairFocusStore.getState().focus ||
-          (viewMode === "lesson" && activeLesson?.isRepair),
+        useRepairFocusStore.getState().focus ||
+        (viewMode === "lesson" && activeLesson?.isRepair),
       );
       const wasGoalActive = Boolean(
         useGoalFocusStore.getState().focus ||
-          (viewMode === "lesson" && activeLesson?.isGoal),
+        (viewMode === "lesson" && activeLesson?.isGoal),
       );
       if (
         destination !== "menu" &&
@@ -11018,7 +11162,11 @@ export default function App() {
             for (let step = 1; step <= courses.length; step += 1) {
               const candidate =
                 courses[(currentIdx + step + courses.length) % courses.length];
-              if (candidate && !candidate.done && candidate.kind !== currentCourseKind) {
+              if (
+                candidate &&
+                !candidate.done &&
+                candidate.kind !== currentCourseKind
+              ) {
                 nextCourse = candidate.kind;
                 break;
               }
@@ -11026,7 +11174,9 @@ export default function App() {
             if (!nextCourse) {
               for (let step = 1; step <= courses.length; step += 1) {
                 const candidate =
-                  courses[(currentIdx + step + courses.length) % courses.length];
+                  courses[
+                    (currentIdx + step + courses.length) % courses.length
+                  ];
                 if (candidate && candidate.kind !== currentCourseKind) {
                   nextCourse = candidate.kind;
                   break;
@@ -11081,7 +11231,8 @@ export default function App() {
           goToSkillTreeMode("path");
           return { ok: true, destination: "lessons" };
         case "tutor_lessons":
-          if (viewMode !== "skillTree" || pathMode !== "tutor") goToSkillTreeMode("tutor");
+          if (viewMode !== "skillTree" || pathMode !== "tutor")
+            goToSkillTreeMode("tutor");
           useModalStore.getState().openTutorLessons();
           return { ok: true, destination, message: "Opened Tutor lessons." };
         case "next_lesson":
@@ -11096,12 +11247,21 @@ export default function App() {
         case "conversations":
         case "start_conversation":
           if (viewMode !== "skillTree" || pathMode !== "conversations") {
-            goToSkillTreeMode("conversations", { autoStart: destination === "start_conversation" });
+            goToSkillTreeMode("conversations", {
+              autoStart: destination === "start_conversation",
+            });
           }
-          return { ok: true, destination: "conversations", message: "Opened Conversations." };
+          return {
+            ok: true,
+            destination: "conversations",
+            message: "Opened Conversations.",
+          };
         case "phonics":
           if (!ALPHABET_LANGS.includes(resolvedTargetLang)) {
-            return { ok: false, error: "Phonics is unavailable for this learning language." };
+            return {
+              ok: false,
+              error: "Phonics is unavailable for this learning language.",
+            };
           }
           goToSkillTreeMode("alphabet");
           return { ok: true, destination: "phonics" };
@@ -11114,7 +11274,10 @@ export default function App() {
           const targetTab = destination === "chat" ? "realtime" : destination;
           if (viewMode === "lesson") {
             if (!activeTabs.includes(targetTab)) {
-              return { ok: false, error: "This lesson doesn't offer that module." };
+              return {
+                ok: false,
+                error: "This lesson doesn't offer that module.",
+              };
             }
             setCurrentTab(targetTab);
             return { ok: true, destination: targetTab };
@@ -11125,12 +11288,20 @@ export default function App() {
           setMemoryInitialTab("notes");
           setMemoryTabNonce((n) => n + 1);
           setNotesOpen(true);
-          return { ok: true, destination: "notes", message: "Opened your Notes tab." };
+          return {
+            ok: true,
+            destination: "notes",
+            message: "Opened your Notes tab.",
+          };
         case "repairs":
           setMemoryInitialTab("repairs");
           setMemoryTabNonce((n) => n + 1);
           setNotesOpen(true);
-          return { ok: true, destination: "repairs", message: "Opened your Repairs tab." };
+          return {
+            ok: true,
+            destination: "repairs",
+            message: "Opened your Repairs tab.",
+          };
         case "goals": {
           const goal = activeGoalFor(user, resolvedTargetLang);
           setMemoryInitialTab(goal?.text ? "goals" : "repairs");
@@ -11158,11 +11329,16 @@ export default function App() {
           setMemoryInitialTab("journey");
           setMemoryTabNonce((n) => n + 1);
           setNotesOpen(true);
-          return { ok: true, destination: "journey", message: "Opened your Voice Journey tab." };
+          return {
+            ok: true,
+            destination: "journey",
+            message: "Opened your Voice Journey tab.",
+          };
         case "activity": {
           closeAllVoiceOverlays();
           useModalStore.getState().closeFlashcardPractice?.();
-          const alreadyOnPlate = viewMode === "skillTree" && pathMode === "plate";
+          const alreadyOnPlate =
+            viewMode === "skillTree" && pathMode === "plate";
           if (!alreadyOnPlate) {
             if (typeof window !== "undefined") {
               window.__nosabosPendingPlateAction = "show_activity";
@@ -11184,7 +11360,8 @@ export default function App() {
         case "companion": {
           closeAllVoiceOverlays();
           useModalStore.getState().closeFlashcardPractice?.();
-          const alreadyOnPlate = viewMode === "skillTree" && pathMode === "plate";
+          const alreadyOnPlate =
+            viewMode === "skillTree" && pathMode === "plate";
           if (!alreadyOnPlate) {
             if (typeof window !== "undefined") {
               window.__nosabosPendingPlateAction = "hide_activity";
@@ -11206,7 +11383,8 @@ export default function App() {
         case "edit_companion": {
           closeAllVoiceOverlays();
           useModalStore.getState().closeFlashcardPractice?.();
-          const alreadyOnPlate = viewMode === "skillTree" && pathMode === "plate";
+          const alreadyOnPlate =
+            viewMode === "skillTree" && pathMode === "plate";
           if (!alreadyOnPlate) {
             if (typeof window !== "undefined") {
               window.__nosabosPendingPlateAction = "edit_companion";
@@ -11228,7 +11406,8 @@ export default function App() {
         case "achievements": {
           closeAllVoiceOverlays();
           useModalStore.getState().closeFlashcardPractice?.();
-          const alreadyOnPlate = viewMode === "skillTree" && pathMode === "plate";
+          const alreadyOnPlate =
+            viewMode === "skillTree" && pathMode === "plate";
           if (!alreadyOnPlate) {
             if (typeof window !== "undefined") {
               window.__nosabosPendingPlateAction = "open_achievements";
@@ -11249,17 +11428,30 @@ export default function App() {
         }
         case "teams":
           setTeamsOpen(true);
-          return { ok: true, destination: "teams", message: "Opened the Teams drawer." };
+          return {
+            ok: true,
+            destination: "teams",
+            message: "Opened the Teams drawer.",
+          };
         case "settings":
           setSubscriptionDrawerRequested(false);
           setSettingsInitialTab(0);
           setSettingsTabNonce((n) => n + 1);
           setSettingsOpen(true);
-          return { ok: true, destination: "settings", message: "Opened Settings." };
+          return {
+            ok: true,
+            destination: "settings",
+            message: "Opened Settings.",
+          };
         case "conversation_settings":
-          if (viewMode !== "skillTree" || pathMode !== "conversations") goToSkillTreeMode("conversations", { autoStart: false });
+          if (viewMode !== "skillTree" || pathMode !== "conversations")
+            goToSkillTreeMode("conversations", { autoStart: false });
           useModalStore.getState().openConversationSettings();
-          return { ok: true, destination, message: "Opened Conversation settings." };
+          return {
+            ok: true,
+            destination,
+            message: "Opened Conversation settings.",
+          };
         case "settings_account":
           setSubscriptionDrawerRequested(false);
           setSettingsInitialTab(1);
@@ -11282,14 +11474,26 @@ export default function App() {
           };
         case "help":
           helpChatDisclosure.onOpen();
-          return { ok: true, destination: "help", message: "Opened Help Chat." };
+          return {
+            ok: true,
+            destination: "help",
+            message: "Opened Help Chat.",
+          };
         case "daily_goal":
           setDailyGoalOpen(true, true);
-          return { ok: true, destination: "daily_goal", message: "Opened Goal Manager." };
+          return {
+            ok: true,
+            destination: "daily_goal",
+            message: "Opened Goal Manager.",
+          };
         case "session_timer":
           setTimerModalImmediateBody(false);
           setTimerModalOpen(true);
-          return { ok: true, destination: "session_timer", message: "Opened Session Timer." };
+          return {
+            ok: true,
+            destination: "session_timer",
+            message: "Opened Session Timer.",
+          };
         case "menu":
           if (typeof window !== "undefined") {
             window.dispatchEvent(
@@ -11298,7 +11502,11 @@ export default function App() {
               }),
             );
           }
-          return { ok: true, destination: "menu", message: "Opened the bottom menu." };
+          return {
+            ok: true,
+            destination: "menu",
+            message: "Opened the bottom menu.",
+          };
         case "modes":
           if (typeof window !== "undefined") {
             window.dispatchEvent(
@@ -11307,10 +11515,18 @@ export default function App() {
               }),
             );
           }
-          return { ok: true, destination: "modes", message: "Opened the Modes menu." };
+          return {
+            ok: true,
+            destination: "modes",
+            message: "Opened the Modes menu.",
+          };
         case "close_overlays":
           closeAllVoiceOverlays();
-          return { ok: true, destination: "close_overlays", message: "Closed the open panel." };
+          return {
+            ok: true,
+            destination: "close_overlays",
+            message: "Closed the open panel.",
+          };
         case "proficiency":
           setProficiencyModalDismissible(true);
           setProficiencyTestOpen(true);
@@ -11330,7 +11546,11 @@ export default function App() {
             useModalStore.getState().timerModalOpen
           ) {
             closeAllVoiceOverlays();
-            return { ok: true, destination: "close_overlays", message: "Closed the open panel." };
+            return {
+              ok: true,
+              destination: "close_overlays",
+              message: "Closed the open panel.",
+            };
           }
           if (viewMode === "lesson") {
             handleReturnToSkillTree();
@@ -11346,7 +11566,9 @@ export default function App() {
       const action = canonicalControlAction(args.action);
       if (typeof window !== "undefined") {
         window.dispatchEvent(
-          new CustomEvent("nosabos:activity-menu", { detail: { action: "close" } }),
+          new CustomEvent("nosabos:activity-menu", {
+            detail: { action: "close" },
+          }),
         );
       }
       switch (action) {
@@ -11383,14 +11605,18 @@ export default function App() {
           // 0 is a valid request (mute); only a missing/invalid value
           // falls back to 70%.
           const requestedVolume =
-            args.volume === null || args.volume === undefined || args.volume === ""
+            args.volume === null ||
+            args.volume === undefined ||
+            args.volume === ""
               ? NaN
               : Number(args.volume);
           const pct = Math.max(
             0,
             Math.min(
               100,
-              Math.round(Number.isFinite(requestedVolume) ? requestedVolume : 70),
+              Math.round(
+                Number.isFinite(requestedVolume) ? requestedVolume : 70,
+              ),
             ),
           );
           const nextTutorVol = Math.max(0, Math.min(4, (pct / 100) * 2));
@@ -11490,7 +11716,10 @@ export default function App() {
             return { ok: false, error: "Specify a target language code." };
           }
           void saveGlobalSettings({ targetLang: code }).catch((err) =>
-            console.warn("[hands-free-voice] target language sync failed:", err),
+            console.warn(
+              "[hands-free-voice] target language sync failed:",
+              err,
+            ),
           );
           return {
             ok: true,
@@ -11528,11 +11757,12 @@ export default function App() {
           );
           onSupportLangChange(normalized, {
             afterApply: () => {
-              void saveGlobalSettings({ supportLang: normalized }).catch((err) =>
-                console.warn(
-                  "[hands-free-voice] support language sync failed:",
-                  err,
-                ),
+              void saveGlobalSettings({ supportLang: normalized }).catch(
+                (err) =>
+                  console.warn(
+                    "[hands-free-voice] support language sync failed:",
+                    err,
+                  ),
               );
               useHandsFreeVoiceStore
                 .getState()
@@ -11549,7 +11779,8 @@ export default function App() {
         case "change_proficiency_level": {
           // The learner's OWN level. The voice host has already confirmed it
           // (it restarts the Score); browsing levels is browse_level below.
-          const normalizedLevel = normalizeSpokenCefrLevel(args.level) ||
+          const normalizedLevel =
+            normalizeSpokenCefrLevel(args.level) ||
             (ELO_LEVELS.includes(args.level) ? args.level : "");
           if (!normalizedLevel) {
             return {
@@ -11592,21 +11823,23 @@ export default function App() {
               lessons: currentLessonLevel,
               flashcards: currentFlashcardLevel,
               // Tutor's ceiling mirrors SkillTree's maxProficiencyLevel.
-              tutor: CEFR_LEVELS[
-                Math.max(
-                  0,
-                  levelIndex(currentLessonLevel),
-                  levelIndex(currentFlashcardLevel),
-                  levelIndex(tutorEarned),
-                )
-              ],
+              tutor:
+                CEFR_LEVELS[
+                  Math.max(
+                    0,
+                    levelIndex(currentLessonLevel),
+                    levelIndex(currentFlashcardLevel),
+                    levelIndex(tutorEarned),
+                  )
+                ],
             },
           });
           if (!browse.ok) return browse;
           const { level: normalizedLevel, place } = browse;
           const placeName = place === "tutor" ? "the tutor" : place;
           if (place === "lessons") handleLessonLevelChange(normalizedLevel);
-          if (place === "flashcards") handleFlashcardLevelChange(normalizedLevel);
+          if (place === "flashcards")
+            handleFlashcardLevelChange(normalizedLevel);
           if (place === "tutor") {
             // Tutor keeps its own level: store it for a fresh mount and tell
             // a mounted Tutor to switch and show its skill tree.
@@ -11649,7 +11882,10 @@ export default function App() {
           }
           const npub = resolveNpub();
           if (!npub) {
-            return { ok: false, error: "Sign in to save a personal learning goal." };
+            return {
+              ok: false,
+              error: "Sign in to save a personal learning goal.",
+            };
           }
           await saveLearningGoal({
             npub,
@@ -11667,7 +11903,10 @@ export default function App() {
         case "clear_learning_goal": {
           const npub = resolveNpub();
           if (!npub) {
-            return { ok: false, error: "Sign in to manage your learning goal." };
+            return {
+              ok: false,
+              error: "Sign in to manage your learning goal.",
+            };
           }
           // Empty text archives the current goal as "cleared" (changeGoal
           // never treats a cleared goal as achieved).
@@ -11775,9 +12014,7 @@ export default function App() {
           void saveGlobalSettings({ tutorVoicePersona: persona }).catch((err) =>
             console.warn("[hands-free-voice] tutor persona sync failed:", err),
           );
-          useHandsFreeVoiceStore
-            .getState()
-            .updateSessionContext?.({ persona });
+          useHandsFreeVoiceStore.getState().updateSessionContext?.({ persona });
           return {
             ok: true,
             action: "set_tutor_persona",
@@ -11790,8 +12027,9 @@ export default function App() {
             typeof args.enabled === "boolean"
               ? args.enabled
               : !showTranslationsEnabled;
-          void saveGlobalSettings({ showTranslations: nextEnabled }).catch((err) =>
-            console.warn("[hands-free-voice] translations sync failed:", err),
+          void saveGlobalSettings({ showTranslations: nextEnabled }).catch(
+            (err) =>
+              console.warn("[hands-free-voice] translations sync failed:", err),
           );
           return {
             ok: true,
@@ -11827,11 +12065,16 @@ export default function App() {
           if (!Number.isFinite(rawVal) || rawVal <= 0) {
             return {
               ok: false,
-              error: "Specify a pause duration between 200 and 4000 milliseconds (or 1 to 4 seconds).",
+              error:
+                "Specify a pause duration between 200 and 4000 milliseconds (or 1 to 4 seconds).",
             };
           }
-          const ms = rawVal <= 10 ? Math.round(rawVal * 1000) : Math.round(rawVal);
-          const clamped = Math.max(200, Math.min(4000, Math.round(ms / 100) * 100));
+          const ms =
+            rawVal <= 10 ? Math.round(rawVal * 1000) : Math.round(rawVal);
+          const clamped = Math.max(
+            200,
+            Math.min(4000, Math.round(ms / 100) * 100),
+          );
           void saveGlobalSettings({ pauseMs: clamped }).catch((err) =>
             console.warn("[hands-free-voice] pause time sync failed:", err),
           );
@@ -11870,7 +12113,10 @@ export default function App() {
             (n) => !n.targetLang || n.targetLang === resolvedTargetLang,
           );
           if (!langNotes.length) {
-            return { ok: false, error: "You don't have any saved notes to delete." };
+            return {
+              ok: false,
+              error: "You don't have any saved notes to delete.",
+            };
           }
           const noteTitle = (n) =>
             typeof n.lessonTitle === "string"
@@ -11878,7 +12124,11 @@ export default function App() {
               : n.lessonTitle?.[appLanguage] || n.lessonTitle?.en || "";
           const recentChoices = langNotes
             .slice(0, 5)
-            .map((n, i) => ({ index: i, title: noteTitle(n), example: n.example || "" }));
+            .map((n, i) => ({
+              index: i,
+              title: noteTitle(n),
+              example: n.example || "",
+            }));
           const rawIndex = args.noteIndex;
           const hasIndex =
             rawIndex !== undefined &&
@@ -11886,13 +12136,20 @@ export default function App() {
             rawIndex !== "" &&
             Number.isInteger(Number(rawIndex));
           const query =
-            typeof args.noteQuery === "string" ? args.noteQuery.trim().toLowerCase() : "";
+            typeof args.noteQuery === "string"
+              ? args.noteQuery.trim().toLowerCase()
+              : "";
           let target = null;
           if (query) {
-            target = langNotes.find((n) =>
-              noteTitle(n).toLowerCase().includes(query) ||
-              String(n.example || "").toLowerCase().includes(query) ||
-              String(n.summary || "").toLowerCase().includes(query),
+            target = langNotes.find(
+              (n) =>
+                noteTitle(n).toLowerCase().includes(query) ||
+                String(n.example || "")
+                  .toLowerCase()
+                  .includes(query) ||
+                String(n.summary || "")
+                  .toLowerCase()
+                  .includes(query),
             );
             // Never fall back to some other note when the description doesn't
             // match: deleting the wrong note is unrecoverable.
@@ -11916,7 +12173,8 @@ export default function App() {
           } else {
             return {
               ok: false,
-              error: "Ask the learner which note to delete (by its word or phrase). Nothing was deleted.",
+              error:
+                "Ask the learner which note to delete (by its word or phrase). Nothing was deleted.",
               recentNotes: recentChoices,
             };
           }
@@ -11946,7 +12204,10 @@ export default function App() {
             (n) => !n.targetLang || n.targetLang === resolvedTargetLang,
           );
           if (!langNotes.length) {
-            return { ok: false, error: "You don't have any saved notes to play." };
+            return {
+              ok: false,
+              error: "You don't have any saved notes to play.",
+            };
           }
           let target = null;
           if (typeof args.noteQuery === "string" && args.noteQuery.trim()) {
@@ -11958,14 +12219,21 @@ export default function App() {
                   : n.lessonTitle?.[appLanguage] || n.lessonTitle?.en || "";
               return (
                 title.toLowerCase().includes(q) ||
-                String(n.example || "").toLowerCase().includes(q) ||
-                String(n.summary || "").toLowerCase().includes(q)
+                String(n.example || "")
+                  .toLowerCase()
+                  .includes(q) ||
+                String(n.summary || "")
+                  .toLowerCase()
+                  .includes(q)
               );
             });
           }
           if (!target) {
             const idx = Number.isInteger(Number(args.noteIndex))
-              ? Math.max(0, Math.min(langNotes.length - 1, Number(args.noteIndex)))
+              ? Math.max(
+                  0,
+                  Math.min(langNotes.length - 1, Number(args.noteIndex)),
+                )
               : 0;
             target = langNotes[idx];
           }
@@ -12159,7 +12427,10 @@ export default function App() {
           };
         }
         default:
-          return { ok: false, error: `Unknown app control action '${action}'.` };
+          return {
+            ok: false,
+            error: `Unknown app control action '${action}'.`,
+          };
       }
     },
     getProgressSummary: () => ({
@@ -12194,7 +12465,9 @@ export default function App() {
       const action = String(args.action || "dismiss").toLowerCase();
       if (typeof window !== "undefined") {
         window.dispatchEvent(
-          new CustomEvent("nosabos:activity-menu", { detail: { action: "close" } }),
+          new CustomEvent("nosabos:activity-menu", {
+            detail: { action: "close" },
+          }),
         );
       }
       setTimerModalOpen(false);
@@ -12202,7 +12475,10 @@ export default function App() {
 
       if (action === "pause") {
         if (!timerActive || !hasTimer) {
-          return { ok: false, error: "There is no active session timer to pause." };
+          return {
+            ok: false,
+            error: "There is no active session timer to pause.",
+          };
         }
         if (!timerPaused) {
           handleTogglePauseTimer();
@@ -12216,7 +12492,10 @@ export default function App() {
 
       if (action === "resume") {
         if (!timerActive || !hasTimer) {
-          return { ok: false, error: "There is no paused session timer to resume." };
+          return {
+            ok: false,
+            error: "There is no paused session timer to resume.",
+          };
         }
         if (timerPaused) {
           handleTogglePauseTimer();
@@ -12230,7 +12509,10 @@ export default function App() {
 
       if (action === "reset") {
         if (!timerDurationSeconds) {
-          return { ok: false, error: "There is no active session timer to reset." };
+          return {
+            ok: false,
+            error: "There is no active session timer to reset.",
+          };
         }
         handleRestartOriginalTimer();
         return {
@@ -12303,7 +12585,9 @@ export default function App() {
       };
     },
     manageImmersionTasks: async (args = {}) => {
-      const action = String(args.action || "list").toLowerCase().trim();
+      const action = String(args.action || "list")
+        .toLowerCase()
+        .trim();
       const tasks = Array.isArray(dailyImmersion?.tasks)
         ? dailyImmersion.tasks
         : [];
@@ -12340,7 +12624,10 @@ export default function App() {
 
       if (action === "check_all" || action === "complete_all") {
         const res = await dailyImmersion?.setTasksCompleted?.("all", true);
-        if (!res?.ok) return res || { ok: false, error: "Could not update immersion tasks." };
+        if (!res?.ok)
+          return (
+            res || { ok: false, error: "Could not update immersion tasks." }
+          );
         return {
           ...res,
           action: "check_all",
@@ -12357,7 +12644,10 @@ export default function App() {
 
       if (action === "uncheck_all" || action === "clear_all") {
         const res = await dailyImmersion?.setTasksCompleted?.("all", false);
-        if (!res?.ok) return res || { ok: false, error: "Could not update immersion tasks." };
+        if (!res?.ok)
+          return (
+            res || { ok: false, error: "Could not update immersion tasks." }
+          );
         return {
           ...res,
           action: "uncheck_all",
@@ -12379,8 +12669,14 @@ export default function App() {
 
       if (action === "toggle" && indices.length === 1) {
         const nextDone = !Boolean(completed[indices[0]]);
-        const res = await dailyImmersion?.setTasksCompleted?.(indices, nextDone);
-        if (!res?.ok) return res || { ok: false, error: "Could not toggle immersion task." };
+        const res = await dailyImmersion?.setTasksCompleted?.(
+          indices,
+          nextDone,
+        );
+        if (!res?.ok)
+          return (
+            res || { ok: false, error: "Could not toggle immersion task." }
+          );
         const title = tasks[indices[0]]?.title || `task ${indices[0] + 1}`;
         return {
           ...res,
@@ -12395,7 +12691,8 @@ export default function App() {
 
       const done = action !== "uncheck";
       const res = await dailyImmersion?.setTasksCompleted?.(indices, done);
-      if (!res?.ok) return res || { ok: false, error: "Could not update immersion tasks." };
+      if (!res?.ok)
+        return res || { ok: false, error: "Could not update immersion tasks." };
       const titles = indices
         .map((i) => tasks[i]?.title || `task ${i + 1}`)
         .join(", ");
@@ -12423,7 +12720,8 @@ export default function App() {
             : pathMode === "path" && useModalStore.getState().lessonDetailOpen
               ? "lesson_detail"
               : ""
-          : (viewMode === "lesson" || viewMode === "random") && currentTab === "realtime"
+          : (viewMode === "lesson" || viewMode === "random") &&
+              currentTab === "realtime"
             ? "realtime_chat"
             : "",
       activeLessonId: activeLesson?.id || "",
@@ -12464,8 +12762,9 @@ export default function App() {
             completedMinutes: Math.max(
               1,
               Math.round(
-                (Number(timerDurationSeconds) || Number(timerMinutes) * 60 || 600) /
-                  60,
+                (Number(timerDurationSeconds) ||
+                  Number(timerMinutes) * 60 ||
+                  600) / 60,
               ),
             ),
           },
@@ -12669,13 +12968,14 @@ export default function App() {
         globalVoiceNavRef.current?.manageSessionTimer?.(args),
       manageImmersionTasks: (args) =>
         globalVoiceNavRef.current?.manageImmersionTasks?.(args),
-      getScreenContext: () =>
-        globalVoiceNavRef.current?.getScreenContext?.(),
+      getScreenContext: () => globalVoiceNavRef.current?.getScreenContext?.(),
       recoverStalledScreen: () =>
         globalVoiceNavRef.current?.recoverStalledScreen?.(),
       // Loaded only when a live call hears something command-like.
       classifyLiveIntent: (args) =>
-        import("./utils/voiceIntentClassifier").then((module) => module.classifyLiveIntent(args)),
+        import("./utils/voiceIntentClassifier").then((module) =>
+          module.classifyLiveIntent(args),
+        ),
     });
   }, []);
 
@@ -13247,8 +13547,7 @@ export default function App() {
           ? getRepairCompletionDetails(plateSnapshot.byKind?.repair?.count)
           : null;
     const rawReward = lastPlateCourseRewardRef.current;
-    const reward =
-      rawReward && rawReward.kind === justDone ? rawReward : null;
+    const reward = rawReward && rawReward.kind === justDone ? rawReward : null;
     if (reward) {
       lastPlateCourseRewardRef.current = null;
     }
@@ -13759,7 +14058,9 @@ export default function App() {
               t={t}
               pendingInviteCount={pendingTeamInviteCount}
               initialTeams={activeTeamsPreload?.teams ?? null}
-              initialTeamMemberProgress={activeTeamsPreload?.memberProgress ?? null}
+              initialTeamMemberProgress={
+                activeTeamsPreload?.memberProgress ?? null
+              }
               initialTeamInvites={
                 preloadedTeamInvites?.npub === activeNpub
                   ? preloadedTeamInvites.invites
@@ -13969,11 +14270,15 @@ export default function App() {
                     currentLessonLevel={currentLessonLevel}
                     currentFlashcardLevel={currentFlashcardLevel}
                     tutorUnlockedLevel={tutorUnlockedLevel}
-                    placementLevel={user?.proficiencyPlacements?.[resolvedTargetLang] || null}
+                    placementLevel={
+                      user?.proficiencyPlacements?.[resolvedTargetLang] || null
+                    }
                     onLessonLevelChange={handleLessonLevelChange}
                     onFlashcardLevelChange={handleFlashcardLevelChange}
                     lessonLevelCompletionStatus={lessonLevelCompletionStatus}
-                    flashcardLevelCompletionStatus={flashcardLevelCompletionStatus}
+                    flashcardLevelCompletionStatus={
+                      flashcardLevelCompletionStatus
+                    }
                     isLessonProgressReady={isActiveLessonProgressReady}
                     isFlashcardProgressReady={isActiveFlashcardProgressReady}
                     // Legacy props (for backwards compatibility)
@@ -13991,7 +14296,9 @@ export default function App() {
                     initialUnits={skillTreeInitialUnits.units}
                     initialUnitsKey={skillTreeInitialUnits.key || ""}
                     onTutorFirstLessonComplete={handleTutorFirstLessonComplete}
-                    onTutorDailyGoalCelebration={handleTutorDailyGoalCelebration}
+                    onTutorDailyGoalCelebration={
+                      handleTutorDailyGoalCelebration
+                    }
                     bottomActionBarMinimized={isBottomActionBarMinimized}
                     onVoiceConnectionStatusChange={
                       handleVoiceConnectionStatusChange
@@ -14087,233 +14394,265 @@ export default function App() {
           )}
 
           <PreparedLessonContext.Provider value={currentPreparedTicket}>
-          <Tabs
-            index={tabIndex}
-            onChange={(i) => {
-              const key = indexToKey(i);
-              handleSelectTab(key);
-            }}
-            colorScheme="teal"
-            isLazy
-          >
-            <TabPanels mt={{ base: 2, md: 3 }}>
-              {activeTabs.map((tabKey) => {
-                switch (tabKey) {
-                  case "realtime":
-                    return (
-                      <TabPanel key="realtime" px={0} py={{ base: 0, md: 2 }}>
-                        <FeatureErrorBoundary>
-                          <Suspense
-                            fallback={
-                              <Flex justify="center" align="center" minH="220px">
-                                <LoadingEllipsis />
-                              </Flex>
-                            }
-                          >
-                            <RealTimeTest
-                              key={`realtime-${lessonModuleNonce}`}
-                              isActive={currentTab === "realtime"}
-                              auth={auth}
-                              activeNpub={activeNpub}
-                              activeNsec={activeNsec}
-                              level={user?.progress?.level}
-                              supportLang={resolvedSupportLang}
-                              targetLang={resolvedTargetLang}
-                              showTranslations={user?.progress?.showTranslations}
-                              pauseMs={
-                                user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS
+            <Tabs
+              index={tabIndex}
+              onChange={(i) => {
+                const key = indexToKey(i);
+                handleSelectTab(key);
+              }}
+              colorScheme="teal"
+              isLazy
+            >
+              <TabPanels mt={{ base: 2, md: 3 }}>
+                {activeTabs.map((tabKey) => {
+                  switch (tabKey) {
+                    case "realtime":
+                      return (
+                        <TabPanel key="realtime" px={0} py={{ base: 0, md: 2 }}>
+                          <FeatureErrorBoundary>
+                            <Suspense
+                              fallback={
+                                <Flex
+                                  justify="center"
+                                  align="center"
+                                  minH="220px"
+                                >
+                                  <LoadingEllipsis />
+                                </Flex>
                               }
-                              helpRequest={user?.progress?.helpRequest}
-                              practicePronunciation={
-                                user?.progress?.practicePronunciation
-                              }
-                              lesson={activeLesson}
-                              lessonContent={activeLessonContent?.realtime}
-                              onSkip={switchToRandomLessonMode}
-                              bottomActionBarMinimized={isBottomActionBarMinimized}
-                              onSwitchedAccount={handleSwitchedAccount}
-                            />
-                          </Suspense>
-                        </FeatureErrorBoundary>
-                      </TabPanel>
-                    );
-                  case "stories":
-                    return (
-                      <TabPanel key="stories" px={0} py={{ base: 0, md: 2 }}>
-                        <FeatureErrorBoundary>
-                          <Suspense
-                            fallback={
-                              <Flex justify="center" align="center" minH="220px">
-                                <LoadingEllipsis />
-                              </Flex>
-                            }
-                          >
-                            <StoryMode
-                              key={`stories-${lessonModuleNonce}`}
-                              userLanguage={appLanguage}
-                              activeNpub={activeNpub}
-                              activeNsec={activeNsec}
-                              targetLang={resolvedTargetLang}
-                              supportLang={resolvedSupportLang}
-                              pauseMs={
-                                user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS
-                              }
-                              lesson={activeLesson}
-                              lessonContent={activeLessonContent?.stories}
-                              onSkip={switchToRandomLessonMode}
-                              lessonEarnedXp={activeLessonEarnedXp}
-                            />
-                          </Suspense>
-                        </FeatureErrorBoundary>
-                      </TabPanel>
-                    );
-                  case "reading":
-                    return (
-                      <TabPanel key="reading" px={0} py={{ base: 0, md: 2 }}>
-                        <FeatureErrorBoundary>
-                          <Suspense
-                            fallback={
-                              <Flex justify="center" align="center" minH="220px">
-                                <LoadingEllipsis />
-                              </Flex>
-                            }
-                          >
-                            <History
-                              key={`reading-${lessonModuleNonce}`}
-                              userLanguage={appLanguage}
-                              lesson={activeLesson}
-                              lessonContent={activeLessonContent?.reading}
-                              onSkip={switchToRandomLessonMode}
-                              lessonEarnedXp={activeLessonEarnedXp}
-                            />
-                          </Suspense>
-                        </FeatureErrorBoundary>
-                      </TabPanel>
-                    );
-                  case "grammar":
-                    return (
-                      <TabPanel key="grammar" px={0} py={{ base: 0, md: 2 }}>
-                        <FeatureErrorBoundary>
-                          <Suspense
-                            fallback={
-                              <Flex justify="center" align="center" minH="220px">
-                                <LoadingEllipsis />
-                              </Flex>
-                            }
-                          >
-                            <GrammarBook
-                              key={`grammar-${lessonModuleNonce}`}
-                              userLanguage={appLanguage}
-                              activeNpub={activeNpub}
-                              activeNsec={activeNsec}
-                              pauseMs={
-                                user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS
-                              }
-                              lesson={activeLesson}
-                              lessonContent={activeLessonContent?.grammar}
-                              isFinalQuiz={activeLesson?.isFinalQuiz || false}
-                              quizConfig={
-                                activeLesson?.quizConfig || {
-                                  questionsRequired: 10,
-                                  passingScore: 8,
+                            >
+                              <RealTimeTest
+                                key={`realtime-${lessonModuleNonce}`}
+                                isActive={currentTab === "realtime"}
+                                auth={auth}
+                                activeNpub={activeNpub}
+                                activeNsec={activeNsec}
+                                level={user?.progress?.level}
+                                supportLang={resolvedSupportLang}
+                                targetLang={resolvedTargetLang}
+                                showTranslations={
+                                  user?.progress?.showTranslations
                                 }
-                              }
-                              onSkip={switchToRandomLessonMode}
-                              onExitQuiz={handleReturnToSkillTree}
-                              onSendHelpRequest={handleSendToHelpChat}
-                              lessonEarnedXp={activeLessonEarnedXp}
-                            />
-                          </Suspense>
-                        </FeatureErrorBoundary>
-                      </TabPanel>
-                    );
-                  case "vocabulary":
-                    return (
-                      <TabPanel key="vocabulary" px={0} py={{ base: 0, md: 2 }}>
-                        <FeatureErrorBoundary>
-                          <Suspense
-                            fallback={
-                              <Flex justify="center" align="center" minH="220px">
-                                <LoadingEllipsis />
-                              </Flex>
-                            }
-                          >
-                            <Vocabulary
-                              key={`vocabulary-${lessonModuleNonce}`}
-                              userLanguage={appLanguage}
-                              activeNpub={activeNpub}
-                              activeNsec={activeNsec}
-                              pauseMs={
-                                user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS
-                              }
-                              lesson={activeLesson}
-                              lessonContent={activeLessonContent?.vocabulary}
-                              isFinalQuiz={activeLesson?.isFinalQuiz || false}
-                              quizConfig={
-                                activeLesson?.quizConfig || {
-                                  questionsRequired: 10,
-                                  passingScore: 8,
+                                pauseMs={
+                                  user?.progress?.pauseMs ??
+                                  DEFAULT_VOICE_PAUSE_MS
                                 }
+                                helpRequest={user?.progress?.helpRequest}
+                                practicePronunciation={
+                                  user?.progress?.practicePronunciation
+                                }
+                                lesson={activeLesson}
+                                lessonContent={activeLessonContent?.realtime}
+                                onSkip={switchToRandomLessonMode}
+                                bottomActionBarMinimized={
+                                  isBottomActionBarMinimized
+                                }
+                                onSwitchedAccount={handleSwitchedAccount}
+                              />
+                            </Suspense>
+                          </FeatureErrorBoundary>
+                        </TabPanel>
+                      );
+                    case "stories":
+                      return (
+                        <TabPanel key="stories" px={0} py={{ base: 0, md: 2 }}>
+                          <FeatureErrorBoundary>
+                            <Suspense
+                              fallback={
+                                <Flex
+                                  justify="center"
+                                  align="center"
+                                  minH="220px"
+                                >
+                                  <LoadingEllipsis />
+                                </Flex>
                               }
+                            >
+                              <StoryMode
+                                key={`stories-${lessonModuleNonce}`}
+                                userLanguage={appLanguage}
+                                activeNpub={activeNpub}
+                                activeNsec={activeNsec}
+                                targetLang={resolvedTargetLang}
+                                supportLang={resolvedSupportLang}
+                                pauseMs={
+                                  user?.progress?.pauseMs ??
+                                  DEFAULT_VOICE_PAUSE_MS
+                                }
+                                lesson={activeLesson}
+                                lessonContent={activeLessonContent?.stories}
+                                onSkip={switchToRandomLessonMode}
+                                lessonEarnedXp={activeLessonEarnedXp}
+                              />
+                            </Suspense>
+                          </FeatureErrorBoundary>
+                        </TabPanel>
+                      );
+                    case "reading":
+                      return (
+                        <TabPanel key="reading" px={0} py={{ base: 0, md: 2 }}>
+                          <FeatureErrorBoundary>
+                            <Suspense
+                              fallback={
+                                <Flex
+                                  justify="center"
+                                  align="center"
+                                  minH="220px"
+                                >
+                                  <LoadingEllipsis />
+                                </Flex>
+                              }
+                            >
+                              <History
+                                key={`reading-${lessonModuleNonce}`}
+                                userLanguage={appLanguage}
+                                lesson={activeLesson}
+                                lessonContent={activeLessonContent?.reading}
+                                onSkip={switchToRandomLessonMode}
+                                lessonEarnedXp={activeLessonEarnedXp}
+                              />
+                            </Suspense>
+                          </FeatureErrorBoundary>
+                        </TabPanel>
+                      );
+                    case "grammar":
+                      return (
+                        <TabPanel key="grammar" px={0} py={{ base: 0, md: 2 }}>
+                          <FeatureErrorBoundary>
+                            <Suspense
+                              fallback={
+                                <Flex
+                                  justify="center"
+                                  align="center"
+                                  minH="220px"
+                                >
+                                  <LoadingEllipsis />
+                                </Flex>
+                              }
+                            >
+                              <GrammarBook
+                                key={`grammar-${lessonModuleNonce}`}
+                                userLanguage={appLanguage}
+                                activeNpub={activeNpub}
+                                activeNsec={activeNsec}
+                                pauseMs={
+                                  user?.progress?.pauseMs ??
+                                  DEFAULT_VOICE_PAUSE_MS
+                                }
+                                lesson={activeLesson}
+                                lessonContent={activeLessonContent?.grammar}
+                                isFinalQuiz={activeLesson?.isFinalQuiz || false}
+                                quizConfig={
+                                  activeLesson?.quizConfig || {
+                                    questionsRequired: 10,
+                                    passingScore: 8,
+                                  }
+                                }
+                                onSkip={switchToRandomLessonMode}
+                                onExitQuiz={handleReturnToSkillTree}
+                                onSendHelpRequest={handleSendToHelpChat}
+                                lessonEarnedXp={activeLessonEarnedXp}
+                              />
+                            </Suspense>
+                          </FeatureErrorBoundary>
+                        </TabPanel>
+                      );
+                    case "vocabulary":
+                      return (
+                        <TabPanel
+                          key="vocabulary"
+                          px={0}
+                          py={{ base: 0, md: 2 }}
+                        >
+                          <FeatureErrorBoundary>
+                            <Suspense
+                              fallback={
+                                <Flex
+                                  justify="center"
+                                  align="center"
+                                  minH="220px"
+                                >
+                                  <LoadingEllipsis />
+                                </Flex>
+                              }
+                            >
+                              <Vocabulary
+                                key={`vocabulary-${lessonModuleNonce}`}
+                                userLanguage={appLanguage}
+                                activeNpub={activeNpub}
+                                activeNsec={activeNsec}
+                                pauseMs={
+                                  user?.progress?.pauseMs ??
+                                  DEFAULT_VOICE_PAUSE_MS
+                                }
+                                lesson={activeLesson}
+                                lessonContent={activeLessonContent?.vocabulary}
+                                isFinalQuiz={activeLesson?.isFinalQuiz || false}
+                                quizConfig={
+                                  activeLesson?.quizConfig || {
+                                    questionsRequired: 10,
+                                    passingScore: 8,
+                                  }
+                                }
+                                onSkip={switchToRandomLessonMode}
+                                onExitQuiz={handleReturnToSkillTree}
+                                onSendHelpRequest={handleSendToHelpChat}
+                                lessonEarnedXp={activeLessonEarnedXp}
+                              />
+                            </Suspense>
+                          </FeatureErrorBoundary>
+                        </TabPanel>
+                      );
+                    case "game":
+                      return (
+                        <TabPanel key="game" px={0} py={{ base: 0, md: 2 }}>
+                          {activeLesson?.isTutorial &&
+                          !preGeneratedGameScenario &&
+                          !tutorialGamePreparationFailed ? (
+                            <TutorialGameLoadingFallback
+                              supportLang={resolvedSupportLang}
                               onSkip={switchToRandomLessonMode}
-                              onExitQuiz={handleReturnToSkillTree}
-                              onSendHelpRequest={handleSendToHelpChat}
-                              lessonEarnedXp={activeLessonEarnedXp}
                             />
-                          </Suspense>
-                        </FeatureErrorBoundary>
-                      </TabPanel>
-                    );
-                  case "game":
-                    return (
-                      <TabPanel key="game" px={0} py={{ base: 0, md: 2 }}>
-                        {activeLesson?.isTutorial &&
-                        !preGeneratedGameScenario &&
-                        !tutorialGamePreparationFailed ? (
-                          <TutorialGameLoadingFallback
-                            supportLang={resolvedSupportLang}
-                            onSkip={switchToRandomLessonMode}
-                          />
-                        ) : GameRouterComponent ? (
-                          <GameRouterComponent
-                            lessonContext={activeLesson}
-                            initialScenario={
-                              preGeneratedGameScenario ||
-                              tutorialGameInitialScenario
-                            }
-                            targetLang={resolvedTargetLang}
-                            supportLang={resolvedSupportLang}
-                            npub={activeNpub}
-                            onSkip={switchToRandomLessonMode}
-                            onScenarioReady={(scenario) => {
-                              if (activeLesson?.isTutorial && scenario) {
-                                setTutorialGameScenario(scenario);
+                          ) : GameRouterComponent ? (
+                            <GameRouterComponent
+                              lessonContext={activeLesson}
+                              initialScenario={
+                                preGeneratedGameScenario ||
+                                tutorialGameInitialScenario
                               }
-                            }}
-                          />
-                        ) : gameLoadError ? (
-                          <GameLoadErrorFallback
-                            supportLang={resolvedSupportLang}
-                            onRetry={handleRetryGameLoad}
-                            onBack={() => handleReturnToSkillTree()}
-                          />
-                        ) : (
-                          <GameLoadingFallback />
-                        )}
-                      </TabPanel>
-                    );
-                  case "random":
-                    return (
-                      <TabPanel key="random" px={0} py={{ base: 0, md: 2 }}>
-                        {renderRandomPanel()}
-                      </TabPanel>
-                    );
-                  default:
-                    return null;
-                }
-              })}
-            </TabPanels>
-          </Tabs>
+                              targetLang={resolvedTargetLang}
+                              supportLang={resolvedSupportLang}
+                              npub={activeNpub}
+                              onSkip={switchToRandomLessonMode}
+                              onScenarioReady={(scenario) => {
+                                if (activeLesson?.isTutorial && scenario) {
+                                  setTutorialGameScenario(scenario);
+                                }
+                              }}
+                            />
+                          ) : gameLoadError ? (
+                            <GameLoadErrorFallback
+                              supportLang={resolvedSupportLang}
+                              onRetry={handleRetryGameLoad}
+                              onBack={() => handleReturnToSkillTree()}
+                            />
+                          ) : (
+                            <GameLoadingFallback />
+                          )}
+                        </TabPanel>
+                      );
+                    case "random":
+                      return (
+                        <TabPanel key="random" px={0} py={{ base: 0, md: 2 }}>
+                          {renderRandomPanel()}
+                        </TabPanel>
+                      );
+                    default:
+                      return null;
+                  }
+                })}
+              </TabPanels>
+            </Tabs>
           </PreparedLessonContext.Provider>
           {goalLessonReady && (
             <GoalLessonCompletion

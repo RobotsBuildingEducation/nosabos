@@ -21,7 +21,7 @@ const HILL_RES = 3;
 const CLOUDS = [[-18, 88, 14], [120, 102, 8], [306, 112, 11], [383, 90, 5], [490, 68, 13], [682, 99, 9], [841, 78, 18]];
 const MOON = new Path2D("M369 51 C381 50 393 61 395 73 Q399 88 386 99 C378 108 359 106 351 99 Q338 88 343 71 Q348 54 365 51Z");
 
-function paintSky(ctx, look) {
+export function paintSky(ctx, look) {
   const rand = randomSeed(6377);
   paintCelSky(ctx, W, 205, look.gradient);
   // High streaks, with a long tapered tail.

@@ -2538,6 +2538,75 @@
   font: 700 clamp(16px, 3.4vw, 20px)/1.32 "DM Sans", sans-serif;
 }
 
+/* The photo on the courtyard altar, close enough to see their faces. */
+.village-scroll--ofrenda {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  background: #0c0914;
+}
+.village-ofrenda {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  color: #fff2d8;
+}
+.village-ofrenda-view {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(black 86%, transparent);
+}
+.village-ofrenda-caption {
+  position: relative;
+  flex: none;
+  padding: 0 max(16vw, 126px) max(3dvh, env(safe-area-inset-bottom));
+  font: 500 clamp(18px, 2.3vw, 28px)/1.32 Georgia, serif;
+  text-shadow: 0 2px 6px #0c0914;
+  text-wrap: balance;
+}
+.village-ofrenda-caption p { margin: 0; }
+.village-ofrenda-caption .codex-kicker {
+  margin-bottom: 6px;
+  color: #ffc265;
+  font: 700 13px/1.25 "DM Sans", sans-serif;
+}
+.village-ofrenda-caption button {
+  position: absolute;
+  inset-inline-end: var(--village-edge-right);
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+  font: 700 14px/1.2 "DM Sans", sans-serif;
+  color: #ffd393;
+  cursor: pointer;
+}
+.village-ofrenda-caption button:hover { color: white; }
+.village-ofrenda-caption button:focus:not(:focus-visible) { outline: none; }
+.village-ofrenda-caption button:focus-visible { outline-color: #ffc265; }
+.village-ofrenda-caption button:dir(rtl) svg { transform: scaleX(-1); }
+@media (max-aspect-ratio: 1/1), (max-width: 480px) {
+  .village-ofrenda-caption { padding: 3dvh 7vw env(safe-area-inset-bottom); }
+  .village-ofrenda-caption button { position: static; margin-top: 2dvh; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .village-ofrenda { animation: codex-fade .55s ease-out both; }
+  .village-ofrenda-view canvas { animation: ofrenda-approach 7s ease-out both; }
+}
+@keyframes ofrenda-approach {
+  to { transform: scale(1.045); }
+}
+
 /* The quest helper: a speech bubble over the dog's head, its plum tile
    holding a gold arrow that marches the way to go (pointing right, the tile
    sits at the bubble's right end). The scene keeps the anchor over his head. */
@@ -2899,6 +2968,27 @@
 }
 
 /* Act 2: meanings under Nahuatl lines, Mictecacihuatl's question, the end. */
+/* She rises well above the other speakers. Keep her face and the light
+   in her hands visible while the question and answers are on screen. */
+[data-place="chicunamictlan"] .village-scroll--under-hud.codex-tone--jade {
+  --scroll-bottom: max(16px, env(safe-area-inset-bottom));
+  inset: auto 0 var(--scroll-bottom);
+}
+/* At this width the arch stays in the right half even at the east edge. */
+@media (min-aspect-ratio: 3/2) and (min-width: 640px) {
+  [data-place="chicunamictlan"] .village-scroll--under-hud.codex-tone--jade {
+    width: min(540px, 42vw);
+    inset: var(--scroll-top) auto var(--scroll-bottom) max(4vw, env(safe-area-inset-left));
+    margin: auto 0;
+  }
+}
+/* The question has no close button to reserve space for. Keep the three
+   answers in reach, at their usual touch size, on short screens. */
+@media (max-height: 760px) {
+  [data-place="chicunamictlan"] .codex-tone--jade .village-quest-header { padding: 4px 10px; }
+  [data-place="chicunamictlan"] .codex-tone--jade .village-quest-header h2 { font-size: 22px; margin: 0; }
+  [data-place="chicunamictlan"] .village-choices { gap: 4px; }
+}
 .village-gloss {
   margin: 2px 0 0;
   font-size: 0.86em;

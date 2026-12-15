@@ -140,6 +140,8 @@ const ARMS = {
   tender: [[26, 62], [18, 83]],
   worry: [[6, 128], [24, 189]],
   joy: [[35, 99], [48, 117]],
+  // In the courtyard photo she cups Itskwintsin's chin.
+  photo: [[25, 118], [73, 134]],
   rest: [[28, 48], [16, 196]],
 };
 // Hands match their forearms so the skin reads as one tone.
@@ -206,7 +208,7 @@ export function createHuitzilin() {
     state.last = t;
     const standing = Boolean(greeting || mood.met || mood.standing);
     const expression = greeting ? mood.expression || "tender" : mood.met || mood.standing ? "content" : "waiting";
-    const [nearTarget, farTarget] = ARMS[mood.rest ? "rest" : expression];
+    const [nearTarget, farTarget] = ARMS[mood.photo ? "photo" : mood.rest ? "rest" : expression];
     const walking = Number.isFinite(mood.walk);
     const step = walking ? Math.sin(mood.walk * tau) : 0;
     state.rise = lerp(state.rise, standing ? 1 : 0, k * 0.8);

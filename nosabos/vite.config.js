@@ -112,6 +112,11 @@ export default defineConfig(({ mode, command }) => {
       __APP_BUILD_ID__: JSON.stringify(buildId),
       __APP_BUILT_AT__: JSON.stringify(builtAt),
     },
+    build: {
+      // Emit hidden source maps for Firebase Crashlytics stack-trace de-minification
+      // without exposing sourceMappingURL comments to browsers.
+      sourcemap: "hidden",
+    },
     // Pre-bundle third-party dependencies used inside React.lazy() / dynamic
     // import() chunks up front during `vite` dev startup. Without this,
     // clicking into a lazy lesson tab (e.g. pressing Skip) discovers new deps
@@ -129,6 +134,7 @@ export default defineConfig(({ mode, command }) => {
         "@dnd-kit/utilities",
         "@emotion/react",
         "@emotion/styled",
+        "@firebase/crashlytics",
         "@liquidglass/react",
         "@nostr-dev-kit/ndk",
         "@nostr-dev-kit/ndk-wallet",
@@ -205,6 +211,7 @@ export default defineConfig(({ mode, command }) => {
           // Firebase Hosting / network directly rather than the index.html fallback.
           navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/version\.json$/],
           globIgnores: [
+            "**/*.map",
             "**/version.json",
             "**/stats.html",
             "**/*Alphabet-*.js",

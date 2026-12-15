@@ -470,7 +470,9 @@ The local reference for these lessons is the [Chicontepec course](https://tlahto
 
 **Itskwintsin:** *¿Na?* — Me?
 
-**Xochitl:** So I’ll put it here, by your photo. Next to hers.
+**Xochitl:** So I’ll put it here, by your photo. You’re right beside her.
+
+*Cut to the candlelit ofrenda. In a single framed photo, Huitzilin cups Itskwintsin’s chin and their noses touch. A tortilla and a bowl of water sit before them.*
 
 ### Lesson: Your place
 

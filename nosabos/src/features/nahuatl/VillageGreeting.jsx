@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import VillageScroll from "./VillageScroll.jsx";
 import LoadingEllipsis from "../../components/LoadingEllipsis.jsx";
 import { paintCodexIcon } from "./villageIcons.js";
+import { playOfrenda } from "./villageOfrenda.js";
 
 // A line whose voice hasn't started after this long shows its subtitle
 // without it, and the dialogue carries on.
@@ -17,7 +19,28 @@ function readingDuration(line) {
   const chars = line.text.length
     + (line.gloss ? Math.round(line.gloss.length * 0.4) : 0)
     + (line.quote ? Math.round(line.quote.length * 0.5) : 0);
-  return Math.max(1800, Math.min(8000, 1200 + chars * 55));
+  return Math.max(line.minimumMs ?? 1800, Math.min(8000, 1200 + chars * 55));
+}
+
+function Ofrenda({ line, nextLabel, advance }) {
+  const canvas = useRef(null);
+  useLayoutEffect(() => playOfrenda(canvas.current), []);
+  return (
+    <div className="village-ofrenda">
+      <div className="village-ofrenda-view">
+        <canvas ref={canvas} className="is-smooth" role="img" aria-label={line.ofrendaAlt} />
+      </div>
+      <div className="village-ofrenda-caption">
+        <div aria-live="polite">
+          <p className="codex-kicker" dir="auto">{line.speaker}</p>
+          <p lang={line.lang} dir="auto">{line.text}</p>
+        </div>
+        <button type="button" autoFocus onClick={advance}>
+          {nextLabel} <ChevronRight size={17} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function SpeakerPortrait({ kind, mood }) {
@@ -84,13 +107,15 @@ function PromisePractice({ practice, back }) {
   );
 }
 
-// onLine(line) hears each line as it starts (a speaker's face follows it).
+// onLine(line, coversScene) follows the voice or silent subtitle, after loading.
 export default function VillageGreeting({ lines, locale, voice, player, copy, onFinish, onClose, onLine }) {
   const [index, setIndex] = useState(0);
   const [visibleIndex, setVisibleIndex] = useState(-1);
   const activeTurn = useRef(null);
   const finished = useRef(false);
   const line = lines[index];
+  const visible = index === visibleIndex;
+  const showOfrenda = Boolean(visible && line.ofrendaAlt);
   const lastLine = index === lines.length - 1;
   const nextLabel = copy?.next || "Continue";
 
@@ -130,8 +155,8 @@ export default function VillageGreeting({ lines, locale, voice, player, copy, on
 
   // A gesture starts with the voice (or its silent subtitle), after loading.
   useEffect(() => {
-    if (visibleIndex >= 0) onLine?.(lines[visibleIndex]);
-  }, [visibleIndex, lines, onLine]);
+    if (visible) onLine?.(line, showOfrenda);
+  }, [line, visible, showOfrenda, onLine]);
 
   useEffect(() => {
     const request = new AbortController();
@@ -176,7 +201,14 @@ export default function VillageGreeting({ lines, locale, voice, player, copy, on
     };
   }, [index, lastLine, line, lines, onFinish, player, voice]);
 
-  const visible = index === visibleIndex;
+  if (showOfrenda) {
+    return (
+      <VillageScroll label={line.speaker} dir={locale.pageDirection} className="village-scroll--ofrenda" unframed onClose={close}>
+        <Ofrenda line={line} nextLabel={nextLabel} advance={advance} />
+      </VillageScroll>
+    );
+  }
+
   return (
     <VillageScroll label={line.speaker} dir={locale.pageDirection} className={line.practice || line.answer ? "village-scroll--practice" : "village-scroll--under-hud"} tone="jade"
       closeOnBackdropClick onClose={close}>

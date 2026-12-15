@@ -3,6 +3,9 @@ import {
 } from "./smoothArt.js";
 import { surface } from "./pixelArt.js";
 import { many } from "./villageDetail.js";
+import { formChange } from "./mictecacihuatlMotion.js";
+import { revealForms } from "./mictecacihuatlMagic.js";
+import { diadem, featherFan, moonSkirt, paperTrain, ribsAndCollar, waist } from "./mictecacihuatlRegalia.js";
 
 // Mictecacihuatl, lady of Chicunamictlan, the ninth level, where the dead
 // rest. She is far taller than anyone above: she floats under her arch of
@@ -15,7 +18,8 @@ import { many } from "./villageDetail.js";
 // at her waist; when she speaks she opens her arms to him and the light
 // rises. Monarchs (the dead come home as butterflies) circle her and petals
 // fall. Kind, not frightening. Where her feet would be is y = 0, up
-// negative, three-quarter view turned toward `facing`.
+// negative, three-quarter view turned toward `facing`. The soul she carries
+// lights up to reveal her other form, in the regalia of the Mexica.
 export const mictecacihuatl = {
   id: "mictecacihuatl",
   name: "Mictecacihuatl",
@@ -214,6 +218,7 @@ function lights() {
     soul: glowSprite(16, "#7ff5e0", 0.75),
     eyeWarm: glowSprite(4, "#ffd88a", 0.95),
     eyeCool: glowSprite(4, "#c9b8ff", 0.95),
+    eyeJade: glowSprite(4, turquoise, 0.95),
     star: glowSprite(3, "#e6dcff", 0.9),
     pool: mistSprite(130, 16, "#b9a6ff", 0.55),
     wisp: mistSprite(46, 11, "#cdbfff", 0.45),
@@ -297,13 +302,16 @@ function plume(ctx, root, c, tip, width, deep) {
 // Long quetzal plumes rise out of her crown and arc back over her shoulders
 // like a train, the longest streaming out behind her with the rebozo; a
 // short crest stands up in front. All of them ripple in the river wind.
-function plumes(ctx, t, root) {
+function plumes(ctx, t, root, fold) {
   for (let i = 6; i >= 0; i--) {
     const wave = Math.sin(t * 1.1 - i * 0.6) * (1.5 + i * 0.5);
     const r = [root[0] - i * 0.4, root[1] + i * 0.3];
     const c = [r[0] - 6 - i * 3.2, r[1] - 26 + i * 2.2 + wave * 0.3];
     const tip = [r[0] - 20 - i * 5.5 + wave, r[1] - 8 + i * 10.5 + wave * 0.4];
-    plume(ctx, r, c, tip, 5 + i * 0.4, i % 2 === 1);
+    // Sweep the trailing feathers into the fan before the wave reaches
+    // the crown, so their tips stay joined to the changing headdress.
+    const folded = [r[0] - 10 - i * 3.6, r[1] - 15 + i * 4.2];
+    plume(ctx, r, along(c, [folded[0] * 0.7, folded[1] - 4], fold), along(tip, folded, fold), 5 + i * 0.4, i % 2 === 1);
   }
   for (let j = 2; j >= 0; j--) {
     const wave = Math.sin(t * 1.3 + j * 1.1) * 1.2;
@@ -618,7 +626,7 @@ function necklace(ctx, t, rise) {
 // Long bone fingers: curled up around the light, or open to him.
 function boneHand(ctx, t, wrist, dir, open, far) {
   const a0 = Math.atan2(dir[1], dir[0]);
-  const curl = Math.cos(a0) >= 0 ? -1 : 1;
+  const curl = -clamp(dir[0] * 2, -1, 1);
   const spread = lerp(0.16, 0.34, open);
   const fold = lerp(0.75, 0.18, open) + Math.sin(t * 1.6 + (far ? 1 : 0)) * 0.06;
   const [shade, lit] = far ? [boneShade, bone] : [bone, boneLit];
@@ -662,10 +670,12 @@ function arm(ctx, t, { shoulder, elbow, wrist }, far, open) {
   strand(ctx, marigold, 0.6, [offset(stripe, n1, 3.5), offset(stripe, n1, -3.4)]);
   strand(ctx, turquoise, 0.45, [offset(stripe, n1, 3.4, 1), offset(stripe, n1, -3.3, 1)]);
   const cuff = along(elbow, wrist, 0.6);
-  const droop = 4 + 4 * Math.abs(u2[0]);
-  const flutter = Math.sin(t * 1.5 + (far ? 1.4 : 0)) * 0.9;
+  // The opening becomes symmetrical as the forearm turns upright.
+  const spread = Math.min(1, Math.abs(u2[0]) * 2);
+  const droop = 4 * spread + 4 * Math.abs(u2[0]);
+  const flutter = Math.sin(t * 1.5 + (far ? 1.4 : 0)) * 0.9 * spread;
   const top = offset(cuff, n2, 4.4);
-  const bottom = offset(cuff, n2, -5.8, droop);
+  const bottom = offset(cuff, n2, -4.4 - 1.4 * spread, droop);
   bottom[0] += flutter;
   const bell = smoothPath([offset(elbow, n2, 3.2), top, bottom, offset(along(elbow, cuff, 0.4), n2, -3.8, droop * 0.6)]);
   rimmed(ctx, bell, celFill(ctx, cuff[0], cuff[1] - 6, cuff[0], cuff[1] + droop + 5, light, base, shade), 0.35);
@@ -690,6 +700,42 @@ function arm(ctx, t, { shoulder, elbow, wrist }, far, open) {
   strand(ctx, far ? boneShade : bone, 0.8, [offset(from, n2, -0.5), offset(wrist, n2, -0.25)]);
   disc(ctx, far ? bone : boneLit, wrist[0], wrist[1], 1.1, 0.9);
   boneHand(ctx, t, wrist, u2, open, far);
+}
+
+// The same gesture without the sleeves. Paired bones below the elbow,
+// broad mosaic cuffs and a gold disc at the shoulder.
+function bareArm(ctx, t, { shoulder, elbow, wrist }, far, open) {
+  const dir = unit(elbow, wrist);
+  const normal = upward(dir);
+  const lit = far ? bone : boneLit;
+  strand(ctx, boneShade, 3.2, [shoulder, elbow]);
+  strand(ctx, lit, 1.8, [shoulder, elbow]);
+  for (const side of [-1, 1]) {
+    const mid = offset(along(elbow, wrist, 0.45), normal, side * 1.25);
+    strand(ctx, lit, 1.3, [elbow, mid, wrist]);
+  }
+  disc(ctx, boneShade, ...elbow, 2.2);
+  disc(ctx, lit, ...elbow, 1.65);
+  for (const [a, b, u] of [[shoulder, elbow, 0.38], [elbow, wrist, 0.76]]) {
+    const p = along(a, b, u);
+    ctx.save();
+    ctx.translate(...p);
+    ctx.rotate(Math.atan2(b[1] - a[1], b[0] - a[0]));
+    ctx.fillStyle = ink;
+    ctx.fillRect(-3.3, -3.8, 6.6, 7.6);
+    ctx.fillStyle = gold;
+    ctx.fillRect(-2.8, -3.4, 5.6, 6.8);
+    ctx.fillStyle = jadeDeep;
+    ctx.fillRect(-1.9, -3.6, 3.8, 7.2);
+    for (const y of [-2.2, 0, 2.2]) disc(ctx, turquoise, 0, y, 1.5, 0.86);
+    ctx.restore();
+  }
+  disc(ctx, ink, ...shoulder, 4.9);
+  disc(ctx, gold, ...shoulder, 4.4);
+  disc(ctx, jadeDeep, ...shoulder, 3.3);
+  disc(ctx, turquoise, ...shoulder, 2.25);
+  disc(ctx, jadePale, shoulder[0] - 0.6, shoulder[1] - 0.6, 0.8);
+  boneHand(ctx, t, wrist, dir, open, far);
 }
 
 // The near end of the rebozo over her far shoulder, hanging down her side.
@@ -725,9 +771,13 @@ function capNear(ctx, t, rise) {
 }
 
 // The light of someone resting, the same as the souls in the meadow.
-function soulLight(ctx, t, pose, open, light) {
-  const rest = [(pose.near.wrist[0] + pose.far.wrist[0]) / 2 + 0.6, (pose.near.wrist[1] + pose.far.wrist[1]) / 2 - 5.2];
-  const [x, y] = along(rest, [3, -80 + Math.sin(t * 1.7) * 1.5], open);
+function soulPosition(t, open) {
+  // Once released it floats independently of the arc of her wrists.
+  const rest = [1.1, -74.7 - Math.sin(t * 0.6) * 1.1];
+  return along(rest, [3, -80 + Math.sin(t * 1.7) * 1.5], open);
+}
+
+function soulLight(ctx, t, [x, y], open, light) {
   const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
   stamp(ctx, light.soul, x, y, 0.7 + pulse * 0.25 + open * 0.15, 1.3 + open * 0.35);
   const lean = Math.sin(t * 3.1) * 0.7;
@@ -749,11 +799,11 @@ function soulLight(ctx, t, pose, open, light) {
 // the brow and pink on the cheeks, the upper teeth, and a crown of
 // cempasúchil on a band of jade. None of it changes shape, so in the scene
 // it is painted once (FACE is its box, head-centred) and stamped.
-const FACE = { x: -14, y: -19, w: 28, h: 30 };
+const FACE = { x: -14, y: -22, w: 28, h: 33 };
 const templeShadow = new Path2D("M-11 -8 Q-8 -7 -6.5 -7.5 Q-8.2 -4.5 -6.8 -2 Q-6.5 0.4 -4.4 1.5 Q-5.6 3.4 -4 5 Q-2.2 6.2 -0.2 5.8 L0.6 9.8 L-10 10Z");
 const foreheadLight = new Path2D("M-6 -8 Q-1 -13 5 -11.2 Q9 -10 9.4 -6.4 Q7 -8.2 4.5 -8.3 Q0.2 -8.9 -3 -7.4Z");
 
-function face(ctx) {
+function face(ctx, mexica = false) {
   const skull = new Path2D();
   skull.ellipse(0.4, -2.4, 9.9, 9.7, 0, 0, tau);
   curveThrough(skull, [[-7.2, -1], [-1, -0.5], [8.6, -2.4], [10, 1.6], [9.2, 5.4], [7.6, 8.4], [3.6, 9.4], [-1.6, 8.8], [-5.4, 6.8], [-7.8, 3]], { closed: true });
@@ -763,6 +813,35 @@ function face(ctx) {
   paint(ctx, boneShade, templeShadow);
   paint(ctx, boneLit, foreheadLight);
   strands(ctx, boneShade, 0.55, [[[-6.6, 3.4], [-3.6, 4.8], [-0.4, 3.8]], [[9.4, 3.8], [8, 5.8], [5.8, 5.6]]]);
+  if (mexica) {
+    paint(ctx, "#262136", new Path2D("M-10 -1 L-5 -3 L0 -4 L4 -2 L9 -4 L11 -1 L10 3 L7 4 L4 2 L0 4 L-9 2Z"));
+    for (const [ex, ey, squash, rot] of EYES) {
+      disc(ctx, "#d63b30", ex, ey - 0.35, 4.2 * squash, 4.2, rot);
+      disc(ctx, ink, ex, ey, 3.75 * squash, 3.7, rot);
+    }
+    strand(ctx, "#b33428", 1.4, [[-4.4, 5.7], [-1.4, 7.4], [6, 7.8], [9, 6.8]]);
+  } else facePaint(ctx);
+  const nose = new Path2D();
+  nose.moveTo(4.6, 3.1);
+  nose.quadraticCurveTo(3.3, 4.6, 3.8, 5.9);
+  nose.lineTo(4.6, 5.4);
+  nose.lineTo(5.4, 5.9);
+  nose.quadraticCurveTo(5.8, 4.6, 4.6, 3.1);
+  paint(ctx, ink, nose);
+  ctx.restore();
+  ctx.fillStyle = mexica ? "#902330" : boneShade;
+  ctx.fillRect(-1.8, 7.5, 10.4, 1.8);
+  ctx.fillStyle = boneLit;
+  for (let j = 0; j < 7; j++) {
+    const w = lerp(1.25, 0.95, j / 6);
+    ctx.fillRect(lerp(-1.2, 8, j / 6) - w / 2 + 0.12, 7.6, w - 0.24, 1.55);
+  }
+  strand(ctx, ink, 0.25, [[-1.6, 9.25], [8.4, 9.15]], 0.7);
+  if (mexica) diadem(ctx);
+  else flowerCrown(ctx);
+}
+
+function facePaint(ctx) {
   dots(ctx, rgba(rose, 0.22), [[-3.2, 5.2, 2, 1.4], [8.6, 4.8, 1.3, 1.2]]);
   // A spiral on the temple, the gem and dots on the brow.
   const spiral = [];
@@ -786,25 +865,11 @@ function face(ctx) {
     strand(ctx, boneLit, 0.55, [[-2.8, -2.1], [0, -3.7], [2.8, -2.1]]);
     ctx.restore();
   }
-  const nose = new Path2D();
-  nose.moveTo(4.6, 3.1);
-  nose.quadraticCurveTo(3.3, 4.6, 3.8, 5.9);
-  nose.lineTo(4.6, 5.4);
-  nose.lineTo(5.4, 5.9);
-  nose.quadraticCurveTo(5.8, 4.6, 4.6, 3.1);
-  paint(ctx, ink, nose);
   // A painted smile curling up from the corners of the teeth.
   strands(ctx, rose, 0.42, [[[-1.8, 8.4], [-3.6, 7.8], [-4.4, 6.2]], [[8.8, 8.2], [9.6, 7.2], [9.8, 5.8]]]);
-  ctx.restore();
-  ctx.fillStyle = boneShade;
-  ctx.fillRect(-1.8, 7.5, 10.4, 1.8);
-  ctx.fillStyle = boneLit;
-  for (let j = 0; j < 7; j++) {
-    const w = lerp(1.25, 0.95, j / 6);
-    ctx.fillRect(lerp(-1.2, 8, j / 6) - w / 2 + 0.12, 7.6, w - 0.24, 1.55);
-  }
-  strand(ctx, ink, 0.25, [[-1.6, 9.25], [8.4, 9.15]], 0.7);
-  // The crown.
+}
+
+function flowerCrown(ctx) {
   ctx.strokeStyle = jade;
   ctx.lineWidth = 1.3;
   ctx.beginPath();
@@ -825,21 +890,21 @@ const EYES = [[-0.8, 0.5, 0.95, 0.12], [6.9, 0.2, 0.68, -0.12]];
 // The head as it moves: the mouth opening as the lower jaw drops when she
 // speaks, the glow deep in the sockets, two small lights for eyes that
 // close for a moment now and then, and jade ear spools with a gold bell.
-function head(ctx, t, [hx, hy], { tilt, talk, blink, warmEyes, light, still, sprite }) {
+function head(ctx, t, [hx, hy], { tilt, talk, blink, warmEyes, light, still, sprite, mexica }) {
   ctx.save();
   ctx.translate(hx, hy);
   ctx.rotate(tilt);
   disc(ctx, ink, 3.6, 9.4, 5, 0.3 + talk * 12);
   if (sprite) ctx.drawImage(sprite, FACE.x, FACE.y, FACE.w, FACE.h);
-  else face(ctx);
-  dots(ctx, rgba(warmEyes ? "#ffb347" : lilac, 0.22), EYES.map(([ex, ey, squash]) => [ex, ey + 0.5, 1.5 * squash, 1.5]));
+  else face(ctx, mexica);
+  dots(ctx, rgba(mexica ? turquoise : warmEyes ? "#ffb347" : lilac, 0.22), EYES.map(([ex, ey, squash]) => [ex, ey + 0.5, 1.5 * squash, 1.5]));
   ctx.save();
   ctx.translate(-5.6, 5.8);
   ctx.rotate(talk);
   ctx.translate(5.6, -5.8);
   const jaw = smoothPath([[-6.6, 6], [-4.4, 8.8], [-1.4, 9.5], [3.8, 9.8], [8.2, 9.3], [8.8, 11.2], [6.4, 13.6], [2.4, 14.6], [-2.2, 13.6], [-5.6, 10.8]]);
-  rimmed(ctx, jaw, celFill(ctx, 6, 9, -3, 15, boneLit, bone, boneShade), 0.5);
-  ctx.fillStyle = boneShade;
+  rimmed(ctx, jaw, mexica ? ink : celFill(ctx, 6, 9, -3, 15, boneLit, bone, boneShade), 0.5);
+  ctx.fillStyle = mexica ? "#b33428" : boneShade;
   ctx.fillRect(-1.6, 9.3, 10, 1.3);
   ctx.fillStyle = bone;
   for (let j = 0; j < 7; j++) {
@@ -847,14 +912,24 @@ function head(ctx, t, [hx, hy], { tilt, talk, blink, warmEyes, light, still, spr
     ctx.fillRect(lerp(-1, 7.8, j / 6) - w / 2 + 0.12, 9.4, w - 0.24, 1.1);
   }
   strand(ctx, boneShade, 0.5, [[-3.6, 12.6], [1.6, 14], [6.2, 12.8]], 0.8);
-  dots(ctx, marigold, Array.from({ length: 5 }, (_, p) => [2.4 + Math.cos((p / 5) * tau) * 0.95, 12.4 + Math.sin((p / 5) * tau) * 0.95, 0.42]));
+  if (!mexica) dots(ctx, marigold, Array.from({ length: 5 }, (_, p) => [2.4 + Math.cos((p / 5) * tau) * 0.95, 12.4 + Math.sin((p / 5) * tau) * 0.95, 0.42]));
   disc(ctx, turquoise, 2.4, 12.4, 0.6);
   ctx.restore();
   for (const [ex, ey, squash] of [[-0.6, 0.9, 1], [7.1, 0.6, 0.75]]) {
-    if (!still) stamp(ctx, warmEyes ? light.eyeWarm : light.eyeCool, ex, ey, 0.8 * (1 - blink), 0.7);
-    disc(ctx, warmEyes ? goldPale : "#e6dcff", ex, ey, 0.62 * squash, 0.62 * (1 - blink) + 0.04);
+    if (!still) stamp(ctx, mexica ? light.eyeJade : warmEyes ? light.eyeWarm : light.eyeCool, ex, ey, 0.8 * (1 - blink), mexica ? 1.15 : 0.7);
+    disc(ctx, mexica ? jadePale : warmEyes ? goldPale : "#e6dcff", ex, ey, (mexica ? 0.88 : 0.62) * squash, (mexica ? 1.1 : 0.62) * (1 - blink) + 0.04);
   }
   const swing = Math.sin(t * 1.5) * 0.4;
+  if (mexica) {
+    disc(ctx, gold, -8, 5, 3.8);
+    disc(ctx, jadeDeep, -8, 5, 3.1);
+    disc(ctx, turquoise, -8, 5, 2.1);
+    disc(ctx, goldPale, -8, 5, 1);
+    rhombus(ctx, gold, -8 + swing, 11.4, 1.8, 4.3);
+    rhombus(ctx, jade, -8 + swing, 11.4, 1.1, 2.6);
+    ctx.restore();
+    return;
+  }
   strand(ctx, gold, 0.4, [[-6.8, 6.9], [-7 + swing, 10.4]]);
   disc(ctx, gold, -7 + swing, 10.8, 0.65);
   disc(ctx, jade, -6.8, 4.8, 2.1);
@@ -879,6 +954,9 @@ function baked(cache, key, res, [ox, oy, w, h], draw) {
   return sprite;
 }
 const ROSETTE = [-17, -25, 34, 50];
+const FAN = [-41, -36, 82, 49];
+const SKIRT = [-23, -67, 45, 70];
+const CHEST = [-16, -102, 30, 39];
 
 // `mood.still` (no glow, mist, butterflies or petals) is for her portrait.
 export function createMictecacihuatl() {
@@ -892,9 +970,10 @@ export function createMictecacihuatl() {
     const k = state.last < 0 || dt === 0 ? 1 : 1 - Math.exp(-2.4 * dt);
     state.last = t;
     state.open = lerp(state.open, greeting ? 1 : 0, k);
-    const open = ease(state.open);
     const still = Boolean(mood.still);
-    const bob = -3 + Math.sin(t * 0.8) * 1.8;
+    const change = formChange(still ? 0 : mood.timeHere ?? t);
+    const open = lerp(ease(state.open), 1, change.reach);
+    const bob = -3 + Math.sin(t * 0.8) * 1.8 - 3 * change.light;
     const rise = Math.sin(t * 1.1) * 0.7;
     const blinkAt = frac(t / 4.7 + 0.3);
     const blink = still || blinkAt > 0.04 ? 0 : Math.sin((blinkAt / 0.04) * Math.PI);
@@ -919,10 +998,11 @@ export function createMictecacihuatl() {
       const [openElbow, openWrist] = ARMS.open[side];
       const offer = Math.sin(t * 0.6) * 1.1 * (1 - open);
       const drift = Math.sin(t * 1.2 + (side === "near" ? 0 : 1.9)) * 1.6 * open;
+      const lift = 12 * Math.sin(open * Math.PI) + 4 * change.reach;
       pose[side] = {
         shoulder: [SHOULDERS[side][0], SHOULDERS[side][1] + rise],
         elbow: [lerp(restElbow[0], openElbow[0], open), lerp(restElbow[1], openElbow[1], open) + rise * 0.6],
-        wrist: [lerp(restWrist[0], openWrist[0], open), lerp(restWrist[1], openWrist[1], open) - offer + drift],
+        wrist: [lerp(restWrist[0], openWrist[0], open), lerp(restWrist[1], openWrist[1], open) - offer + drift - lift],
       };
     }
     if (!still) {
@@ -930,34 +1010,62 @@ export function createMictecacihuatl() {
       petals(ctx, t, false);
       stamp(ctx, light.halo, -3, -118 + rise, 0.6 + Math.sin(t * 1.3) * 0.1);
     }
-    shawlBack(ctx, t, rise);
-    hairFall(ctx, t, rise, light, still);
-    plumes(ctx, t, [0, -130 + rise]);
-    // In the scene the face and fan are painted once and stamped; the
-    // portrait draws the same paths directly at its own resolution.
-    const res = still || !ctx.canvas.smooth ? 0 : ctx.canvas.res;
-    if (res) ctx.drawImage(baked(sprites, "rosette", res, ROSETTE, rosette), -8.5 + ROSETTE[0], -116 + rise + ROSETTE[1], ROSETTE[2], ROSETTE[3]);
-    else {
-      ctx.save();
-      ctx.translate(-8.5, -116 + rise);
-      rosette(ctx);
-      ctx.restore();
-    }
-    skirt(ctx, t);
-    sash(ctx, t);
-    neck(ctx, rise);
-    huipil(ctx, rise);
-    necklace(ctx, t, rise);
-    arm(ctx, t, pose.far, true, open);
-    drapeFar(ctx, t, rise);
-    if (!still) soulLight(ctx, t, pose, open, light);
-    arm(ctx, t, pose.near, false, open);
-    capNear(ctx, t, rise);
+    const soul = soulPosition(t, open);
     const talk = greeting ? 0.03 + 0.05 * (0.5 + 0.5 * Math.sin(t * 3.1)) : 0.012;
-    head(ctx, t, [3, -120 + rise * 0.8], {
-      tilt: Math.sin(t * 0.5) * 0.03 + open * 0.07, talk, blink, warmEyes: Boolean(greeting), light, still,
-      sprite: res ? baked(sprites, "face", res, [FACE.x, FACE.y, FACE.w, FACE.h], face) : null,
-    });
+    const tilt = Math.sin(t * 0.5) * 0.03 + open * 0.07 - change.light * 0.14;
+    // Both forms use the same skeleton so the moving edge can pass over
+    // her hands and mouth in the middle of a greeting.
+    const res = still || !ctx.canvas.smooth ? 0 : ctx.canvas.res;
+    function piece(key, box, draw) {
+      if (res) ctx.drawImage(baked(sprites, key, res, box, draw), ...box);
+      else draw(ctx);
+    }
+    function figure(mexica) {
+      if (mexica) paperTrain(ctx, t, rise);
+      else shawlBack(ctx, t, rise);
+      hairFall(ctx, t, rise, light, still);
+      if (mexica) {
+        ctx.save();
+        ctx.translate(0, -116 + rise);
+        ctx.rotate(tilt * 0.6);
+        piece("fan", FAN, featherFan);
+        ctx.restore();
+        ctx.save();
+        ctx.translate(0, -64);
+        ctx.rotate(Math.sin(t * 1.2) * 0.02);
+        ctx.translate(0, 64);
+        piece("skirt", SKIRT, moonSkirt);
+        ctx.restore();
+        neck(ctx, rise);
+        ctx.save();
+        ctx.translate(0, rise);
+        piece("chest", CHEST, ribsAndCollar);
+        ctx.restore();
+        waist(ctx, t);
+      } else {
+        plumes(ctx, t, [0, -130 + rise], ease(Math.min(1, change.mexica * 2.3)));
+        ctx.save();
+        ctx.translate(-8.5, -116 + rise);
+        piece("rosette", ROSETTE, rosette);
+        ctx.restore();
+        skirt(ctx, t);
+        sash(ctx, t);
+        neck(ctx, rise);
+        huipil(ctx, rise);
+        necklace(ctx, t, rise);
+      }
+      const drawArm = mexica ? bareArm : arm;
+      drawArm(ctx, t, pose.far, true, open);
+      if (!mexica) drapeFar(ctx, t, rise);
+      if (!still) soulLight(ctx, t, soul, open, light);
+      drawArm(ctx, t, pose.near, false, open);
+      if (!mexica) capNear(ctx, t, rise);
+      head(ctx, t, [3, -120 + rise * 0.8], {
+        tilt, talk, blink, warmEyes: Boolean(greeting), light, still, mexica,
+        sprite: res ? baked(sprites, mexica ? "mexica" : "face", res, [FACE.x, FACE.y, FACE.w, FACE.h], c => face(c, mexica)) : null,
+      });
+    }
+    revealForms(ctx, change, soul, figure);
     if (!still) {
       for (let i = 0; i < 5; i++) {
         const wx = lerp(-24, 22, i / 4) + Math.sin(t * 0.6 + i * 1.7) * 4;
