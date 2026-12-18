@@ -36,6 +36,30 @@ const APP_TEXT_SECONDARY = "var(--app-text-secondary)";
 const APP_TEXT_MUTED = "var(--app-text-muted)";
 const APP_SHADOW = "var(--app-shadow-soft)";
 
+// Sizes follow the screen's height (and width on phones), so the whole modal
+// fits on one screen without scrolling and grows on big desktop windows.
+// --gs-vh is 1svh where supported: the height with the browser bars showing.
+const fit = (min, vh, vw, max) =>
+  `clamp(${min}px, min(calc(var(--gs-vh) * ${vh}), ${vw}vw), ${max}px)`;
+const FIT = {
+  title: fit(15, 2.5, 4.6, 22),
+  subtitle: fit(11, 1.7, 3.2, 15),
+  stepText: fit(11, 2.05, 3.6, 17),
+  stepIcon: fit(20, 2.9, 6, 30),
+  cardPad: fit(8, 1.4, 2.6, 16),
+  gap: fit(8, 1.1, 2.2, 12),
+  footer: fit(10, 1.6, 3, 14),
+};
+// Short, wide screens (phones turned sideways): three columns, wider card.
+const SHORT_WIDE = "@media (max-height: 520px) and (min-aspect-ratio: 3/2)";
+// Short screens drop the decorative character, tiny ones the subtitle too.
+const SHORT = "@media (max-height: 620px)";
+const TINY = "@media (max-height: 520px)";
+// Sideways phones: icon beside the text so each card is one short row.
+const CARD_STACK_SX = {
+  [SHORT_WIDE]: { flexDirection: "row", textAlign: "left", gap: "8px" },
+};
+
 export default function GettingStartedModal({
   isOpen,
   onClose,
@@ -99,26 +123,22 @@ export default function GettingStartedModal({
     () => [
       {
         id: "step1",
-        icon: <IoIosMore size={22} />,
+        icon: <IoIosMore size="1em" />,
         text: tFn(lang, "app_install_step1"),
       },
       {
         id: "step2",
-        icon: (
-          <Box mt={{ base: "-6px", md: "2px" }}>
-            <RxExternalLink size={18} />
-          </Box>
-        ),
+        icon: <RxExternalLink size="0.82em" />,
         text: tFn(lang, "app_install_step2"),
       },
       {
         id: "step3",
-        icon: <MdOutlineFileUpload size={22} />,
+        icon: <MdOutlineFileUpload size="1em" />,
         text: tFn(lang, "app_install_step3"),
       },
       {
         id: "step4",
-        icon: <CiSquarePlus size={22} />,
+        icon: <CiSquarePlus size="1em" />,
         // Localized template with {home}/{app} markers where the option icons render.
         text: String(tFn(lang, "app_install_step4") || "")
           .split(/(\{home\}|\{app\})/g)
@@ -131,7 +151,7 @@ export default function GettingStartedModal({
                 alignItems="center"
                 verticalAlign="middle"
               >
-                <CiSquarePlus size={16} />
+                <CiSquarePlus size="1.25em" />
               </Box>
             ) : part === "{app}" ? (
               <Box
@@ -141,7 +161,7 @@ export default function GettingStartedModal({
                 alignItems="center"
                 verticalAlign="middle"
               >
-                <MdInstallMobile size={16} />
+                <MdInstallMobile size="1.25em" />
               </Box>
             ) : (
               part
@@ -150,7 +170,7 @@ export default function GettingStartedModal({
       },
       {
         id: "step5",
-        icon: <LuBadgeCheck size={22} />,
+        icon: <LuBadgeCheck size="1em" />,
         text: tFn(lang, "app_install_step5"),
       },
     ],
@@ -183,16 +203,23 @@ export default function GettingStartedModal({
         shadow={isLightTheme ? APP_SHADOW : "xl"}
         overflow="hidden"
         maxH="calc(100vh - 24px)"
-        maxW={{ base: "90%", sm: "md" }}
+        maxW={{ base: "92%", sm: "md", md: "xl" }}
         display="flex"
         flexDirection="column"
         sx={{
+          "--gs-vh": "1vh",
           borderRadius: {
             base: "24px !important",
             md: "72px !important",
           },
           "@supports (height: 100dvh)": {
             maxHeight: "calc(100dvh - 24px)",
+          },
+          "@supports (height: 1svh)": {
+            "--gs-vh": "1svh",
+          },
+          [SHORT_WIDE]: {
+            maxWidth: "min(92vw, 760px)",
           },
         }}
       >
@@ -224,17 +251,24 @@ export default function GettingStartedModal({
               base: "12px !important",
               md: "16px !important",
             },
+            [SHORT]: {
+              paddingTop: "8px !important",
+              paddingBottom: "8px !important",
+            },
           }}
         >
-          <VStack spacing={{ base: 1, md: 1 }} align="center">
-            <RandomCharacter
-              notSoRandomCharacter={"39"}
-              width="40px"
-              containerHeight={48}
-            />
+          <VStack spacing={1} align="center">
+            <Box sx={{ [SHORT]: { display: "none" } }}>
+              <RandomCharacter
+                notSoRandomCharacter={"39"}
+                width="40px"
+                containerHeight={48}
+              />
+            </Box>
             <Text
               fontWeight="bold"
-              fontSize={{ base: "sm", md: "md" }}
+              fontSize={FIT.title}
+              lineHeight="1.3"
               textAlign="center"
               color="white"
               textShadow="0 1px 10px rgba(0,0,0,0.18)"
@@ -242,12 +276,13 @@ export default function GettingStartedModal({
               {ui("app_install_title")}
             </Text>
             <Text
-              fontSize={{ base: "2xs", md: "xs" }}
+              fontSize={FIT.subtitle}
               fontWeight="medium"
               color="rgba(255,255,255,0.92)"
               textAlign="center"
               lineHeight="1.35"
-              maxW="320px"
+              maxW="26em"
+              sx={{ [TINY]: { display: "none" } }}
             >
               {ui("app_install_subtitle")}
             </Text>
@@ -279,19 +314,23 @@ export default function GettingStartedModal({
               base: "12px !important",
               md: "18px !important",
             },
+            [SHORT]: {
+              paddingTop: "10px !important",
+              paddingBottom: "10px !important",
+            },
           }}
         >
-          <VStack spacing={{ base: 2, md: 2.5 }} align="stretch">
+          <VStack spacing={FIT.gap} align="stretch">
             <Grid
               templateColumns="repeat(2, 1fr)"
-              autoRows="1fr"
-              gap={{ base: 2, md: 2.5 }}
+              gap={FIT.gap}
+              sx={{ [SHORT_WIDE]: { gridTemplateColumns: "repeat(3, 1fr)" } }}
             >
               {installSteps.map((step, idx) => (
                 <GridItem
                   key={step.id}
                   bg={isLightTheme ? APP_SURFACE_MUTED : "gray.800"}
-                  p={{ base: 2, sm: 2.5, md: 3 }}
+                  p={FIT.cardPad}
                   rounded="md"
                   border="1px solid"
                   borderColor={
@@ -307,12 +346,18 @@ export default function GettingStartedModal({
                     textAlign="center"
                     h="100%"
                     justify="center"
+                    sx={CARD_STACK_SX}
                   >
-                    <Box color={isLightTheme ? "#3d9e95" : "teal.200"}>
+                    <Box
+                      display="flex"
+                      fontSize={FIT.stepIcon}
+                      lineHeight={1}
+                      color={isLightTheme ? "#3d9e95" : "teal.200"}
+                    >
                       {step.icon}
                     </Box>
                     <Text
-                      fontSize="2xs"
+                      fontSize={FIT.stepText}
                       fontWeight="medium"
                       lineHeight="1.35"
                       color={isLightTheme ? APP_TEXT_PRIMARY : "whiteAlpha.900"}
@@ -325,7 +370,7 @@ export default function GettingStartedModal({
               {secretKey ? (
                 <GridItem
                   bg={isLightTheme ? APP_SURFACE_MUTED : "gray.800"}
-                  p={{ base: 2, sm: 2.5, md: 3 }}
+                  p={FIT.cardPad}
                   rounded="md"
                   border="1px solid"
                   borderColor={
@@ -346,12 +391,18 @@ export default function GettingStartedModal({
                     textAlign="center"
                     h="100%"
                     justify="center"
+                    sx={CARD_STACK_SX}
                   >
-                    <Box color={isLightTheme ? "#3d9e95" : "teal.200"}>
-                      <LuKeyRound size={22} />
+                    <Box
+                      display="flex"
+                      fontSize={FIT.stepIcon}
+                      lineHeight={1}
+                      color={isLightTheme ? "#3d9e95" : "teal.200"}
+                    >
+                      <LuKeyRound size="1em" />
                     </Box>
                     <Text
-                      fontSize="2xs"
+                      fontSize={FIT.stepText}
                       fontWeight="medium"
                       lineHeight="1.35"
                       color={isLightTheme ? APP_TEXT_PRIMARY : "whiteAlpha.900"}
@@ -365,7 +416,7 @@ export default function GettingStartedModal({
                           isLightTheme ? APP_TEXT_SECONDARY : APP_TEXT_MUTED
                         }
                       >
-                        <LuCopy size={12} />
+                        <LuCopy size="1.1em" />
                       </Box>
                     </Text>
                   </VStack>
@@ -387,7 +438,7 @@ export default function GettingStartedModal({
               {ui("app_install_got_it")}
             </Button>
             <Text
-              fontSize={{ base: "2xs", md: "xs" }}
+              fontSize={FIT.footer}
               color={isLightTheme ? APP_TEXT_MUTED : "whiteAlpha.700"}
               textAlign="center"
               lineHeight="1.45"
@@ -399,7 +450,7 @@ export default function GettingStartedModal({
                 verticalAlign="text-bottom"
                 aria-hidden="true"
               >
-                <LuSettings size={12} />
+                <LuSettings size="1.1em" />
               </Box>{" "}
               {ui("app_install_footer_icon_label")}
             </Text>
