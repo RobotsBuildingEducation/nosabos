@@ -12122,13 +12122,11 @@ export default function App() {
             typeof n.lessonTitle === "string"
               ? n.lessonTitle
               : n.lessonTitle?.[appLanguage] || n.lessonTitle?.en || "";
-          const recentChoices = langNotes
-            .slice(0, 5)
-            .map((n, i) => ({
-              index: i,
-              title: noteTitle(n),
-              example: n.example || "",
-            }));
+          const recentChoices = langNotes.slice(0, 5).map((n, i) => ({
+            index: i,
+            title: noteTitle(n),
+            example: n.example || "",
+          }));
           const rawIndex = args.noteIndex;
           const hasIndex =
             rawIndex !== undefined &&
