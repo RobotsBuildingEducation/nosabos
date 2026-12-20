@@ -33,9 +33,9 @@ export const PALETTES = {
     bank: "#1f1826", water: ["#1d1630", "#150f24", "#0a0716"], glint: "#f6c66b", star: "#ffe7a8", moss: "#4a3a52",
   },
   iztepetl: {
-    sky: ["#040227", "#1b0e49", "#38268b", "#8758cf"], far: "#0b0a16", farLit: "#2e2a52",
-    meadow: ["#16142a", "#201c38"], stones: ["#3b3850", "#48445e", "#322f46", "#55506c"], hi: "#8a84b0", gap: "#1c1a2c",
-    bank: "#100e1c", water: ["#141230", "#0c0a22", "#060512"], glint: "#b9a6ff", star: "#d9c6ff", moss: "#2a2648",
+    sky: ["#050608", "#0d1116", "#1c232b", "#3a4550"], far: "#07090b", farLit: "#28323c",
+    meadow: ["#111519", "#181e24"], stones: ["#2e353d", "#39424b", "#262c33", "#46505b"], hi: "#9aa8b6", gap: "#12161b",
+    bank: "#0a0c0f", water: ["#0e1217", "#080b0e", "#040507"], glint: "#c4d0da", star: "#e4ecf2", moss: "#222930",
   },
   itzehecayan: {
     sky: ["#203e6f", "#4f80bf", "#81cae7", "#dbfef9"], far: "#56687e", farLit: "#8ea2b6",
@@ -264,11 +264,11 @@ export function paintSky(ctx, id, p) {
     // A thin veil of dust from the last clash, high up.
     for (let i = 0; i < 18; i++) glow(ctx, rand(0, W), rand(120, 190), rand(40, 90), "#8a4a58", 0.2, rand(3, 6));
   } else if (id === "iztepetl") {
-    stars(ctx, rand, 300, 220, [p.star, "#9fe9dc", "#ffffff"]);
-    // A violet river of stars, the mountain's own reflection thrown up.
+    stars(ctx, rand, 300, 220, [p.star, "#b4c8cc", "#ffffff"]);
+    // A pale silver river of stars, the mountain's own reflection thrown up.
     const river = (u) => 40 + u * 90 + Math.sin(u * 7) * 16;
     lit(ctx, () => {
-      for (const [width, alpha, color] of [[40, 0.035, "#6a5fb0"], [20, 0.05, "#8a7ad0"], [8, 0.06, "#b9a6ff"]]) {
+      for (const [width, alpha, color] of [[40, 0.03, "#4e5c6b"], [20, 0.045, "#788898"], [8, 0.055, "#b8c6d2"]]) {
         const pts = [];
         for (let u = 0; u <= 1.001; u += 0.02) pts.push([u * W, river(u)]);
         strokePath(ctx, pts, rgba(color, alpha), width);
@@ -276,12 +276,12 @@ export function paintSky(ctx, id, p) {
       for (let i = 0; i < 1100; i++) {
         const u = rand();
         const y = river(u) + (rand() - 0.5) * 34 * (0.4 + Math.sin(u * 3.1));
-        disc(ctx, rgba(["#b9a6ff", "#6a5fb0", "#d9c6ff"][i % 3], rand(0.08, 0.36)), u * W, y, rand(0.2, 0.5));
+        disc(ctx, rgba(["#b8c6d2", "#687888", "#dde6ee"][i % 3], rand(0.08, 0.34)), u * W, y, rand(0.2, 0.5));
       }
     });
     // A thin old moon: one clean sliver (clipped to its disc, so the
     // shadow cut never shows outside it as a ring).
-    glow(ctx, 76, 46, 24, "#b9a6ff", 0.3);
+    glow(ctx, 76, 46, 24, "#c4d0da", 0.28);
     ctx.save();
     ctx.beginPath();
     ctx.arc(78, 46, 9, 0, tau);
@@ -289,7 +289,7 @@ export function paintSky(ctx, id, p) {
     const moon = new Path2D();
     moon.arc(78, 46, 9, 0, tau);
     moon.arc(80.6, 44.2, 8.8, 0, tau);
-    ctx.fillStyle = "#e6dcff";
+    ctx.fillStyle = "#e8eff5";
     ctx.fill(moon, "evenodd");
     ctx.restore();
   } else if (id === "itzehecayan") {
@@ -397,7 +397,7 @@ export function paintSpiral(ctx) {
 // Itztepetl: one great mountain of black glass, faceted like a knapped
 // blade. Its facets hold reflected stars.
 function obsidianMountain(ctx, rand, cx, peak, base, half) {
-  const tones = ["#07060e", "#0d0b19", "#141126", "#1c1836", "#262146", "#322b5c", "#40387a"];
+  const tones = ["#040507", "#080a0d", "#0e1115", "#151a20", "#1e252d", "#2a333d", "#3a4652"];
   const h = base - peak;
   // A broken blade of a mountain: a shouldered west slope, the summit, a
   // second, lower tooth just east of it, and a long stepped east flank.
@@ -459,8 +459,8 @@ function obsidianMountain(ctx, rand, cx, peak, base, half) {
         for (let k = 0; k < 6; k++) {
           const [sx, sy] = at(rand() < 0.5 ? a : b, rand(0.2, 0.95));
           const x = sx + rand(1, 8), y = sy + rand(-2, 6), alpha = rand(0.4, 0.9);
-          glow(ctx, x, y, 2.2, "#b9a6ff", 0.35 * alpha);
-          disc(ctx, rgba(k % 3 ? "#d9c6ff" : "#ffffff", alpha), x, y, 0.3);
+          glow(ctx, x, y, 2.2, "#b8c6d2", 0.32 * alpha);
+          disc(ctx, rgba(k % 3 ? "#dde6ee" : "#ffffff", alpha), x, y, 0.3);
         }
       }
     }
@@ -470,8 +470,8 @@ function obsidianMountain(ctx, rand, cx, peak, base, half) {
       const reach = rand(0.2, 0.55);
       const [x0, y0] = at(ridges[i], 0.03), [x1, y1] = at(ridges[i], reach);
       const g = ctx.createLinearGradient(x0, y0, x1, y1);
-      g.addColorStop(0, isLit ? "#b0a6f0" : "#4a4486");
-      g.addColorStop(1, rgba(isLit ? "#8a80d8" : "#3a3466", 0));
+      g.addColorStop(0, isLit ? "#b8c6d2" : "#44515e");
+      g.addColorStop(1, rgba(isLit ? "#7c8b99" : "#2d3742", 0));
       strokePath(ctx, [[x0, y0], at(ridges[i], reach / 2), [x1, y1]], g, 0.6);
     }
   };
@@ -482,28 +482,28 @@ function obsidianMountain(ctx, rand, cx, peak, base, half) {
   // A rim of starlight on everything facing east, shadow on the west edge.
   for (let i = 1; i < outline.length; i++) {
     const [x0, y0] = outline[i - 1], [x1, y1] = outline[i];
-    strokePath(ctx, [[x0, y0], [x1, y1]], y1 > y0 ? "#6a62a8" : "#1a1630", 0.6);
+    strokePath(ctx, [[x0, y0], [x1, y1]], y1 > y0 ? "#667686" : "#14191e", 0.6);
   }
-  glow(ctx, cx, peak + 1, 5, "#d9c6ff", 0.6);
+  glow(ctx, cx, peak + 1, 5, "#dde6ee", 0.55);
   disc(ctx, "#ffffff", cx, peak + 0.6, 0.5);
-  glow(ctx, tooth[0], tooth[1], 3, "#d9c6ff", 0.5);
+  glow(ctx, tooth[0], tooth[1], 3, "#dde6ee", 0.45);
 }
 
 // A lesser obsidian spire: a dark west face, a lit east face, a glint
 // running down the edge and a fracture across.
 function spire(ctx, rand, x, base, h, w) {
   const tip = [x + rand(-2, 2), base - h];
-  fillPoly(ctx, verticalCel(ctx, base - h, base, [[0, "#14122a"], [1, "#0b0a16"]]), [[x - w, base], tip, [x + w * 0.2, base]]);
-  fillPoly(ctx, verticalCel(ctx, base - h, base, [[0, "#3a3466"], [1, "#1c1a34"]]), [tip, [x + w * 0.7, base], [x + w * 0.2, base]]);
+  fillPoly(ctx, verticalCel(ctx, base - h, base, [[0, "#101419"], [1, "#06080a"]]), [[x - w, base], tip, [x + w * 0.2, base]]);
+  fillPoly(ctx, verticalCel(ctx, base - h, base, [[0, "#313b46"], [1, "#161b20"]]), [tip, [x + w * 0.7, base], [x + w * 0.2, base]]);
   const f = rand(0.35, 0.7);
-  fillPoly(ctx, "#2e2a52", [[tip[0] + (x + w * 0.7 - tip[0]) * f, tip[1] + h * f], [x + w * 0.7, base], [x + w * 0.35, base],
+  fillPoly(ctx, "#262f38", [[tip[0] + (x + w * 0.7 - tip[0]) * f, tip[1] + h * f], [x + w * 0.7, base], [x + w * 0.35, base],
     [tip[0] + (x + w * 0.2 - tip[0]) * f, tip[1] + h * f]]);
   const end = [tip[0] + (x + w * 0.2 - tip[0]) * 0.5, tip[1] + h * 0.5];
   const g = ctx.createLinearGradient(tip[0], tip[1], end[0], end[1]);
-  g.addColorStop(0, "#d9c6ff");
-  g.addColorStop(1, "rgba(185,166,255,0)");
+  g.addColorStop(0, "#dde6ee");
+  g.addColorStop(1, "rgba(180,194,206,0)");
   strokePath(ctx, [tip, end], g, 0.6);
-  glow(ctx, tip[0], tip[1], 3, "#d9c6ff", 0.6);
+  glow(ctx, tip[0], tip[1], 3, "#dde6ee", 0.55);
 }
 
 // The poles and long sagging lines where the dead hang like flags. The
@@ -820,23 +820,23 @@ function clashingPair(g, rand, cx, foot, h, tall) {
 // Itztepetl: its mountain of knapped black glass with smoke at its
 // summit, among spires of obsidian, under its old moon.
 function itztepetlTier(g, rand, { edge }) {
-  levelLight(g, ["#352e5e", "#1d1a3e"], 0.55, [[262, 54, 0.3, "#6a5fb0"]]);
+  levelLight(g, ["#26303a", "#14191f"], 0.55, [[262, 54, 0.28, "#586878"]]);
   const SPIRES = [[16, 16, 2.6], [34, 11, 2], [152, 13, 2.4], [178, 21, 3.2], [204, 11, 2.2], [322, 19, 3.2], [348, 13, 2.4],
     [404, 25, 3.8], [430, 15, 2.6], [486, 29, 4], [516, 18, 3], [560, 23, 3.4], [604, 14, 2.6], [646, 20, 3]];
   for (const [x, h, w] of SPIRES) spire(g, rand, x, edge(x) + 2, h, w);
   placed(g, 262, edge(262) + 1.5, 0.2, 0, 0, () => obsidianMountain(g, rand, 0, -194, 0, 150));
   // Its smoke, curling up and away east.
   for (let k = 0; k < 7; k++) {
-    glow(g, 262 + k * 2.6 + k * k * 0.25, edge(262) - 38 - k * 3.6, 1.6 + k * 1.1, k % 2 ? "#4a4486" : "#5a5488", 0.3 - k * 0.03, 1.2 + k * 0.8);
+    glow(g, 262 + k * 2.6 + k * k * 0.25, edge(262) - 38 - k * 3.6, 1.6 + k * 1.1, k % 2 ? "#424f5c" : "#566370", 0.3 - k * 0.03, 1.2 + k * 0.8);
   }
   const front = hills(Math.floor(rand(1, 1e6)), { base: LEDGE + 1.5, amp: 3, period: 22, rough: 1.2, detail: 6 });
-  fillHills(g, front, "#0b0a16", STRIP);
-  rimHills(g, front, "#3a3466");
+  fillHills(g, front, "#07090b", STRIP);
+  rimHills(g, front, "#323d48");
   // The glass field glints all along the ledge.
   g.globalCompositeOperation = "lighter";
   for (let i = 0; i < 50; i++) {
     const x = rand(0, W);
-    disc(g, rgba(i % 3 ? "#b9a6ff" : "#ffffff", rand(0.35, 0.6)), x, edge(x) + rand(-0.4, 1.2), rand(0.15, 0.32));
+    disc(g, rgba(i % 3 ? "#c4d0da" : "#ffffff", rand(0.35, 0.6)), x, edge(x) + rand(-0.4, 1.2), rand(0.15, 0.32));
   }
   g.globalCompositeOperation = "source-over";
 }
@@ -1125,7 +1125,7 @@ function apochcalolcaTier(g, rand, { edge }) {
 const LEVEL_TIERS = [
   { paint: apanohuayanTier, lights: apanohuayanLights, ground: "#1c3446", light: "#7cc4bc", haze: "#3c7a82" },
   { paint: tepemeTier, ground: "#2a1630", light: "#f0a070", haze: "#52304e" },
-  { paint: itztepetlTier, ground: "#0e0c1c", light: "#b9a6ff", haze: "#2e2a52" },
+  { paint: itztepetlTier, ground: "#07090b", light: "#c4d0da", haze: "#26303a" },
   { paint: itzehecayanTier, ground: "#56687e", light: "#e2eaf0", haze: "#7a8ea2" },
   { paint: paniecatacoyanTier, ground: "#3a2e34", light: "#f4c890", haze: "#5a4a52" },
   { paint: timiminaloyanTier, ground: "#2a0c0a", light: "#ffb347", haze: "#4a1210" },
@@ -1205,13 +1205,13 @@ export function paintFar(ctx, id, p) {
     }
     fillHills(ctx, hills(seed, { base: 250, amp: 4, period: 50, rough: 2 }), "#341c38");
   } else if (id === "iztepetl") {
-    fillHills(ctx, hills(seed, { base: 226, amp: 30, period: 60, rough: 10, detail: 6 }), "#0e0c1c");
+    fillHills(ctx, hills(seed, { base: 226, amp: 30, period: 60, rough: 10, detail: 6 }), "#07090b");
     for (const [x, h, w] of [[16, 96, 14], [44, 70, 10], [372, 120, 18], [404, 84, 12], [452, 140, 20], [496, 76, 12],
       [548, 112, 16], [590, 64, 10], [634, 98, 14]]) spire(ctx, rand, x, 244, h, w);
     obsidianMountain(ctx, rand, 206, 52, 246, 150);
     const front = hills(seed + 1, { base: 246, amp: 8, period: 40, rough: 3 });
-    fillHills(ctx, front, "#0b0a16");
-    rimHills(ctx, front, "#3a3466");
+    fillHills(ctx, front, "#050608");
+    rimHills(ctx, front, "#323d48");
   } else if (id === "itzehecayan") {
     // The cold sun low in the pass, then far snowy peaks either side of the
     // pass, their snowfields lit by it.
