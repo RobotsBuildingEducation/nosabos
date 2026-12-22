@@ -1271,6 +1271,31 @@ function MangaChapter({
   const isOrbArtwork =
     link.analyticsName === "nosabos_app" ||
     link.analyticsName === "robots_building_education";
+  // Art with a shape of its own (a video) gets a frame of exactly that shape,
+  // as large as the panel around it allows, so none of it is cropped.
+  const artFrame = link.visualAspect
+    ? {
+        inset: 0,
+        margin: "auto",
+        boxSizing: "content-box",
+        width: "var(--art-width)",
+        height: "calc(var(--art-width) / var(--art-aspect))",
+        sx: {
+          "--art-aspect": link.visualAspect,
+          "--art-width": {
+            base: "min(86cqw, 84cqh * var(--art-aspect))",
+            md: "min(82cqw, 80cqh * var(--art-aspect))",
+          },
+        },
+      }
+    : {
+        inset: { base: "20% 7%", md: "10% 12%" },
+        sx: {
+          "@media screen and (min-width: 400px) and (max-width: 767px)": {
+            inset: "25% 7%",
+          },
+        },
+      };
   const actionProps = link.onLaunch
     ? {
         as: "button",
@@ -1415,100 +1440,97 @@ function MangaChapter({
             />
 
             {/* Inner Art Panel Frame with Dynamic Komawari Tilt & Bleed */}
-            <Box
-              position="absolute"
-              inset={{ base: "20% 7%", md: "10% 12%" }}
-              display="flex"
-              alignItems="center"
-              justifyContent="center"
-              bg={visualPanel}
-              border={{ base: "3px solid", md: "4px solid" }}
-              borderColor={isLightTheme ? ink : "#000000"}
-              overflow="hidden"
-              boxShadow={`8px 9px 0 ${
-                isLightTheme ? ink : "rgba(245, 240, 232, 0.52)"
-              }`}
-              transform={reverse ? "rotate(1.2deg)" : "rotate(-1.2deg)"}
-              transition="transform 300ms ease"
-              _hover={{ transform: "rotate(0deg) scale(1.02)" }}
-              sx={{
-                "@media screen and (min-width: 400px) and (max-width: 767px)": {
-                  inset: "25% 7%",
-                },
-              }}
-            >
-              <Screentone ink={ink} opacity={0.12} size="11px" />
-              <MangaCornerBrackets
-                ink={isLightTheme ? ink : "#ffffff"}
-                size={10}
-                offset={6}
-                stroke={2}
-              />
-
-              {/* Japanese SFX Katakana Stamp directly inside the logo container */}
+            <Box position="absolute" inset={0} sx={link.visualAspect ? { containerType: "size" } : undefined}>
               <Box
                 position="absolute"
-                bottom={{ base: "14px", md: "20px" }}
-                right={{ base: "10px", md: "18px" }}
-                zIndex={0}
-                zIndex={link.fullBleedVisual ? 2 : 0}
-                pointerEvents="none"
-                userSelect="none"
-                aria-hidden="true"
-                transform="rotate(-5deg)"
+                {...artFrame}
+                display="flex"
+                alignItems="center"
+                justifyContent="center"
+                bg={visualPanel}
+                border={{ base: "3px solid", md: "4px solid" }}
+                borderColor={isLightTheme ? ink : "#000000"}
+                overflow="hidden"
+                boxShadow={`8px 9px 0 ${
+                  isLightTheme ? ink : "rgba(245, 240, 232, 0.52)"
+                }`}
+                transform={reverse ? "rotate(1.2deg)" : "rotate(-1.2deg)"}
+                transition="transform 300ms ease"
+                _hover={{ transform: "rotate(0deg) scale(1.02)" }}
               >
-                <Text
-                  fontFamily="'Arial Black', 'Impact', sans-serif"
-                  fontSize={{
-                    base: "clamp(1.45rem, 6vw, 2.4rem)",
-                    md: "clamp(3.6rem, 6vw, 5.2rem)",
-                  }}
-                  fontWeight="900"
-                  lineHeight="0.8"
-                  letterSpacing="-0.04em"
-                  color="transparent"
-                  sx={{
-                    WebkitTextStroke: isLightTheme
-                      ? "2px rgba(23, 23, 26, 0.22)"
-                      : "2px rgba(245, 240, 232, 0.28)",
-                    textShadow: isLightTheme
-                      ? "2px 3px 0 rgba(23, 23, 26, 0.05)"
-                      : "2px 3px 0 rgba(0, 0, 0, 0.35)",
-                  }}
-                >
-                  {chapter.sfx}
-                </Text>
-              </Box>
+                <Screentone ink={ink} opacity={0.12} size="11px" />
+                <MangaCornerBrackets
+                  ink={isLightTheme ? ink : "#ffffff"}
+                  size={10}
+                  offset={6}
+                  stroke={2}
+                />
 
-              {link.fullBleedVisual ? (
-                // Under the screentone and corner brackets, over the panel.
-                <Box position="absolute" inset={0} zIndex={-1}>
-                  {link.visual}
-                </Box>
-              ) : (
+                {/* Japanese SFX Katakana Stamp directly inside the logo container */}
                 <Box
-                  position="relative"
-                  zIndex={1}
-                  transform={{
-                    base:
-                      link.analyticsName === "patreon"
-                        ? "scale(0.7)"
-                        : "scale(1.06)",
-                    md: isOrbArtwork ? "scale(2.5)" : "scale(2.8)",
-                    lg: isOrbArtwork ? "scale(3.5)" : "scale(2.8)",
-                  }}
-                  sx={{
-                    "@media screen and (min-width: 400px) and (max-width: 767px)": {
-                      transform:
-                        link.analyticsName === "patreon"
-                          ? "scale(0.9)"
-                          : "scale(1.3)",
-                    },
-                  }}
+                  position="absolute"
+                  bottom={{ base: "14px", md: "20px" }}
+                  right={{ base: "10px", md: "18px" }}
+                  zIndex={0}
+                  zIndex={link.fullBleedVisual ? 2 : 0}
+                  pointerEvents="none"
+                  userSelect="none"
+                  aria-hidden="true"
+                  transform="rotate(-5deg)"
                 >
-                  {link.visual}
+                  <Text
+                    fontFamily="'Arial Black', 'Impact', sans-serif"
+                    fontSize={{
+                      base: "clamp(1.45rem, 6vw, 2.4rem)",
+                      md: "clamp(3.6rem, 6vw, 5.2rem)",
+                    }}
+                    fontWeight="900"
+                    lineHeight="0.8"
+                    letterSpacing="-0.04em"
+                    color="transparent"
+                    sx={{
+                      WebkitTextStroke: isLightTheme
+                        ? "2px rgba(23, 23, 26, 0.22)"
+                        : "2px rgba(245, 240, 232, 0.28)",
+                      textShadow: isLightTheme
+                        ? "2px 3px 0 rgba(23, 23, 26, 0.05)"
+                        : "2px 3px 0 rgba(0, 0, 0, 0.35)",
+                    }}
+                  >
+                    {chapter.sfx}
+                  </Text>
                 </Box>
-              )}
+
+                {link.fullBleedVisual ? (
+                  // Under the screentone and corner brackets, over the panel.
+                  <Box position="absolute" inset={0} zIndex={-1}>
+                    {link.visual}
+                  </Box>
+                ) : (
+                  <Box
+                    position="relative"
+                    zIndex={1}
+                    transform={{
+                      base:
+                        link.analyticsName === "patreon"
+                          ? "scale(0.7)"
+                          : "scale(1.06)",
+                      md: isOrbArtwork ? "scale(2.5)" : "scale(2.8)",
+                      lg: isOrbArtwork ? "scale(3.5)" : "scale(2.8)",
+                    }}
+                    sx={{
+                      "@media screen and (min-width: 400px) and (max-width: 767px)": {
+                        transform:
+                          link.analyticsName === "patreon"
+                            ? "scale(0.9)"
+                            : "scale(1.3)",
+                      },
+                    }}
+                  >
+                    {link.visual}
+                  </Box>
+                )}
+              </Box>
             </Box>
           </Box>
 

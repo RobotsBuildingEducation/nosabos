@@ -55,6 +55,7 @@ import { recordPublicEvent } from "../features/publicStartup/firebase.js";
 import { usePublicProfile } from "../features/publicStartup/usePublicProfile.js";
 import { useLinksLanguage } from "../features/publicCopy/useLinksLanguage.js";
 import RandomCharacter from "./RandomCharacter";
+import { REEL_ASPECTS } from "./rbeReel";
 import {
   getLanguageDirection,
   getSupportLanguageOptions,
@@ -69,6 +70,10 @@ import {
 import { getThemeModeToggleProps } from "../utils/themeModeToggleStyle";
 
 const IdentityCard = lazy(() => import("./IdentityCard").then((module) => ({ default: module.IdentityCard })));
+// Chapter art: Piyali greets you from around the globe, and Robots Building
+// Education plays scenes from its school-building game.
+const PiyaliGlobeArt = lazy(() => import("./PiyaliGlobeArt.jsx"));
+const RbeReelArt = lazy(() => import("./RbeReelArt.jsx"));
 
 // Helper to check if running on localhost
 const isLocalhost = () =>
@@ -4065,16 +4070,11 @@ export default function LinksPage() {
         href: "https://piyali.app",
         analyticsName: "nosabos_app",
         visual: (
-          <Box
-            w={{ base: "110px", md: "120px" }}
-            h={{ base: "110px", md: "120px" }}
-            display="flex"
-            alignItems="center"
-            justifyContent="center"
-          >
-            <VoiceOrb defer3D state={noSabosOrbState} excludeThinking sharedRenderer />
-          </Box>
+          <Suspense fallback={null}>
+            <PiyaliGlobeArt orbState={noSabosOrbState} dark={!isLightTheme} />
+          </Suspense>
         ),
+        fullBleedVisual: true,
         launchAppText: translations.launchApp,
         accent: isLightTheme ? "#0f9f91" : "#3158a6",
         accentSoft: isLightTheme
@@ -4092,16 +4092,16 @@ export default function LinksPage() {
         analyticsName: "robots_building_education",
         onLaunch: handleRbeOpen,
         visual: (
-          <Box
-            display="flex"
-            justifyContent="center"
-            alignItems="center"
-            w={{ base: "110px", md: "120px" }}
-            h={{ base: "110px", md: "120px" }}
-          >
-            <VoiceOrb defer3D state="idle" size={108} palette="peach" excludeThinking sharedRenderer />
-          </Box>
+          <Suspense fallback={null}>
+            <RbeReelArt language={language} />
+          </Suspense>
         ),
+        fullBleedVisual: true,
+        visualAspect: {
+          base: REEL_ASPECTS.phone,
+          sm: REEL_ASPECTS.tablet,
+          lg: REEL_ASPECTS.desktop,
+        },
         launchAppText: translations.launchApp,
         accent: "#d97706",
         accentSoft: "rgba(217, 119, 6, 0.18)",
@@ -4188,6 +4188,7 @@ export default function LinksPage() {
       rbeUrl,
       handleRbeOpen,
       citizenshipUrl,
+      language,
     ],
   );
 
