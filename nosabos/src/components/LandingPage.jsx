@@ -1,5 +1,12 @@
 import { loadPublicPageCopy, readPublicPageCopy } from "../features/publicCopy/index.js";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import LandingPageSections from "./LandingPageSections";
 import PrivacyPolicyFooter from "./PrivacyPolicy";
@@ -63,7 +70,13 @@ import {
 import { syncDocumentLanguage } from "../utils/documentLanguage";
 import { rememberSecretKeySignIn } from "../utils/authSession";
 import { isNsecSecretKeyLike } from "../utils/nostrKeyDetection";
+import { INVITE_PASSES_ENABLED } from "../utils/invitePassConfig";
+import useSignupInviteCode from "../hooks/useSignupInviteCode";
 import { selectSound, submitActionSound } from "../constants/sounds";
+
+// Only needed below the hero, so they stay out of the first download.
+const LandingSignupModal = lazy(() => import("./LandingSignupModal"));
+const SignupInviteCode = lazy(() => import("./SignupInviteCode"));
 
 // Minimal hook stubs for standalone demo - replace with your actual implementations
 
@@ -982,6 +995,8 @@ const LandingPage = ({ onAuthenticated }) => {
   const [showHeaderActions, setShowHeaderActions] = useState(false);
   const [isHeaderScrolled, setIsHeaderScrolled] = useState(false);
   const heroSectionRef = useRef(null);
+  const [isSignupOpen, setIsSignupOpen] = useState(false);
+  const inviteCode = useSignupInviteCode();
 
   const { copy, refresh } = readPublicPageCopy("landing", lang);
   const languageRequest = useRef(0);
@@ -1093,6 +1108,13 @@ const LandingPage = ({ onAuthenticated }) => {
       setIsCreating(false);
     }
   }, [isCreating, generateNostrKeys, onAuthenticated, playSound]);
+
+  // Friends with an invite code need somewhere to enter it. Until invites are
+  // on, the header still creates the account in one click.
+  const openSignup = useCallback(() => {
+    playSound(selectSound);
+    setIsSignupOpen(true);
+  }, [playSound]);
 
   const openSignInView = useCallback(() => {
     playSound(selectSound);
@@ -1282,6 +1304,24 @@ const LandingPage = ({ onAuthenticated }) => {
     );
   }
 
+  const secretKeyWarning = hasSecretKeyInDisplayName ? (
+    <p
+      role="alert"
+      style={{
+        color: "#f87171",
+        fontFamily: theme.fonts.body,
+        fontSize: "0.875rem",
+        lineHeight: 1.5,
+        margin: 0,
+        textAlign: "center",
+      }}
+    >
+      {copy.create_secret_key_detected_prefix}
+      <strong>{copy.create_secret_key_detected_action}</strong>
+      {copy.create_secret_key_detected_suffix}
+    </p>
+  ) : null;
+
   return (
     <>
       {identityRuntime}
@@ -1292,12 +1332,30 @@ const LandingPage = ({ onAuthenticated }) => {
         copy={copy}
         themeMode={themeMode}
         onThemeModeChange={handleThemeModeChange}
-        onStartLearning={handleInstantCreate}
+        onStartLearning={INVITE_PASSES_ENABLED ? openSignup : handleInstantCreate}
         onSignIn={openSignInView}
         isCreating={isCreating}
         showActions={showHeaderActions}
         isScrolled={isHeaderScrolled}
       />
+
+      {INVITE_PASSES_ENABLED && (showHeaderActions || isSignupOpen) && (
+        <Suspense fallback={null}>
+          <LandingSignupModal
+            isOpen={isSignupOpen}
+            onClose={() => setIsSignupOpen(false)}
+            lang={lang}
+            title={copy.cta_final_title}
+            createLabel={copy.cta_start}
+            name={displayName}
+            onNameChange={setDisplayName}
+            secretKeyWarning={secretKeyWarning}
+            onCreate={displayName.trim() ? handleCreate : handleInstantCreate}
+            isCreating={isCreating}
+            inviteCode={inviteCode}
+          />
+        </Suspense>
+      )}
 
       {/* Hero Section */}
       <section
@@ -1383,23 +1441,7 @@ const LandingPage = ({ onAuthenticated }) => {
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder={copy.placeholder_name}
             />
-            {hasSecretKeyInDisplayName && (
-              <p
-                role="alert"
-                style={{
-                  color: "#f87171",
-                  fontFamily: theme.fonts.body,
-                  fontSize: "0.875rem",
-                  lineHeight: 1.5,
-                  margin: 0,
-                  textAlign: "center",
-                }}
-              >
-                {copy.create_secret_key_detected_prefix}
-                <strong>{copy.create_secret_key_detected_action}</strong>
-                {copy.create_secret_key_detected_suffix}
-              </p>
-            )}
+            {secretKeyWarning}
             <Button
               onClick={handleCreate}
               loading={isCreating}
@@ -1430,23 +1472,7 @@ const LandingPage = ({ onAuthenticated }) => {
           onChange={(e) => setDisplayName(e.target.value)}
           placeholder={copy.placeholder_name}
         />
-        {hasSecretKeyInDisplayName && (
-          <p
-            role="alert"
-            style={{
-              color: "#f87171",
-              fontFamily: theme.fonts.body,
-              fontSize: "0.875rem",
-              lineHeight: 1.5,
-              margin: 0,
-              textAlign: "center",
-            }}
-          >
-            {copy.create_secret_key_detected_prefix}
-            <strong>{copy.create_secret_key_detected_action}</strong>
-            {copy.create_secret_key_detected_suffix}
-          </p>
-        )}
+        {secretKeyWarning}
         <Button
           onClick={handleCreate}
           loading={isCreating}
@@ -1461,6 +1487,11 @@ const LandingPage = ({ onAuthenticated }) => {
         <Button variant="secondary" onClick={openSignInView} fullWidth>
           {copy.cta_signin}
         </Button>
+        {INVITE_PASSES_ENABLED && (
+          <Suspense fallback={null}>
+            <SignupInviteCode invite={inviteCode} lang={lang} />
+          </Suspense>
+        )}
       </LandingPageSections>
       <PrivacyPolicyFooter language={lang} isLightTheme={themeMode === "light"} includeLinks />
     </>

@@ -18,6 +18,7 @@ import {
 } from "../utils/learningIntelligence";
 import { goalInstructions, buildGoalLesson } from "../utils/learningIntelligenceModel";
 import { eloForUser, practiceLevelForElo, generationPerformanceContextFor, questionWorthForUser } from "../utils/performanceEloModel";
+import { getEffectiveDailyGoalXp } from "../utils/dailyGoalPet";
 import { assessGeneratedQuestionWorth } from "../utils/questionDifficultyAssessment";
 import ActivityActionRow from "./ActivityActionRow";
 import QuestionActionArea from "./QuestionActionArea";
@@ -2278,11 +2279,7 @@ function applyTutorDailyGoalXpOptimistic(npub, amount) {
       ) || 0,
     );
     const nextDailyXp = currentDailyXp + amount;
-    const dailyGoalXp = Number(
-      currentUser.dailyGoalXp ??
-        currentUser.progress?.dailyGoalXp ??
-        currentUser.stats?.dailyGoalXp,
-    );
+    const dailyGoalXp = getEffectiveDailyGoalXp(currentUser);
     const patch = {
       dailyXp: nextDailyXp,
       dailyXpRecent: {
@@ -2331,7 +2328,7 @@ async function syncTutorDailyGoalXpFromFirestore(npub) {
     const data = snap.data() || {};
     const todayKey = getTutorTodayKey();
     const dailyXp = Number(data.dailyXp);
-    const dailyGoalXp = Number(data.dailyGoalXp);
+    const dailyGoalXp = getEffectiveDailyGoalXp(data);
     const currentUser = useUserStore.getState?.()?.user || {};
     const currentTodayXp = Number(
       currentUser.dailyXpRecent?.[todayKey] ??

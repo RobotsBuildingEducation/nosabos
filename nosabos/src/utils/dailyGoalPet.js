@@ -1,5 +1,6 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+export const DEFAULT_DAILY_GOAL_XP = 100;
 export const DAILY_GOAL_PET_DEFAULT_HEALTH = 100;
 export const DAILY_GOAL_PET_HEALTH_GAIN = 15;
 export const DAILY_GOAL_PET_HEALTH_LOSS = 10;
@@ -56,10 +57,32 @@ function dayKeyFromIndex(index) {
   return `${year}-${month}-${day}`;
 }
 
-function getEffectiveGoal(data) {
+export function getConfiguredDailyGoalXp(data = {}) {
   const raw =
     data?.dailyGoalXp ?? data?.progress?.dailyGoalXp ?? data?.stats?.dailyGoalXp;
-  return Math.max(0, Math.round(Number(raw) || 0));
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : 0;
+}
+
+export function getEffectiveDailyGoalXp(
+  data = {},
+  fallback = DEFAULT_DAILY_GOAL_XP,
+) {
+  const configured = getConfiguredDailyGoalXp(data);
+  if (configured > 0) return configured;
+  const parsedFallback = Number(fallback);
+  return Number.isFinite(parsedFallback) && parsedFallback > 0
+    ? Math.round(parsedFallback)
+    : 0;
+}
+
+function getEffectiveGoal(data) {
+  // Legacy accounts created before dailyGoalXp was persisted on registration
+  // never had goal completions recorded; avoid charging retroactive missed
+  // days before the first reset/XP write backfills their default goal.
+  const configured = getConfiguredDailyGoalXp(data);
+  if (configured > 0) return configured;
+  return data?.dailyGoalPetLastAccountedDay ? DEFAULT_DAILY_GOAL_XP : 0;
 }
 
 // Day index for an ISO timestamp / epoch-ms (e.g. the account's createdAt).
@@ -150,8 +173,10 @@ export function buildDailyGoalResetFields(
       healthyDates.add(day);
     }
   }
+  const configuredGoal = getConfiguredDailyGoalXp(data);
   const sameDay = data.dailyGoalPetTrackedDay === todayKey;
   return {
+    ...(configuredGoal <= 0 ? { dailyGoalXp: DEFAULT_DAILY_GOAL_XP } : {}),
     dailyGoalPetTrackedDay: todayKey,
     dailyGoalPetStartedFull: sameDay ? data.dailyGoalPetStartedFull === true && currentHealth === 100 && nextHealth === 100 : nextHealth === 100,
     dailyGoalPetHealthyDates: [...healthyDates].sort().slice(-MAX_CATCHUP_DAYS),

@@ -49,6 +49,8 @@ import {
 } from "../constants/languages";
 import { syncDocumentLanguage } from "../utils/documentLanguage";
 import RandomCharacter from "./RandomCharacter";
+import SignupInviteCode from "./SignupInviteCode";
+import useSignupInviteCode from "../hooks/useSignupInviteCode";
 import CommunityLanguageResourcesModal from "./CommunityLanguageResourcesModal";
 import SupportLanguageMenu from "./SupportLanguageMenu";
 import { useThemeStore } from "../useThemeStore";
@@ -57,6 +59,7 @@ import {
   nativeDrawerMotionProps,
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
+import { INVITE_PASSES_ENABLED } from "../utils/invitePassConfig";
 import { normalizeTutorVoice } from "../utils/tutorRealtime";
 import { isLegacyDefaultPersona } from "../utils/personaDefaults";
 
@@ -118,6 +121,7 @@ export default function Onboarding({
     normalizedUserLang,
   );
   const [supportLang, setSupportLang] = useState(initialSupportLang);
+  const inviteCode = useSignupInviteCode();
   // Follow the resolved app language (set on the landing page / /links / the
   // user doc) until the user explicitly picks a support language here — so a
   // late language resolution can't leave this stuck on the default.
@@ -558,6 +562,13 @@ export default function Onboarding({
                             ))}
                         </Text>
                       </Box>
+                    )}
+
+                    {INVITE_PASSES_ENABLED && (
+                      <SignupInviteCode
+                        invite={inviteCode}
+                        lang={supportLang}
+                      />
                     )}
                   </VStack>
               </Box>

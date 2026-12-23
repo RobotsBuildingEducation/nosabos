@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import {
   Alert,
   AlertIcon,
@@ -6,15 +6,11 @@ import {
   Button,
   Heading,
   HStack,
-  Input,
-  InputGroup,
-  InputLeftElement,
   SimpleGrid,
   Stack,
   Text,
   VStack,
 } from "@chakra-ui/react";
-import { LockIcon } from "@chakra-ui/icons";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
   normalizeSupportLanguage,
@@ -25,10 +21,6 @@ import RandomCharacter from "./RandomCharacter";
 import { SUBSCRIPTION_RECOVERY_EXPIRED_COPY } from "./subscriptionRecoveryCopy";
 import { SUBSCRIPTION_PATREON_FLOW_COPY } from "./subscriptionPatreonFlowCopy";
 import { SUBSCRIPTION_LEGACY_MIGRATION_COPY } from "./subscriptionLegacyMigrationCopy";
-
-// Kept temporarily so the legacy passcode form can be restored without
-// rebuilding it, but Patreon OAuth is now the only visible unlock path.
-const SHOW_PASSCODE_UI = false;
 
 const SUBSCRIBE_COPY = {
   en: {
@@ -54,12 +46,6 @@ const SUBSCRIBE_COPY = {
     monthlyTitle: "Monthly",
     monthlyPrice: "$8/mo",
     monthlyCta: "Subscribe monthly",
-    passcodeHeading: "Enter passcode",
-    passcodePlaceholder: "Passcode",
-    emptyPasscode: "Enter the passcode",
-    invalidPasscode: "Invalid passcode. Please try again.",
-    verifying: "Verifying",
-    submit: "Submit",
     patreonPrompt: "Already subscribed on Patreon?",
     connectPatreon: "Connect with Patreon",
     checkingPatreon: "Checking Patreon",
@@ -93,12 +79,6 @@ const SUBSCRIBE_COPY = {
     monthlyTitle: "Mensual",
     monthlyPrice: "$8/mes",
     monthlyCta: "Suscribirse mensual",
-    passcodeHeading: "Ingresa el código",
-    passcodePlaceholder: "Código de acceso",
-    emptyPasscode: "Ingresa el código de acceso",
-    invalidPasscode: "Código inválido. Inténtalo de nuevo.",
-    verifying: "Verificando",
-    submit: "Enviar",
     patreonPrompt: "¿Ya te suscribiste en Patreon?",
     connectPatreon: "Conectar con Patreon",
     checkingPatreon: "Comprobando Patreon",
@@ -131,12 +111,6 @@ const SUBSCRIBE_COPY = {
     monthlyTitle: "Mensal",
     monthlyPrice: "$8/mês",
     monthlyCta: "Assinar mensal",
-    passcodeHeading: "Digite o código",
-    passcodePlaceholder: "Código de acesso",
-    emptyPasscode: "Digite o código de acesso",
-    invalidPasscode: "Código inválido. Tente novamente.",
-    verifying: "Verificando",
-    submit: "Enviar",
     patreonPrompt: "Já assinou pelo Patreon?",
     connectPatreon: "Conectar com o Patreon",
     checkingPatreon: "Verificando o Patreon",
@@ -169,12 +143,6 @@ const SUBSCRIBE_COPY = {
     monthlyTitle: "Mensile",
     monthlyPrice: "$8/mese",
     monthlyCta: "Abbonati mensilmente",
-    passcodeHeading: "Inserisci il codice",
-    passcodePlaceholder: "Codice di accesso",
-    emptyPasscode: "Inserisci il codice di accesso",
-    invalidPasscode: "Codice non valido. Riprova.",
-    verifying: "Verifica in corso",
-    submit: "Invia",
     patreonPrompt: "Hai già un abbonamento su Patreon?",
     connectPatreon: "Collega Patreon",
     checkingPatreon: "Verifica di Patreon",
@@ -207,12 +175,6 @@ const SUBSCRIBE_COPY = {
     monthlyTitle: "Mensuel",
     monthlyPrice: "$8/mois",
     monthlyCta: "S'abonner mensuel",
-    passcodeHeading: "Entrez le code",
-    passcodePlaceholder: "Code d'accès",
-    emptyPasscode: "Entrez le code d'accès",
-    invalidPasscode: "Code invalide. Réessayez.",
-    verifying: "Vérification",
-    submit: "Envoyer",
     patreonPrompt: "Déjà abonné sur Patreon ?",
     connectPatreon: "Connecter Patreon",
     checkingPatreon: "Vérification de Patreon",
@@ -245,12 +207,6 @@ const SUBSCRIBE_COPY = {
     monthlyTitle: "Monatlich",
     monthlyPrice: "$8/Monat",
     monthlyCta: "Monatlich abonnieren",
-    passcodeHeading: "Code eingeben",
-    passcodePlaceholder: "Mitgliedscode",
-    emptyPasscode: "Gib den Code ein",
-    invalidPasscode: "Ungültiger Code. Bitte versuche es erneut.",
-    verifying: "Wird geprüft",
-    submit: "Senden",
     patreonPrompt: "Bereits über Patreon abonniert?",
     connectPatreon: "Mit Patreon verbinden",
     checkingPatreon: "Patreon wird geprüft",
@@ -282,12 +238,6 @@ const SUBSCRIBE_COPY = {
     monthlyTitle: "月額",
     monthlyPrice: "$8/月",
     monthlyCta: "月額で登録",
-    passcodeHeading: "パスコードを入力",
-    passcodePlaceholder: "パスコード",
-    emptyPasscode: "パスコードを入力してください",
-    invalidPasscode: "パスコードが無効です。もう一度お試しください。",
-    verifying: "確認中",
-    submit: "送信",
     patreonPrompt: "Patreonですでに登録済みですか？",
     connectPatreon: "Patreonと連携",
     checkingPatreon: "Patreonを確認中",
@@ -320,12 +270,6 @@ const SUBSCRIBE_COPY = {
     monthlyTitle: "मासिक",
     monthlyPrice: "$8/माह",
     monthlyCta: "मासिक सदस्यता",
-    passcodeHeading: "पासकोड दर्ज करें",
-    passcodePlaceholder: "पासकोड",
-    emptyPasscode: "पासकोड दर्ज करें",
-    invalidPasscode: "पासकोड अमान्य है. कृपया फिर कोशिश करें.",
-    verifying: "जांच हो रही है",
-    submit: "जमा करें",
     patreonPrompt: "क्या आपने Patreon पर पहले ही सदस्यता ली है?",
     connectPatreon: "Patreon से कनेक्ट करें",
     checkingPatreon: "Patreon की जांच हो रही है",
@@ -356,12 +300,6 @@ const SUBSCRIBE_COPY = {
     monthlyTitle: "شهري",
     monthlyPrice: "$8/شهر",
     monthlyCta: "اشترك شهريًا",
-    passcodeHeading: "اكتب الكود",
-    passcodePlaceholder: "كود العضوية",
-    emptyPasscode: "اكتب كود الدخول",
-    invalidPasscode: "الكود غير صحيح. جرّب تاني.",
-    verifying: "جارٍ التحقق",
-    submit: "إرسال",
     patreonPrompt: "مشترك بالفعل عبر Patreon؟",
     connectPatreon: "الاتصال بـ Patreon",
     checkingPatreon: "جارٍ التحقق من Patreon",
@@ -391,12 +329,6 @@ const SUBSCRIBE_COPY = {
     monthlyTitle: "月度",
     monthlyPrice: "$8/月",
     monthlyCta: "月度订阅",
-    passcodeHeading: "输入通行码",
-    passcodePlaceholder: "通行码",
-    emptyPasscode: "请输入通行码",
-    invalidPasscode: "通行码无效，请重试。",
-    verifying: "正在验证",
-    submit: "提交",
     patreonPrompt: "已经在 Patreon 订阅了吗？",
     connectPatreon: "连接 Patreon",
     checkingPatreon: "正在检查 Patreon",
@@ -408,10 +340,6 @@ const SUBSCRIBE_COPY = {
 
 export default function SubscriptionGate({
   appLanguage = "en",
-  t = {},
-  onSubmit,
-  isSubmitting = false,
-  error = "",
   onPatreonConnect,
   isPatreonChecking = false,
   isPatreonAvailable = true,
@@ -422,6 +350,8 @@ export default function SubscriptionGate({
   isPatreonAwaiting = false,
   isLegacyPasscodeMigration = false,
   embedded = false,
+  // Guest Pass card and invite code form, below the membership.
+  inviteOptions = null,
 }) {
   const lang = normalizeSupportLanguage(appLanguage, DEFAULT_SUPPORT_LANGUAGE);
   const copy = SUBSCRIBE_COPY[lang] || SUBSCRIBE_COPY.en;
@@ -436,15 +366,6 @@ export default function SubscriptionGate({
   const isRtl = lang === "ar";
   const themeMode = useThemeStore((s) => s.themeMode);
   const isLightTheme = themeMode === "light";
-  const [value, setValue] = useState("");
-  const [localError, setLocalError] = useState("");
-
-  const invalidMessage =
-    error ||
-    localError ||
-    t.invalid ||
-    t.passcode?.invalid ||
-    copy.invalidPasscode;
   const patreonFeedback =
     patreonStatusError === "replacement_expired" ||
     patreonStatusError === "replacement_state_changed"
@@ -466,17 +387,6 @@ export default function SubscriptionGate({
                 ? copy.patreonOauthError
                 : "";
 
-  const handleSubmit = async (e) => {
-    e?.preventDefault();
-    setLocalError("");
-    const normalized = (value || "").trim();
-    if (!normalized) {
-      setLocalError(copy.emptyPasscode);
-      return;
-    }
-    await onSubmit?.(normalized, setLocalError);
-  };
-
   const pricingOptions = [
     {
       id: "annual",
@@ -494,9 +404,7 @@ export default function SubscriptionGate({
     },
   ];
 
-  const pageBg = isLightTheme
-    ? "radial-gradient(circle at 18% 18%, rgba(45, 212, 191, 0.12), transparent 28%), radial-gradient(circle at 84% 10%, rgba(251, 146, 60, 0.14), transparent 24%), #f8f1e7"
-    : "radial-gradient(circle at 20% 15%, rgba(45, 212, 191, 0.18), transparent 28%), radial-gradient(circle at 82% 18%, rgba(168, 85, 247, 0.18), transparent 26%), #020617";
+  const pageBg = isLightTheme ? "#f8f1e7" : "#020617";
   const shellBg = isLightTheme ? "rgba(255, 250, 241, 0.97)" : "gray.900";
   const shellText = isLightTheme ? "#2f241b" : "gray.50";
   const shellBorder = isLightTheme
@@ -510,7 +418,6 @@ export default function SubscriptionGate({
     : "whiteAlpha.100";
   const mutedText = isLightTheme ? "#6f5b46" : "gray.200";
   const secondaryText = isLightTheme ? "#7c6955" : "gray.300";
-  const inputBg = isLightTheme ? "rgba(247, 240, 229, 0.98)" : "gray.800";
 
   const renderPatreonAction = () =>
     patreonResult === "connected" ? (
@@ -677,8 +584,6 @@ export default function SubscriptionGate({
       py={embedded ? 0 : { base: 2, md: 8 }}
     >
       <Box
-        as={embedded ? "div" : "form"}
-        onSubmit={embedded ? undefined : handleSubmit}
         bg={embedded ? "transparent" : shellBg}
         borderWidth={embedded ? 0 : "1px"}
         borderColor={shellBorder}
@@ -732,9 +637,12 @@ export default function SubscriptionGate({
               <Heading size={{ base: "md", md: "lg" }} mb={2}>
                 {copy.title}
               </Heading>
-              <Text color={mutedText} fontSize={{ base: "12px", md: "xs" }}>
-                {copy.subtitle}
-              </Text>
+              {/* It asks for a membership passcode, not an invite code. */}
+              {!inviteOptions && (
+                <Text color={mutedText} fontSize={{ base: "12px", md: "xs" }}>
+                  {copy.subtitle}
+                </Text>
+              )}
             </Box>
           </HStack>
 
@@ -872,52 +780,7 @@ export default function SubscriptionGate({
             ))}
           </SimpleGrid>
 
-          {SHOW_PASSCODE_UI && (
-            <Box>
-              <Heading size="sm" mb={3}>
-                {copy.passcodeHeading}
-              </Heading>
-              <Stack spacing={3}>
-                <InputGroup>
-                  <InputLeftElement pointerEvents="none">
-                    <LockIcon color="gray.400" />
-                  </InputLeftElement>
-
-                  <Input
-                    bg={inputBg}
-                    borderColor={shellBorder}
-                    value={value}
-                    onChange={(e) => setValue(e.target.value)}
-                    placeholder={copy.passcodePlaceholder}
-                    autoComplete="off"
-                    fontSize="16px"
-                    color={shellText}
-                  />
-                </InputGroup>
-                {(error || localError) && (
-                  <Alert
-                    status="error"
-                    bg="red.900"
-                    borderColor="red.700"
-                    color="white"
-                  >
-                    <AlertIcon color="white" />
-                    <Text fontSize="sm" color="white">
-                      {invalidMessage}
-                    </Text>
-                  </Alert>
-                )}
-                <Button
-                  colorScheme="teal"
-                  onClick={handleSubmit}
-                  isLoading={isSubmitting}
-                  loadingText={copy.verifying}
-                >
-                  {copy.submit}
-                </Button>
-              </Stack>
-            </Box>
-          )}
+          {inviteOptions}
 
           {patreonFeedback && (
             <Box pt={4} borderTop="1px solid" borderColor={shellBorder}>

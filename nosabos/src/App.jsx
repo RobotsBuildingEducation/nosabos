@@ -218,6 +218,12 @@ import PatreonKeyReplacementGate from "./components/PatreonKeyReplacementGate";
 import SubscriptionSettingsPanel from "./components/SubscriptionSettingsPanel";
 import { SUBSCRIPTION_SETTINGS_COPY } from "./components/subscriptionSettingsCopy";
 import { resolveSubscriptionAccess } from "./components/subscriptionAccessModel";
+import { InvitePaywallOptions } from "./components/GuestPassesPanel";
+import {
+  inviteErrorKey,
+  invitePassesCopy,
+} from "./components/invitePassesCopy";
+import useInvitePasses from "./hooks/useInvitePasses";
 import { useNostrWalletStore } from "./hooks/useNostrWalletStore";
 import { LuKey } from "react-icons/lu";
 import { loadAuthoredPhonicsFocusCards } from "./data/phonics/loader.js";
@@ -306,6 +312,7 @@ import {
   migrateUserToSchemaV2,
   USER_SCHEMA_VERSION,
 } from "./utils/userDataSchema";
+import { FREE_XP_LIMIT, hasEarnedStarterBefore } from "./utils/starterPassHistory";
 import {
   startLesson,
   completeLesson,
@@ -397,9 +404,11 @@ import {
 } from "./constants/sounds";
 import {
   DAILY_GOAL_PET_HEALTH_GAIN,
+  DEFAULT_DAILY_GOAL_XP,
   buildDailyGoalResetFields,
   countMissedDailyGoalWindows,
   getDailyGoalPetHealth,
+  getEffectiveDailyGoalXp,
   hasDailyGoalResetExpired,
 } from "./utils/dailyGoalPet";
 import {
@@ -501,6 +510,12 @@ const PaperPencilModal = lazy(() => import("./components/PaperPencilModal"));
 const GettingStartedModal = lazy(
   () => import("./components/GettingStartedModal"),
 );
+const InviteRewardModal = lazy(() => import("./components/InviteRewardModal"));
+const InviteWelcomeCard = lazy(() => import("./components/InviteWelcomeCard"));
+// Never part of a production build.
+const InvitePassTestButton = import.meta.env.DEV
+  ? lazy(() => import("./components/InvitePassTestButton"))
+  : null;
 const BitcoinSupportModal = lazy(
   () => import("./components/BitcoinSupportModal"),
 );
@@ -1411,19 +1426,6 @@ function getEffectiveDailyXpToday(data = {}) {
   return Math.max(directXp, historyXp);
 }
 
-function getEffectiveDailyGoalXp(data = {}, fallback = 100) {
-  const rawGoal =
-    data?.dailyGoalXp ??
-    data?.progress?.dailyGoalXp ??
-    data?.stats?.dailyGoalXp;
-  const parsedGoal = Number(rawGoal);
-  if (Number.isFinite(parsedGoal) && parsedGoal > 0) return parsedGoal;
-  const parsedFallback = Number(fallback);
-  return Number.isFinite(parsedFallback) && parsedFallback > 0
-    ? parsedFallback
-    : 0;
-}
-
 // Active Voice-Only button: same glass look as the idle button (no teal
 // fill) — just a brighter teal border and a slow, subtle breathing glow.
 function voiceActiveButtonStyle(themeMode) {
@@ -1516,6 +1518,7 @@ function TopBar({
   onPatreonCheckout,
   onPatreonReplace,
   onPatreonCancelReplacement,
+  invitePasses,
   openSubscriptionTab = false,
   initialSettingsTab = 0,
   settingsTabNonce = 0,
@@ -3301,6 +3304,7 @@ function TopBar({
                         onCheckout={onPatreonCheckout}
                         onReplace={onPatreonReplace}
                         onCancelReplacement={onPatreonCancelReplacement}
+                        invitePasses={invitePasses}
                       />
                     </Box>
                   </TabPanel>
@@ -3544,13 +3548,11 @@ export default function App() {
   const subscriptionPasscode = (
     import.meta.env?.VITE_SUBSCRIPTION_PASSCODE || ""
   ).trim();
-  const [storedPasscode, setStoredPasscode] = useState(() =>
+  const [storedPasscode] = useState(() =>
     typeof window !== "undefined"
       ? localStorage.getItem(SUBSCRIPTION_PASSCODE_KEY) || ""
       : "",
   );
-  const [passcodeError, setPasscodeError] = useState("");
-  const [isSavingPasscode, setIsSavingPasscode] = useState(false);
 
   const storedUiLang = useMemo(() => {
     return detectInitialLanguage();
@@ -4113,7 +4115,14 @@ export default function App() {
     void checkPatreonSubscription({ allowRestore: true });
   }, [checkPatreonSubscription]);
 
-  const handlePatreonSubscriptionSurfaceOpen = useCallback(() => {
+  const invitePasses = useInvitePasses(activeNpub);
+  const { loadPasses: loadGuestPasses } = invitePasses;
+  useEffect(() => {
+    if (isSubscriptionRoute) void loadGuestPasses({ silent: true });
+  }, [isSubscriptionRoute, loadGuestPasses]);
+
+  const handleSubscriptionSurfaceOpen = useCallback(() => {
+    void loadGuestPasses();
     if (
       Date.now() - patreonLastCheckAtRef.current <
       PATREON_PASSIVE_RECHECK_TTL_MS
@@ -4121,7 +4130,7 @@ export default function App() {
       return;
     }
     void checkPatreonSubscription({ allowRestore: true });
-  }, [checkPatreonSubscription]);
+  }, [checkPatreonSubscription, loadGuestPasses]);
 
   useEffect(() => {
     if (
@@ -4428,8 +4437,13 @@ export default function App() {
       resolveSubscriptionAccess({
         patreonVerified: patreonSubscriptionVerified,
         passcodeVerified: passcodeSubscriptionVerified,
+        passVerified: invitePasses.verified,
       }),
-    [passcodeSubscriptionVerified, patreonSubscriptionVerified],
+    [
+      invitePasses.verified,
+      passcodeSubscriptionVerified,
+      patreonSubscriptionVerified,
+    ],
   );
   const subscriptionVerified =
     isTestUnlockActive || subscriptionAccess.authorized;
@@ -5277,6 +5291,7 @@ export default function App() {
           practicePronunciation: false,
           identity: null,
           displayName: storedDisplayName || "",
+          dailyGoalXp: DEFAULT_DAILY_GOAL_XP,
           dailyGoalPetType: DEFAULT_PET_TYPE,
           progress: {},
         };
@@ -5336,6 +5351,7 @@ export default function App() {
             practicePronunciation: false,
             identity: null,
             displayName: storedDisplayName || "",
+            dailyGoalXp: DEFAULT_DAILY_GOAL_XP,
             dailyGoalPetType: DEFAULT_PET_TYPE,
             progress: {},
           };
@@ -5366,6 +5382,7 @@ export default function App() {
           practicePronunciation: false,
           identity: null,
           displayName: storedDisplayName || "",
+          dailyGoalXp: DEFAULT_DAILY_GOAL_XP,
           dailyGoalPetType: DEFAULT_PET_TYPE,
           progress: {},
         };
@@ -5852,7 +5869,7 @@ export default function App() {
   }, [user?.xp, user?.progress, resolvedTargetLang]);
 
   const needsSubscriptionPasscode = useMemo(
-    () => subscriptionXp >= 300 && !subscriptionVerified,
+    () => subscriptionXp >= FREE_XP_LIMIT && !subscriptionVerified,
     [subscriptionXp, subscriptionVerified],
   );
 
@@ -6148,94 +6165,6 @@ export default function App() {
     openDailyGoalCelebration,
     openPendingDailyGoalCelebration,
   ]);
-
-  const handleSubmitPasscode = useCallback(
-    async (input, setLocalError) => {
-      const normalized = (input || "").trim();
-      const expected = (subscriptionPasscode || "").trim();
-      if (!expected) {
-        const msg = uiCopy(appLanguage, {
-          en: "Subscription passcode is not configured",
-          es: "El código de acceso no está configurado",
-          it: "Il codice abbonamento non è configurato",
-          fr: "Le code abonne n'est pas configure",
-          ja: "サブスクリプションのパスコードが設定されていません",
-          zh: "订阅通行码尚未配置",
-        });
-        setPasscodeError(msg);
-        setLocalError?.(msg);
-        return;
-      }
-
-      const matches = normalized.toUpperCase() === expected.toUpperCase();
-      if (!matches) {
-        const msg =
-          t.invalid ||
-          t.passcode?.invalid ||
-          "Invalid passcode. Please try again.";
-        setPasscodeError(msg);
-        setLocalError?.(msg);
-        return;
-      }
-
-      setIsSavingPasscode(true);
-      setPasscodeError("");
-      try {
-        if (typeof window !== "undefined") {
-          localStorage.setItem(SUBSCRIPTION_PASSCODE_KEY, normalized);
-          setStoredPasscode(normalized);
-        }
-
-        if (activeNpub) {
-          await setDoc(
-            doc(database, "users", activeNpub),
-            {
-              subscriptionPasscodeVerified: true,
-              subscriptionPasscodeUpdatedAt: new Date().toISOString(),
-            },
-            { merge: true },
-          );
-        }
-
-        patchUser?.({ subscriptionPasscodeVerified: true });
-        toast({
-          status: "success",
-          title: uiCopy(appLanguage, {
-            en: "Passcode accepted",
-            es: "Código aceptado",
-            it: "Codice accettato",
-            fr: "Code accepte",
-            ja: "パスコードを確認しました",
-            zh: "通行码已接受",
-          }),
-        });
-      } catch (error) {
-        console.error("Failed to save subscription passcode", error);
-        const msg = uiCopy(appLanguage, {
-          en: "Failed to save passcode",
-          es: "No se pudo guardar el código",
-          it: "Impossibile salvare il codice",
-          fr: "Impossible d'enregistrer le code",
-          ja: "パスコードを保存できませんでした",
-          zh: "无法保存通行码",
-        });
-        setPasscodeError(msg);
-        setLocalError?.(msg);
-      } finally {
-        setIsSavingPasscode(false);
-      }
-    },
-    [
-      SUBSCRIPTION_PASSCODE_KEY,
-      activeNpub,
-      appLanguage,
-      patchUser,
-      subscriptionPasscode,
-      t.invalid,
-      t.passcode?.invalid,
-      toast,
-    ],
-  );
 
   /* -----------------------------------
      Persistence helpers
@@ -6686,6 +6615,7 @@ export default function App() {
           },
         );
       }
+      const resolvedDailyGoalXp = getEffectiveDailyGoalXp(user);
       await setDoc(
         doc(database, "users", id),
         {
@@ -6696,6 +6626,7 @@ export default function App() {
           onboarding: completedOnboarding,
           xp: 0,
           streak: 0,
+          dailyGoalXp: resolvedDailyGoalXp,
           progress: { ...normalized },
           identity: safe(payload.identity, user?.identity || null),
           soundEnabled: payload.soundEnabled !== false,
@@ -6721,6 +6652,7 @@ export default function App() {
         onboarding: completedOnboarding,
         xp: 0,
         streak: 0,
+        dailyGoalXp: resolvedDailyGoalXp,
         progress: { ...(user?.progress || {}), ...normalized },
         identity: safe(payload.identity, user?.identity || null),
         soundEnabled: payload.soundEnabled !== false,
@@ -10352,6 +10284,69 @@ export default function App() {
     [user, resolvedTargetLang, questKinds],
   );
 
+  // Guest Passes: redeem a friend's invite once setup is done, and collect the
+  // reward for the first Today's Focus task, a subscriber's gift, or what an
+  // older account already earned. All of it is read from saved progress, so a
+  // dropped connection only delays it.
+  const hasCompletedFocusTask = plateSnapshot.courses.some(
+    (course) => course.done,
+  );
+  const hasEarnedStarter =
+    hasCompletedFocusTask ||
+    hasEarnedStarterBefore({
+      progress: user?.progress,
+      xp: subscriptionXp,
+      todayKey: plateSnapshot.dayKey,
+    });
+  const passContext = useMemo(
+    () => ({
+      onboardingDone:
+        onboardingDone &&
+        (user?.local_npub || user?.npub || user?.id) === activeNpub,
+      patreonResolved: patreonStatusResolved,
+      patreonVerified: patreonSubscriptionVerified,
+      hasCompletedFocusTask,
+      hasEarnedStarter,
+    }),
+    [
+      activeNpub,
+      hasCompletedFocusTask,
+      hasEarnedStarter,
+      onboardingDone,
+      patreonStatusResolved,
+      patreonSubscriptionVerified,
+      user?.id,
+      user?.local_npub,
+      user?.npub,
+    ],
+  );
+  const {
+    runDueAction: runDuePassAction,
+    checkedAtMs: passesCheckedAtMs,
+    status: passStatus,
+  } = invitePasses;
+  useEffect(() => {
+    void runDuePassAction(passContext).then((result) => {
+      if (!result) return;
+      const copy = invitePassesCopy(appLanguage, passStatus);
+      toast({
+        title: copy(inviteErrorKey(result.failedCode)),
+        status: "info",
+        duration: 9000,
+        isClosable: true,
+        position: "top",
+      });
+    });
+    // passesCheckedAtMs retries when the learner returns or reconnects.
+  }, [
+    appLanguage,
+    passContext,
+    passStatus,
+    passesCheckedAtMs,
+    runDuePassAction,
+    toast,
+  ]);
+
   // Resolve today's quest composition:
   //  • already elected today (survives refresh / dev re-rolls) → use it.
   //  • first quest ever → the fixed trio (then mark first-seen).
@@ -12986,6 +12981,11 @@ export default function App() {
   // always renders last in the chain on both surfaces.
   const [plateCelebration, setPlateCelebration] = useState(null);
   const journeyResource = useVoiceJourney(activeNpub, resolvedTargetLang);
+  const [inviteReward, setInviteReward] = useState({ kind: "", isOpen: false });
+  // The celebration whose next step waits until the reward is closed.
+  const inviteRewardResumeRef = useRef(null);
+  const hasEnteredAppRef = useRef(false);
+  const [inviteHoldExpired, setInviteHoldExpired] = useState(false);
   const pendingPlateCelebrationRef = useRef(null);
   const plateCelebrationFlushTimerRef = useRef(null);
   const plateClearedCelebratedKeyRef = useRef("");
@@ -12995,6 +12995,7 @@ export default function App() {
     celebrateOpen,
     companionUnlockModalOpen: Boolean(companionUnlockModal),
     gettingStartedOpen,
+    inviteRewardOpen: inviteReward.isOpen,
     paperPencilOpen,
     pendingTutorialBitcoinModal,
     plateCelebrationOpen: Boolean(plateCelebration),
@@ -13414,10 +13415,7 @@ export default function App() {
   // next course while holding the overlay's sleek loading state until the new
   // live moment is mounted underneath (zero blank flash). The cleared finale
   // returns cleanly to Today's Focus home.
-  const handlePlateCelebrationContinue = async () => {
-    const celebration = plateCelebration;
-    if (!celebration || isLaunchingPlateCourse) return;
-
+  const finishPlateCelebration = async (celebration, close) => {
     const finishedInlineLesson = viewMode === "lesson";
 
     if (celebration.type === "course" && celebration.next) {
@@ -13426,18 +13424,84 @@ export default function App() {
         await navigateToPlateCourse(celebration.next);
       } finally {
         setIsLaunchingPlateCourse(false);
-        setPlateCelebration(null);
+        close();
       }
       return;
     }
 
-    setPlateCelebration(null);
+    close();
     if (
       (celebration.type === "cleared" && celebration.navigateHome) ||
       finishedInlineLesson
     ) {
       goToSkillTreeMode("plate");
     }
+  };
+
+  const openInviteReward = (celebration = null) => {
+    // Set now, not on the next render, so no other modal opens in between.
+    plateCelebrationBlockersRef.current.inviteRewardOpen = true;
+    inviteRewardResumeRef.current = celebration;
+    setInviteReward({ kind: invitePasses.reward, isOpen: true });
+    playSound("questCleared");
+  };
+
+  const handlePlateCelebrationContinue = async ({ skipReward = false } = {}) => {
+    const celebration = plateCelebration;
+    if (!celebration || isLaunchingPlateCourse) return;
+
+    // The first task also earns Guest Passes: show them before moving on. In
+    // voice mode they wait for a quiet moment at Today's Focus instead.
+    if (
+      !skipReward &&
+      invitePasses.reward &&
+      !useHandsFreeVoiceStore.getState().active &&
+      !pendingDailyGoalCelebrationRef.current &&
+      !companionUnlockQueueRef.current.length
+    ) {
+      openInviteReward(celebration);
+      setPlateCelebration(null);
+      return;
+    }
+
+    await finishPlateCelebration(celebration, () => setPlateCelebration(null));
+  };
+
+  const handleInviteRewardContinue = async () => {
+    if (!inviteReward.isOpen || isLaunchingPlateCourse) return;
+    const celebration = inviteRewardResumeRef.current;
+    inviteRewardResumeRef.current = null;
+    invitePasses.dismissReward();
+    const close = () =>
+      setInviteReward((current) => ({ ...current, isOpen: false }));
+    if (celebration) await finishPlateCelebration(celebration, close);
+    else close();
+  };
+
+  // Shared by modals that nothing on screen is waiting for.
+  const canPresentQuietModal = () =>
+    !isLoadingApp &&
+    !appOnboardingChainOpen &&
+    !notesOpen &&
+    !plateBonusClaimingRef.current &&
+    !pendingPlateCelebrationRef.current &&
+    !pendingDailyGoalCelebrationRef.current &&
+    !pendingLessonCompletionRef.current &&
+    !pendingTutorialBitcoinModalRef.current &&
+    !isTutorCompletionSequencePending() &&
+    !Object.values(plateCelebrationBlockersRef.current).some(Boolean) &&
+    !companionUnlockQueueRef.current.length &&
+    !hasVisibleChakraModalSurface();
+
+  // A reward that missed its celebration (slow connection, voice mode, reload)
+  // is shown at Today's Focus once nothing else is on screen.
+  const inviteRewardGateRef = useRef({});
+  inviteRewardGateRef.current = {
+    canOpen: () =>
+      !isLaunchingPlateCourse &&
+      !useHandsFreeVoiceStore.getState().active &&
+      canPresentQuietModal(),
+    open: openInviteReward,
   };
 
   // Keep the quest celebration and the daily-goal celebration sequential.
@@ -13449,15 +13513,18 @@ export default function App() {
   // quest modal closes (button or backdrop, via handlePlateCelebrationContinue
   // -> setPlateCelebration(null)). If the goal modal opened first instead, the
   // flush's modal poll already waits behind it, so either order stays clean.
+  // The Guest Pass reward that can follow it holds the goal celebration too.
+  const holdsDailyGoalCelebration =
+    Boolean(plateCelebration) || inviteReward.isOpen;
   useEffect(() => {
-    if (!plateCelebration) return undefined;
+    if (!holdsDailyGoalCelebration) return undefined;
     deferDailyGoalCelebrationRef.current = true;
     return () => {
       // Clears the defer flag and surfaces any goal celebration that fired
       // while the quest modal was up (no-op when none is queued).
       openPendingDailyGoalCelebration();
     };
-  }, [plateCelebration, openPendingDailyGoalCelebration]);
+  }, [holdsDailyGoalCelebration, openPendingDailyGoalCelebration]);
 
   // Celebrate when a quest course completes.
   //  • In a guided session: full flow — celebrate each course, advance via the
@@ -13738,12 +13805,23 @@ export default function App() {
     !showAlphabetBootcamp &&
     skillTreeInitialUnits.key !== skillTreeInitialUnitsKey;
 
+  // A friend's gift is unlocked before the app first appears, so the welcome
+  // comes ahead of the companion's intro. A slow connection never blocks entry.
+  const isUnlockingInvite =
+    !hasEnteredAppRef.current &&
+    !inviteHoldExpired &&
+    !needsOnboarding &&
+    invitePasses.isUnlockingInvite(passContext);
+
   const isResolvingSubscription =
     !needsOnboarding &&
-    shouldHoldForInitialPatreonStatus({
-      isResolved: patreonStatusResolved,
-      isChecking: isCheckingPatreon,
-    });
+    (isUnlockingInvite ||
+      shouldHoldForInitialPatreonStatus({
+        isResolved: patreonStatusResolved,
+        isChecking: isCheckingPatreon,
+      }) ||
+      // Only learners who would hit the paywall wait to hear about a free pass.
+      (needsSubscriptionPasscode && !invitePasses.resolved));
   const bootLoadingStage = getBootLoadingStage({
     isLoadingApp,
     hasUser: Boolean(user),
@@ -13751,6 +13829,42 @@ export default function App() {
     isResolvingSubscription,
   });
   const isBootLoading = bootLoadingStage !== null;
+
+  useEffect(() => {
+    if (!isUnlockingInvite) return undefined;
+    const timer = setTimeout(() => setInviteHoldExpired(true), 8000);
+    return () => clearTimeout(timer);
+  }, [isUnlockingInvite]);
+  useEffect(() => {
+    if (!isBootLoading && !needsOnboarding) hasEnteredAppRef.current = true;
+  }, [isBootLoading, needsOnboarding]);
+
+  // The welcome does not wait: it is the first thing a friend sees after setup.
+  const isInviteWelcome = invitePasses.reward === "welcome";
+  const isInviteRewardWaiting =
+    Boolean(invitePasses.reward) &&
+    !inviteReward.isOpen &&
+    !isBootLoading &&
+    viewMode === "skillTree" &&
+    (pathMode === "plate" || isInviteWelcome);
+  useEffect(() => {
+    if (!isInviteRewardWaiting) return undefined;
+    let quietSince = 0;
+    let timer = null;
+    const check = () => {
+      if (document.hidden || !inviteRewardGateRef.current.canOpen()) {
+        quietSince = 0;
+        return;
+      }
+      if (!quietSince) quietSince = Date.now();
+      if (!isInviteWelcome && Date.now() - quietSince < 800) return;
+      clearInterval(timer);
+      inviteRewardGateRef.current.open();
+    };
+    timer = setInterval(check, 200);
+    check();
+    return () => clearInterval(timer);
+  }, [isInviteRewardWaiting, isInviteWelcome]);
 
   useEffect(() => {
     if (hasCompletedInitialSkillTreeBoot) return;
@@ -13867,10 +13981,6 @@ export default function App() {
     return (
       <SubscriptionGate
         appLanguage={appLanguage}
-        t={t}
-        onSubmit={handleSubmitPasscode}
-        isSubmitting={isSavingPasscode}
-        error={passcodeError}
         onPatreonConnect={handlePatreonConnect}
         isPatreonChecking={isCheckingPatreon}
         isPatreonAvailable={patreonAvailable}
@@ -13880,11 +13990,19 @@ export default function App() {
         onPatreonCheckout={handlePatreonCheckout}
         isPatreonAwaiting={isPatreonAwaiting}
         isLegacyPasscodeMigration={requiresPatreonMigration}
+        inviteOptions={
+          invitePasses.enabled ? (
+            <InvitePaywallOptions
+              appLanguage={appLanguage}
+              passes={invitePasses}
+            />
+          ) : null
+        }
       />
     );
   }
 
-  if (needsSubscriptionPasscode) {
+  if (needsSubscriptionPasscode && !invitePasses.hasDueAction(passContext)) {
     return <Navigate to="/subscribe" replace />;
   }
 
@@ -13989,7 +14107,8 @@ export default function App() {
           openSubscriptionTab={subscriptionDrawerRequested}
           initialSettingsTab={settingsInitialTab}
           settingsTabNonce={settingsTabNonce}
-          onSubscriptionSurfaceOpen={handlePatreonSubscriptionSurfaceOpen}
+          invitePasses={invitePasses}
+          onSubscriptionSurfaceOpen={handleSubscriptionSurfaceOpen}
           onOpenProficiencyModal={() => {
             setProficiencyModalDismissible(true);
             setProficiencyTestOpen(true);
@@ -14107,20 +14226,7 @@ export default function App() {
         targetLang={resolvedTargetLang}
         lang={appLanguage}
         journey={journeyResource.data}
-        canPresent={() =>
-          !isLoadingApp &&
-          !appOnboardingChainOpen &&
-          !notesOpen &&
-          !plateBonusClaimingRef.current &&
-          !pendingPlateCelebrationRef.current &&
-          !pendingDailyGoalCelebrationRef.current &&
-          !pendingLessonCompletionRef.current &&
-          !pendingTutorialBitcoinModalRef.current &&
-          !isTutorCompletionSequencePending() &&
-          !Object.values(plateCelebrationBlockersRef.current).some(Boolean) &&
-          !companionUnlockQueueRef.current.length &&
-          !hasVisibleChakraModalSurface()
-        }
+        canPresent={canPresentQuietModal}
         onOpenJourney={() => {
           setMemoryInitialTab("journey");
           setNotesOpen(true);
@@ -14188,6 +14294,26 @@ export default function App() {
                 resource={journeyResource}
                 onOpenJourney={() => { setMemoryInitialTab("journey"); setNotesOpen(true); }}
               />} */
+              testControl={
+                InvitePassTestButton ? (
+                  <Suspense fallback={null}>
+                    <InvitePassTestButton
+                      lang={appLanguage}
+                      npub={activeNpub}
+                      passes={invitePasses}
+                      petType={dailyGoalPetType}
+                      targetLang={resolvedTargetLang}
+                      accessKind={
+                        isTestUnlockActive
+                          ? "always"
+                          : subscriptionAccess.accessKind
+                      }
+                      courses={plateSnapshot.courses}
+                      onResetTasks={handleResetQuestPlate}
+                    />
+                  </Suspense>
+                ) : null
+              }
               targetLang={resolvedTargetLang}
               appLanguage={appLanguage}
               immersion={dailyImmersion}
@@ -15397,12 +15523,40 @@ export default function App() {
         appLanguage={appLanguage}
         nextLessonTitle={nextUnlockedFocusLessonTitle}
         isLaunchingNext={isLaunchingPlateCourse}
-        onContinue={handlePlateCelebrationContinue}
+        onContinue={() => handlePlateCelebrationContinue()}
         onViewNotes={() => {
-          void handlePlateCelebrationContinue();
+          void handlePlateCelebrationContinue({ skipReward: true });
           setNotesOpen(true);
         }}
       />
+
+      {inviteReward.kind && (
+        <FeatureErrorBoundary>
+          <Suspense fallback={null}>
+            {inviteReward.kind === "welcome" ? (
+              <InviteWelcomeCard
+                isOpen={inviteReward.isOpen}
+                onClose={handleInviteRewardContinue}
+                lang={appLanguage}
+                status={invitePasses.status}
+                petType={dailyGoalPetType}
+              />
+            ) : (
+              <InviteRewardModal
+                isOpen={inviteReward.isOpen}
+                onContinue={handleInviteRewardContinue}
+                isContinuing={isLaunchingPlateCourse}
+                kind={inviteReward.kind}
+                lang={appLanguage}
+                status={invitePasses.status}
+                sharedCodes={invitePasses.sharedCodes}
+                onShared={invitePasses.markShared}
+                petType={dailyGoalPetType}
+              />
+            )}
+          </Suspense>
+        </FeatureErrorBoundary>
+      )}
 
       {/* Proficiency Level Completion Celebration Modal */}
       <Modal

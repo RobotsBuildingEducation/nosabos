@@ -22,6 +22,10 @@ import {
   PATREON_MEMBERSHIP_URL,
   PATREON_PAYMENT_URL,
 } from "./subscriptionSettingsModel";
+import GuestPassesPanel, {
+  ActiveGuestPass,
+  InviteCodeEntry,
+} from "./GuestPassesPanel";
 import SubscriptionGate from "./SubscriptionGate";
 import PatreonKeyReplacementGate from "./PatreonKeyReplacementGate";
 
@@ -38,6 +42,7 @@ export default function SubscriptionSettingsPanel({
   onCheckout,
   onReplace,
   onCancelReplacement,
+  invitePasses,
 }) {
   const lang = normalizeSupportLanguage(appLanguage, DEFAULT_SUPPORT_LANGUAGE);
   const copy = SUBSCRIPTION_SETTINGS_COPY[lang] || SUBSCRIPTION_SETTINGS_COPY.en;
@@ -61,6 +66,13 @@ export default function SubscriptionSettingsPanel({
     return copy.notLinked;
   }, [copy, status, unavailable]);
   const checkedAt = Number(subscription?.lastVerifiedAtMs || 0);
+
+  const activePass = invitePasses?.enabled ? (
+    <ActiveGuestPass appLanguage={appLanguage} passes={invitePasses} />
+  ) : null;
+  const guestPasses = invitePasses?.enabled ? (
+    <GuestPassesPanel appLanguage={appLanguage} passes={invitePasses} />
+  ) : null;
 
   if (!isResolved) {
     return (
@@ -98,7 +110,9 @@ export default function SubscriptionSettingsPanel({
       awaitingCheckout ||
       ["checkout_required", "awaiting_subscription"].includes(patreonResult);
     return (
-      <Box pb="max(24px, env(safe-area-inset-bottom))">
+      <Stack spacing={6} pb="max(24px, env(safe-area-inset-bottom))">
+        {!checkoutPending && activePass}
+        {!checkoutPending && guestPasses}
         <SubscriptionGate
           embedded
           appLanguage={appLanguage}
@@ -110,13 +124,25 @@ export default function SubscriptionSettingsPanel({
           onPatreonRefresh={onRefresh}
           onPatreonCheckout={onCheckout}
           isPatreonAwaiting={checkoutPending}
+          inviteOptions={
+            invitePasses?.enabled ? (
+              <InviteCodeEntry
+                appLanguage={appLanguage}
+                passes={invitePasses}
+              />
+            ) : null
+          }
         />
-      </Box>
+        {checkoutPending && activePass}
+        {checkoutPending && guestPasses}
+      </Stack>
     );
   }
 
   return (
     <Stack spacing={4} pb="max(56px, env(safe-area-inset-bottom))">
+      {activePass}
+      {guestPasses}
       <Box bg="gray.800" borderWidth="1px" borderColor="gray.700" borderRadius="24px" p={5}>
         <Heading size="sm">{copy.title}</Heading>
         <Text mt={2} color="gray.300">{statusText}</Text>

@@ -11,7 +11,9 @@ import {
   DAILY_GOAL_PET_HEALTH_GAIN,
   applyDailyGoalPetDelta,
   buildDailyGoalResetFields,
+  getConfiguredDailyGoalXp,
   getDailyGoalPetHealth,
+  getEffectiveDailyGoalXp,
   hasDailyGoalResetExpired,
 } from "./dailyGoalPet";
 import { PLATE_XP_SOURCE_FIELDS } from "./dailyPlate";
@@ -260,7 +262,7 @@ export async function awardXp(
       // A lost acknowledgement can leave the screen's balance behind the wallet.
       previousLessonCredit = attemptSnap.data().amount;
       awardedDailyXp = data.dailyXpRecent?.[todayKey];
-      awardedDailyGoalXp = data.dailyGoalXp;
+      awardedDailyGoalXp = getEffectiveDailyGoalXp(data);
       awardedTodayKey = todayKey;
       awardedPetHealth = getDailyGoalPetHealth(data);
       awardedActivityCount = existingProgress[activityField]?.[langKey]?.[todayKey];
@@ -318,10 +320,8 @@ export async function awardXp(
     }
 
     // Celebrate once per day upon reaching goal
-    const parsedGoal = Number(
-      data.dailyGoalXp ?? data.progress?.dailyGoalXp ?? data.stats?.dailyGoalXp,
-    );
-    const goal = Number.isFinite(parsedGoal) ? parsedGoal : 0;
+    const configuredGoal = getConfiguredDailyGoalXp(data);
+    const goal = getEffectiveDailyGoalXp(data);
     const reached = goal > 0 && nextDaily >= goal && !currentHasCelebrated;
     const nextPetHealth = reached
       ? applyDailyGoalPetDelta(currentPetHealth, DAILY_GOAL_PET_HEALTH_GAIN)
@@ -377,6 +377,7 @@ export async function awardXp(
 
     const rootFields = {
       ...base,
+      ...(configuredGoal <= 0 && goal > 0 ? { dailyGoalXp: goal } : {}),
       xp: nextTotal,
       dailyXp: nextDaily,
       updatedAt: now.toISOString(),

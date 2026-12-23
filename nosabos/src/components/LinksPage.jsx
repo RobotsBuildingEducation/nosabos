@@ -4384,6 +4384,7 @@ export default function LinksPage() {
                   letterSpacing="0.06em"
                   textTransform="uppercase"
                   boxShadow="none"
+                  _visited={{ color: modalBg }}
                   _hover={{
                     bg: modalBg,
                     color: modalBorderColor,
@@ -4395,7 +4396,10 @@ export default function LinksPage() {
                     boxShadow: "none",
                     transform: "translateY(3px)",
                   }}
-                  _visited={{ color: modalBg }}
+                  sx={{
+                    "&:visited:hover": { color: modalBorderColor },
+                    "&:visited:active": { color: modalBorderColor },
+                  }}
                   onClick={() => {
                     handleSubmitActionSound();
                     if (!isLocalhost()) {

@@ -122,7 +122,8 @@ Find a natural way to encourage learners to share Piyali:
 | Friend activation milestone | Complete 1st Daily Focus task/plate (or RBE tutorial) | Unlocks inviter's bonus + friend's own 3 Guest Passes |
 | Guest Pass eligibility | New accounts (`!starterClaimed && !inviteRedeemed`) | Blocks alt-to-main stacking completely |
 | Unused invite code TTL | `60 days` | Prevents stale codes lingering indefinitely |
-| Patreon subscriber bonus (Phase 4) | `3` Guest Passes per paid subscriber | Lets existing fans gift passes to friends |
+| Patreon subscriber gift (built 2026-12-23) | `3` Guest Passes now + `15 days` saved | Worded as a subscriber gift, not an incentive. Saved days start when the subscription ends; each friend's bonus is added to them |
+| Accounts from before Guest Passes (built 2026-12-23) | Same starter reward on next open | Piyali: 300+ XP, or any focus task or lesson finished on an earlier day. RBE: past the tutorial. Members get the subscriber gift instead |
 
 ---
 
@@ -280,7 +281,6 @@ No changes needed to `firestore.rules`—the existing catch-all deny rule (`matc
 - **Secrets to configure (Secret Manager):**
   - `PASS_ISSUER_NSEC` (shared between `nosabo-30dcb` and `embedded-sunset`)
   - `PASS_HASH_SALT` (per-project secret for IP/device hashing)
-  - Optional: `PASSES_CROSS_APP_SECRET` (only needed if supporting cross-app manual paste of `RBE-` codes on Piyali and `PIY-` codes on RBE)
 - **Environment variables:**
   - `PASS_APP_ID=piyali` (`rbe` on `embedded-sunset`)
   - `PASS_CODE_PREFIX=PIY` (`RBE` on `embedded-sunset`)
@@ -292,7 +292,7 @@ No changes needed to `firestore.rules`—the existing catch-all deny rule (`matc
   - `PASS_MAX_REFERRAL_CREDITS=3`
   - `PASS_CODE_TTL_DAYS=60`
   - `PASS_RELAYS=wss://relay.ditto.pub,wss://relay.primal.net,wss://nos.lol`
-  - Optional: `PASS_PEER_REDEEM_URL=https://robotsbuildingeducation.com/api/passes/internal/redeem`
+  - `PASS_PARTNER_URL=https://robotsbuildingeducation.com/api/passes` (`https://piyali.app/api/passes` on `embedded-sunset`)
 - **Exports & Hosting rewrites:**
   - Export `exports.invitePasses = onRequest(...)` in `functions/index.js`.
   - Add rewrite in `firebase.json` (before the catch-all `**` rewrite):
@@ -315,7 +315,10 @@ All mutating endpoints verify a fresh signed Nostr challenge (`kind 27235`) matc
 | `/api/passes/claim-starter` | `POST` | Signed Nostr proof | Checks Nostr relay + Firestore that neither `starterClaimed` nor `inviteRedeemed` is set. In a Firestore transaction: sets `starterClaimedAtMs`, grants `freeAccessUntilMs = now + PASS_STARTER_DAYS`, mints `3` `PIY-` codes, and publishes signed `kind 30078` pass event. Idempotent if already claimed. |
 | `/api/passes/redeem` | `POST` | Signed Nostr proof | Accepts `{ code, deviceHash }`. Normalizes code (`trim().toUpperCase()`). If prefix belongs to peer app (e.g. `RBE-` pasted on Piyali) and peer forwarding is configured, forwards atomically; otherwise runs local Firestore transaction: checks code `"active"` & unexpired, `issuerNpub !== redeemerNpub`, and redeemer has `!starterClaimed && !inviteRedeemed` (checked against Firestore + latest Nostr pass). Burns code (`status: "redeemed"`), sets redeemer `freeAccessUntilMs = now + PASS_INVITE_DAYS`, publishes signed `kind 30078` event, returns updated pass + `signedPassEvent`. |
 | `/api/passes/activate` | `POST` | Signed Nostr proof | Called once when an invited user finishes the activation milestone (e.g. 1st full Daily Focus plate). Transactionally verifies `redeemedInviteCode` exists with `status === "redeemed"`: transitions code to `"credited"`, mints the friend's own `3` `PIY-` codes so they can invite others, and—if `redeemerDeviceHash !== issuerDeviceHash`, IP-hash credit rate limit passes, and `issuer.referralCreditsCount < PASS_MAX_REFERRAL_CREDITS`—extends `issuer.freeAccessUntilMs = max(now, issuer.freeAccessUntilMs) + 30d`, increments `issuer.referralCreditsCount`, and republishes **both** users' signed `kind 30078` pass events. |
-| `/api/passes/mint-subscriber` | `POST` | Signed Nostr proof + verified Patreon session | (Phase 4) Allows active Patreon subscribers who never used the starter flow to mint their `3` Guest Passes in Settings. |
+| `/api/passes/partner-activate` | `POST` | HMAC signed by the other app's backend (key derived from `PASS_ISSUER_NSEC`) | Lets a friend invited on one app finish the milestone on the other. The app where the friend finished sends `{ npub, ip, sentAtMs, signature }`; the app that holds the code credits the inviter with its usual transaction and limits, and answers which app owes the friend their `3` codes. Only that app mints them, and repeating the call gives the same answer, so a lost reply is safe to retry. The address comes from `PASS_PARTNER_URL`. |
+| `/api/passes/partner-preview` | `POST` | Same HMAC, one signature per question | Read-only: tells the other app whether a code made here can be used. |
+| `/api/passes/partner-redeem` | `POST` | Same HMAC | Uses a code made here for a friend who typed it on the other app (`PIY-` on Robots, `RBE-` on Piyali). The app that made the code burns it with its usual checks and answers with the signed pass; the other app stores that pass. Finishing there then goes through `partner-activate`. Refusals (used, expired, own code, already had a pass) are passed on, and a lost reply is safe to retry. |
+| `/api/passes/claim-starter` with `saveDays: true` | `POST` | Signed Nostr proof | For subscribers (replaces the planned `mint-subscriber`): mints the `3` codes and stores `savedDays` in the grant and the signed pass, without starting any time. A later plain `claim-starter` starts every saved day and mints no second set of codes. An account with saved days cannot redeem an invite. |
 
 ---
 
@@ -407,7 +410,7 @@ Once Piyali's implementation is tested and deployed on `nosabo-30dcb`, bringing 
 - **Phase 3 — Robots Building Education (`embedded-sunset`):**
   - Configure shared `PASS_ISSUER_NSEC` and port the backend + frontend pass reader/UI into RBE.
 - **Phase 4 — Enhancements (Optional):**
-  - Mint Guest Passes for existing paying Patreon members (`/api/passes/mint-subscriber`).
+  - ~~Mint Guest Passes for existing paying Patreon members~~ Built 2026-12-23 as the subscriber gift (`claim-starter` with `saveDays`).
   - Enforce `patreonAuthorized || passAuthorized` server-side on expensive AI/voice endpoints (e.g. `createGeminiLiveToken` / `talkTurn`) once `xp >= 300` if needed.
 
 ### Verification Checklist

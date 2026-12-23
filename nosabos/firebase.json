@@ -57,6 +57,10 @@
         "function": { "region": "us-central1", "functionId": "patreonAuth" }
       },
       {
+        "source": "/api/passes/**",
+        "function": { "region": "us-central1", "functionId": "invitePasses" }
+      },
+      {
         "source": "/talkTurn",
         "function": { "region": "us-central1", "functionId": "talkTurn" }
       },
