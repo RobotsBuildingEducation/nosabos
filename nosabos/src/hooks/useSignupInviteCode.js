@@ -10,13 +10,12 @@ import {
 // like a link's, and unlocks the same way once setup is done. Call this once per
 // page and hand the result to every SignupInviteCode on it.
 export default function useSignupInviteCode() {
-  const [isHidden] = useState(
-    () => !INVITE_PASSES_ENABLED || Boolean(readPendingInviteCode()),
-  );
+  const [cameWithCode] = useState(() => Boolean(readPendingInviteCode()));
   const [isAdded, setIsAdded] = useState(false);
   return {
-    isHidden,
+    isHidden: !INVITE_PASSES_ENABLED || cameWithCode,
     isAdded,
+    hasCode: cameWithCode || isAdded,
     onRedeem: async (code) => {
       await checkInviteCode(code);
       savePendingInviteCode(code);

@@ -14,7 +14,6 @@ export default function LandingEthosSection({ lang }) {
   return (
     <section className="lp-section lp-ethos" aria-labelledby="lp-ethos-title">
       <div className="lp-ethos-heading">
-        <span className="lp-eyebrow">{copy.label}</span>
         <h2 id="lp-ethos-title">{copy.title}</h2>
       </div>
       <div className="lp-ethos-principles">

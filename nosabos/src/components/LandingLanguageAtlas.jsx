@@ -3,7 +3,6 @@ import { useState } from "react";
 import { Send } from "lucide-react";
 import { getPracticeLanguageOptions } from "../constants/languages";
 import { getDefaultLandingPracticeLanguage } from "../utils/languageDetection";
-import { landingSectionLabel } from "./landingCopyHelpers.js";
 import {
   createLanguagePostcards,
 } from "./landingPostcards.js";
@@ -97,9 +96,6 @@ export default function LandingLanguageAtlas({ copy, lang }) {
       className="lp-section lp-atlas"
       aria-labelledby="lp-languages-title"
     >
-      <div className="lp-atlas-header">
-        <span className="lp-eyebrow">{landingSectionLabel(copy.languages_label, lang)}</span>
-      </div>
       <div className="lp-atlas-layout">
         <div className="lp-atlas-editorial">
           <h2 id="lp-languages-title">{words.title}</h2>

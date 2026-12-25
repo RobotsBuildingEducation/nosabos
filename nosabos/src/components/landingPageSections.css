@@ -40,17 +40,6 @@
   font-size: 0.94rem;
   line-height: 1.75;
 }
-.lp-refresh .lp-eyebrow {
-  display: inline-flex;
-  gap: 9px;
-  align-items: center;
-  margin-bottom: 22px;
-  color: var(--lp-green);
-  font-size: 0.78rem;
-  letter-spacing: 0;
-  font-weight: 500;
-  text-transform: none;
-}
 .lp-refresh button,
 .lp-refresh a,
 .lp-refresh summary {
@@ -817,10 +806,6 @@
   .lp-section-heading > p {
     font-size: 0.85rem;
     margin-top: 17px;
-  }
-  .lp-refresh .lp-eyebrow {
-    margin-bottom: 17px;
-    font-size: 0.72rem;
   }
   .lp-tabs {
     position: sticky;

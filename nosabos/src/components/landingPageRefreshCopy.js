@@ -21,5 +21,3 @@ export const landingPageRefreshCopy = {
   fr: copy_fr,
   ja: copy_ja,
 };
-
-export { landingSectionLabel } from "./landingCopyHelpers.js";

@@ -22,7 +22,6 @@ import LandingEthosSection from "./LandingEthosSection";
 import LandingTutorDemo from "./LandingTutorDemo";
 import CompanionRewardDance from "./CompanionRewardDance";
 import { PET_TYPES } from "../utils/petTypes";
-import { landingSectionLabel } from "./landingCopyHelpers.js";
 import { LANDING_PROFICIENCY_LEVELS, LANDING_PROFICIENCY_STATS } from "./landingProficiencyStats";
 import "./landingPageSections.css";
 
@@ -276,7 +275,6 @@ export default function LandingPageSections({
         aria-labelledby="lp-showcase-title"
       >
         <div className="lp-section-heading">
-          <span className="lp-eyebrow">{landingSectionLabel(copy.features_label, lang)}</span>
           <h2 id="lp-showcase-title">{words.title}</h2>
           <p>{words.intro}</p>
         </div>
@@ -378,7 +376,6 @@ export default function LandingPageSections({
       >
         <MissionIllustration />
         <div>
-          <span className="lp-eyebrow">{landingSectionLabel(copy.scholarship_label, lang)}</span>
           <h2 id="lp-mission-title">
             {copy.scholarship_title}
             <br />
@@ -391,7 +388,6 @@ export default function LandingPageSections({
 
       <section className="lp-section lp-faq" aria-labelledby="lp-faq-title">
         <div>
-          <span className="lp-eyebrow">{landingSectionLabel(copy.faq_label, lang)}</span>
           <h2 id="lp-faq-title">{copy.faq_title}</h2>
           <CircleHelp
             className="lp-faq-decoration"

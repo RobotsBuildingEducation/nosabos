@@ -152,7 +152,6 @@ export default function DailyPlateHome({
   companionLevel = 1,
   onCustomizePet,
   journeyTestControl,
-  testControl,
   immersion,
 }) {
   const playSound = useSoundSettings((s) => s.playSound);
@@ -774,7 +773,6 @@ export default function DailyPlateHome({
     >
       <VStack w="100%" maxW="560px" spacing={3} align="stretch">
         {journeyTestControl && <HStack justify="flex-end">{journeyTestControl}</HStack>}
-        {testControl && <HStack justify="flex-end">{testControl}</HStack>}
         {/* Header */}
         <Box textAlign="center">
           <Text

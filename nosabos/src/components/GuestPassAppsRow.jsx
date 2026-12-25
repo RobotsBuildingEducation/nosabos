@@ -2,17 +2,7 @@ import React from "react";
 import { Button } from "@chakra-ui/react";
 import { LuKeyRound, LuLayoutGrid } from "react-icons/lu";
 import GuestPassInfoRow from "./GuestPassInfoRow";
-import { useCopyText } from "./useGuestPassSharing";
-
-// This device's key. Someone signed in with a browser extension has none here.
-function storedSecretKey() {
-  try {
-    const key = (window.localStorage.getItem("local_nsec") || "").trim();
-    return key.startsWith("nsec1") ? key : "";
-  } catch {
-    return "";
-  }
-}
+import { storedSecretKey, useCopyText } from "./useGuestPassSharing";
 
 // The free days open our other app too, with the same key.
 export default function GuestPassAppsRow({ t }) {

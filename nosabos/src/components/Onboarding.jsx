@@ -49,7 +49,8 @@ import {
 } from "../constants/languages";
 import { syncDocumentLanguage } from "../utils/documentLanguage";
 import RandomCharacter from "./RandomCharacter";
-import SignupInviteCode from "./SignupInviteCode";
+import OnboardingPromises from "./OnboardingPromises";
+import { onboardingPromisesCopy } from "./onboardingPromisesCopy";
 import useSignupInviteCode from "../hooks/useSignupInviteCode";
 import CommunityLanguageResourcesModal from "./CommunityLanguageResourcesModal";
 import SupportLanguageMenu from "./SupportLanguageMenu";
@@ -59,12 +60,12 @@ import {
   nativeDrawerMotionProps,
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
-import { INVITE_PASSES_ENABLED } from "../utils/invitePassConfig";
 import { normalizeTutorVoice } from "../utils/tutorRealtime";
 import { isLegacyDefaultPersona } from "../utils/personaDefaults";
 
 const BASE_PATH = "/onboarding";
 const DEFAULT_VOICE_PAUSE_MS = 1200;
+const STEP_COUNT = 2;
 
 const personaDefaultFor = (lang) =>
   translations?.[lang]?.DEFAULT_PERSONA ||
@@ -204,6 +205,25 @@ export default function Onboarding({
   const stepCopy = goalOnboardingCopy(supportLang);
   const stepHeadingRef = useRef(null);
   const stepBodyRef = useRef(null);
+  // 1: languages and goal. 2: what the first 90 dailies lead to.
+  const [step, setStep] = useState(1);
+  const promisesCopy = onboardingPromisesCopy(supportLang);
+  // Starting waits until the end of step 2 has been on screen once. A screen
+  // tall enough to show everything passes right away.
+  const promisesEndRef = useRef(null);
+  const [hasSeenPromises, setHasSeenPromises] = useState(false);
+  useEffect(() => {
+    const end = promisesEndRef.current;
+    if (step !== 2 || hasSeenPromises || !end) return undefined;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) setHasSeenPromises(true);
+      },
+      { root: stepBodyRef.current, rootMargin: "0px 0px 8px 0px" },
+    );
+    observer.observe(end);
+    return () => observer.disconnect();
+  }, [step, hasSeenPromises]);
   const [learningGoals, setLearningGoals] = useState(
     initialDraft.learningGoals || {},
   );
@@ -220,6 +240,15 @@ export default function Onboarding({
   const playOnboardingSound = (sound) => {
     if (!soundEnabled) return;
     void playSound(sound);
+  };
+
+  const goToStep = (nextStep) => {
+    playOnboardingSound(selectSound);
+    setStep(nextStep);
+    stepBodyRef.current?.scrollTo({ top: 0 });
+    requestAnimationFrame(() =>
+      stepHeadingRef.current?.focus({ preventScroll: true }),
+    );
   };
 
   // Japanese is visible for everyone (beta label applied in UI)
@@ -374,10 +403,36 @@ export default function Onboarding({
               display="flex"
               flexDirection="column"
             >
+              <HStack
+                role="img"
+                aria-label={(
+                  ui.onboarding_step_indicator || "Step {current} of {total}"
+                )
+                  .replace("{current}", step)
+                  .replace("{total}", STEP_COUNT)}
+                spacing={2}
+                mb={4}
+              >
+                {Array.from({ length: STEP_COUNT }, (_, index) => (
+                  <Box
+                    key={index}
+                    flex="1"
+                    h="6px"
+                    borderRadius="full"
+                    bg={index < step ? "teal.500" : "var(--app-surface-muted)"}
+                    transition="background-color 0.25s ease"
+                  />
+                ))}
+              </HStack>
+
               <VStack align="stretch" spacing={1} mb={4}>
                 <HStack display="flex" alignItems="center" spacing={2.5}>
                   <Box flexShrink={0}>
-                    <RandomCharacter notSoRandomCharacter={"24"} />
+                    <RandomCharacter
+                      key={step}
+                      notSoRandomCharacter={step === 1 ? "24" : "33"}
+                      containerHeight="60px"
+                    />
                   </Box>
                   <Text
                     as="h1"
@@ -387,20 +442,34 @@ export default function Onboarding({
                     fontWeight="bold"
                     fontSize="2xl"
                   >
-                    {ui.onboarding_title || "Welcome"}
+                    {step === 1
+                      ? ui.onboarding_title || "Welcome"
+                      : promisesCopy.title}
                   </Text>
                 </HStack>
-                <Text opacity={0.85} fontSize="sm">
-                  {ui.onboarding_subtitle}
-                </Text>
+                {step === 1 ? (
+                  <Text opacity={0.85} fontSize="sm">
+                    {ui.onboarding_subtitle}
+                  </Text>
+                ) : null}
               </VStack>
 
-              <Box
-                display="flex"
-                flexDirection="column"
-                mb={{ base: 4, md: 5 }}
-              >
-                <VStack align="stretch" spacing={4} w="100%">
+              {step === 2 ? (
+                <>
+                  <OnboardingPromises
+                    lang={supportLang}
+                    goal={goalsEnabled ? learningGoals[targetLang] || "" : ""}
+                    invite={inviteCode}
+                  />
+                  <Box ref={promisesEndRef} h="1px" aria-hidden="true" />
+                </>
+              ) : (
+                <Box
+                  display="flex"
+                  flexDirection="column"
+                  mb={{ base: 4, md: 5 }}
+                >
+                  <VStack align="stretch" spacing={4} w="100%">
                     {/* Support Language */}
                     <Box
                       bg="gray.800"
@@ -563,15 +632,9 @@ export default function Onboarding({
                         </Text>
                       </Box>
                     )}
-
-                    {INVITE_PASSES_ENABLED && (
-                      <SignupInviteCode
-                        invite={inviteCode}
-                        lang={supportLang}
-                      />
-                    )}
                   </VStack>
-              </Box>
+                </Box>
+              )}
             </Box>
           </DrawerBody>
 
@@ -585,15 +648,30 @@ export default function Onboarding({
             alignItems="center"
           >
             <HStack maxW="600px" mx="auto" w="100%" spacing={3}>
+              {step > 1 && (
+                <Button
+                  size="lg"
+                  variant="outline"
+                  isDisabled={isSaving}
+                  onClick={() => goToStep(step - 1)}
+                >
+                  {promisesCopy.back}
+                </Button>
+              )}
               <Button
                 size="lg"
                 colorScheme="teal"
-                onClick={handleStart}
+                onClick={
+                  step < STEP_COUNT ? () => goToStep(step + 1) : handleStart
+                }
+                isDisabled={step === 2 && !hasSeenPromises}
                 isLoading={isSaving}
                 loadingText={ui.common_saving}
                 flex="1"
               >
-                {ui.onboarding_cta_start}
+                {step < STEP_COUNT
+                  ? ui.onboarding_cta_next || "Next"
+                  : ui.onboarding_cta_start}
               </Button>
             </HStack>
           </Box>

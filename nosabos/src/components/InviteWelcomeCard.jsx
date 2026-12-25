@@ -10,13 +10,13 @@ import GuestPassModal from "./GuestPassModal";
 import { GuestPassFan } from "./GuestPassTicket";
 import { formatPassDate, invitePassesCopy } from "./invitePassesCopy";
 
-// What a friend's gift leads to.
+// What an invite leads to.
 const ROWS = [
   { key: "invitedFriend", icon: LuHeart, color: "#f59e0b" },
   { key: "invitedPasses", icon: LuTicket, color: "#a855f7" },
 ];
 
-// The first thing an invited friend sees after onboarding.
+// The first thing an invited learner sees after onboarding.
 export default function InviteWelcomeCard({
   isOpen,
   onClose,

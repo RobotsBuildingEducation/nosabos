@@ -3,6 +3,16 @@ import { useToast } from "@chakra-ui/react";
 import { inviteBaseUrl, PASS_CROSS_APP_ENABLED } from "../utils/invitePassConfig";
 import { buildInviteUrl } from "../utils/invitePassModel";
 
+// This device's key. Someone signed in with a browser extension has none here.
+export function storedSecretKey() {
+  try {
+    const key = (window.localStorage.getItem("local_nsec") || "").trim();
+    return key.startsWith("nsec1") ? key : "";
+  } catch {
+    return "";
+  }
+}
+
 // Copies text and says so. Resolves to whether it worked.
 export function useCopyText(t) {
   const toast = useToast();

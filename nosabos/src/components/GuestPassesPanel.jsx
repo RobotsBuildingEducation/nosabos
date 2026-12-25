@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Accordion,
   AccordionButton,
@@ -19,6 +19,7 @@ import {
   LuClock,
   LuCopy,
   LuGift,
+  LuKeyRound,
   LuLink,
   LuSend,
   LuShare2,
@@ -44,7 +45,10 @@ import GuestPassSavedRow from "./GuestPassSavedRow";
 import GuestPassTicket from "./GuestPassTicket";
 import InviteCodeForm from "./InviteCodeForm";
 import { formatPassDate, invitePassesCopy } from "./invitePassesCopy";
-import useGuestPassSharing from "./useGuestPassSharing";
+import useGuestPassSharing, {
+  storedSecretKey,
+  useCopyText,
+} from "./useGuestPassSharing";
 
 const STATES = {
   available: { icon: LuTicket, color: "teal.500", label: "stateAvailable" },
@@ -139,6 +143,23 @@ function PassList({ passes, t, isRtl, sharing }) {
 
 function ActivePassCard({ passes, lang, t }) {
   const { status } = passes;
+  const copyText = useCopyText(t);
+  const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef(null);
+  const hasSecretKey = Boolean(storedSecretKey());
+
+  useEffect(() => () => clearTimeout(copiedTimerRef.current), []);
+
+  const handleCopySecretKey = async () => {
+    const key = storedSecretKey();
+    if (!key) return;
+    const ok = await copyText(key, "secretKeyCopied", 4000);
+    if (!ok) return;
+    setCopied(true);
+    clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => setCopied(false), 2000);
+  };
+
   return (
     <Box
       borderRadius="28px"
@@ -159,11 +180,52 @@ function ActivePassCard({ passes, lang, t }) {
       >
         {t("daysLeft", { days: passDaysLeft(status) })}
       </Text>
-      <Text mt={1.5} fontSize="sm" lineHeight="1.45">
+      <Text mt={1.5} fontSize="sm" lineHeight="1.55">
         {t("passUntil", {
           date: formatPassDate(lang, status.freeAccessUntilMs),
         })}
         {PASS_CROSS_APP_ENABLED ? ` ${t("crossApp")}` : ""}
+        {PASS_CROSS_APP_ENABLED && hasSecretKey ? (
+          <>
+            {" "}
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              display="inline-flex"
+              alignItems="center"
+              gap={1}
+              verticalAlign="middle"
+              h="auto"
+              minH={0}
+              minW={0}
+              px={2}
+              py="1px"
+              fontSize="xs"
+              fontWeight="semibold"
+              lineHeight="1.35"
+              color="white"
+              bg="whiteAlpha.200"
+              borderWidth="1px"
+              borderColor="whiteAlpha.400"
+              borderRadius="full"
+              style={{ cornerShape: "round" }}
+              _hover={{ bg: "whiteAlpha.300" }}
+              _active={{ bg: "whiteAlpha.400", transform: "scale(0.97)" }}
+              _focusVisible={{
+                boxShadow: "0 0 0 2px rgba(255, 255, 255, 0.85)",
+              }}
+              onClick={handleCopySecretKey}
+            >
+              {copied ? (
+                <LuCheck size={12} aria-hidden="true" />
+              ) : (
+                <LuKeyRound size={12} aria-hidden="true" />
+              )}
+              <span>{t("copySecretKey")}</span>
+            </Button>
+          </>
+        ) : null}
       </Text>
     </Box>
   );

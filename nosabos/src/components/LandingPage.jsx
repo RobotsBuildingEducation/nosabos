@@ -1458,6 +1458,14 @@ const LandingPage = ({ onAuthenticated }) => {
             <Button variant="secondary" onClick={openSignInView} fullWidth>
               {copy.cta_signin}
             </Button>
+            {!inviteCode.isHidden && (
+              // Holds its place while it loads, so the hero does not jump.
+              <div style={{ minHeight: "40px", textAlign: "start" }}>
+                <Suspense fallback={null}>
+                  <SignupInviteCode invite={inviteCode} lang={lang} />
+                </Suspense>
+              </div>
+            )}
 
             {/* Language Menu */}
             <LanguageMenu lang={lang} setLang={setLang} playSound={playSound} />

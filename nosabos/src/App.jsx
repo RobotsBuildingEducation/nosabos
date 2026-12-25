@@ -512,10 +512,6 @@ const GettingStartedModal = lazy(
 );
 const InviteRewardModal = lazy(() => import("./components/InviteRewardModal"));
 const InviteWelcomeCard = lazy(() => import("./components/InviteWelcomeCard"));
-// Never part of a production build.
-const InvitePassTestButton = import.meta.env.DEV
-  ? lazy(() => import("./components/InvitePassTestButton"))
-  : null;
 const BitcoinSupportModal = lazy(
   () => import("./components/BitcoinSupportModal"),
 );
@@ -14294,26 +14290,6 @@ export default function App() {
                 resource={journeyResource}
                 onOpenJourney={() => { setMemoryInitialTab("journey"); setNotesOpen(true); }}
               />} */
-              testControl={
-                InvitePassTestButton ? (
-                  <Suspense fallback={null}>
-                    <InvitePassTestButton
-                      lang={appLanguage}
-                      npub={activeNpub}
-                      passes={invitePasses}
-                      petType={dailyGoalPetType}
-                      targetLang={resolvedTargetLang}
-                      accessKind={
-                        isTestUnlockActive
-                          ? "always"
-                          : subscriptionAccess.accessKind
-                      }
-                      courses={plateSnapshot.courses}
-                      onResetTasks={handleResetQuestPlate}
-                    />
-                  </Suspense>
-                ) : null
-              }
               targetLang={resolvedTargetLang}
               appLanguage={appLanguage}
               immersion={dailyImmersion}

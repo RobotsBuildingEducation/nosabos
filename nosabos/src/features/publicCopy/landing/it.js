@@ -80,12 +80,10 @@ export const copy = {
   "value_2": "Sei modalità di pratica per ogni stile: parlato, lettura, scrittura, ascolto, grammatica e vocabolario",
   "value_3": "Progressione CEFR strutturata da A1 principiante a C2 maestria con 324 lezioni e traguardi chiari",
   "value_4": "Coaching della pronuncia in tempo reale che ascolta, corregge e costruisce la tua fiducia nel parlare",
-  "scholarship_label": "DAI QUALCOSA IN CAMBIO",
   "scholarship_title": "Crea Borse di Studio",
   "scholarship_title_accent": "con l'Apprendimento",
   "scholarship_desc": "La missione di Robots Building Education è creare tecnologia educativa trasformativa.",
   "scholarship_note": "Permettiamo agli utenti di scegliere di creare un piccolo portafoglio che invia Bitcoin ai destinatari ogni volta che fanno progressi nell'app.",
-  "faq_label": "DOMANDE",
   "faq_title": "Domande Frequenti",
   "faq_q1": "Cosa succede quando creo un account?",
   "faq_a1": "Generiamo una chiave sicura che sblocca il tuo spazio di studio personale. Conservala bene — è l'unico modo per accedere da un altro dispositivo.",
@@ -197,7 +195,6 @@ export const tutor = {
 
 export const ethos = {
   "bitcoinQuestion": "Mi serve Bitcoin per imparare?",
-  "label": "Il nostro approccio",
   "title": "Perché imparare qui?",
   "principles": [{
     title: "Design centrato sulle persone",

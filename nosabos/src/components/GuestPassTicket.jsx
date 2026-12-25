@@ -28,7 +28,7 @@ const notch = (axis, size) => {
 };
 
 const STUB_WIDTH = 54;
-const COMPACT_STUB_WIDTH = 44;
+const COMPACT_STUB_WIDTH = 40;
 
 // A Guest Pass as a list row: colored stub, tear line, then whatever it holds.
 export default function GuestPassTicket({
@@ -65,7 +65,7 @@ export default function GuestPassTicket({
           flex="1"
           minW={0}
           borderInlineStart="2px dashed var(--app-border-strong)"
-          px={isCompact ? 3 : 3.5}
+          px={isCompact ? { base: 3, sm: 3.5 } : 3.5}
           py={isCompact ? 1.5 : 2.5}
           display="flex"
           alignItems="center"

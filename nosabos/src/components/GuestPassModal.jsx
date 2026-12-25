@@ -25,6 +25,7 @@ export default function GuestPassModal({
   subtitle,
   hero,
   footer,
+  footerBottom = "20px",
   children,
 }) {
   const dir = getLanguageDirection(lang);
@@ -115,7 +116,12 @@ export default function GuestPassModal({
           </VStack>
         </ModalBody>
         {/* Always in reach, however long the text above gets. */}
-        <ModalFooter flexShrink={0} px={{ base: 5, sm: 6 }} pt={2} pb={3}>
+        <ModalFooter
+          flexShrink={0}
+          pt={2}
+          // The theme gives every modal a deeper footer; these cards need less.
+          sx={{ "&&": { paddingBottom: `${footerBottom} !important` } }}
+        >
           {footer}
         </ModalFooter>
       </ModalContent>
