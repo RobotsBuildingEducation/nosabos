@@ -142,7 +142,7 @@ export function createLevelWorld(level) {
   // Grass at the road's front edge, in front of the dog, parting as he goes.
   const tufts = createSmoothTufts(W, 5150 + id.length, {
     colors: [p.meadow[1], shade(p.meadow[1], p.hi, 0.3), shade(p.meadow[1], p.hi, 0.5), shade(p.meadow[1], p.hi, 0.7)],
-    flowers: { itzehecayan: ["#ffffff", "#c8d4de"], iztepetl: ["#b9a6ff", "#ffffff"], teocoyocualoyan: ["#e8559a", "#f2c14e"] }[id]
+    flowers: { itzehecayan: ["#ffffff", "#c8d4de"], iztepetl: ["#c4d0da", "#ffffff"], teocoyocualoyan: ["#e8559a", "#f2c14e"] }[id]
       ?? ["#f49b2a", "#ffcc4d"],
     y: 297, spread: 1.5, count: 120, low: 3, high: 7,
   });
@@ -207,7 +207,7 @@ export function createLevelWorld(level) {
     }
   }
 
-  const smokeTint = id === "iztepetl" ? ["#1c1836", "#3a3466"] : ["#b8b6d0", "#e8e6f4"];
+  const smokeTint = id === "iztepetl" ? ["#14181c", "#343e48"] : ["#b8b6d0", "#e8e6f4"];
   const soul = glowSprite(5, "150,245,225", 0.7);
   // The resting dead's own light, and the motes of them that rise.
   const restGlow = id === "chicunamictlan" ? glowSprite(9, "205,222,255", 0.5) : null;
@@ -581,7 +581,7 @@ export function createLevelWorld(level) {
         const length = (5 + (k % 3) * 4) * grow;
         const ex = crackX + Math.cos(a) * length * 1.6;
         const ey = groundAt(ex) + 3 + Math.sin(a) * length * 0.5;
-        line(ctx, k % 2 ? "#b9a6ff" : "#e6dcff", crackX, cy, ex, ey, 0.6);
+        line(ctx, k % 2 ? "#b8c6d2" : "#e4ecf2", crackX, cy, ex, ey, 0.6);
         glow(ctx, ex, ey, 2, "#ffffff", 0.7);
       }
       ctx.globalAlpha = 1;
@@ -605,14 +605,14 @@ export function createLevelWorld(level) {
       const alpha = Math.sin(u * Math.PI);
       const trail = ctx.createLinearGradient(x, y, tx, ty);
       trail.addColorStop(0, rgba("#ffffff", 0.9 * alpha));
-      trail.addColorStop(1, rgba("#b9a6ff", 0));
+      trail.addColorStop(1, rgba("#c4d0da", 0));
       ctx.strokeStyle = trail;
       ctx.lineWidth = 0.7;
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.lineTo(tx, ty);
       ctx.stroke();
-      glow(ctx, x, y, 4.5, "#d9c6ff", 0.55 * alpha);
+      glow(ctx, x, y, 4.5, "#dde6ee", 0.55 * alpha);
       disc(ctx, rgba("#ffffff", alpha), x, y, 0.5);
     }
     ctx.globalCompositeOperation = "source-over";
@@ -631,9 +631,9 @@ export function createLevelWorld(level) {
         top.push([x, y - half]);
         bottom.push([x - (i === 7 ? 1.6 : 0), y + half]);
       }
-      const cloth = mix(k.rag.color, "#14122a", 0.4);
+      const cloth = mix(k.rag.color, "#101419", 0.4);
       ctx.fillStyle = celBands(ctx.createLinearGradient(ax, ay, top[7][0], top[7][1]), [
-        [0, mix(cloth, "#d9c6ff", 0.15)], [1, mix(cloth, "#07060e", 0.35)]
+        [0, mix(cloth, "#dde6ee", 0.14)], [1, mix(cloth, "#050608", 0.38)]
       ]);
       ctx.beginPath();
       top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
@@ -1470,7 +1470,7 @@ export function createLevelWorld(level) {
     drawBehindDog, drawFront, drawWater, footstep,
     // The light that rims the dog here (none where he already reads).
     rimLight: {
-      tepeme: "#f0a070", iztepetl: "#a89ae8", paniecatacoyan: "#f4c890", timiminaloyan: "#ffb347",
+      tepeme: "#f0a070", iztepetl: "#b8c6d2", paniecatacoyan: "#f4c890", timiminaloyan: "#ffb347",
       teocoyocualoyan: "#9ad8a8", chicunamictlan: "#c0b0ff",
     }[id] ?? null,
     setTrial(next) {

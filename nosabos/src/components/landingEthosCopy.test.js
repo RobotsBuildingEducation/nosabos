@@ -9,7 +9,7 @@ test("every landing locale has the three ethos principles and Bitcoin FAQ guidan
     Object.keys(landingPageRefreshCopy).sort(),
   );
   for (const [locale, copy] of Object.entries(landingEthosCopy)) {
-    assert.ok(copy.label && copy.title && copy.bitcoinQuestion, locale);
+    assert.ok(copy.title && copy.bitcoinQuestion, locale);
     assert.equal(copy.principles.length, 3, locale);
     assert.ok(
       copy.bitcoinAnswer.includes(locale === "zh" ? "二维码" : "QR"),

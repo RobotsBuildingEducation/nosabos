@@ -16,7 +16,10 @@ export function canSilentlySignPatreonProof() {
   return nsec.startsWith("nsec1");
 }
 
-async function signEventTemplate(eventTemplate, { allowExtension }) {
+export async function signNostrProof(
+  eventTemplate,
+  { allowExtension = true } = {},
+) {
   const nsec = storedNsec();
   if (nsec.startsWith("nsec1")) {
     const { finalizeEvent, nip19 } = await import("nostr-tools");
@@ -55,7 +58,7 @@ export async function createPatreonNostrProof({
     throw new Error(payload.error || "Unable to create Patreon link proof");
   }
 
-  const signedEvent = await signEventTemplate(payload.eventTemplate, {
+  const signedEvent = await signNostrProof(payload.eventTemplate, {
     allowExtension,
   });
   return { challengeId: payload.challengeId, signedEvent };

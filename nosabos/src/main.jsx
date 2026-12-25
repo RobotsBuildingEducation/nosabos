@@ -1,6 +1,8 @@
 import { preparePublicPageCopy } from "./features/publicCopy/startup";
 import { loadFirebaseBackend } from "./firebaseResources/loadBackend.js";
 import { detectInitialLanguage } from "./utils/initialLanguage.js";
+import { INVITE_PASSES_ENABLED } from "./utils/invitePassConfig.js";
+import { captureInviteCodeFromLocation } from "./utils/pendingInviteCode.js";
 import {
   Suspense,
   lazy,
@@ -44,6 +46,9 @@ if (typeof window !== "undefined") {
     currentUrl.searchParams.delete("_piyali_reload");
     window.history.replaceState(window.history.state, "", currentUrl.href);
   }
+  // Friends arrive on the landing page, so remember their invite before it
+  // renders.
+  if (INVITE_PASSES_ENABLED) captureInviteCodeFromLocation();
 }
 
 // Signed-in boot: start the user's Firestore reads while the App chunk is

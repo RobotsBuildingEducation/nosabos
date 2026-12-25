@@ -113,11 +113,11 @@ function rootToTip(ctx, k, stops, dim = 0) {
   const [bx, by] = knifePoint(k, 0);
   const [tx, ty] = knifePoint(k, 1);
   const g = ctx.createLinearGradient(bx, by, tx, ty);
-  return celBands(g, dim ? stops.map(([at, color]) => [at, mix(color, "#07060e", dim)]) : stops);
+  return celBands(g, dim ? stops.map(([at, color]) => [at, mix(color, "#050608", dim)]) : stops);
 }
 
 // A sparkle: a soft light with a four-pointed star through it.
-function sparkle(ctx, x, y, r, alpha, color = "#e6dcff") {
+function sparkle(ctx, x, y, r, alpha, color = "#dde6ee") {
   glow(ctx, x, y, r * 1.6, color, alpha * 0.6);
   ctx.strokeStyle = rgba("#ffffff", alpha);
   ctx.lineWidth = 0.3;
@@ -145,11 +145,11 @@ function knife(ctx, rand, k, { dim = 0, silhouette = false } = {}) {
   const tip = ridge[n];
   const light = 1 - dim;
   fillPoly(ctx, rootToTip(ctx, k, silhouette
-    ? [[0, "#030208"], [1, "#0c0a18"]]
-    : [[0, "#030208"], [0.6, "#08070f"], [1, "#1c1838"]], dim), [...west, ...ridge.slice().reverse()]);
+    ? [[0, "#020203"], [1, "#0a0c0f"]]
+    : [[0, "#020203"], [0.6, "#07090b"], [1, "#181d22"]], dim), [...west, ...ridge.slice().reverse()]);
   fillPoly(ctx, rootToTip(ctx, k, silhouette
-    ? [[0, "#06050d"], [0.55, "#16132c"], [0.85, "#2c2756"], [1, "#4a4290"]]
-    : [[0, "#0c0a1a"], [0.35, "#221e44"], [0.72, "#4a4290"], [1, "#c8bcff"]], dim), [...ridge, ...east.slice().reverse()]);
+    ? [[0, "#040507"], [0.55, "#111519"], [0.85, "#252d35"], [1, "#45525e"]]
+    : [[0, "#080a0d"], [0.35, "#181e24"], [0.72, "#3a4550"], [1, "#c4d0da"]], dim), [...ridge, ...east.slice().reverse()]);
   if (!silhouette) {
     // The sky streaked down the polished face, beside the ridge.
     const from = Math.round(n * 0.16), to = Math.round(n * 0.94);
@@ -159,12 +159,12 @@ function knife(ctx, rand, k, { dim = 0, silhouette = false } = {}) {
       const [rx, ry] = ridge[i], [ex, ey] = east[i];
       streak.push([rx + (ex - rx) * 0.4, ry + (ey - ry) * 0.4]);
     }
-    fillPoly(ctx, rootToTip(ctx, k, [[0, rgba("#b9a6ff", 0)], [0.55, rgba("#b9a6ff", 0.16 * light)], [1, rgba("#f0e8ff", 0.55 * light)]]), streak);
+    fillPoly(ctx, rootToTip(ctx, k, [[0, rgba("#b4c2ce", 0)], [0.55, rgba("#b4c2ce", 0.14 * light)], [1, rgba("#eef4f8", 0.55 * light)]]), streak);
     // Shallow scars where flakes were struck off the lit edge.
     for (let i = 0; i < Math.round(k.h / 16); i++) {
       const u = rand(0.12, 0.8), du = rand(0.02, 0.045);
       const a = knifePoint(k, u - du, 1), b = knifePoint(k, u + du, 1), e = knifePoint(k, u, 1), r = knifePoint(k, u, 0);
-      ctx.strokeStyle = rgba("#c8bcff", 0.2 * light);
+      ctx.strokeStyle = rgba("#c4d0da", 0.2 * light);
       ctx.lineWidth = 0.3;
       ctx.beginPath();
       ctx.moveTo(a[0], a[1]);
@@ -172,36 +172,67 @@ function knife(ctx, rand, k, { dim = 0, silhouette = false } = {}) {
       ctx.stroke();
     }
     // The ridge between the faces, catching light toward the tip.
-    const ridgeLight = rootToTip(ctx, k, [[0, rgba("#5a52a0", 0)], [0.6, rgba("#6a62b8", 0.45 * light)], [1, rgba("#d9c6ff", 0.9 * light)]]);
+    const ridgeLight = rootToTip(ctx, k, [[0, rgba("#485664", 0)], [0.6, rgba("#667686", 0.45 * light)], [1, rgba("#d8e2ea", 0.9 * light)]]);
     strokePath(ctx, ridge.slice(Math.round(n * 0.12)), ridgeLight, 0.35);
     if (k.crack) {
       // A fracture straight across, where it will break one day.
       const i = Math.round(n * k.crack);
-      strokePath(ctx, [west[i], ridge[i + 1] ?? ridge[i], east[Math.min(n, i + 1)]], "#05040b", 0.55);
-      strokePath(ctx, [west[i], ridge[i + 1] ?? ridge[i], east[Math.min(n, i + 1)]].map(([x, y]) => [x, y - 0.5]), rgba("#8a80d8", 0.5 * light), 0.25);
+      strokePath(ctx, [west[i], ridge[i + 1] ?? ridge[i], east[Math.min(n, i + 1)]], "#030405", 0.55);
+      strokePath(ctx, [west[i], ridge[i + 1] ?? ridge[i], east[Math.min(n, i + 1)]].map(([x, y]) => [x, y - 0.5]), rgba("#8b99a8", 0.48 * light), 0.25);
     }
   }
   // The west edge dark against the night, the east edge a razor of light
   // from the tip down.
-  strokePath(ctx, west, silhouette ? rgba("#1c1836", 0.9) : rgba("#2e2a52", 0.9 * light), 0.35);
+  strokePath(ctx, west, silhouette ? rgba("#181e24", 0.9) : rgba("#262f38", 0.9 * light), 0.35);
   const reach = silhouette ? 0.35 : 0.3;
   const razor = east.slice(Math.round(n * reach));
   const [ex, ey] = razor[0];
   const g = ctx.createLinearGradient(tip[0], tip[1], ex, ey);
-  g.addColorStop(0, rgba("#ffffff", silhouette ? 0.75 : light));
-  g.addColorStop(0.35, rgba("#d9c6ff", (silhouette ? 0.45 : 0.85) * light));
-  g.addColorStop(1, rgba("#8a80d8", 0));
+  g.addColorStop(0, rgba("#ffffff", silhouette ? 0.78 : light));
+  g.addColorStop(0.35, rgba("#d8e2ea", (silhouette ? 0.45 : 0.85) * light));
+  g.addColorStop(1, rgba("#7c8b99", 0));
   strokePath(ctx, razor, g, silhouette ? 0.7 : 0.5);
   if (k.shine) sparkle(ctx, tip[0], tip[1], 1.8 + k.h * 0.018, k.shine * light);
 }
 
 // A small sliver of glass, too small for ripples: two faces and an edge.
-function sliver(ctx, x, y, h, w, lean, light = 1) {
+function sliver(ctx, x, y, h, w, lean, light = 1, shadowBase = false) {
   const tx = x + Math.sin(lean) * h, ty = y - Math.cos(lean) * h;
-  fillPoly(ctx, "#06050c", [[x - w, y], [tx, ty], [x + w * 0.2, y]]);
-  const g = celFill(ctx, x, y, tx, ty, "#14122a", "#3a3470", mix("#3a3470", "#b9a6ff", light * 0.45));
-  fillPoly(ctx, g, [[tx, ty], [x + w, y], [x + w * 0.2, y]]);
-  strokePath(ctx, [[tx, ty], [x + w * 0.6, y - h * 0.35]], rgba("#d9c6ff", 0.55 * light), 0.3);
+  if (shadowBase) {
+    // Dark socket where the blade punches through the walking glass.
+    fillPoly(ctx, rgba("#030405", 0.8), [[x - w * 1.15, y + 0.4], [x, y - 0.6], [x + w * 1.15, y + 0.4], [x, y + 1.1]]);
+  }
+  fillPoly(ctx, "#040507", [[x - w, y], [tx, ty], [x + w * 0.18, y]]);
+  const g = celFill(ctx, x, y, tx, ty, "#111519", "#2f3944", mix("#2f3944", "#c8d4de", light * 0.55));
+  fillPoly(ctx, g, [[tx, ty], [x + w, y], [x + w * 0.18, y]]);
+  strokePath(ctx, [[x - w, y], [tx, ty]], rgba("#1b2128", 0.75 * light), 0.25);
+  strokePath(ctx, [[tx, ty], [x + w * 0.65, y - h * 0.3]], rgba("#e4ecf2", 0.7 * light), 0.34);
+}
+
+// A broad-rooted obsidian tooth fused straight into the underside of the road
+// lip or cliff ledge, tapering sharply down to a rigid point (no pinched root).
+function underTooth(ctx, x, y, h, w, lean, dim = 0.25) {
+  const light = 1 - dim;
+  const tx = x + Math.sin(lean) * h, ty = y + Math.cos(lean) * h;
+  const nx = Math.cos(lean), ny = -Math.sin(lean);
+  const bx = x, by = y;
+  const lx = bx - nx * w, ly = by - ny * w;
+  const rx = bx + nx * w, ry = by + ny * w;
+  const mx = bx + nx * w * 0.12, my = by + ny * w * 0.12;
+  // Shadowed west face, slightly lit east face fading darker toward the tip
+  // so it integrates naturally underneath the overhanging road.
+  const darkG = ctx.createLinearGradient(bx, by, tx, ty);
+  darkG.addColorStop(0, mix("#07090b", "#030405", dim));
+  darkG.addColorStop(1, "#030405");
+  fillPoly(ctx, darkG, [[lx, ly], [tx, ty], [mx, my]]);
+  const litG = ctx.createLinearGradient(bx, by, tx, ty);
+  litG.addColorStop(0, mix("#27303a", "#080a0d", dim));
+  litG.addColorStop(0.65, mix("#161c22", "#06080a", dim));
+  litG.addColorStop(1, mix("#3c4854", "#0a0d11", dim));
+  fillPoly(ctx, litG, [[mx, my], [tx, ty], [rx, ry]]);
+  // Subtle crisp rim on the upper portion of the lit edge.
+  strokePath(ctx, [[rx, ry], [rx + (tx - rx) * 0.55, ry + (ty - ry) * 0.55]], rgba("#8fa0b0", 0.36 * light), 0.35);
+  strokePath(ctx, [[mx, my], [mx + (tx - mx) * 0.7, my + (ty - my) * 0.7]], rgba("#4e5d6b", 0.32 * light), 0.25);
 }
 
 // ---------------------------------------------------------------- where they stand
@@ -245,11 +276,11 @@ export const ITZ_KNIVES = (() => {
 // The slope rising behind the road, faceted like knapped glass, its ridge a
 // row of teeth against the night, mist lit behind it.
 function slope(ctx) {
-  for (const [x, y] of RIDGE) glow(ctx, x, y + 2, 22, "#3a3466", 0.16, 9);
+  for (const [x, y] of RIDGE) glow(ctx, x, y + 2, 22, "#2e3740", 0.16, 9);
   const under = [];
   for (let x = W + 10; x >= -10; x -= 3) under.push([x, backAt(x) + 4]);
-  fillPoly(ctx, "#0b0a16", [...RIDGE, ...under]);
-  const tones = ["#0a0914", "#100e1e", "#17142b", "#201c3c", "#2c2752"];
+  fillPoly(ctx, "#07090b", [...RIDGE, ...under]);
+  const tones = ["#050608", "#0a0c0f", "#111519", "#191f26", "#232c35"];
   for (let i = 0; i < RIDGE.length - 1; i++) {
     const [x0, y0] = RIDGE[i], [x1, y1] = RIDGE[i + 1];
     const mx = (x0 + x1) / 2, foot = backAt(mx) + 3;
@@ -259,7 +290,7 @@ function slope(ctx) {
     const facing = y1 > y0 ? 3 : 1;
     fillPoly(ctx, slopeFill(ctx, Math.min(y0, y1), foot, tones[facing], tones[Math.max(0, facing - 2)]), [[x0, y0], [x1, y1], [mx, foot]]);
     fillPoly(ctx, slopeFill(ctx, y1, Math.max(foot, nfoot), tones[2], tones[0]), [[mx, foot], [x1, y1], [nx, nfoot]]);
-    strokePath(ctx, [[x0, y0], [x1, y1]], y1 > y0 ? rgba("#6a62b8", 0.75) : rgba("#1c1836", 0.9), 0.45);
+    strokePath(ctx, [[x0, y0], [x1, y1]], y1 > y0 ? rgba("#667686", 0.72) : rgba("#161b20", 0.9), 0.45);
   }
 }
 function slopeFill(ctx, y0, y1, top, bottom) {
@@ -268,13 +299,13 @@ function slopeFill(ctx, y0, y1, top, bottom) {
 
 // The road of knapped glass: plates of it, each tipped a little, polished
 // where they're flat enough to hold the sky, dark on the pitches, with gaps,
-// cracks and slivers standing up along its back edge.
+// cracks and razor obsidian blades erupting along its surface and edges.
 function road(ctx, rand) {
-  fillPoly(ctx, "#08070f", [...Array.from({ length: 140 }, (_, i) => {
+  fillPoly(ctx, "#050608", [...Array.from({ length: 140 }, (_, i) => {
     const x = -8 + (i / 139) * (W + 16);
     return [x, backAt(x)];
   }), ...ITZ_LIP.slice().reverse()]);
-  const tones = ["#100e1e", "#161428", "#1d1a32", "#24213e", "#2c2848"];
+  const tones = ["#090b0e", "#0e1216", "#14191e", "#1b2229", "#232b34"];
   for (let x0 = -8; x0 < W + 8; ) {
     const x1 = x0 + rand(7, 17);
     const steep = (climbAt(x1) - climbAt(x0)) / (x1 - x0);
@@ -286,14 +317,14 @@ function road(ctx, rand) {
     for (let x = x1; x >= x0 - 0.01; x -= 1.5) lip.push([x, lipAt(x) - 0.4]);
     const mx = (x0 + x1) / 2;
     const g = celFill(ctx, mx - 2, backAt(mx), mx + 2, lipAt(mx),
-      mix(tone, "#9a90e0", 0.12 + flat * 0.3), tone, mix(tone, "#07060e", 0.6));
+      mix(tone, "#98a8b8", 0.12 + flat * 0.28), tone, mix(tone, "#040507", 0.65));
     fillPoly(ctx, g, [...top, ...lip]);
     // The sky held in a flat plate, along its back.
-    if (flat > 0.4) strokePath(ctx, top.map(([x, y]) => [x, y + 1.4]), rgba("#b9b2e0", 0.18 + flat * 0.22), 0.45);
+    if (flat > 0.4) strokePath(ctx, top.map(([x, y]) => [x, y + 1.4]), rgba("#c2ceda", 0.18 + flat * 0.22), 0.45);
     // The gap to the next plate, its edge catching the light.
     const lean = rand(-5, 5);
-    strokePath(ctx, [[x1, backAt(x1) + 0.5], [x1 + lean, lipAt(x1 + lean) - 0.5]], "#06050c", 0.6);
-    strokePath(ctx, [[x1 + 0.6, backAt(x1) + 1], [x1 + lean + 0.6, lipAt(x1 + lean) - 1.5]], rgba("#6a62a8", 0.45), 0.3);
+    strokePath(ctx, [[x1, backAt(x1) + 0.5], [x1 + lean, lipAt(x1 + lean) - 0.5]], "#030405", 0.6);
+    strokePath(ctx, [[x1 + 0.6, backAt(x1) + 1], [x1 + lean + 0.6, lipAt(x1 + lean) - 1.5]], rgba("#6b7b8b", 0.45), 0.3);
     x0 = x1;
   }
   // Cracks run across the glass.
@@ -305,44 +336,70 @@ function road(ctx, rand) {
       y = clamp(y + rand(-2, 2), backAt(x) + 1, lipAt(x) - 1);
       pts.push([x, y]);
     }
-    strokePath(ctx, pts, rgba("#06050c", 0.85), 0.4);
+    strokePath(ctx, pts, rgba("#030405", 0.85), 0.4);
   }
-  // Slivers standing along its back edge, thickest over the field.
-  for (let x = -4; x < W + 4; x += rand(2.5, 7)) {
-    const inField = x > FIELD.from - 20 && x < FIELD.to + 20;
-    const h = rand(2.5, inField ? 10 : 6);
-    sliver(ctx, x, backAt(x) + 1.5, h, h * rand(0.25, 0.4), rand(-0.45, 0.45), rand(0.2, 1));
+  // Tall razor blades standing along the road's back edge, thickest over the field.
+  for (let x = -4; x < W + 4; x += rand(2.5, 6.5)) {
+    const inField = x > FIELD.from - 24 && x < FIELD.to + 24;
+    const h = rand(inField ? 6 : 4, inField ? 15.5 : 9.5);
+    sliver(ctx, x, backAt(x) + 2, h, h * rand(0.22, 0.34), rand(-0.38, 0.38), rand(0.35, 1), true);
   }
-  // The broken lip, catching the light along its edge, with slivers jutting
-  // up off it (below his feet).
+  // Dangerous obsidian shards erupting through the walking area itself,
+  // sharpest and densest across the glass field where running breaks them.
+  const fieldShards = [];
+  for (let x = -2; x < W + 2; x += rand(4.5, 10)) {
+    const inField = x > FIELD.from - 18 && x < FIELD.to + 18;
+    if (!inField && rand() < 0.28) continue;
+    const count = inField ? (rand() < 0.55 ? 2 : 1) : 1;
+    for (let k = 0; k < count; k++) {
+      const sx = x + rand(-2.5, 2.5);
+      const sy = rand(backAt(sx) + 3.2, lipAt(sx) - 1.8);
+      const h = rand(inField ? 4.5 : 3.2, inField ? 9.5 : 6.2);
+      const lean = rand(-0.48, 0.48);
+      fieldShards.push([sx, sy, h, h * rand(0.2, 0.32), lean, rand(0.55, 1), inField && rand() < 0.14]);
+    }
+  }
+  // Draw back-to-front so nearer shards naturally overlap farther ones.
+  fieldShards.sort((a, b) => a[1] - b[1]);
+  for (const [sx, sy, h, w, lean, light, glint] of fieldShards) {
+    sliver(ctx, sx, sy, h, w, lean, light, true);
+    if (glint) {
+      const tx = sx + Math.sin(lean) * h, ty = sy - Math.cos(lean) * h;
+      sparkle(ctx, tx, ty, 1.35, 0.65, "#dce6ef");
+    }
+  }
+  // The broken lip, catching the light along its edge, with sharp obsidian
+  // teeth jutting up off it (below his feet).
   for (let i = 1; i < ITZ_LIP.length; i++) {
     const [x0, y0] = ITZ_LIP[i - 1], [x1, y1] = ITZ_LIP[i];
-    strokePath(ctx, [[x0, y0 - 0.5], [x1, y1 - 0.5]], rgba("#8a84b0", rand(0.35, 0.85)), 0.5);
+    strokePath(ctx, [[x0, y0 - 0.5], [x1, y1 - 0.5]], rgba("#96a6b6", rand(0.4, 0.9)), 0.5);
   }
-  for (let x = -4; x < W + 4; x += rand(4, 10)) {
-    const h = rand(2.5, 6);
-    sliver(ctx, x, lipAt(x) + 1, h, h * 0.35, rand(-0.6, 0.6), rand(0.3, 1));
+  for (let x = -4; x < W + 4; x += rand(3.5, 8.5)) {
+    const inField = x > FIELD.from - 20 && x < FIELD.to + 20;
+    const h = rand(inField ? 4.2 : 3.2, inField ? 9.5 : 6.8);
+    sliver(ctx, x, lipAt(x) + 1.2, h, h * rand(0.25, 0.36), rand(-0.42, 0.42), rand(0.4, 1), true);
   }
-  // The field of glass glitters.
+  // The field of glass glitters sharply across the floor.
   ctx.globalCompositeOperation = "lighter";
-  for (let i = 0; i < 150; i++) {
-    const inField = i < 100;
+  for (let i = 0; i < 120; i++) {
+    const inField = i < 82;
     const x = inField ? rand(FIELD.from, FIELD.to) : rand(0, W);
     const y = rand(backAt(x) + 1, lipAt(x) - 1);
-    const alpha = rand(0.3, inField ? 0.95 : 0.6);
-    glow(ctx, x, y, rand(1.2, 2.4), "#b9a6ff", alpha * 0.45);
-    disc(ctx, rgba(i % 3 ? "#d9c6ff" : "#ffffff", alpha), x, y, rand(0.18, 0.34));
+    const alpha = rand(0.28, inField ? 0.9 : 0.55);
+    glow(ctx, x, y, rand(1.1, 2.2), "#c2d0dc", alpha * 0.4);
+    disc(ctx, rgba(i % 3 ? "#dde6ee" : "#ffffff", alpha), x, y, rand(0.16, 0.3));
   }
   ctx.globalCompositeOperation = "source-over";
 }
 
 // The cliff under the road: the mountain's body, all faces of black glass,
-// falling away into mist; knives jutting out of it, more hanging under the
-// lip of every pitch, and a few cracks lit from inside.
+// falling away into mist; cohesive obsidian blades jutting upward from the
+// cliff strata, broad-rooted teeth fused under each pitch's lip, and cracks
+// faintly lit from inside.
 function cliff(ctx, rand) {
   const region = [...ITZ_LIP.filter(([x]) => x >= ITZ_FOOT[0][0]), [W + 10, H + 10], ...ITZ_FOOT.slice().reverse()];
   ctx.save();
-  fillPoly(ctx, "#07060e", region);
+  fillPoly(ctx, "#050608", region);
   ctx.clip();
   // Fracture lines running down from the lip; the faces between them split
   // into facets, zipped from one line to the next.
@@ -357,7 +414,7 @@ function cliff(ctx, rand) {
     }
     lines.push(pts);
   }
-  const tones = ["#020106", "#05040b", "#08070f", "#0c0a17", "#110f20", "#18152e", "#231f42", "#363066"];
+  const tones = ["#020203", "#040507", "#07090b", "#0b0e11", "#101419", "#161c22", "#1f2730", "#2d3742"];
   for (let s = 0; s < lines.length - 1; s++) {
     const a = lines[s], b = lines[s + 1];
     const lit = rand() < 0.3;
@@ -377,20 +434,20 @@ function cliff(ctx, rand) {
       if (level >= 4 && rand() < 0.35) {
         const [x, y] = tri[Math.floor(rand(0, 3))];
         const px = (x * 2 + (tri[0][0] + tri[1][0] + tri[2][0]) / 3) / 3, py = (y * 2 + cy) / 3;
-        glow(ctx, px, py, 1.8, "#b9a6ff", 0.3);
-        disc(ctx, rgba("#e6dcff", rand(0.4, 0.9)), px, py, 0.28);
+        glow(ctx, px, py, 1.8, "#b8c6d2", 0.28);
+        disc(ctx, rgba("#e4ecf2", rand(0.4, 0.85)), px, py, 0.26);
       }
     }
   }
   // The fracture lines: lit where they face the moon.
   for (const pts of lines) {
     const lit = rand() < 0.5;
-    strokePath(ctx, pts, lit ? rgba("#4a4486", 0.4) : rgba("#020106", 0.85), lit ? 0.35 : 0.6);
+    strokePath(ctx, pts, lit ? rgba("#485664", 0.38) : rgba("#020203", 0.88), lit ? 0.35 : 0.6);
   }
   // Conchoidal ripples on the bigger faces.
   for (let i = 0; i < 14; i++) {
     const x = rand(ITZ_FOOT[0][0] + 20, W), y = lipAt(x) + rand(10, 90);
-    ctx.strokeStyle = rgba("#4a4486", rand(0.15, 0.3));
+    ctx.strokeStyle = rgba("#485664", rand(0.14, 0.28));
     ctx.lineWidth = 0.3;
     const r = rand(3, 7), turn = rand(-0.6, 0.6);
     for (let k = 1; k <= 3; k++) {
@@ -409,45 +466,61 @@ function cliff(ctx, rand) {
       py += rand(5, 10);
       pts.push([px, py]);
     }
-    strokePath(ctx, pts, rgba("#6a5fb0", 0.08), 2.4);
-    strokePath(ctx, pts, rgba("#8a7ad0", 0.3), 0.35);
+    strokePath(ctx, pts, rgba("#5a6978", 0.08), 2.4);
+    strokePath(ctx, pts, rgba("#8fa0b0", 0.28), 0.35);
   }
   ctx.globalCompositeOperation = "source-over";
-  // Knives jutting out of the cliff, some reaching out, some down.
+  // Obsidian blades erupting from lower cliff ledges at cohesive upward/angled
+  // lines matching the background and foreground spires (never floating sideways).
   const jutting = randomSeed(3319);
-  for (const x of [150, 206, 262, 336, 398, 452, 518, 574, 640]) {
+  for (const x of [156, 212, 268, 336, 398, 456, 518, 578, 638]) {
     const inField = x > FIELD.from && x < FIELD.to;
-    const count = Math.floor(jutting(3, inField ? 7 : 5));
+    const count = Math.floor(jutting(2, inField ? 5 : 4));
     for (let i = 0; i < count; i++) {
-      const kx = x + jutting(-18, 18), base = lipAt(kx) + jutting(10, 80);
-      const out = jutting() < 0.5 ? -1 : 1;
-      const lean = out * (jutting() < 0.5 ? jutting(0.6, 1.25) : jutting(1.6, 2.3));
-      const h = jutting(18, inField ? 62 : 46);
-      knife(ctx, jutting, makeKnife(jutting, kx, base, h, h * jutting(0.11, 0.16), lean, { shine: jutting() < 0.1 ? 0.5 : 0 }),
-        { dim: clamp((base - lipAt(kx)) / 110, 0, 0.6) });
+      const kx = x + jutting(-14, 14);
+      const depth = jutting(36, 98);
+      const base = lipAt(kx) + depth;
+      // Follow the same upward fanned rhythm as the mountain crown; slight
+      // slant back/forward with the climb keeps the strata coherent.
+      const lean = jutting(-0.42, 0.32);
+      const h = jutting(22, inField ? 52 : 40);
+      const w = h * jutting(0.14, 0.2);
+      // Dark mound behind each spire's root so it emerges cleanly out of the cliff.
+      fillPoly(ctx, rgba("#030405", 0.72), [
+        [kx - w * 1.6, base + 4], [kx - w * 0.6, base - 3], [kx + w * 0.7, base - 2], [kx + w * 1.7, base + 4],
+      ]);
+      knife(ctx, jutting, makeKnife(jutting, kx, base, h, w, lean, { bow: jutting(-0.02, 0.02) * h, shine: 0 }),
+        { dim: clamp(0.28 + (depth / 120) * 0.42, 0.28, 0.72) });
     }
   }
-  // Under the lip of each pitch, knives hang point down.
+  // Under the overhanging lip, broad-rooted obsidian teeth taper straight down
+  // along the cliff face — fused into the underside rather than dangling needles.
   const climb = levelById.iztepetl.climb;
   for (let i = 1; i < climb.length; i++) {
     const [x0, y0] = climb[i - 1], [x1, y1] = climb[i];
-    if ((y1 - y0) / (x1 - x0) > -0.45) continue;
-    for (let k = 0; k < 3; k++) {
-      const x = x0 + (x1 - x0) * jutting(0.15, 0.9), h = jutting(12, 34);
-      knife(ctx, jutting, makeKnife(jutting, x, lipAt(x) + 1, h, h * 0.13, Math.PI + jutting(-0.25, 0.25)), { dim: 0.2 });
+    const slope = (y1 - y0) / (x1 - x0);
+    if (slope > -0.35) continue;
+    const count = x1 - x0 > 55 ? 4 : 3;
+    for (let k = 0; k < count; k++) {
+      const x = x0 + (x1 - x0) * jutting(0.12, 0.92);
+      const h = jutting(10, 26);
+      const w = Math.max(2.6, h * jutting(0.2, 0.28));
+      // Lean slightly into the direction the cliff falls away (down-left).
+      const lean = jutting(-0.22, -0.02);
+      underTooth(ctx, x, lipAt(x) - 1.5, h, w, lean, jutting(0.18, 0.36));
     }
   }
   // Mist rising from below, deeper toward the bottom.
   const mist = ctx.createLinearGradient(0, 230, 0, H);
-  mist.addColorStop(0, rgba("#0e0c22", 0));
-  mist.addColorStop(0.55, rgba("#141230", 0.5));
-  mist.addColorStop(1, rgba("#1d1a3e", 0.85));
+  mist.addColorStop(0, rgba("#080a0d", 0));
+  mist.addColorStop(0.55, rgba("#101419", 0.52));
+  mist.addColorStop(1, rgba("#1b2128", 0.88));
   ctx.fillStyle = mist;
   ctx.fillRect(0, 230, W + 10, H - 230 + 10);
-  for (let x = 90; x < W + 40; x += 34) glow(ctx, x + rand(-8, 8), H - rand(6, 22), 46, "#3a3466", 0.16, 12);
+  for (let x = 90; x < W + 40; x += 34) glow(ctx, x + rand(-8, 8), H - rand(6, 22), 46, "#323d48", 0.16, 12);
   ctx.restore();
   // The foot's edge, where it goes into the water, lit along its face.
-  strokePath(ctx, ITZ_FOOT, rgba("#6a62b8", 0.55), 0.5);
+  strokePath(ctx, ITZ_FOOT, rgba("#667686", 0.55), 0.5);
 }
 
 // Cempasuchil left on the ledges by others who climbed before.

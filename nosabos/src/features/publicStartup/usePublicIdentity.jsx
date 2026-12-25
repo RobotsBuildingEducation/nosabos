@@ -4,16 +4,20 @@ import { afterPublicPaint } from "./afterPublicPaint.js";
 import { loadFirebaseBackend } from "../../firebaseResources/loadBackend.js";
 import { createPublicIdentityActions } from "./identityActions.js";
 
-export function usePublicIdentity() {
+// recallAccount: a page's own way to bring back an account before a new one is
+// created. Pass a stable function.
+export function usePublicIdentity({ recallAccount } = {}) {
   const [Runtime, setRuntime] = useState(null);
   const mounted = useRef(true);
   const [service] = useState(() => createDeferredService(async () => {
     const module = await import("./IdentityRuntime.jsx");
     if (mounted.current) setRuntime(() => module.default);
   }));
-  const methods = useMemo(() => createPublicIdentityActions(service, localStorage, (work) =>
-    navigator.locks ? navigator.locks.request("piyali-public-identity", work) : work()
-  ), [service]);
+  const methods = useMemo(() => {
+    const keyLock = (work) =>
+      navigator.locks ? navigator.locks.request("piyali-public-identity", work) : work();
+    return createPublicIdentityActions(service, localStorage, keyLock, recallAccount);
+  }, [service, recallAccount]);
   useEffect(() => {
     mounted.current = true;
     const cancel = afterPublicPaint(() => {

@@ -80,12 +80,10 @@ export const copy = {
   "value_2": "話す、読む、書く、聞く、文法、語彙の6つの練習モードで、学び方に合わせて学べます。",
   "value_3": "A1の初級からC2の習熟まで、324レッスンと明確なマイルストーンで進むCEFR学習パスです。",
   "value_4": "聞き取り、修正し、話す自信を育てるリアルタイム発音コーチングです。",
-  "scholarship_label": "ミッション",
   "scholarship_title": "学びで",
   "scholarship_title_accent": "奨学金をつくる",
   "scholarship_desc": "Robots Building Educationのミッションは、人生を変える教育テクノロジーをつくることです。",
   "scholarship_note": "ユーザーは小さなウォレットの作成を選択でき、アプリで進歩するたびに受取人へBitcoinを送れるようになります。",
-  "faq_label": "FAQ",
   "faq_title": "よくある質問",
   "faq_q1": "何を練習できますか？",
   "faq_a1": "会話、語彙、文法、読解、ストーリー、発音などを練習できます。",
@@ -204,7 +202,6 @@ export const tutor = {
 
 export const ethos = {
   "bitcoinQuestion": "学ぶためにBitcoinは必要ですか？",
-  "label": "私たちの考え方",
   "title": "ここで学ぶ理由",
   "principles": [{
     title: "人を中心にしたデザイン",

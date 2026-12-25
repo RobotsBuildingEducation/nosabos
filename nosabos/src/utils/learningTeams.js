@@ -1,6 +1,6 @@
 import { finalizeEvent, generateSecretKey, getPublicKey, nip19, SimplePool, verifyEvent } from "nostr-tools";
 import { scoreForUser, practiceLevelForScore, curriculumLevelsForUser } from "./performanceEloModel.js";
-import { getDailyGoalPetHealth } from "./dailyGoalPet.js";
+import { getDailyGoalPetHealth, getEffectiveDailyGoalXp } from "./dailyGoalPet.js";
 import { getCompanionLevelFromXp, getEffectivePetType } from "./petTypes.js";
 
 export const TEAM_KIND = 30078;
@@ -114,7 +114,7 @@ export const progressSnapshot = (userData = {}, targetLang = userData?.progress?
     ? (typeof progressInfo.languageXp[lang] === "number" ? progressInfo.languageXp[lang] : 0)
     : (typeof progressInfo.totalXp === "number" ? progressInfo.totalXp : 0);
   const companionLevel = getCompanionLevelFromXp(languageXp);
-  const goal = Number(userData.dailyGoalXp ?? progressInfo.dailyGoalXp ?? stats.dailyGoalXp ?? 0) || 0;
+  const goal = getEffectiveDailyGoalXp(userData);
   const dailyXp = Number(userData.dailyXp ?? progressInfo.dailyXp ?? stats.dailyXp ?? 0) || 0;
   const level = curriculumLevelsForUser(userData, lang).overall;
   const proficiency = userData.proficiencyPlacements && typeof userData.proficiencyPlacements === "object"

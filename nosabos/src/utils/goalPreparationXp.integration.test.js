@@ -52,7 +52,7 @@ const imports = {
   "firebase/firestore": "const { doc, runTransaction, serverTimestamp } = globalThis.__goalXpTest.firestore;",
   "../firebaseResources/firebaseResources": "const database = {};",
   "../hooks/useUserStore": "const useUserStore = globalThis.__goalXpTest.store;",
-  "./dailyGoalPet": "const { DAILY_GOAL_PET_HEALTH_GAIN, applyDailyGoalPetDelta, buildDailyGoalResetFields, getDailyGoalPetHealth, hasDailyGoalResetExpired } = globalThis.__goalXpTest.pet;",
+  "./dailyGoalPet": "const { DAILY_GOAL_PET_HEALTH_GAIN, applyDailyGoalPetDelta, buildDailyGoalResetFields, getConfiguredDailyGoalXp, getDailyGoalPetHealth, getEffectiveDailyGoalXp, hasDailyGoalResetExpired } = globalThis.__goalXpTest.pet;",
   "./dailyPlate": 'const PLATE_XP_SOURCE_FIELDS = { lesson: "lessonDailyActivity" };',
   "./userDataSchema": "const { buildDailyXpRecent, getLocalCalendarDayKey, getNextGoalSummary, monthKeyFromDayKey, pruneDayEntries } = globalThis.__goalXpTest.schema;",
 };
@@ -158,4 +158,29 @@ test("a failed lesson save can be retried concurrently and after a lost acknowle
   assert.equal(records["users/learner"].xp, 11);
   assert.equal(records["users/learner"].learningIntelligence.en.elo.totalGraded, 2);
   assert.equal(localUser.learningIntelligence.en.elo.rating, records["users/learner"].learningIntelligence.en.elo.rating);
+});
+
+test("awardXp uses the 100 XP UI default when dailyGoalXp is missing, celebrates, heals pet, and backfills dailyGoalXp", async () => {
+  reset();
+  delete records["users/learner"].dailyGoalXp;
+  delete localUser.dailyGoalXp;
+  records["users/learner"].dailyGoalPetHealth = 80;
+  records["users/learner"].dailyXp = 95;
+  const todayKey = schema.getLocalCalendarDayKey(new Date());
+  const monthKey = schema.monthKeyFromDayKey(todayKey);
+
+  const result = await awardXp("learner", 10, "en");
+
+  assert.equal(result.dailyGoalXp, 100);
+  assert.equal(result.shouldCelebrateGoal, true);
+  assert.equal(result.petHealth, 95);
+  assert.equal(result.petDelta, pet.DAILY_GOAL_PET_HEALTH_GAIN);
+  assert.equal(records["users/learner"].dailyGoalXp, 100);
+  assert.equal(records["users/learner"].dailyHasCelebrated, true);
+  assert.equal(records["users/learner"].dailyGoalPetHealth, 95);
+  assert.equal(records["users/learner"].goalStreakCount, 1);
+  assert.equal(records["users/learner"].lastGoalDayKey, todayKey);
+  assert.deepEqual(records[`users/learner/xpHistory/${monthKey}`].goalDays, [todayKey]);
+  assert.equal(localUser.dailyGoalXp, 100);
+  assert.equal(localUser.dailyGoalPetHealth, 95);
 });

@@ -80,12 +80,10 @@ export const copy = {
   "value_2": "六种练习模式适合不同学习风格：口语、阅读、写作、听力、语法和词汇",
   "value_3": "从 A1 入门到 C2 精通的 CEFR 结构化进阶，包含 324 节课程和明确里程碑",
   "value_4": "实时发音教练会聆听、纠正，并建立开口说话的信心",
-  "scholarship_label": "回馈",
   "scholarship_title": "用学习",
   "scholarship_title_accent": "创造奖学金",
   "scholarship_desc": "Robots Building Education 的使命是创造具有变革力的教育技术。",
   "scholarship_note": "我们让用户可以选择创建一个小钱包，在每次于应用中取得进展时向接收者发送 Bitcoin。",
-  "faq_label": "问题",
   "faq_title": "常见问题",
   "faq_q1": "创建账户后会发生什么？",
   "faq_a1": "我们会生成一个安全密钥，用来解锁你的个人学习空间。请妥善保存，它是你在其他设备登录的唯一方式。",
@@ -197,7 +195,6 @@ export const tutor = {
 
 export const ethos = {
   "bitcoinQuestion": "学习需要Bitcoin吗？",
-  "label": "我们的理念",
   "title": "为什么在这里学习？",
   "principles": [{
     title: "以人为本的设计",

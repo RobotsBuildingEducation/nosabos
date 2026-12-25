@@ -1,4 +1,4 @@
-export function createPublicIdentityActions(service, storage, keyLock = (work) => work()) {
+export function createPublicIdentityActions(service, storage, keyLock = (work) => work(), recallAccount = null) {
   let creating;
   let mutations = Promise.resolve();
   const mutate = (work) => {
@@ -13,7 +13,8 @@ export function createPublicIdentityActions(service, storage, keyLock = (work) =
         return keyLock(() => {
           const nsec = storage.getItem("local_nsec");
           const npub = storage.getItem("local_npub");
-          return nsec && npub ? { nsec, npub } : identity.generateNostrKeys(name);
+          if (nsec && npub) return { nsec, npub };
+          return recallAccount?.() || identity.generateNostrKeys(name);
         });
       }).finally(() => { creating = null; });
     }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createDeferredService } from "./deferredService.js";
 import { createPublicIdentityActions } from "./identityActions.js";
 import { afterPublicPaint } from "./afterPublicPaint.js";
+import { recallLinksAccount, signOutForApp } from "./linksAccount.js";
 
 const storage = (initial = {}) => {
   const values = new Map(Object.entries(initial));
@@ -116,4 +117,45 @@ test("two public tabs sharing a key lock reuse the first generated identity", as
   const [first, second] = await Promise.all([one.generateNostrKeys(""), two.generateNostrKeys("")]);
   assert.deepEqual(first, second);
   assert.equal(generations, 1);
+});
+
+const removable = (initial) => {
+  const values = new Map(Object.entries(initial));
+  return {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
+  };
+};
+
+test("opening the app from /links signs out, and /links gets the same account back", async () => {
+  const saved = removable({ local_nsec: "nsec1secret", local_npub: "npub1me", uniqueId: "npub1me", appLanguage: "es", displayName: "Ana" });
+  assert.equal(signOutForApp(saved), true);
+  for (const key of ["local_nsec", "local_npub", "uniqueId"]) assert.equal(saved.getItem(key), null);
+  assert.equal(saved.getItem("appLanguage"), "es");
+  assert.equal(saved.getItem("displayName"), "Ana");
+
+  const actions = createPublicIdentityActions(immediateService({
+    generateNostrKeys: () => assert.fail("Do not create a second account"),
+  }), saved, undefined, () => recallLinksAccount(saved));
+  assert.deepEqual(await actions.generateNostrKeys(""), { nsec: "nsec1secret", npub: "npub1me" });
+  assert.equal(saved.getItem("local_nsec"), "nsec1secret");
+  assert.equal(saved.getItem("local_npub"), "npub1me");
+});
+
+test("the account set aside by /links never replaces a newer sign-in", () => {
+  const saved = removable({ local_nsec: "nsec1old", local_npub: "npub1old" });
+  signOutForApp(saved);
+  saved.setItem("local_nsec", "nsec1new");
+  saved.setItem("local_npub", "npub1new");
+  assert.equal(recallLinksAccount(saved), null);
+  assert.equal(saved.getItem("local_npub"), "npub1new");
+});
+
+test("browser-extension accounts and signed-out browsers are left alone", () => {
+  const extension = removable({ local_nsec: "nip07", local_npub: "npub1me", nip07_signer: "true" });
+  assert.equal(signOutForApp(extension), false);
+  assert.equal(extension.getItem("local_npub"), "npub1me");
+  assert.equal(signOutForApp(removable({})), false);
+  assert.equal(recallLinksAccount(removable({ "links:account": "{broken" })), null);
 });

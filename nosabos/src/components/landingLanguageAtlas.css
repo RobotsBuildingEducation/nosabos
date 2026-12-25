@@ -14,21 +14,11 @@
   --atlas-mint: #293e33;
   --atlas-lilac: #383148;
 }
-.lp-atlas-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-}
-.lp-atlas .lp-atlas-header .lp-eyebrow {
-  margin: 0;
-}
 .lp-atlas-layout {
   display: grid;
   grid-template-columns: 0.85fr 1.35fr;
   gap: 20px;
   align-items: center;
-  padding-top: 40px;
 }
 .lp-atlas-editorial {
   position: relative;
@@ -337,7 +327,6 @@
   .lp-atlas-layout {
     grid-template-columns: 1fr;
     gap: 30px;
-    padding-top: 30px;
   }
   .lp-atlas-editorial {
     display: grid;
@@ -376,16 +365,8 @@
   .lp-refresh .lp-atlas {
     padding: 70px 0 35px;
   }
-  .lp-atlas-header {
-    align-items: flex-start;
-    gap: 15px;
-  }
-  .lp-atlas .lp-atlas-header .lp-eyebrow {
-    margin: 0;
-  }
   .lp-atlas-layout {
     gap: 24px;
-    padding-top: 30px;
   }
   .lp-atlas-editorial {
     display: block;

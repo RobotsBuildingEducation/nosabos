@@ -69,7 +69,13 @@ const danceSettings = {
 
 const celebrationStage = { ...getHealthyCompanionStage(), motion: "celebrate" };
 
-export default function CompanionRewardDance({ petType, prefersReducedMotion }) {
+const DEFAULT_SIZE = { base: "96px", md: "112px" };
+
+export default function CompanionRewardDance({
+  petType,
+  prefersReducedMotion,
+  size = DEFAULT_SIZE,
+}) {
   const canvasRef = useRef(null);
   const type = normalizePetType(petType);
   const animate = !prefersReducedMotion;
@@ -110,8 +116,8 @@ export default function CompanionRewardDance({ petType, prefersReducedMotion }) 
 
   return (
     <Box
-      w={{ base: "96px", md: "112px" }}
-      h={{ base: "96px", md: "112px" }}
+      w={size}
+      h={size}
       animation={animate ? `${dances[type]} ${frameMs * 12}ms ${easing} infinite` : undefined}
       transformOrigin="center 65%"
     >
