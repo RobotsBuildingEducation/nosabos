@@ -180,6 +180,8 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import useUserStore from "./hooks/useUserStore";
 import useModalStore from "./hooks/useModalStore";
 import { useDecentralizedIdentity } from "./hooks/useDecentralizedIdentity";
+import { isNsecSecretKeyLike } from "./utils/nostrKeyDetection";
+import { publishNostrName } from "./utils/nostrProfileName";
 import useSoundSettings, {
   DEFAULT_TUTOR_VOLUME,
 } from "./hooks/useSoundSettings";
@@ -650,6 +652,24 @@ const hasPersistedOnboardingProfile = (data) => {
     hasVoiceSettings
   );
 };
+
+// Real signs that an account has been used in the app. Pages outside it (such as
+// NahuaStory) can create the user document too.
+const hasPriorAppUse = (data) =>
+  Boolean(
+    hasPersistedOnboardingProfile(data) ||
+    Number(data?.xp) > 0 ||
+    Number(data?.progress?.xp) > 0 ||
+    Number(data?.streak) > 0 ||
+    (Array.isArray(data?.completedGoalDates) &&
+      data.completedGoalDates.length > 0) ||
+    (data?.dailyXpHistory &&
+      typeof data.dailyXpHistory === "object" &&
+      Object.keys(data.dailyXpHistory).length > 0) ||
+    (data?.dailyXpRecent &&
+      typeof data.dailyXpRecent === "object" &&
+      Object.keys(data.dailyXpRecent).length > 0),
+  );
 
 const getPersistedOnboardingCompletion = (data) => {
   const completedAt = data?.onboarding?.completedAt;
@@ -1246,20 +1266,7 @@ async function ensureOnboardingField(db, id, data) {
       // Previously this always assumed completed=true, which silently skipped
       // onboarding whenever any other write created the user doc before
       // connectDID got to set completed=false.
-      const looksUsed = Boolean(
-        hasPersistedOnboardingProfile(data) ||
-        Number(data?.xp) > 0 ||
-        Number(data?.progress?.xp) > 0 ||
-        Number(data?.streak) > 0 ||
-        (Array.isArray(data?.completedGoalDates) &&
-          data.completedGoalDates.length > 0) ||
-        (data?.dailyXpHistory &&
-          typeof data.dailyXpHistory === "object" &&
-          Object.keys(data.dailyXpHistory).length > 0) ||
-        (data?.dailyXpRecent &&
-          typeof data.dailyXpRecent === "object" &&
-          Object.keys(data.dailyXpRecent).length > 0),
-      );
+      const looksUsed = hasPriorAppUse(data);
       if (!looksUsed) {
         console.warn(
           "[ONBOARDING] users doc had no onboarding flag and no prior-use " +
@@ -3709,6 +3716,7 @@ export default function App() {
     generateNostrKeys,
     auth,
     postNostrContent,
+    connectToNostr,
     getGlobalNotesWithProfilesByHashtag,
   } = useDecentralizedIdentity(
     typeof window !== "undefined" ? localStorage.getItem("local_npub") : "",
@@ -5395,10 +5403,13 @@ export default function App() {
       }
 
       // Explicit returning-account actions should load the existing app user
-      // doc instead of sending the account back through onboarding.
+      // doc instead of sending the account back through onboarding. Everyone
+      // coming from /links signs in with their key, so an account that has never
+      // been used in the app still gets its onboarding.
       if (
         foundExistingUserDoc &&
         explicitReturningAccountNpub &&
+        hasPriorAppUse(userDoc) &&
         !hasCompletedOnboarding(userDoc)
       ) {
         const completedAt =
@@ -6612,10 +6623,17 @@ export default function App() {
         );
       }
       const resolvedDailyGoalXp = getEffectiveDailyGoalXp(user);
+      // A blank username keeps the current one.
+      const enteredName = String(payload.displayName || "").trim();
+      const nameFields =
+        enteredName && !isNsecSecretKeyLike(enteredName)
+          ? { displayName: enteredName }
+          : {};
       await setDoc(
         doc(database, "users", id),
         {
           local_npub: id,
+          ...nameFields,
           learningIntelligence,
           updatedAt: now,
           appLanguage: uiLangForPersist,
@@ -6636,10 +6654,24 @@ export default function App() {
 
       rememberLocalOnboardingCompletion(id, now);
 
+      if (nameFields.displayName) {
+        try {
+          localStorage.setItem("displayName", nameFields.displayName);
+        } catch {}
+        if (nameFields.displayName !== user?.displayName)
+          void publishNostrName(nameFields.displayName, {
+            connectToNostr,
+            postNostrContent,
+          }).catch((error) =>
+            console.warn("Could not publish the Nostr name", error),
+          );
+      }
+
       // The write above is the durable completion point. Release the route
       // gate immediately instead of depending on another full DB hydration.
       setUser?.({
         ...(user || {}),
+        ...nameFields,
         learningIntelligence,
         id: user?.id || id,
         local_npub: id,
@@ -13909,6 +13941,7 @@ export default function App() {
   const onboardingInitialDraft = {
     ...(user?.progress || {}),
     ...(user?.onboarding?.draft || {}),
+    displayName: user?.displayName || "",
     tutorVolume:
       user?.onboarding?.draft?.tutorVolume ??
       user?.tutorVolume ??

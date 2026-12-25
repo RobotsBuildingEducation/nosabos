@@ -49,6 +49,7 @@ import PrivacyPolicyFooter from "./PrivacyPolicy";
 
 import CitizenshipIcon from "./CitizenshipIcon/CitizenshipIcon";
 import { usePublicIdentity } from "../features/publicStartup/usePublicIdentity.jsx";
+import { recallLinksAccount, signOutForApp } from "../features/publicStartup/linksAccount.js";
 import { usePublicWallet } from "../features/publicStartup/usePublicWallet.js";
 import { afterPublicPaint } from "../features/publicStartup/afterPublicPaint.js";
 import { recordPublicEvent } from "../features/publicStartup/firebase.js";
@@ -3749,7 +3750,7 @@ function ProjectShowcase({
 }
 
 export default function LinksPage() {
-  const identity = usePublicIdentity();
+  const identity = usePublicIdentity({ recallAccount: recallLinksAccount });
   const { generateNostrKeys, identityRuntime } = identity;
   const themeMode = useThemeStore((s) => s.themeMode);
   const syncThemeMode = useThemeStore((s) => s.syncThemeMode);
@@ -3765,7 +3766,10 @@ export default function LinksPage() {
     return heroCharacters[Math.floor(Math.random() * heroCharacters.length)];
   });
   const [noSabosOrbState] = useState(pickRandomVoiceOrbState);
-  const [hasCopiedRbeSecretKey, setHasCopiedRbeSecretKey] = useState(false);
+  // The app the secret key step is for ("piyali" or "robots"), and how copying
+  // went: "", "copied" or "failed".
+  const [keyStepApp, setKeyStepApp] = useState("piyali");
+  const [keyCopyResult, setKeyCopyResult] = useState("");
 
   // Wallet state
   const [walletHydrating, setWalletHydrating] = useState(true);
@@ -3778,9 +3782,9 @@ export default function LinksPage() {
 
   const { isOpen, onOpen, onClose } = useDisclosure();
   const {
-    isOpen: isRbeOpen,
-    onOpen: onRbeOpen,
-    onClose: onRbeClose,
+    isOpen: isKeyStepOpen,
+    onOpen: onKeyStepOpen,
+    onClose: onKeyStepClose,
   } = useDisclosure();
   const {
     isOpen: isAboutOpen,
@@ -3920,14 +3924,28 @@ export default function LinksPage() {
   }, [generateNostrKeys, walletInit, initWallet, isOpen]);
 
   const rbeUrl = "https://robotsbuildingeducation.com";
-  const handleRbeOpen = useCallback(() => {
-    setHasCopiedRbeSecretKey(false);
-    onRbeOpen();
-  }, [onRbeOpen]);
-  const handleRbeClose = useCallback(() => {
-    setHasCopiedRbeSecretKey(false);
-    onRbeClose();
-  }, [onRbeClose]);
+  const piyaliUrl = isLocalhost()
+    ? `${window.location.origin}/`
+    : "https://piyali.app";
+  const openKeyStep = useCallback(
+    (app) => {
+      setKeyStepApp(app);
+      setKeyCopyResult("");
+      onKeyStepOpen();
+    },
+    [onKeyStepOpen],
+  );
+  const handleRbeOpen = useCallback(() => openKeyStep("robots"), [openKeyStep]);
+  const handlePiyaliOpen = useCallback(() => {
+    // Browser-extension accounts have no key to copy.
+    if (localStorage.getItem("nip07_signer") === "true") {
+      if (!isLocalhost())
+        recordPublicEvent("links_launch_app", { app: "nosabos_app" });
+      window.open(piyaliUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+    openKeyStep("piyali");
+  }, [openKeyStep, piyaliUrl]);
   const handleSelectSound = useCallback(() => {
     playSound(selectSound);
   }, [playSound]);
@@ -3967,11 +3985,13 @@ export default function LinksPage() {
   const handleLaunchEvent = useCallback(
     (link) => {
       if (link.analyticsName === "nosabos_app") {
-        // A new tab can pause this tab's paint callbacks. Start identity
-        // preparation now; the app also observes saved-key storage events.
+        // The next click copies the key, so have it ready.
         void generateNostrKeys("").catch((error) =>
           console.warn("Could not prepare account", error),
         );
+      } else {
+        // Other pages on this site read the account as they open.
+        recallLinksAccount();
       }
       if (!isLocalhost() && !link.onLaunch) {
         recordPublicEvent("links_launch_app", {
@@ -4067,8 +4087,9 @@ export default function LinksPage() {
       {
         title: translations.noSabosTitle,
         description: translations.noSabosDescription,
-        href: "https://piyali.app",
+        href: piyaliUrl,
         analyticsName: "nosabos_app",
+        onLaunch: handlePiyaliOpen,
         visual: (
           <Suspense fallback={null}>
             <PiyaliGlobeArt orbState={noSabosOrbState} dark={!isLightTheme} />
@@ -4184,6 +4205,8 @@ export default function LinksPage() {
     [
       translations,
       noSabosOrbState,
+      piyaliUrl,
+      handlePiyaliOpen,
       isLightTheme,
       rbeUrl,
       handleRbeOpen,
@@ -4270,10 +4293,11 @@ export default function LinksPage() {
 
       <PrivacyPolicyFooter language={language} isLightTheme={isLightTheme} />
 
-      {/* Robots Building Education Modal */}
+      {/* Copy your secret key, then sign in with it (Piyali and Robots Building
+          Education) */}
       <Modal
-        isOpen={isRbeOpen}
-        onClose={handleRbeClose}
+        isOpen={isKeyStepOpen}
+        onClose={onKeyStepClose}
         isCentered
         size="md"
         motionPreset="none"
@@ -4313,7 +4337,9 @@ export default function LinksPage() {
             color={modalHeadingColor}
             textAlign={directionalTextAlign}
           >
-            {translations.rbeModalTitle}
+            {keyStepApp === "piyali"
+              ? translations.noSabosTitle
+              : translations.rbeModalTitle}
           </ModalHeader>
           <ChakraModalCloseButton
             top={2}
@@ -4351,11 +4377,11 @@ export default function LinksPage() {
                 textAlign={directionalTextAlign}
                 sx={{ unicodeBidi: "plaintext" }}
               >
-                {hasCopiedRbeSecretKey
+                {keyCopyResult === "copied"
                   ? translations.secretKeyCopied
                   : translations.rbeModalDescription}
               </Text>
-              {hasCopiedRbeSecretKey && (
+              {keyCopyResult === "copied" && (
                 <Text
                   fontSize="sm"
                   fontWeight="bold"
@@ -4365,10 +4391,11 @@ export default function LinksPage() {
                   {translations.rbeReadyToSignIn}
                 </Text>
               )}
-              {hasCopiedRbeSecretKey ? (
+              {keyCopyResult === "copied" ||
+              (keyCopyResult === "failed" && keyStepApp === "piyali") ? (
                 <ChakraButton
                   as="a"
-                  href={rbeUrl}
+                  href={keyStepApp === "piyali" ? piyaliUrl : rbeUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   bg={modalBorderColor}
@@ -4404,10 +4431,17 @@ export default function LinksPage() {
                     handleSubmitActionSound();
                     if (!isLocalhost()) {
                       recordPublicEvent("links_launch_app", {
-                        app: "robots_building_education",
+                        app:
+                          keyStepApp === "piyali"
+                            ? "nosabos_app"
+                            : "robots_building_education",
                       });
                     }
-                    handleRbeClose();
+                    // Only once the key is copied: without it, a browser that
+                    // blocks copying would lock people out of their account.
+                    if (keyStepApp === "piyali" && keyCopyResult === "copied")
+                      signOutForApp();
+                    onKeyStepClose();
                   }}
                 >
                   {translations.goToApp}
@@ -4419,7 +4453,7 @@ export default function LinksPage() {
                     const copied = await handleCopySecretKey({
                       showSuccessToast: false,
                     });
-                    if (copied) setHasCopiedRbeSecretKey(true);
+                    setKeyCopyResult(copied ? "copied" : "failed");
                   }}
                   bg={modalBorderColor}
                   w="100%"

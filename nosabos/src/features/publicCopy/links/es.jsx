@@ -113,7 +113,7 @@ export const copy = {
   "patreonTitle": "Patreon",
   "patreonDescription": "Suscríbete para desbloquear el acceso completo a las apps y contenido adicional sobre ingeniería de software, negocios, finanzas y otras novedades.",
   "rbeModalTitle": "Robots Building Education",
-  "rbeModalDescription": "Usaras tu clave secreta para iniciar sesion en tu cuenta. Si entraste por redes sociales, solo tienes que hacer esto una vez.",
+  "rbeModalDescription": "Usarás tu clave secreta para iniciar sesión en tu cuenta. Si entraste por redes sociales, solo tienes que hacer esto una vez.",
   "copySecretKey": "Copiar Clave Secreta",
   "goToApp": "Ir a la app",
   "close": "Cerrar",

@@ -16,7 +16,11 @@ import {
   DrawerBody,
   DrawerContent,
   DrawerOverlay,
+  FormControl,
+  FormErrorMessage,
+  FormLabel,
   HStack,
+  Input,
   Text,
   VStack,
   Menu,
@@ -51,6 +55,7 @@ import { syncDocumentLanguage } from "../utils/documentLanguage";
 import RandomCharacter from "./RandomCharacter";
 import OnboardingPromises from "./OnboardingPromises";
 import { onboardingPromisesCopy } from "./onboardingPromisesCopy";
+import { onboardingUsernameCopy } from "./onboardingUsernameCopy";
 import useSignupInviteCode from "../hooks/useSignupInviteCode";
 import CommunityLanguageResourcesModal from "./CommunityLanguageResourcesModal";
 import SupportLanguageMenu from "./SupportLanguageMenu";
@@ -62,6 +67,7 @@ import {
 } from "../utils/modalMotion";
 import { normalizeTutorVoice } from "../utils/tutorRealtime";
 import { isLegacyDefaultPersona } from "../utils/personaDefaults";
+import { isNsecSecretKeyLike } from "../utils/nostrKeyDetection";
 
 const BASE_PATH = "/onboarding";
 const DEFAULT_VOICE_PAUSE_MS = 1200;
@@ -205,7 +211,7 @@ export default function Onboarding({
   const stepCopy = goalOnboardingCopy(supportLang);
   const stepHeadingRef = useRef(null);
   const stepBodyRef = useRef(null);
-  // 1: languages and goal. 2: what the first 90 dailies lead to.
+  // 1: username, languages and goal. 2: what the first 90 dailies lead to.
   const [step, setStep] = useState(1);
   const promisesCopy = onboardingPromisesCopy(supportLang);
   // Starting waits until the end of step 2 has been on screen once. A screen
@@ -224,6 +230,13 @@ export default function Onboarding({
     observer.observe(end);
     return () => observer.disconnect();
   }, [step, hasSeenPromises]);
+  const usernameCopy = onboardingUsernameCopy(supportLang);
+  const [displayName, setDisplayName] = useState(
+    initialDraft.displayName || "",
+  );
+  // People arriving from /links have just copied their secret key, and this name
+  // is public.
+  const isSecretKeyAsName = isNsecSecretKeyLike(displayName);
   const [learningGoals, setLearningGoals] = useState(
     initialDraft.learningGoals || {},
   );
@@ -330,6 +343,7 @@ export default function Onboarding({
         tutorVoice,
         tutorVoicePersona: voicePersona,
         targetLang,
+        displayName: displayName.trim(),
         learningGoals,
         pauseMs,
         soundEnabled,
@@ -470,6 +484,35 @@ export default function Onboarding({
                   mb={{ base: 4, md: 5 }}
                 >
                   <VStack align="stretch" spacing={4} w="100%">
+                    {/* Username */}
+                    <FormControl
+                      bg="gray.800"
+                      p={3}
+                      rounded="md"
+                      isInvalid={isSecretKeyAsName}
+                    >
+                      <FormLabel fontSize="sm" fontWeight="semibold" mb={1}>
+                        {usernameCopy.title}
+                      </FormLabel>
+                      <Text fontSize="xs" opacity={0.7} mb="12px">
+                        {usernameCopy.description}
+                      </Text>
+                      <Input
+                        value={displayName}
+                        onChange={(event) => setDisplayName(event.target.value)}
+                        placeholder={usernameCopy.placeholder}
+                        maxLength={50}
+                        autoComplete="nickname"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        bg="gray.700"
+                        fontSize="16px"
+                      />
+                      <FormErrorMessage fontSize="xs">
+                        {usernameCopy.secretKey}
+                      </FormErrorMessage>
+                    </FormControl>
+
                     {/* Support Language */}
                     <Box
                       bg="gray.800"
@@ -664,7 +707,9 @@ export default function Onboarding({
                 onClick={
                   step < STEP_COUNT ? () => goToStep(step + 1) : handleStart
                 }
-                isDisabled={step === 2 && !hasSeenPromises}
+                isDisabled={
+                  isSecretKeyAsName || (step === 2 && !hasSeenPromises)
+                }
                 isLoading={isSaving}
                 loadingText={ui.common_saving}
                 flex="1"
