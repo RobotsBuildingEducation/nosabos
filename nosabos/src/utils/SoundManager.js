@@ -1,11 +1,11 @@
 /**
- * SoundManager - Synthesized sound effects for HexArt
+ * SoundManager - Synthesized UI sound effects using native Web Audio API.
  *
- * Uses Tone.js to generate all sounds programmatically.
- * Based on Vibecraft's audio system.
+ * Replaces Tone.js to avoid eager AudioContext construction, the permanent
+ * 20 Hz background Web Worker clock, and ~228 KB of bundle overhead.
+ * AudioContext is lazily created only when audio is explicitly initialized
+ * or a sound is played.
  */
-
-import * as Tone from "tone";
 
 // Volume Levels (dB)
 const VOL = Object.freeze({
@@ -16,21 +16,80 @@ const VOL = Object.freeze({
   LOUD: -8,
 });
 
+const NOTE_SEMITONES = Object.freeze({
+  C: 0,
+  D: 2,
+  E: 4,
+  F: 5,
+  G: 7,
+  A: 9,
+  B: 11,
+});
+
+// Musical durations at 120 BPM (matches Tone.js default Transport BPM)
+const DURATION_SECONDS = Object.freeze({
+  "1n": 2.0,
+  "2n": 1.0,
+  "4n": 0.5,
+  "8n": 0.25,
+  "16n": 0.125,
+  "32n": 0.0625,
+  "64n": 0.03125,
+  "128n": 0.015625,
+  "256n": 0.0078125,
+});
+
+const MIN_GAIN = 0.0001;
+
+export function dbToGain(db) {
+  return Math.pow(10, db / 20);
+}
+
+export function noteToFrequency(note) {
+  if (typeof note === "number") return note;
+  if (typeof note !== "string") return 440;
+  const match = /^([A-Ga-g])([#b]?)(-?\d+)$/.exec(note.trim());
+  if (!match) return 440;
+  const letter = match[1].toUpperCase();
+  const accidental = match[2];
+  const octave = parseInt(match[3], 10);
+  let semitone = NOTE_SEMITONES[letter];
+  if (accidental === "#") semitone += 1;
+  else if (accidental === "b") semitone -= 1;
+  const midi = (octave + 1) * 12 + semitone;
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+export function durationToSeconds(duration) {
+  if (typeof duration === "number" && Number.isFinite(duration)) {
+    return Math.max(0.005, duration);
+  }
+  return DURATION_SECONDS[duration] ?? 0.0625;
+}
+
 class SoundManager {
   initialized = false;
   enabled = true;
   volume = 0.7;
   initPromise = null; // Track ongoing initialization to prevent race conditions
+  ctx = null;
+  masterGain = null;
 
-  synthPools = new Map([
-    ["sine", []],
-    ["square", []],
-    ["triangle", []],
-    ["sawtooth", []],
-  ]);
-
-  activeSynths = new Set();
-  MAX_POOL_SIZE = 5;
+  _ensureAudioContext() {
+    if (typeof window === "undefined") return null;
+    if (this.ctx && this.ctx.state !== "closed") {
+      return this.ctx;
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    const ctx = new AudioCtx();
+    const masterGain = ctx.createGain();
+    masterGain.gain.setValueAtTime(this.volume, ctx.currentTime);
+    masterGain.connect(ctx.destination);
+    this.ctx = ctx;
+    this.masterGain = masterGain;
+    return ctx;
+  }
 
   async init() {
     // If already initialized, return immediately
@@ -49,22 +108,21 @@ class SoundManager {
 
   async _doInit() {
     try {
-      // On iOS Safari, Tone.start() / AudioContext.resume() invoked after an
-      // async dynamic import (outside a synchronous user gesture) can return a
-      // Promise that never settles until a later gesture unlocks the context.
-      // Race with a short timeout so initialization never deadlocks; subsequent
-      // taps call ensureContextRunning() synchronously inside the gesture.
-      await Promise.race([
-        (async () => {
-          await Tone.start();
-          await this.ensureContextRunning();
-        })(),
-        new Promise((resolve) => setTimeout(resolve, 400)),
-      ]);
-
-      Tone.Destination.volume.value = Tone.gainToDb(this.volume);
+      const ctx = this._ensureAudioContext();
+      if (ctx) {
+        // On iOS Safari, AudioContext.resume() invoked outside a synchronous
+        // user gesture can return a Promise that never settles until a later
+        // gesture unlocks the context. Race with a short timeout so
+        // initialization never deadlocks.
+        await Promise.race([
+          this.ensureContextRunning(),
+          new Promise((resolve) => setTimeout(resolve, 400)),
+        ]);
+        if (this.masterGain) {
+          this.masterGain.gain.setValueAtTime(this.volume, ctx.currentTime);
+        }
+      }
       this.initialized = true;
-      console.log("[SoundManager] Audio initialized");
     } catch (err) {
       console.error("[SoundManager] Failed to initialize:", err);
       this.initPromise = null; // Allow retry on failure
@@ -74,21 +132,17 @@ class SoundManager {
 
   async ensureContextRunning() {
     try {
-      const state = Tone.context.state;
-      if (state !== "running") {
+      const ctx = this._ensureAudioContext();
+      if (!ctx) return false;
+      if (ctx.state !== "running") {
         // Race resume calls against a short timeout so iOS Safari never hangs
         // awaiting a suspended AudioContext outside a gesture.
         await Promise.race([
-          (async () => {
-            await Tone.start();
-            if (Tone.context.state !== "running") {
-              await Tone.context.resume();
-            }
-          })(),
+          ctx.resume(),
           new Promise((resolve) => setTimeout(resolve, 250)),
         ]);
       }
-      return Tone.context.state === "running";
+      return ctx.state === "running";
     } catch (err) {
       console.warn("[SoundManager] Could not resume audio context:", err);
       return false;
@@ -109,13 +163,85 @@ class SoundManager {
 
   setVolume(volume) {
     this.volume = Math.max(0, Math.min(1, volume));
-    if (this.initialized) {
-      Tone.Destination.volume.value = Tone.gainToDb(this.volume);
+    if (this.initialized && this.masterGain && this.ctx && this.ctx.state !== "closed") {
+      this.masterGain.gain.setValueAtTime(this.volume, this.ctx.currentTime);
     }
   }
 
   getVolume() {
     return this.volume;
+  }
+
+  _scheduleTone(config, volumeDb, noteOrNotes, duration, offsetSec = 0, ramp = null) {
+    const ctx = this._ensureAudioContext();
+    if (!ctx || !this.masterGain) return;
+    if (ctx.state === "suspended") {
+      void ctx.resume().catch(() => {});
+    }
+
+    const notes = Array.isArray(noteOrNotes) ? noteOrNotes : [noteOrNotes];
+    const startTime = ctx.currentTime + 0.004 + Math.max(0, offsetSec);
+    const attack = Math.max(0.001, config.attack ?? 0.005);
+    const decay = Math.max(0.001, config.decay ?? 0.08);
+    const sustain = Math.max(0, Math.min(1, config.sustain ?? 0));
+    const release = Math.max(0.005, config.release ?? 0.05);
+    const durSec = durationToSeconds(duration);
+    // Slightly divide gain across simultaneous polyphonic voices to prevent clipping
+    const voiceScale = notes.length > 1 ? 1 / Math.sqrt(notes.length) : 1;
+    const peakGain = Math.max(MIN_GAIN, dbToGain(volumeDb) * voiceScale);
+
+    for (let i = 0; i < notes.length; i++) {
+      const freq = noteToFrequency(notes[i]);
+      if (!Number.isFinite(freq) || freq <= 0) continue;
+
+      const osc = ctx.createOscillator();
+      const envGain = ctx.createGain();
+      osc.type = config.type || "sine";
+      osc.frequency.setValueAtTime(freq, startTime);
+
+      if (ramp && ramp.to) {
+        const targetFreq = noteToFrequency(ramp.to);
+        if (Number.isFinite(targetFreq) && targetFreq > 0) {
+          osc.frequency.exponentialRampToValueAtTime(
+            targetFreq,
+            startTime + Math.max(0.005, ramp.duration || 0.08),
+          );
+        }
+      }
+
+      envGain.gain.setValueAtTime(MIN_GAIN, startTime);
+      const attackEnd = startTime + attack;
+      envGain.gain.linearRampToValueAtTime(peakGain, attackEnd);
+
+      let stopAt;
+      if (sustain > 0) {
+        const sustainGain = Math.max(MIN_GAIN, peakGain * sustain);
+        const decayEnd = attackEnd + decay;
+        envGain.gain.exponentialRampToValueAtTime(sustainGain, decayEnd);
+        const releaseStart = Math.max(decayEnd, startTime + durSec);
+        envGain.gain.setValueAtTime(sustainGain, releaseStart);
+        const releaseEnd = releaseStart + release;
+        envGain.gain.exponentialRampToValueAtTime(MIN_GAIN, releaseEnd);
+        stopAt = releaseEnd + 0.02;
+      } else {
+        const endTime = Math.max(attackEnd + decay, startTime + durSec) + release;
+        envGain.gain.exponentialRampToValueAtTime(MIN_GAIN, endTime);
+        stopAt = endTime + 0.02;
+      }
+
+      osc.connect(envGain);
+      envGain.connect(this.masterGain);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          envGain.disconnect();
+        } catch {
+          // Nodes may already be disconnected.
+        }
+      };
+      osc.start(startTime);
+      osc.stop(stopAt);
+    }
   }
 
   play(name) {
@@ -139,16 +265,12 @@ class SoundManager {
     const midiNote = BASE_NOTE + t * SEMITONE_RANGE;
     const frequency = 440 * Math.pow(2, (midiNote - 69) / 12);
 
-    const synth = this.getSynth({
-      type: "sine",
-      attack: 0.001,
-      decay: 0.03,
-      sustain: 0,
-      release: 0.02,
-    });
-    synth.volume.value = VOL.QUIET - 6;
-    synth.triggerAttackRelease(frequency, "64n");
-    this.releaseSynth(synth, 80);
+    this._scheduleTone(
+      { type: "sine", attack: 0.001, decay: 0.03, sustain: 0, release: 0.02 },
+      VOL.QUIET - 6,
+      frequency,
+      "64n",
+    );
   }
 
   /**
@@ -161,16 +283,12 @@ class SoundManager {
     const midiNote = 60 + t * 12; // C4 to C5
     const frequency = 440 * Math.pow(2, (midiNote - 69) / 12);
 
-    const synth = this.getSynth({
-      type: "triangle",
-      attack: 0.005,
-      decay: 0.08,
-      sustain: 0,
-      release: 0.06,
-    });
-    synth.volume.value = VOL.SOFT;
-    synth.triggerAttackRelease(frequency, "32n");
-    this.releaseSynth(synth, 150);
+    this._scheduleTone(
+      { type: "triangle", attack: 0.005, decay: 0.08, sustain: 0, release: 0.06 },
+      VOL.SOFT,
+      frequency,
+      "32n",
+    );
   }
 
   /**
@@ -186,16 +304,12 @@ class SoundManager {
     const midiNote = 60 + t * 12; // C4 to C5
     const frequency = 440 * Math.pow(2, (midiNote - 69) / 12);
 
-    const synth = this.getSynth({
-      type: "sine",
-      attack: 0.001,
-      decay: 0.06,
-      sustain: 0,
-      release: 0.05,
-    });
-    synth.volume.value = VOL.SOFT;
-    synth.triggerAttackRelease(frequency, "32n");
-    this.releaseSynth(synth, 100);
+    this._scheduleTone(
+      { type: "sine", attack: 0.001, decay: 0.06, sustain: 0, release: 0.05 },
+      VOL.SOFT,
+      frequency,
+      "32n",
+    );
   }
 
   /**
@@ -215,17 +329,6 @@ class SoundManager {
     void total;
     if (!this.initialized || !this.enabled) return;
 
-    // Chords mapped to colors (index 0-9):
-    // 0: Cyan    - Cmaj9 (crystalline, airy)
-    // 1: Blue    - Am7 (calm, deep)
-    // 2: Teal    - Em9 (oceanic, flowing)
-    // 3: Green   - Gmaj7 (natural, warm)
-    // 4: Purple  - Bbmaj7 (mystical, dreamy)
-    // 5: Amber   - Dmaj7 (golden, sunny)
-    // 6: Pink    - Fmaj7 (sweet, soft)
-    // 7: Red     - E5 (intense, powerful)
-    // 8: White   - Cadd9 (pure, bright)
-    // 9: Dark    - Bdim (mysterious, void)
     const chords = [
       ["C4", "E4", "G4", "B4"], // Cyan - Cmaj7
       ["A3", "C4", "E4", "G4"], // Blue - Am7
@@ -240,110 +343,11 @@ class SoundManager {
     ];
 
     const chord = chords[index] || chords[0];
+    const cfg = { type: "triangle", attack: 0.01, decay: 0.15, sustain: 0.1, release: 0.3 };
 
-    const synth = this.createDisposablePolySynth(
-      {
-        type: "triangle",
-        attack: 0.01,
-        decay: 0.15,
-        sustain: 0.1,
-        release: 0.3,
-      },
-      VOL.SOFT,
-      600,
-    );
-
-    const now = Tone.now();
     chord.forEach((note, i) => {
-      synth.triggerAttackRelease(note, "8n", now + i * 0.015);
+      this._scheduleTone(cfg, VOL.SOFT, note, "8n", i * 0.015);
     });
-  }
-
-  getSynth(config) {
-    let pool = this.synthPools.get(config.type);
-    if (!pool) {
-      pool = [];
-      this.synthPools.set(config.type, pool);
-    }
-    let synth = pool.pop();
-
-    if (!synth) {
-      synth = new Tone.Synth({
-        oscillator: { type: config.type },
-        envelope: {
-          attack: config.attack,
-          decay: config.decay,
-          sustain: config.sustain,
-          release: config.release,
-        },
-      }).toDestination();
-    } else {
-      synth.oscillator.type = config.type;
-      synth.envelope.attack = config.attack;
-      synth.envelope.decay = config.decay;
-      synth.envelope.sustain = config.sustain;
-      synth.envelope.release = config.release;
-    }
-
-    this.activeSynths.add(synth);
-    return synth;
-  }
-
-  releaseSynth(synth, delayMs = 500) {
-    setTimeout(() => {
-      this.activeSynths.delete(synth);
-      const type = synth.oscillator.type;
-      const pool = this.synthPools.get(type);
-      if (pool && pool.length < this.MAX_POOL_SIZE) {
-        pool.push(synth);
-      } else {
-        synth.dispose();
-      }
-    }, delayMs);
-  }
-
-  createDisposableSynth(config, volume) {
-    const synth = new Tone.Synth({
-      oscillator: { type: config.type },
-      envelope: {
-        attack: config.attack,
-        decay: config.decay,
-        sustain: config.sustain,
-        release: config.release,
-      },
-    }).toDestination();
-    synth.volume.value = volume;
-    this.activeSynths.add(synth);
-
-    const totalTime =
-      (config.attack + config.decay + config.release) * 1000 + 200;
-    setTimeout(() => {
-      this.activeSynths.delete(synth);
-      synth.dispose();
-    }, totalTime);
-
-    return synth;
-  }
-
-  createDisposablePolySynth(config, volume, disposeAfterMs) {
-    const synth = new Tone.PolySynth(Tone.Synth, {
-      oscillator: { type: config.type },
-      envelope: {
-        attack: config.attack,
-        decay: config.decay,
-        sustain: config.sustain,
-        release: config.release,
-      },
-    }).toDestination();
-    synth.volume.value = volume;
-    this.activeSynths.add(synth);
-
-    setTimeout(() => {
-      this.activeSynths.delete(synth);
-      synth.dispose();
-    }, disposeAfterMs);
-
-    return synth;
   }
 
   // Sound definitions
@@ -351,43 +355,29 @@ class SoundManager {
     // === BASIC UI SOUNDS ===
 
     click: () => {
-      // Soft pop/tap
-      const synth = this.getSynth({
-        type: "sine",
-        attack: 0.001,
-        decay: 0.08,
-        sustain: 0,
-        release: 0.06,
-      });
-      synth.volume.value = VOL.NORMAL;
-      synth.triggerAttackRelease("G4", "32n");
-
-      const harm = this.createDisposableSynth(
-        {
-          type: "triangle",
-          attack: 0.001,
-          decay: 0.05,
-          sustain: 0,
-          release: 0.04,
-        },
-        VOL.QUIET,
+      this._scheduleTone(
+        { type: "sine", attack: 0.001, decay: 0.08, sustain: 0, release: 0.06 },
+        VOL.NORMAL,
+        "G4",
+        "32n",
       );
-      setTimeout(() => harm.triggerAttackRelease("D5", "64n"), 20);
-      this.releaseSynth(synth, 200);
+      this._scheduleTone(
+        { type: "triangle", attack: 0.001, decay: 0.05, sustain: 0, release: 0.04 },
+        VOL.QUIET,
+        "D5",
+        "64n",
+        0.02,
+      );
     },
 
     // Selection sound - gentle pop for UI selections (replaces select.mp3)
     select: () => {
-      const synth = this.getSynth({
-        type: "sine",
-        attack: 0.001,
-        decay: 0.06,
-        sustain: 0,
-        release: 0.04,
-      });
-      synth.volume.value = VOL.SOFT;
-      synth.triggerAttackRelease("E5", "64n");
-      this.releaseSynth(synth, 100);
+      this._scheduleTone(
+        { type: "sine", attack: 0.001, decay: 0.06, sustain: 0, release: 0.04 },
+        VOL.SOFT,
+        "E5",
+        "64n",
+      );
     },
 
     hover: () => {
@@ -395,542 +385,242 @@ class SoundManager {
     },
 
     paint: () => {
-      // Quick brush stroke
-      const synth = this.getSynth({
-        type: "triangle",
-        attack: 0.001,
-        decay: 0.06,
-        sustain: 0,
-        release: 0.04,
-      });
-      synth.volume.value = VOL.SOFT;
-      synth.triggerAttackRelease("E4", "32n");
-      setTimeout(() => synth.triggerAttackRelease("G4", "32n"), 40);
-      this.releaseSynth(synth, 200);
+      const cfg = { type: "triangle", attack: 0.001, decay: 0.06, sustain: 0, release: 0.04 };
+      this._scheduleTone(cfg, VOL.SOFT, "E4", "32n", 0);
+      this._scheduleTone(cfg, VOL.SOFT, "G4", "32n", 0.04);
     },
 
     erase: () => {
-      // Soft descending
-      const synth = this.createDisposableSynth(
+      this._scheduleTone(
         { type: "sine", attack: 0.01, decay: 0.1, sustain: 0, release: 0.08 },
         VOL.SOFT,
+        "E4",
+        "16n",
+        0,
+        { to: "C4", duration: 0.08 },
       );
-      synth.triggerAttackRelease("E4", "16n");
-      synth.frequency.exponentialRampTo("C4", 0.08);
     },
 
     pattern: () => {
-      // Ascending arpeggio
-      const synth = this.getSynth({
-        type: "sine",
-        attack: 0.001,
-        decay: 0.04,
-        sustain: 0,
-        release: 0.03,
+      const cfg = { type: "sine", attack: 0.001, decay: 0.04, sustain: 0, release: 0.03 };
+      ["C5", "E5", "G5", "C6"].forEach((note, i) => {
+        this._scheduleTone(cfg, VOL.PROMINENT, note, "64n", i * 0.04);
       });
-      synth.volume.value = VOL.PROMINENT;
-      const notes = ["C5", "E5", "G5", "C6"];
-      notes.forEach((note, i) => {
-        setTimeout(() => synth.triggerAttackRelease(note, "64n"), i * 40);
-      });
-      this.releaseSynth(synth, 400);
     },
 
     clear: () => {
-      // Descending sweep
-      const synth = this.createDisposablePolySynth(
-        {
-          type: "triangle",
-          attack: 0.01,
-          decay: 0.2,
-          sustain: 0,
-          release: 0.3,
-        },
-        VOL.NORMAL,
-        800,
-      );
-      const now = Tone.now();
-      synth.triggerAttackRelease("G4", "16n", now);
-      synth.triggerAttackRelease("E4", "16n", now + 0.06);
-      synth.triggerAttackRelease("C4", "16n", now + 0.12);
+      const cfg = { type: "triangle", attack: 0.01, decay: 0.2, sustain: 0, release: 0.3 };
+      this._scheduleTone(cfg, VOL.NORMAL, "G4", "16n", 0);
+      this._scheduleTone(cfg, VOL.NORMAL, "E4", "16n", 0.06);
+      this._scheduleTone(cfg, VOL.NORMAL, "C4", "16n", 0.12);
     },
 
     colorSwitch: () => {
-      // Quick blip
-      const synth = this.getSynth({
-        type: "triangle",
-        attack: 0.005,
-        decay: 0.06,
-        sustain: 0,
-        release: 0.05,
-      });
-      synth.volume.value = VOL.SOFT;
-      synth.triggerAttackRelease("A4", "64n");
-      this.releaseSynth(synth, 120);
+      this._scheduleTone(
+        { type: "triangle", attack: 0.005, decay: 0.06, sustain: 0, release: 0.05 },
+        VOL.SOFT,
+        "A4",
+        "64n",
+      );
     },
 
     success: () => {
-      // Rising fifth
-      const synth = this.createDisposableSynth(
-        { type: "sine", attack: 0.01, decay: 0.15, sustain: 0, release: 0.2 },
-        VOL.PROMINENT,
-      );
-      synth.triggerAttackRelease("C5", "16n");
-      setTimeout(() => synth.triggerAttackRelease("G5", "8n"), 100);
+      const cfg = { type: "sine", attack: 0.01, decay: 0.15, sustain: 0, release: 0.2 };
+      this._scheduleTone(cfg, VOL.PROMINENT, "C5", "16n", 0);
+      this._scheduleTone(cfg, VOL.PROMINENT, "G5", "8n", 0.1);
     },
 
     intro: () => {
       // Jazz welcome chord - Cmaj9
-      const synth = this.createDisposablePolySynth(
-        {
-          type: "triangle",
-          attack: 0.08,
-          decay: 0.4,
-          sustain: 0.3,
-          release: 0.8,
-        },
-        VOL.PROMINENT,
-        2000,
-      );
-
-      const now = Tone.now();
-      synth.triggerAttackRelease("C3", "2n", now);
-      synth.triggerAttackRelease("B3", "2n", now + 0.05);
-      synth.triggerAttackRelease("E4", "2n", now + 0.1);
-      synth.triggerAttackRelease("G4", "2n", now + 0.15);
-      synth.triggerAttackRelease("D5", "2n", now + 0.2);
+      const cfg = { type: "triangle", attack: 0.08, decay: 0.4, sustain: 0.3, release: 0.8 };
+      this._scheduleTone(cfg, VOL.PROMINENT, "C3", "2n", 0);
+      this._scheduleTone(cfg, VOL.PROMINENT, "B3", "2n", 0.05);
+      this._scheduleTone(cfg, VOL.PROMINENT, "E4", "2n", 0.1);
+      this._scheduleTone(cfg, VOL.PROMINENT, "G4", "2n", 0.15);
+      this._scheduleTone(cfg, VOL.PROMINENT, "D5", "2n", 0.2);
     },
 
     // === APP-SPECIFIC SOUNDS (replacing MP3 files) ===
 
     // Cute RPG movement step
     rpgStep: () => {
-      const synth = this.getSynth({
-        type: "sine",
-        attack: 0.002,
-        decay: 0.035,
-        sustain: 0,
-        release: 0.05,
-      });
-      synth.volume.value = VOL.QUIET - 4;
-      synth.triggerAttackRelease("A5", "256n");
-      setTimeout(() => synth.triggerAttackRelease("E6", "256n"), 18);
-      this.releaseSynth(synth, 120);
+      const cfg = { type: "sine", attack: 0.002, decay: 0.035, sustain: 0, release: 0.05 };
+      this._scheduleTone(cfg, VOL.QUIET - 4, "A5", "256n", 0);
+      this._scheduleTone(cfg, VOL.QUIET - 4, "E6", "256n", 0.018);
     },
 
     // Dialogue open cue
     rpgDialogueOpen: () => {
-      const synth = this.createDisposablePolySynth(
-        {
-          type: "sine",
-          attack: 0.01,
-          decay: 0.08,
-          sustain: 0.05,
-          release: 0.1,
-        },
-        VOL.SOFT,
-        350,
-      );
-      const now = Tone.now();
-      synth.triggerAttackRelease("D5", "32n", now);
-      synth.triggerAttackRelease("A5", "32n", now + 0.04);
-      synth.triggerAttackRelease("D6", "32n", now + 0.08);
+      const cfg = { type: "sine", attack: 0.01, decay: 0.08, sustain: 0.05, release: 0.1 };
+      this._scheduleTone(cfg, VOL.SOFT, "D5", "32n", 0);
+      this._scheduleTone(cfg, VOL.SOFT, "A5", "32n", 0.04);
+      this._scheduleTone(cfg, VOL.SOFT, "D6", "32n", 0.08);
     },
 
-    // Rapid slide changes can reuse a pooled oscillator before the audio
-    // clock advances. Give this short dialogue cue its own oscillator.
     rpgDialogueSelect: () => {
-      const synth = this.createDisposableSynth({
-        type: "sine",
-        attack: 0.001,
-        decay: 0.05,
-        sustain: 0,
-        release: 0.05,
-      }, VOL.SOFT);
-      synth.triggerAttackRelease("F5", "64n");
+      this._scheduleTone(
+        { type: "sine", attack: 0.001, decay: 0.05, sustain: 0, release: 0.05 },
+        VOL.SOFT,
+        "F5",
+        "64n",
+      );
     },
 
     // Level complete fanfare for RPG mode
     rpgLevelComplete: () => {
-      const synth = this.createDisposablePolySynth(
-        {
-          type: "triangle",
-          attack: 0.01,
-          decay: 0.25,
-          sustain: 0.12,
-          release: 0.35,
-        },
-        VOL.PROMINENT,
-        1200,
-      );
-      const now = Tone.now();
+      const cfg = { type: "triangle", attack: 0.01, decay: 0.25, sustain: 0.12, release: 0.35 };
       ["C5", "E5", "G5", "C6", "E6"].forEach((note, i) => {
-        synth.triggerAttackRelease(note, "16n", now + i * 0.08);
+        this._scheduleTone(cfg, VOL.PROMINENT, note, "16n", i * 0.08);
       });
     },
 
     // Incorrect answer - descending minor tone (replaces click.mp3 for errors)
     incorrect: () => {
-      const synth = this.createDisposablePolySynth(
-        {
-          type: "triangle",
-          attack: 0.01,
-          decay: 0.15,
-          sustain: 0,
-          release: 0.2,
-        },
-        VOL.NORMAL,
-        500,
-      );
-      const now = Tone.now();
-      synth.triggerAttackRelease("E4", "16n", now);
-      synth.triggerAttackRelease("Eb4", "16n", now + 0.08);
+      const cfg = { type: "triangle", attack: 0.01, decay: 0.15, sustain: 0, release: 0.2 };
+      this._scheduleTone(cfg, VOL.NORMAL, "E4", "16n", 0);
+      this._scheduleTone(cfg, VOL.NORMAL, "Eb4", "16n", 0.08);
     },
 
     // Submit helper request - subtle confirmation (replaces submit.mp3)
     submit: () => {
-      const synth = this.getSynth({
-        type: "sine",
-        attack: 0.005,
-        decay: 0.1,
-        sustain: 0,
-        release: 0.08,
-      });
-      synth.volume.value = VOL.SOFT;
-      synth.triggerAttackRelease("A4", "32n");
-      setTimeout(() => {
-        const synth2 = this.createDisposableSynth(
-          {
-            type: "sine",
-            attack: 0.005,
-            decay: 0.08,
-            sustain: 0,
-            release: 0.06,
-          },
-          VOL.QUIET,
-        );
-        synth2.triggerAttackRelease("E5", "64n");
-      }, 50);
-      this.releaseSynth(synth, 200);
+      this._scheduleTone(
+        { type: "sine", attack: 0.005, decay: 0.1, sustain: 0, release: 0.08 },
+        VOL.SOFT,
+        "A4",
+        "32n",
+        0,
+      );
+      this._scheduleTone(
+        { type: "sine", attack: 0.005, decay: 0.08, sustain: 0, release: 0.06 },
+        VOL.QUIET,
+        "E5",
+        "64n",
+        0.05,
+      );
     },
 
     // Main action submission - satisfying confirmation (replaces submitaction.mp3)
-    // Clean pluck (no sustain, short release) so the final note doesn't ring on
-    // as a lingering hum.
     submitAction: () => {
-      const synth = this.createDisposablePolySynth(
-        {
-          type: "sine",
-          attack: 0.005,
-          decay: 0.09,
-          sustain: 0,
-          release: 0.08,
-        },
-        VOL.NORMAL,
-        350,
-      );
-      const now = Tone.now();
-      synth.triggerAttackRelease("C5", "32n", now);
-      synth.triggerAttackRelease("E5", "32n", now + 0.04);
-      synth.triggerAttackRelease("G5", "32n", now + 0.08);
+      const cfg = { type: "sine", attack: 0.005, decay: 0.09, sustain: 0, release: 0.08 };
+      this._scheduleTone(cfg, VOL.NORMAL, "C5", "32n", 0);
+      this._scheduleTone(cfg, VOL.NORMAL, "E5", "32n", 0.04);
+      this._scheduleTone(cfg, VOL.NORMAL, "G5", "32n", 0.08);
     },
 
     // Lesson start - cute, rounded launch cue for starting a lesson
     lessonStart: () => {
-      const body = this.createDisposableSynth(
-        {
-          type: "triangle",
-          attack: 0.012,
-          decay: 0.16,
-          sustain: 0.04,
-          release: 0.18,
-        },
-        VOL.QUIET - 1,
-      );
+      const bodyCfg = { type: "triangle", attack: 0.012, decay: 0.16, sustain: 0.04, release: 0.18 };
+      const leadCfg = { type: "triangle", attack: 0.008, decay: 0.12, sustain: 0.03, release: 0.14 };
+      const shimmerCfg = { type: "sine", attack: 0.02, decay: 0.16, sustain: 0.04, release: 0.2 };
 
-      const lead = this.getSynth({
-        type: "triangle",
-        attack: 0.008,
-        decay: 0.12,
-        sustain: 0.03,
-        release: 0.14,
-      });
-      lead.volume.value = VOL.SOFT;
-
-      const shimmer = this.createDisposablePolySynth(
-        {
-          type: "sine",
-          attack: 0.02,
-          decay: 0.16,
-          sustain: 0.04,
-          release: 0.2,
-        },
-        VOL.QUIET,
-        800,
-      );
-
-      const now = Tone.now();
-      body.triggerAttackRelease("C3", "8n", now);
-      body.triggerAttackRelease("G3", "8n", now + 0.1);
+      this._scheduleTone(bodyCfg, VOL.QUIET - 1, "C3", "8n", 0);
+      this._scheduleTone(bodyCfg, VOL.QUIET - 1, "G3", "8n", 0.1);
 
       ["C4", "E4", "G4"].forEach((note, i) => {
-        lead.triggerAttackRelease(note, "16n", now + i * 0.06);
+        this._scheduleTone(leadCfg, VOL.SOFT, note, "16n", i * 0.06);
       });
 
-      shimmer.triggerAttackRelease("G4", "16n", now + 0.08);
-      shimmer.triggerAttackRelease("C5", "8n", now + 0.16);
-
-      this.releaseSynth(lead, 520);
+      this._scheduleTone(shimmerCfg, VOL.QUIET, "G4", "16n", 0.08);
+      this._scheduleTone(shimmerCfg, VOL.QUIET, "C5", "8n", 0.16);
     },
 
     // Next/skip button - forward progression (replaces nextbutton.mp3)
     next: () => {
-      const synth = this.getSynth({
-        type: "triangle",
-        attack: 0.005,
-        decay: 0.08,
-        sustain: 0,
-        release: 0.06,
-      });
-      synth.volume.value = VOL.SOFT;
-      synth.triggerAttackRelease("G4", "64n");
-      setTimeout(() => synth.triggerAttackRelease("C5", "64n"), 40);
-      this.releaseSynth(synth, 200);
+      const cfg = { type: "triangle", attack: 0.005, decay: 0.08, sustain: 0, release: 0.06 };
+      this._scheduleTone(cfg, VOL.SOFT, "G4", "64n", 0);
+      this._scheduleTone(cfg, VOL.SOFT, "C5", "64n", 0.04);
     },
 
     // Correct answer - bright success (replaces delicious.mp3)
     correct: () => {
-      const synth = this.createDisposablePolySynth(
-        {
-          type: "sine",
-          attack: 0.01,
-          decay: 0.15,
-          sustain: 0.1,
-          release: 0.25,
-        },
-        VOL.PROMINENT,
-        600,
-      );
-      const now = Tone.now();
-      synth.triggerAttackRelease("E5", "16n", now);
-      synth.triggerAttackRelease("G5", "16n", now + 0.06);
-      synth.triggerAttackRelease("C6", "8n", now + 0.12);
+      const cfg = { type: "sine", attack: 0.01, decay: 0.15, sustain: 0.1, release: 0.25 };
+      this._scheduleTone(cfg, VOL.PROMINENT, "E5", "16n", 0);
+      this._scheduleTone(cfg, VOL.PROMINENT, "G5", "16n", 0.06);
+      this._scheduleTone(cfg, VOL.PROMINENT, "C6", "8n", 0.12);
     },
 
     // Sparkle celebration - ascending twinkle (replaces sparkle.mp3)
     sparkle: () => {
-      const synth = this.createDisposablePolySynth(
-        {
-          type: "sine",
-          attack: 0.001,
-          decay: 0.08,
-          sustain: 0,
-          release: 0.1,
-        },
-        VOL.NORMAL,
-        800,
-      );
-      const notes = ["G5", "C6", "E6", "G6", "C7"];
-      const now = Tone.now();
-      notes.forEach((note, i) => {
-        synth.triggerAttackRelease(note, "64n", now + i * 0.06);
+      const cfg = { type: "sine", attack: 0.001, decay: 0.08, sustain: 0, release: 0.1 };
+      ["G5", "C6", "E6", "G6", "C7"].forEach((note, i) => {
+        this._scheduleTone(cfg, VOL.NORMAL, note, "64n", i * 0.06);
       });
     },
 
     // Listening cue - clear "your turn" chime for hands-free Tutor sessions.
     listeningCue: () => {
-      const synth = this.createDisposablePolySynth(
-        {
-          type: "triangle",
-          attack: 0.001,
-          decay: 0.06,
-          sustain: 0,
-          release: 0.08,
-        },
-        VOL.NORMAL,
-        420,
-      );
-      const now = Tone.now();
+      const cfg = { type: "triangle", attack: 0.001, decay: 0.06, sustain: 0, release: 0.08 };
       ["C6", "G6", "C7"].forEach((note, i) => {
-        synth.triggerAttackRelease(note, "32n", now + i * 0.045);
+        this._scheduleTone(cfg, VOL.NORMAL, note, "32n", i * 0.045);
       });
     },
 
     // Mode switch - subtle transition (replaces modeswitcher.mp3)
     modeSwitch: () => {
-      const synth = this.createDisposablePolySynth(
-        {
-          type: "triangle",
-          attack: 0.02,
-          decay: 0.1,
-          sustain: 0.05,
-          release: 0.15,
-        },
-        VOL.SOFT,
-        400,
-      );
-      const now = Tone.now();
-      synth.triggerAttackRelease("C4", "32n", now);
-      synth.triggerAttackRelease("G4", "32n", now + 0.03);
+      const cfg = { type: "triangle", attack: 0.02, decay: 0.1, sustain: 0.05, release: 0.15 };
+      this._scheduleTone(cfg, VOL.SOFT, "C4", "32n", 0);
+      this._scheduleTone(cfg, VOL.SOFT, "G4", "32n", 0.03);
     },
 
     // Daily goal achievement - triumphant fanfare (replaces dailygoal.mp3)
     dailyGoal: () => {
-      const synth = this.createDisposablePolySynth(
-        {
-          type: "triangle",
-          attack: 0.02,
-          decay: 0.3,
-          sustain: 0.2,
-          release: 0.5,
-        },
-        VOL.PROMINENT,
-        1500,
-      );
-      const now = Tone.now();
-      // Triumphant C major fanfare
-      synth.triggerAttackRelease("C4", "4n", now);
-      synth.triggerAttackRelease("E4", "4n", now + 0.08);
-      synth.triggerAttackRelease("G4", "4n", now + 0.16);
-      synth.triggerAttackRelease("C5", "4n", now + 0.24);
-      synth.triggerAttackRelease("E5", "2n", now + 0.4);
-      synth.triggerAttackRelease("G5", "2n", now + 0.48);
+      const cfg = { type: "triangle", attack: 0.02, decay: 0.3, sustain: 0.2, release: 0.5 };
+      this._scheduleTone(cfg, VOL.PROMINENT, "C4", "4n", 0);
+      this._scheduleTone(cfg, VOL.PROMINENT, "E4", "4n", 0.08);
+      this._scheduleTone(cfg, VOL.PROMINENT, "G4", "4n", 0.16);
+      this._scheduleTone(cfg, VOL.PROMINENT, "C5", "4n", 0.24);
+      this._scheduleTone(cfg, VOL.PROMINENT, "E5", "2n", 0.4);
+      this._scheduleTone(cfg, VOL.PROMINENT, "G5", "2n", 0.48);
     },
 
     // Quest objective complete - soft, bubbly bloop with a warm bass thump.
-    // Round sine waves in a low/mid register read bubbly + bassy, not sharp.
     questComplete: () => {
-      const bubble = this.createDisposablePolySynth(
-        {
-          type: "sine",
-          attack: 0.012,
-          decay: 0.14,
-          sustain: 0,
-          release: 0.2,
-        },
-        VOL.PROMINENT,
-        1000,
-      );
-      const bass = this.createDisposablePolySynth(
-        {
-          type: "sine",
-          attack: 0.015,
-          decay: 0.25,
-          sustain: 0.08,
-          release: 0.45,
-        },
-        VOL.NORMAL,
-        1000,
-      );
-      const now = Tone.now();
-      // Warm low body underneath.
-      bass.triggerAttackRelease("D2", "8n", now);
-      bass.triggerAttackRelease("A2", "8n", now + 0.14);
-      // Rounded bubbly pops, gentle rise capped in the mid register.
-      bubble.triggerAttackRelease("D4", "16n", now + 0.02);
-      bubble.triggerAttackRelease("F#4", "16n", now + 0.1);
-      bubble.triggerAttackRelease("A4", "16n", now + 0.18);
-      bubble.triggerAttackRelease("D5", "8n", now + 0.26);
+      const bubbleCfg = { type: "sine", attack: 0.012, decay: 0.14, sustain: 0, release: 0.2 };
+      const bassCfg = { type: "sine", attack: 0.015, decay: 0.25, sustain: 0.08, release: 0.45 };
+      this._scheduleTone(bassCfg, VOL.NORMAL, "D2", "8n", 0);
+      this._scheduleTone(bassCfg, VOL.NORMAL, "A2", "8n", 0.14);
+      this._scheduleTone(bubbleCfg, VOL.PROMINENT, "D4", "16n", 0.02);
+      this._scheduleTone(bubbleCfg, VOL.PROMINENT, "F#4", "16n", 0.1);
+      this._scheduleTone(bubbleCfg, VOL.PROMINENT, "A4", "16n", 0.18);
+      this._scheduleTone(bubbleCfg, VOL.PROMINENT, "D5", "8n", 0.26);
     },
 
-    // Whole daily quest cleared - warm, bassy grand finale. Round sine fanfare
-    // over punchy bass thumps (no sustained hum) with a quick sparkle tail, so
-    // it resolves in ~1s instead of dragging on.
+    // Whole daily quest cleared - warm, bassy grand finale.
     questCleared: () => {
-      const lead = this.createDisposablePolySynth(
-        {
-          type: "sine",
-          attack: 0.01,
-          decay: 0.2,
-          sustain: 0.08,
-          release: 0.28,
-        },
-        VOL.LOUD,
-        1500,
-      );
-      const bass = this.createDisposablePolySynth(
-        {
-          type: "sine",
-          attack: 0.01,
-          decay: 0.18,
-          sustain: 0,
-          release: 0.22,
-        },
-        VOL.PROMINENT,
-        1500,
-      );
-      const shimmer = this.createDisposablePolySynth(
-        {
-          type: "sine",
-          attack: 0.004,
-          decay: 0.1,
-          sustain: 0,
-          release: 0.15,
-        },
-        VOL.SOFT,
-        1500,
-      );
-      const now = Tone.now();
-      // Punchy bass thumps for body (short, no lingering hum).
-      bass.triggerAttackRelease("G2", "8n", now);
-      bass.triggerAttackRelease("D2", "8n", now + 0.14);
-      // Warm rising fanfare into a low/mid G-major chord (short, not held).
-      lead.triggerAttackRelease("G3", "16n", now);
-      lead.triggerAttackRelease("B3", "16n", now + 0.09);
-      lead.triggerAttackRelease("D4", "16n", now + 0.18);
-      lead.triggerAttackRelease(["G4", "B4", "D5"], "4n", now + 0.28);
-      // Quick soft sparkle tail.
+      const leadCfg = { type: "sine", attack: 0.01, decay: 0.2, sustain: 0.08, release: 0.28 };
+      const bassCfg = { type: "sine", attack: 0.01, decay: 0.18, sustain: 0, release: 0.22 };
+      const shimmerCfg = { type: "sine", attack: 0.004, decay: 0.1, sustain: 0, release: 0.15 };
+      this._scheduleTone(bassCfg, VOL.PROMINENT, "G2", "8n", 0);
+      this._scheduleTone(bassCfg, VOL.PROMINENT, "D2", "8n", 0.14);
+      this._scheduleTone(leadCfg, VOL.LOUD, "G3", "16n", 0);
+      this._scheduleTone(leadCfg, VOL.LOUD, "B3", "16n", 0.09);
+      this._scheduleTone(leadCfg, VOL.LOUD, "D4", "16n", 0.18);
+      this._scheduleTone(leadCfg, VOL.LOUD, ["G4", "B4", "D5"], "4n", 0.28);
       ["G5", "B5", "D6"].forEach((note, i) => {
-        shimmer.triggerAttackRelease(note, "32n", now + 0.44 + i * 0.06);
+        this._scheduleTone(shimmerCfg, VOL.SOFT, note, "32n", 0.44 + i * 0.06);
       });
     },
 
     // Lesson completion - cute bubbly celebration with soft toy-like chimes
     lessonComplete: () => {
-      const softChime = this.createDisposablePolySynth(
-        {
-          type: "sine",
-          attack: 0.012,
-          decay: 0.16,
-          sustain: 0.04,
-          release: 0.28,
-        },
-        VOL.SOFT,
-        1200,
-      );
-      const bubbles = this.createDisposablePolySynth(
-        {
-          type: "triangle",
-          attack: 0.004,
-          decay: 0.09,
-          sustain: 0,
-          release: 0.16,
-        },
-        VOL.NORMAL,
-        1200,
-      );
-
-      const now = Tone.now();
-      softChime.triggerAttackRelease(["E4", "G4"], "16n", now);
+      const softChimeCfg = { type: "sine", attack: 0.012, decay: 0.16, sustain: 0.04, release: 0.28 };
+      const bubblesCfg = { type: "triangle", attack: 0.004, decay: 0.09, sustain: 0, release: 0.16 };
+      this._scheduleTone(softChimeCfg, VOL.SOFT, ["E4", "G4"], "16n", 0);
       ["G4", "C5", "D5", "E5", "G5"].forEach((note, i) => {
-        bubbles.triggerAttackRelease(note, "32n", now + 0.04 + i * 0.07);
+        this._scheduleTone(bubblesCfg, VOL.NORMAL, note, "32n", 0.04 + i * 0.07);
       });
-      bubbles.triggerAttackRelease("A5", "32n", now + 0.35);
-      softChime.triggerAttackRelease(["C5", "E5", "G5"], "8n", now + 0.44);
+      this._scheduleTone(bubblesCfg, VOL.NORMAL, "A5", "32n", 0.35);
+      this._scheduleTone(softChimeCfg, VOL.SOFT, ["C5", "E5", "G5"], "8n", 0.44);
     },
 
     // Slider tick sound - for slider interaction feedback
     sliderTick: () => {
-      const synth = this.getSynth({
-        type: "sine",
-        attack: 0.001,
-        decay: 0.03,
-        sustain: 0,
-        release: 0.02,
-      });
-      synth.volume.value = VOL.QUIET;
-      synth.triggerAttackRelease("C5", "64n");
-      this.releaseSynth(synth, 60);
+      this._scheduleTone(
+        { type: "sine", attack: 0.001, decay: 0.03, sustain: 0, release: 0.02 },
+        VOL.QUIET,
+        "C5",
+        "64n",
+      );
     },
   };
 }

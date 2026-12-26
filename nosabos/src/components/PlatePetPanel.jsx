@@ -1,4 +1,4 @@
-import { drawCompanionCharacter, getPetStage } from "./companionDrawing.js";
+import { drawCachedCompanionFrame, getPetStage } from "./companionDrawing.js";
 // src/components/PlatePetPanel.jsx
 //
 // Standalone copy of the daily-goal pet panel for the Daily Plate home —
@@ -439,18 +439,48 @@ function CompanionCanvas({
     const renderFrame = () => {
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, T, T);
-      drawCompanionCharacter(ctx, frame, stage, resolvedPetType);
+      drawCachedCompanionFrame(ctx, frame, stage, resolvedPetType, 1, String(frame));
     };
 
     renderFrame();
     if (stage.key === "dead") return undefined;
 
-    const interval = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.hidden) return;
-      frame = (frame + 1) % 12;
-      renderFrame();
-    }, 180);
-    return () => window.clearInterval(interval);
+    let inView = typeof IntersectionObserver === "undefined";
+    let interval = 0;
+
+    const syncInterval = () => {
+      const canRun = inView && (typeof document === "undefined" || !document.hidden);
+      if (canRun && !interval) {
+        interval = window.setInterval(() => {
+          frame = (frame + 1) % 12;
+          renderFrame();
+        }, 180);
+      } else if (!canRun && interval) {
+        window.clearInterval(interval);
+        interval = 0;
+      }
+    };
+
+    let observer = null;
+    if (typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver(([entry]) => {
+        inView = Boolean(entry?.isIntersecting);
+        syncInterval();
+      });
+      observer.observe(canvas);
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", syncInterval);
+    }
+    syncInterval();
+
+    return () => {
+      observer?.disconnect();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", syncInterval);
+      }
+      if (interval) window.clearInterval(interval);
+    };
   }, [resolvedPetType, stage]);
 
   return (
@@ -493,18 +523,48 @@ function CompanionOptionCanvas({ stage, petType = "ghost" }) {
     const renderFrame = () => {
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, T, T);
-      drawCompanionCharacter(ctx, frame, stage, resolvedPetType);
+      drawCachedCompanionFrame(ctx, frame, stage, resolvedPetType, 1, String(frame));
     };
 
     renderFrame();
     if (stage.key === "dead") return undefined;
 
-    const interval = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.hidden) return;
-      frame = (frame + 1) % 12;
-      renderFrame();
-    }, 180);
-    return () => window.clearInterval(interval);
+    let inView = typeof IntersectionObserver === "undefined";
+    let interval = 0;
+
+    const syncInterval = () => {
+      const canRun = inView && (typeof document === "undefined" || !document.hidden);
+      if (canRun && !interval) {
+        interval = window.setInterval(() => {
+          frame = (frame + 1) % 12;
+          renderFrame();
+        }, 180);
+      } else if (!canRun && interval) {
+        window.clearInterval(interval);
+        interval = 0;
+      }
+    };
+
+    let observer = null;
+    if (typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver(([entry]) => {
+        inView = Boolean(entry?.isIntersecting);
+        syncInterval();
+      });
+      observer.observe(canvas);
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", syncInterval);
+    }
+    syncInterval();
+
+    return () => {
+      observer?.disconnect();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", syncInterval);
+      }
+      if (interval) window.clearInterval(interval);
+    };
   }, [resolvedPetType, stage]);
 
   return (

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Box, HStack } from "@chakra-ui/react";
 
 let sharedAudioContext = null;
@@ -28,12 +28,17 @@ const FREQ_BUCKETS = [
 ];
 
 const LEVEL_WEIGHTS = [0.85, 1.25, 1.05, 0.75];
+const IDLE_POLL_MS = 120;
+const REST_SCALE_STR = "scaleY(0.280)";
+const REST_OPACITY_STR = "0.65";
 
 /**
  * Minimalist voice equalizer wave icon.
  * Dynamically reacts to user speech when `stream` (MediaStream) or `audioLevelRef`
- * is supplied, with zero-re-render 60fps/120fps direct DOM animation.
- * Falls back to an ambient CSS equalizer wave when idle or without live audio.
+ * is supplied, with zero-re-render 60fps direct DOM animation.
+ * Pauses automatically when inactive (`active === false`), silent/settled,
+ * scrolled off-screen, or when the tab is hidden.
+ * Falls back to an ambient CSS equalizer wave when no live source is supplied.
  */
 export default function VoiceWaveIcon({
   color = "currentColor",
@@ -41,14 +46,24 @@ export default function VoiceWaveIcon({
   barCount = 4,
   stream = null,
   audioLevelRef = null,
+  active = true,
   ...props
 }) {
   const numSize = typeof size === "number" ? size : parseInt(size, 10) || 18;
   const barWidth = Math.max(2, Math.round(numSize * 0.14));
   const spacing = Math.max(2, Math.round(numSize * 0.12));
 
+  const containerRef = useRef(null);
   const barRefs = useRef([]);
   const smoothRef = useRef([0, 0, 0, 0]);
+  const lastTransformRef = useRef([]);
+  const lastOpacityRef = useRef([]);
+  const [isVisible, setIsVisible] = useState(
+    () => typeof IntersectionObserver === "undefined",
+  );
+  const [isDocVisible, setIsDocVisible] = useState(
+    () => typeof document === "undefined" || !document.hidden,
+  );
 
   const defaultBars = [
     { scale: 0.45, delay: 0.0 },
@@ -57,23 +72,79 @@ export default function VoiceWaveIcon({
     { scale: 0.45, delay: 0.12 },
   ];
 
+  // Track viewport and tab visibility so off-screen / hidden icons burn 0 CPU.
+  useEffect(() => {
+    const node = containerRef.current;
+    let observer = null;
+    if (typeof IntersectionObserver !== "undefined" && node) {
+      observer = new IntersectionObserver(([entry]) => {
+        setIsVisible(Boolean(entry?.isIntersecting));
+      });
+      observer.observe(node);
+    } else {
+      setIsVisible(true);
+    }
+    const onVisibility = () => {
+      setIsDocVisible(!document.hidden);
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+    return () => {
+      observer?.disconnect();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+    };
+  }, []);
+
+  const hasLiveSource = !!(stream || audioLevelRef);
+  const shouldRunLiveLoop = hasLiveSource && active && isVisible && isDocVisible;
+  const shouldPlayAmbientCss = !hasLiveSource && active && isVisible && isDocVisible;
+
   useEffect(() => {
     const bars = barRefs.current;
-    const hasLiveSource = !!(stream || audioLevelRef);
+    const applyRestingState = () => {
+      for (let i = 0; i < barCount; i++) {
+        smoothRef.current[i] = 0;
+        const el = bars[i];
+        if (!el) continue;
+        el.style.animation = "none";
+        if (lastTransformRef.current[i] !== REST_SCALE_STR) {
+          el.style.transform = REST_SCALE_STR;
+          lastTransformRef.current[i] = REST_SCALE_STR;
+        }
+        if (lastOpacityRef.current[i] !== REST_OPACITY_STR) {
+          el.style.opacity = REST_OPACITY_STR;
+          lastOpacityRef.current[i] = REST_OPACITY_STR;
+        }
+      }
+    };
+
     if (!hasLiveSource) {
-      // Clear any inline styles so default CSS animation runs
-      barRefs.current.forEach((el) => {
-        if (!el) return;
+      // Clear any inline styles so default CSS animation runs when visible/active.
+      for (let i = 0; i < bars.length; i++) {
+        const el = bars[i];
+        if (!el) continue;
         el.style.animation = "";
         el.style.transform = "";
         el.style.opacity = "";
-      });
-      return;
+        lastTransformRef.current[i] = "";
+        lastOpacityRef.current[i] = "";
+      }
+      return undefined;
+    }
+
+    if (!shouldRunLiveLoop) {
+      // Inactive, off-screen, or hidden tab: keep resting pose with zero rAF.
+      applyRestingState();
+      return undefined;
     }
 
     let sourceNode = null;
     let analyserNode = null;
     let animId = null;
+    let idleTimerId = null;
     let isDisposed = false;
     let freqData = null;
 
@@ -94,13 +165,46 @@ export default function VoiceWaveIcon({
       }
     }
 
-    // Disable CSS keyframe animation so inline transform takes precedence smoothly
-    barRefs.current.forEach((el) => {
+    // Disable CSS keyframe animation so inline transform takes precedence smoothly.
+    for (let i = 0; i < barCount; i++) {
+      const el = bars[i];
       if (el) el.style.animation = "none";
-    });
+    }
+
+    const writeBar = (i, current) => {
+      const el = barRefs.current[i];
+      if (!el) return;
+      const scaleY = 0.28 + current * 1.05;
+      const opacity = 0.65 + current * 0.35;
+      const transformStr = `scaleY(${scaleY.toFixed(3)})`;
+      const opacityStr = opacity.toFixed(2);
+      if (lastTransformRef.current[i] !== transformStr) {
+        el.style.transform = transformStr;
+        lastTransformRef.current[i] = transformStr;
+      }
+      if (lastOpacityRef.current[i] !== opacityStr) {
+        el.style.opacity = opacityStr;
+        lastOpacityRef.current[i] = opacityStr;
+      }
+    };
+
+    const scheduleIdleCheck = () => {
+      if (isDisposed) return;
+      idleTimerId = window.setTimeout(() => {
+        idleTimerId = null;
+        if (isDisposed) return;
+        const lvl = audioLevelRef ? Math.min(1, Math.max(0, audioLevelRef.current || 0)) : 0;
+        if (lvl > 0.002) {
+          animId = requestAnimationFrame(updateFrame);
+        } else {
+          scheduleIdleCheck();
+        }
+      }, IDLE_POLL_MS);
+    };
 
     const updateFrame = () => {
       if (isDisposed) return;
+      animId = null;
 
       const activeBarCount = barCount;
 
@@ -128,41 +232,34 @@ export default function VoiceWaveIcon({
             normalized > prev
               ? prev + (normalized - prev) * 0.72 // Fast attack
               : prev * 0.8; // Smooth decay
-          smoothRef.current[i] = current;
-
-          const scaleY = 0.28 + current * 1.05;
-          const opacity = 0.65 + current * 0.35;
-
-          const el = barRefs.current[i];
-          if (el) {
-            el.style.transform = `scaleY(${scaleY.toFixed(3)})`;
-            el.style.opacity = opacity.toFixed(2);
-          }
+          smoothRef.current[i] = current < 0.001 ? 0 : current;
+          writeBar(i, smoothRef.current[i]);
         }
+        animId = requestAnimationFrame(updateFrame);
       } else if (audioLevelRef) {
         const rawLvl = Math.min(1, Math.max(0, audioLevelRef.current || 0));
+        let maxSmoothed = 0;
         for (let i = 0; i < activeBarCount; i++) {
           const weight = LEVEL_WEIGHTS[i % LEVEL_WEIGHTS.length];
           const target = Math.min(1, rawLvl * weight);
           const prev = smoothRef.current[i] || 0;
-          const current =
+          const next =
             target > prev
               ? prev + (target - prev) * 0.7
               : prev * 0.8;
+          const current = next < 0.001 ? 0 : next;
           smoothRef.current[i] = current;
-
-          const scaleY = 0.28 + current * 1.05;
-          const opacity = 0.65 + current * 0.35;
-
-          const el = barRefs.current[i];
-          if (el) {
-            el.style.transform = `scaleY(${scaleY.toFixed(3)})`;
-            el.style.opacity = opacity.toFixed(2);
-          }
+          if (current > maxSmoothed) maxSmoothed = current;
+          writeBar(i, current);
+        }
+        // When audio level is silent and bars have settled to rest, stop 60 Hz rAF
+        // and check lightly until audio resumes.
+        if (rawLvl <= 0.002 && maxSmoothed === 0) {
+          scheduleIdleCheck();
+        } else {
+          animId = requestAnimationFrame(updateFrame);
         }
       }
-
-      animId = requestAnimationFrame(updateFrame);
     };
 
     animId = requestAnimationFrame(updateFrame);
@@ -170,23 +267,19 @@ export default function VoiceWaveIcon({
     return () => {
       isDisposed = true;
       if (animId) cancelAnimationFrame(animId);
+      if (idleTimerId) window.clearTimeout(idleTimerId);
       try {
         sourceNode?.disconnect();
       } catch { /* The stream may already have disconnected. */ }
       try {
         analyserNode?.disconnect();
       } catch { /* The audio graph may already have closed. */ }
-      bars.forEach((el) => {
-        if (!el) return;
-        el.style.animation = "";
-        el.style.transform = "";
-        el.style.opacity = "";
-      });
     };
-  }, [stream, audioLevelRef, barCount]);
+  }, [hasLiveSource, shouldRunLiveLoop, stream, audioLevelRef, barCount]);
 
   return (
     <HStack
+      ref={containerRef}
       spacing={`${spacing}px`}
       h={`${numSize}px`}
       align="center"
@@ -209,8 +302,11 @@ export default function VoiceWaveIcon({
             bg={color}
             sx={{
               transformOrigin: "center",
-              willChange: "transform, opacity",
-              animation: `voiceWavePulse 0.75s ease-in-out ${bar.delay}s infinite alternate`,
+              willChange: shouldRunLiveLoop || shouldPlayAmbientCss ? "transform, opacity" : "auto",
+              animation: hasLiveSource
+                ? "none"
+                : `voiceWavePulse 0.75s ease-in-out ${bar.delay}s infinite alternate`,
+              animationPlayState: shouldPlayAmbientCss ? "running" : "paused",
               "@keyframes voiceWavePulse": {
                 "0%": {
                   transform: "scaleY(0.35)",

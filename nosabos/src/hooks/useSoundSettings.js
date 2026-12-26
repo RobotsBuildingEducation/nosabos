@@ -27,7 +27,8 @@ export const DEFAULT_TUTOR_VOLUME = 1.0;
 
 /**
  * Global sound settings store.
- * Uses Tone.js to synthesize sound effects without audio assets.
+ * Uses native Web Audio API synthesis via SoundManager without audio assets
+ * or background workers.
  */
 const useSoundSettings = create((set, get) => ({
   soundEnabled: true,
@@ -54,8 +55,9 @@ const useSoundSettings = create((set, get) => ({
   },
 
   /**
-   * Preload SoundManager + Tone.js during idle time (without touching AudioContext)
-   * so soundManagerInstance is already in memory before the user's first tap.
+   * Preload SoundManager during idle time (without creating an AudioContext
+   * or spawning any Worker) so soundManagerInstance is already in memory
+   * before the user's first tap.
    */
   preloadAudio: () => {
     void loadSoundManager().catch(() => {});
@@ -108,12 +110,12 @@ const useSoundSettings = create((set, get) => ({
 
   /**
    * Warm up the audio system on first user interaction.
-   * Call this on a user gesture (click, touch) to initialize Tone.js.
-   * Returns true only when the AudioContext is actually running so callers
-   * can keep listening on iOS Safari if the first tap had to download Tone.js.
+   * Call this on a user gesture (click, touch) to unlock the native AudioContext.
+   * No-ops when sound is disabled so muted users never construct an AudioContext.
    */
   warmupAudio: async () => {
     const state = get();
+    if (!state.soundEnabled) return false;
     if (soundManagerInstance && state.isInitialized) {
       return soundManagerInstance.ensureContextRunning();
     }

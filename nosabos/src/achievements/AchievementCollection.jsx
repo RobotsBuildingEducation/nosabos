@@ -4,6 +4,7 @@ import {
   ModalContent, ModalFooter, ModalOverlay, SimpleGrid,
   Text, VStack, useColorMode,
 } from "@chakra-ui/react";
+import { keyframes } from "@emotion/react";
 import { motion, useReducedMotion } from "framer-motion";
 import { SORTED_ACHIEVEMENTS, normalizeAchievementLocale } from "./catalog.js";
 import { achievementText, localizeAchievement } from "./copy.js";
@@ -11,7 +12,14 @@ import { transcriptSections } from "./transcriptGroups.js";
 import AchievementOrb from "./AchievementOrb.jsx";
 import { useAchievementUnlock, useAchievementSyncStatus } from "./useAchievementUnlock.js";
 
-const MotionG = motion.g;
+const achievementWaveDrift = keyframes`
+  0%, 100% {
+    transform: translate3d(-8.333%, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, 0, 0);
+  }
+`;
 
 function AchievementWaveBar({
   value = 0,
@@ -22,7 +30,6 @@ function AchievementWaveBar({
   border = "rgba(255, 255, 255, 0.18)",
 }) {
   const reduceMotion = useReducedMotion();
-  const id = useRef(`ach-wave-${Math.random().toString(36).slice(2, 8)}`).current;
   const clamped = Math.max(0, Math.min(100, Number(value) || 0));
   const widthPct = `${clamped}%`;
 
@@ -37,53 +44,56 @@ function AchievementWaveBar({
       borderColor={border}
       w="100%"
     >
-      <motion.div
-        initial={reduceMotion ? { width: widthPct } : { width: 0 }}
-        animate={{ width: widthPct }}
-        transition={
-          reduceMotion
-            ? { duration: 0 }
-            : { duration: 0.8, ease: [0.22, 1, 0.36, 1] }
-        }
-        style={{ position: "absolute", top: 0, left: 0, bottom: 0, borderRadius: "9999px" }}
-      >
-        <Box
-          as="svg"
-          viewBox="0 0 120 30"
-          preserveAspectRatio="none"
-          width="100%"
-          height="100%"
-          display="block"
+      {clamped > 0 ? (
+        <motion.div
+          initial={reduceMotion ? { width: widthPct } : { width: 0 }}
+          animate={{ width: widthPct }}
+          transition={
+            reduceMotion
+              ? { duration: 0 }
+              : { duration: 0.8, ease: [0.22, 1, 0.36, 1] }
+          }
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            bottom: 0,
+            borderRadius: "9999px",
+            overflow: "hidden",
+            background: `linear-gradient(90deg, ${start} 0%, ${end} 100%)`,
+          }}
         >
-          <defs>
-            <linearGradient id={`grad-${id}`} x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor={start} />
-              <stop offset="100%" stopColor={end} />
-            </linearGradient>
-          </defs>
-          <rect
-            width="120"
-            height="30"
-            fill={`url(#grad-${id})`}
-            opacity="0.95"
-          />
-          <MotionG
-            initial={{ x: 0 }}
-            animate={{ x: reduceMotion ? 0 : [-10, 0, -10] }}
-            transition={{
-              duration: reduceMotion ? 0 : 10,
-              repeat: reduceMotion ? 0 : Infinity,
-              ease: "easeInOut",
-            }}
+          <Box
+            position="absolute"
+            top={0}
+            left={0}
+            bottom={0}
+            w="110%"
             opacity={0.22}
+            pointerEvents="none"
+            animation={
+              reduceMotion
+                ? undefined
+                : `${achievementWaveDrift} 10s ease-in-out infinite`
+            }
+            sx={{ willChange: reduceMotion ? "auto" : "transform" }}
           >
-            <path
-              d="M0,18 C10,14 20,22 30,18 S50,14 60,18 S80,22 90,18 S110,14 120,18 L120,30 L0,30 Z"
-              fill="#fff"
-            />
-          </MotionG>
-        </Box>
-      </motion.div>
+            <Box
+              as="svg"
+              viewBox="0 0 120 30"
+              preserveAspectRatio="none"
+              width="100%"
+              height="100%"
+              display="block"
+            >
+              <path
+                d="M0,18 C10,14 20,22 30,18 S50,14 60,18 S80,22 90,18 S110,14 120,18 L120,30 L0,30 Z"
+                fill="#fff"
+              />
+            </Box>
+          </Box>
+        </motion.div>
+      ) : null}
     </Box>
   );
 }
@@ -213,6 +223,7 @@ export default function AchievementCollection({
   }, [isLight]);
 
   const [unlocked, setUnlocked] = useState({});
+  const [activeOrbId, setActiveOrbId] = useState(null);
   const [activeTab, setActiveTab] = useState(() => {
     if (initialAchievement?.source === "robotsbuildingeducation") return "robotsbuildingeducation";
     if (initialAchievement?.source === "nosabos") return "nosabos";
@@ -392,9 +403,18 @@ export default function AchievementCollection({
                       textAlign="center"
                       minW={0}
                       aria-label={`${item.title}. ${item.desc} ${t(status)}`}
+                      onMouseEnter={() => setActiveOrbId(item.id)}
+                      onMouseLeave={() => setActiveOrbId((cur) => (cur === item.id ? null : cur))}
+                      onFocus={() => setActiveOrbId(item.id)}
+                      onBlur={() => setActiveOrbId((cur) => (cur === item.id ? null : cur))}
                     >
                       <Flex justify="center" align="center" my={1} w="76px" h="76px">
-                        <AchievementOrb achievement={item} size={76} />
+                        <AchievementOrb
+                          achievement={item}
+                          size={76}
+                          staticWhenIdle
+                          animated={activeOrbId === item.id}
+                        />
                       </Flex>
                       <Text fontSize="12px" fontWeight="700" lineHeight="1.3" color={themeColors.textPrimary} mt={2} mb={1}>
                         {item.title}

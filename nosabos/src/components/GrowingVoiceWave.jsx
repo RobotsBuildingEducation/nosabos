@@ -79,6 +79,7 @@ export default function GrowingVoiceWave({
     let height = 0;
     let startedAt = 0;
     let previousAt = 0;
+    let inView = typeof IntersectionObserver === "undefined";
 
     const resize = () => {
       const scale = Math.min(window.devicePixelRatio || 1, 3);
@@ -120,6 +121,10 @@ export default function GrowingVoiceWave({
     };
 
     const tick = (now) => {
+      if (!inView || (typeof document !== "undefined" && document.hidden)) {
+        frame = 0;
+        return;
+      }
       startedAt ||= now;
       const step = Math.min((now - (previousAt || now)) / 1000, 0.05);
       previousAt = now;
@@ -146,16 +151,47 @@ export default function GrowingVoiceWave({
       draw();
     };
 
+    const syncPlayback = () => {
+      if (reduceMotion) return;
+      const canRun = inView && (typeof document === "undefined" || !document.hidden);
+      if (canRun && !frame) {
+        previousAt = 0;
+        frame = requestAnimationFrame(tick);
+      } else if (!canRun && frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+    };
+
     const observer = new ResizeObserver(() => {
       resize();
       if (reduceMotion) still();
     });
     resize();
     observer.observe(canvas);
+
+    let intersectionObserver = null;
+    if (typeof IntersectionObserver !== "undefined") {
+      intersectionObserver = new IntersectionObserver(([entry]) => {
+        inView = Boolean(entry?.isIntersecting);
+        syncPlayback();
+      });
+      intersectionObserver.observe(canvas);
+    }
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", syncPlayback);
+    }
+
     if (reduceMotion) still();
-    else frame = requestAnimationFrame(tick);
+    else syncPlayback();
+
     return () => {
       observer.disconnect();
+      intersectionObserver?.disconnect();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", syncPlayback);
+      }
       cancelAnimationFrame(frame);
     };
   }, [isRtl, palette, reduceMotion]);
