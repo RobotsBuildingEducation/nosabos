@@ -13,8 +13,8 @@ export function useAchievementAccount(npub, services, language = "en") {
       void services.restoreAchievements?.(npub).catch(error => console.warn("Achievement account restore:", error));
       void services.syncAchievements(npub).catch(error => console.warn("Achievement account sync:", error));
     };
-    refresh();
     const stopWatching = services.watchAchievementProgress?.(npub);
+    refresh();
     const onVisibility = () => { if (document.visibilityState === "visible") refresh(); };
     const onStorage = event => services.receiveAchievementStorage?.(npub, event);
     window.addEventListener("online", refresh);

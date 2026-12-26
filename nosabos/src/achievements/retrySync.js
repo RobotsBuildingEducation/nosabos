@@ -1,18 +1,75 @@
 // The data stays in the local journal until the remote destination confirms it.
 // Persist the intent separately; resume only the currently active account.
-export function createRetrySync(sync, { journal, channel, onStatus = () => {}, onError = () => {},
-  baseDelay = 1000, maxDelay = 60000, setTimer = setTimeout, clearTimer = clearTimeout } = {}) {
+export function createRetrySync(sync, {
+  journal,
+  channel,
+  onStatus = () => {},
+  onError = () => {},
+  baseDelay = 1000,
+  maxDelay = 60000,
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
+  isOnline = () => typeof navigator === "undefined" || navigator.onLine !== false,
+  onlineTarget = typeof window !== "undefined" && typeof window.addEventListener === "function" ? window : null,
+} = {}) {
   const jobs = new Map();
+  let listeningOnline = false;
   const key = identity => `learning_achievement_sync_v1:${channel}:${identity}`;
   const persist = (identity, pending) => { void journal.write(key(identity), { pending }); onStatus(identity, pending); };
+
+  const hasWaitingOnline = () => {
+    for (const job of jobs.values()) {
+      if (job.active && job.waitingForOnline) return true;
+    }
+    return false;
+  };
+
+  const cleanupOnlineListenerIfIdle = () => {
+    if (!listeningOnline || !onlineTarget || hasWaitingOnline()) return;
+    onlineTarget.removeEventListener("online", handleOnline);
+    listeningOnline = false;
+  };
+
+  const handleOnline = () => {
+    if (!isOnline()) return;
+    for (const [identity, job] of jobs) {
+      if (!job.active || !job.waitingForOnline) continue;
+      job.waitingForOnline = false;
+      job.attempts = 0;
+      arm(identity, job, 0);
+    }
+    cleanupOnlineListenerIfIdle();
+  };
+
+  const ensureOnlineListener = () => {
+    if (listeningOnline || !onlineTarget) return;
+    onlineTarget.addEventListener("online", handleOnline);
+    listeningOnline = true;
+  };
+
   const arm = (identity, job, delay) => {
     if (!job.active || job.running) return;
     clearTimer(job.timer);
+    job.timer = undefined;
+    if (!isOnline()) {
+      job.waitingForOnline = true;
+      ensureOnlineListener();
+      return;
+    }
+    job.waitingForOnline = false;
     job.timer = setTimer(() => run(identity, job), delay);
     job.timer?.unref?.();
+    cleanupOnlineListenerIfIdle();
   };
+
   const run = async (identity, job) => {
     if (!job.active || job.running) return;
+    if (!isOnline()) {
+      job.waitingForOnline = true;
+      persist(identity, true);
+      ensureOnlineListener();
+      return;
+    }
     job.running = true;
     const generation = job.generation;
     let failed = false;
@@ -30,10 +87,12 @@ export function createRetrySync(sync, { journal, channel, onStatus = () => {}, o
       }
     }
   };
+
   const getJob = identity => {
-    if (!jobs.has(identity)) jobs.set(identity, { active: true, running: false, generation: 0, attempts: 0 });
+    if (!jobs.has(identity)) jobs.set(identity, { active: true, running: false, waitingForOnline: false, generation: 0, attempts: 0 });
     return jobs.get(identity);
   };
+
   return {
     schedule(identity) {
       if (!identity) return;
@@ -48,7 +107,13 @@ export function createRetrySync(sync, { journal, channel, onStatus = () => {}, o
     },
     pause(identity) {
       const job = jobs.get(identity);
-      if (job) { job.active = false; clearTimer(job.timer); }
+      if (job) {
+        job.active = false;
+        job.waitingForOnline = false;
+        clearTimer(job.timer);
+        job.timer = undefined;
+      }
+      cleanupOnlineListenerIfIdle();
     },
   };
 }

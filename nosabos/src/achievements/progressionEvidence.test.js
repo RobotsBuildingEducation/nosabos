@@ -84,3 +84,26 @@ test("phonics deck awards require the saved manifest, every card and persisted c
   assert.equal(phonicsCompletionEvidence("es",[],incomplete).events.length,0);
   assert.equal(earnedProgressionIds("nosabos",phonicsCompletionEvidence("es",[{id:"a"}],cards).evidence).includes("nosabos_phonics_cards_all"),false);
 });
+
+test("addProgressEvents preserves strict immutability of input ledger and nested metric buckets", () => {
+  const originalBucket = Object.freeze({ "a1-0": 1 });
+  const original = Object.freeze({ "flashcards_completed:es": originalBucket, "phonics_decks": Object.freeze({ "deck-1": 1 }) });
+  const batch = Array.from({ length: 1000 }, (_, i) => ({ metric: "flashcards_completed:es", id: `a1-${i + 1}` }));
+  const updated = addProgressEvents(original, batch);
+  assert.notEqual(updated, original);
+  assert.notEqual(updated["flashcards_completed:es"], originalBucket);
+  assert.equal(Object.keys(originalBucket).length, 1);
+  assert.equal(Object.keys(updated["flashcards_completed:es"]).length, 1001);
+  assert.equal(updated.phonics_decks, original.phonics_decks);
+  const noop = addProgressEvents(updated, [{ metric: "flashcards_completed:es", id: "a1-500" }]);
+  assert.equal(noop["flashcards_completed:es"], updated["flashcards_completed:es"]);
+});
+
+test("complete_set checks large required/completed sets accurately via Set lookup", () => {
+  const required = Array.from({ length: 2000 }, (_, i) => `py-en:step-${i}`);
+  const completed = [...required].reverse();
+  const req = { type: "complete_set", metric: "course_steps" };
+  assert.equal(meetsProgressionRequirement(req, { course: "py-en", sets: { course_steps: { required, completed } } }), true);
+  assert.equal(meetsProgressionRequirement(req, { course: "py-en", sets: { course_steps: { required, completed: completed.slice(1) } } }), false);
+  assert.equal(meetsProgressionRequirement(req, { course: "py-en", sets: { course_steps: { required: [" "], completed: [" "] } } }), false);
+});

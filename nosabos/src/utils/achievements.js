@@ -89,7 +89,7 @@ async function evaluateRestoredProgress(npub, adapter) {
 }
 
 async function syncCloudAchievements(npub) {
-  await withSyncDeadline(hydrateAchievementJournal(npub));
+  await withSyncDeadline(Promise.all([hydrateAchievementJournal(npub), watchReady.get(npub)]));
   const adapter = await persistence();
   const [remoteAwards, ...remoteProgress] = await withSyncDeadline(Promise.all([
     adapter.load(npub), ...PROGRESS_SOURCES.map(source => adapter.loadProgress(npub, source)),
@@ -143,17 +143,32 @@ export function receiveAchievementStorage(npub, event) {
     }
   } catch { /* Ignore unrelated/malformed browser storage events. */ }
 }
+const watchReady = new Map();
 export function watchAchievementProgress(npub) {
   let disposed = false;
   const unsubscribe = [];
   if (npub && hasBrowserStorage()) {
-    void persistence().then(adapter => {
+    const ready = persistence().then(adapter => {
       if (disposed) return;
+      if (adapter.watchAwards) {
+        unsubscribe.push(adapter.watchAwards(npub, remoteAwards => {
+          const current = getStoredAchievements(npub);
+          const merged = completeCourseAward(mergeAchievementMaps(current, remoteAwards));
+          storeAchievements(npub, merged, { schedule: false });
+          if (JSON.stringify(current) !== JSON.stringify(merged)) relaySync.schedule(npub);
+        }, () => cloudSync.schedule(npub)));
+      }
       for (const source of PROGRESS_SOURCES) unsubscribe.push(adapter.watchProgress(npub, source, ledger => {
         mergeStoredProgress(npub, source, ledger);
         void evaluateRestoredProgress(npub, adapter).catch(error => console.warn("Achievement restored progress:", error));
       }, () => cloudSync.schedule(npub)));
     }).catch(() => cloudSync.schedule(npub));
+    watchReady.set(npub, ready);
+    return () => {
+      disposed = true;
+      if (watchReady.get(npub) === ready) watchReady.delete(npub);
+      unsubscribe.forEach(stop => stop());
+    };
   }
   return () => { disposed = true; unsubscribe.forEach(stop => stop()); };
 }
