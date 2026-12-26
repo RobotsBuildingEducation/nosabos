@@ -73,3 +73,27 @@ test("an incomplete historical read fails instead of completing a partial scan",
     } };
   await assert.rejects(scanPiyaliAchievementHistory("account", dependencies), /offline/);
 });
+
+test("piyaliBackfillProofs folds quest repair events into per-language proofs without emitting O(Q) empty proofs", () => {
+  const repairDailyActivity = { es: {} };
+  const questDays = [];
+  for (let d = 1; d <= 50; d++) {
+    const dayKey = `2026-01-${String(d).padStart(2, "0")}`;
+    repairDailyActivity.es[dayKey] = 1;
+    questDays.push({ id: `es_${dayKey}`, data: { lang: "es", dayKey, repair: { createdAt: `r-${d}`, items: [{ cefrLevel: "A2" }], target: 1 } } });
+  }
+  const result = piyaliBackfillProofs({ profile: { progress: { repairDailyActivity } }, records: { questDays } });
+  assert.equal(result.proofs.length, 1, "all 50 quest days fold into the single language proof");
+  assert.equal(result.proofs[0].events.filter(e => e.metric === "repairs:a2").length, 50);
+});
+
+test("scanPiyaliAchievementHistory rejects fromCache snapshots", async () => {
+  const dependencies = {
+    database: {},
+    doc: (_db, ...parts) => parts.join("/"),
+    collection: (_db, ...parts) => parts.join("/"),
+    getDoc: async () => ({ metadata: { fromCache: true }, data: () => ({}) }),
+    getDocs: async () => ({ metadata: { fromCache: false }, docs: [] }),
+  };
+  await assert.rejects(scanPiyaliAchievementHistory("account", dependencies), /live server/);
+});

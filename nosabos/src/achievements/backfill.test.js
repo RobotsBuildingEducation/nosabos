@@ -155,3 +155,41 @@ test("catch-up awards are silent, idempotent, durable and leave normal celebrati
     if (originalStorage === undefined) delete globalThis.localStorage; else globalThis.localStorage = originalStorage;
   }
 });
+
+test("applyAchievementBackfill batches all events into one call while evaluating per-language evidence separately", async () => {
+  const calls = [];
+  const proofs = [
+    ...Array.from({ length: 100 }, (_, i) => ({
+      events: [{ metric: "immersion_tasks", id: `es:2025-01-01:g:${i}` }],
+      evidence: { language: "es", levels: {}, counters: { tutor_lessons: 0, skill_tree_lessons: 0, flashcards_completed: 0 } },
+    })),
+    {
+      events: [{ metric: "immersion_tasks", id: "es:2025-01-01:g:0" }], // duplicate across proofs
+      evidence: { language: "es", counters: { tutor_lessons: 10 } },
+    },
+    {
+      events: [],
+      evidence: { language: "ja", counters: { flashcards_completed: 25 } },
+    },
+  ];
+  await applyAchievementBackfill(account, { source: "nosabos", proofs, achievementIds: ["tutor_reach_a2"] }, {
+    awardProgressionAchievements: async args => { calls.push(args); return []; },
+    awardAchievements: async () => [],
+  });
+  assert.equal(calls.length, 3, "1 batched events call + 2 non-empty evidence calls");
+  assert.equal(calls[0].events.length, 100, "all unique events batched into single call");
+  assert.equal(calls[1].evidence.language, "es");
+  assert.equal(calls[2].evidence.language, "ja");
+});
+
+test("Firestore backfill marker rejects uncompleted fromCache snapshots", async () => {
+  const migration = createFirestoreAchievementBackfill({
+    database: {},
+    doc: (_db, ...parts) => parts.join("/"),
+    getDoc: async () => ({ metadata: { fromCache: true }, data: () => undefined }),
+    runTransaction: async () => assert.fail("should not write offline"),
+    source: "nosabos",
+    scan: async () => assert.fail("should not scan offline"),
+  });
+  await assert.rejects(migration.prepareBackfill(account), /live server connection/);
+});
