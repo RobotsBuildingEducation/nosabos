@@ -1,9 +1,19 @@
-import React, { useRef } from "react";
+import React from "react";
 import { Box } from "@chakra-ui/react";
+import { keyframes } from "@emotion/react";
 import { motion, useReducedMotion } from "framer-motion";
 
 const clampPct = (n) => Math.max(0, Math.min(100, Number(n) || 0));
-const MotionG = motion.g;
+
+const waveDrift = keyframes`
+  0%, 100% {
+    transform: translate3d(-8.333%, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, 0, 0);
+  }
+`;
+
 export const WAVE_BAR_PROGRESS_START = "#43e97b";
 export const WAVE_BAR_PROGRESS_END = "#38f9d7";
 
@@ -20,10 +30,11 @@ export const WaveBar = ({
   // progress.
   animateFill = true,
 }) => {
-  const id = useRef(`wave-${Math.random().toString(36).slice(2, 9)}`).current;
   const reduceMotion = useReducedMotion();
   const shouldAnimate = animateFill && !reduceMotion;
-  const widthPct = `${clampPct(value)}%`;
+  const clamped = clampPct(value);
+  const widthPct = `${clamped}%`;
+  const showWave = clamped > 0;
 
   return (
     <Box
@@ -33,56 +44,56 @@ export const WaveBar = ({
       overflow="hidden"
       height={`${height}px`}
       border={`1px solid ${border}`}
-      backdropFilter="saturate(120%) blur(0px)"
     >
-      <motion.div
-        initial={{ width: shouldAnimate ? 0 : widthPct }}
-        animate={{ width: widthPct }}
-        transition={
-          shouldAnimate
-            ? { duration: 0.8, delay, ease: [0.22, 1, 0.36, 1] }
-            : { duration: 0 }
-        }
-        style={{ position: "absolute", top: 0, left: 0, bottom: 0 }}
-      >
-        <Box
-          as="svg"
-          viewBox="0 0 120 30"
-          preserveAspectRatio="none"
-          width="100%"
-          height="100%"
-          display="block"
+      {showWave ? (
+        <motion.div
+          initial={{ width: shouldAnimate ? 0 : widthPct }}
+          animate={{ width: widthPct }}
+          transition={
+            shouldAnimate
+              ? { duration: 0.8, delay, ease: [0.22, 1, 0.36, 1] }
+              : { duration: 0 }
+          }
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            bottom: 0,
+            overflow: "hidden",
+            background: `linear-gradient(90deg, ${start} 0%, ${end} 100%)`,
+          }}
         >
-          <defs>
-            <linearGradient id={`grad-${id}`} x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor={start} />
-              <stop offset="100%" stopColor={end} />
-            </linearGradient>
-          </defs>
-          <rect
-            width="120"
-            height="30"
-            fill={`url(#grad-${id})`}
-            opacity="0.9"
-          />
-          <MotionG
-            initial={{ x: 0 }}
-            animate={{ x: reduceMotion ? 0 : [-10, 0, -10] }}
-            transition={{
-              duration: reduceMotion ? 0 : 10,
-              repeat: reduceMotion ? 0 : Infinity,
-              ease: "easeInOut",
-              delay,
-            }}
-            opacity={0.18}
+          <Box
+            position="absolute"
+            top={0}
+            left={0}
+            bottom={0}
+            w="110%"
+            opacity={0.2}
+            pointerEvents="none"
+            animation={
+              reduceMotion
+                ? undefined
+                : `${waveDrift} 10s ease-in-out ${delay}s infinite`
+            }
+            sx={{ willChange: reduceMotion ? "auto" : "transform" }}
           >
-            <path
-              d="M0,18 C10,14 20,22 30,18 S50,14 60,18 S80,22 90,18 S110,14 120,18 L120,30 L0,30 Z"
-              fill="#fff"
-            />
-          </MotionG>
-        </Box>
-      </motion.div>
+            <Box
+              as="svg"
+              viewBox="0 0 120 30"
+              preserveAspectRatio="none"
+              width="100%"
+              height="100%"
+              display="block"
+            >
+              <path
+                d="M0,18 C10,14 20,22 30,18 S50,14 60,18 S80,22 90,18 S110,14 120,18 L120,30 L0,30 Z"
+                fill="#fff"
+              />
+            </Box>
+          </Box>
+        </motion.div>
+      ) : null}
     </Box>
   );
 };

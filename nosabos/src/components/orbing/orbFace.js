@@ -1,6 +1,13 @@
 import { EYE_POINTS, eyeColors } from "./orbEyeMorph.js";
 
 export function drawOrbFace(ctx, morph, blink) {
+  const width = ctx.canvas?.width || 512;
+  const height = ctx.canvas?.height || 384;
+  const scaleX = width / 512;
+  const scaleY = height / 384;
+
+  ctx.save();
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
   ctx.clearRect(0, 0, 512, 384);
   const colors = eyeColors(morph);
   ctx.fillStyle = colors.ink;
@@ -36,4 +43,5 @@ export function drawOrbFace(ctx, morph, blink) {
       ctx.fillRect(x - 30, 180, 60, 60);
     }
   }
+  ctx.restore();
 }

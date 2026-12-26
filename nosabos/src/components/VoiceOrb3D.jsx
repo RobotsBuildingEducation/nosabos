@@ -12,7 +12,7 @@ export default function VoiceOrb3D({
   reducedMotion = false, followPointer = true, dark = false, onInteract, onReactionComplete,
   interactive = true, compact = false, showShadow = true, fallback = null,
   palettes, orbFlow, reactionDurations, reactionPose, resolveOrbMood, expressions, sharedRenderer = false,
-  maxDpr, showFallback = true, onReady,
+  maxDpr, tileSize, showFallback = true, onReady,
 }) {
   const hostRef = useRef(null);
   const sceneRef = useRef(null);
@@ -24,10 +24,10 @@ export default function VoiceOrb3D({
       state, mood, palette, colors, energy, voiceLevel, audioLevelRef, reaction, paused,
       reducedMotion, followPointer, dark, onInteract, onReactionComplete,
       interactive, compact, showShadow, palettes, orbFlow, reactionDurations,
-      reactionPose, resolveOrbMood, expressions, sharedRenderer, maxDpr, onReady,
+      reactionPose, resolveOrbMood, expressions, sharedRenderer, maxDpr, tileSize, onReady,
     };
     sceneRef.current?.update(optionsRef.current);
-  }, [state, mood, palette, colors, energy, voiceLevel, audioLevelRef, reaction, paused, reducedMotion, followPointer, dark, onInteract, onReactionComplete, interactive, compact, showShadow, palettes, orbFlow, reactionDurations, reactionPose, resolveOrbMood, expressions, sharedRenderer, maxDpr, onReady]);
+  }, [state, mood, palette, colors, energy, voiceLevel, audioLevelRef, reaction, paused, reducedMotion, followPointer, dark, onInteract, onReactionComplete, interactive, compact, showShadow, palettes, orbFlow, reactionDurations, reactionPose, resolveOrbMood, expressions, sharedRenderer, maxDpr, tileSize, onReady]);
 
   useEffect(() => {
     let scene;

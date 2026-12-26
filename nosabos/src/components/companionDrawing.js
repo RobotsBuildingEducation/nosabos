@@ -1590,3 +1590,55 @@ export function getHealthyCompanionStage() {
   return getPetStage(100, { happy: "Happy" }, true);
 }
 
+const companionSpriteCache = new Map();
+const MAX_COMPANION_SPRITE_CACHE = 256;
+
+/**
+ * Blits a pre-rendered companion sprite frame onto `ctx` (which may have a
+ * transform applied, e.g. scale=2), caching each discrete (petType, stage,
+ * motion, scale, frameKey) frame as an offscreen canvas so subsequent ticks
+ * execute 1 `drawImage` instead of ~77 `fillRect` calls.
+ */
+export function drawCachedCompanionFrame(
+  ctx,
+  frame,
+  stage,
+  petType,
+  scale = 1,
+  frameKey = String(frame),
+) {
+  if (typeof document === "undefined") {
+    drawCompanionCharacter(ctx, frame, stage, petType);
+    return;
+  }
+  const motion = stage?.motion ?? stage?.key ?? "healthy";
+  const key = `${petType}:${stage?.key ?? "healthy"}:${motion}:${scale}:${frameKey}`;
+  let sprite = companionSpriteCache.get(key);
+  if (!sprite) {
+    sprite = document.createElement("canvas");
+    sprite.width = T * scale;
+    sprite.height = T * scale;
+    const spriteCtx = sprite.getContext("2d");
+    if (!spriteCtx) {
+      drawCompanionCharacter(ctx, frame, stage, petType);
+      return;
+    }
+    spriteCtx.imageSmoothingEnabled = false;
+    if (scale !== 1) {
+      spriteCtx.setTransform(scale, 0, 0, scale, 0, 0);
+    }
+    drawCompanionCharacter(spriteCtx, frame, stage, petType);
+    if (companionSpriteCache.size >= MAX_COMPANION_SPRITE_CACHE) {
+      const oldestKey = companionSpriteCache.keys().next().value;
+      companionSpriteCache.delete(oldestKey);
+    }
+    companionSpriteCache.set(key, sprite);
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(sprite, 0, 0);
+  ctx.restore();
+}
+
+

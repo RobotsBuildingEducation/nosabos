@@ -1,8 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keyframes } from "@emotion/react";
 import { Box } from "@chakra-ui/react";
 import { normalizePetType } from "../utils/petTypes";
-import { drawCompanionCharacter, getHealthyCompanionStage } from "./companionDrawing.js";
+import {
+  drawCachedCompanionFrame,
+  getHealthyCompanionStage,
+} from "./companionDrawing.js";
 
 // The reward pose animates paws, arms, feet, tail, antenna, and gills in the
 // pixel drawers. These small outer gestures add a different rhythm per pet.
@@ -68,7 +71,7 @@ const danceSettings = {
 };
 
 const celebrationStage = { ...getHealthyCompanionStage(), motion: "celebrate" };
-
+const GHOST_QUANTIZED_STEPS = 36;
 const DEFAULT_SIZE = { base: "96px", md: "112px" };
 
 export default function CompanionRewardDance({
@@ -76,49 +79,102 @@ export default function CompanionRewardDance({
   prefersReducedMotion,
   size = DEFAULT_SIZE,
 }) {
+  const wrapperRef = useRef(null);
   const canvasRef = useRef(null);
   const type = normalizePetType(petType);
   const animate = !prefersReducedMotion;
   const canvasScale = type === "ghost" ? 2 : 1;
   const { frameMs, easing } = danceSettings[type];
+  const [isVisible, setIsVisible] = useState(
+    () => typeof IntersectionObserver === "undefined",
+  );
+  const [isDocVisible, setIsDocVisible] = useState(
+    () => typeof document === "undefined" || !document.hidden,
+  );
 
   useEffect(() => {
-    const context = canvasRef.current?.getContext("2d");
+    const node = wrapperRef.current;
+    let observer = null;
+    if (typeof IntersectionObserver !== "undefined" && node) {
+      observer = new IntersectionObserver(([entry]) => {
+        setIsVisible(Boolean(entry?.isIntersecting));
+      });
+      observer.observe(node);
+    } else {
+      setIsVisible(true);
+    }
+    const onVisibility = () => {
+      setIsDocVisible(!document.hidden);
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+    return () => {
+      observer?.disconnect();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+    };
+  }, []);
+
+  const isRunning = animate && isVisible && isDocVisible;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext("2d");
     if (!context) return undefined;
     context.imageSmoothingEnabled = false;
     context.setTransform(canvasScale, 0, 0, canvasScale, 0, 0);
 
-    const draw = (frame) => {
+    const draw = (frame, frameKey) => {
       context.clearRect(0, 0, 48, 48);
-      drawCompanionCharacter(context, frame, celebrationStage, type);
+      drawCachedCompanionFrame(
+        context,
+        frame,
+        celebrationStage,
+        type,
+        canvasScale,
+        frameKey,
+      );
     };
-    draw(0);
-    if (!animate) return undefined;
+
+    draw(0, "0");
+    if (!isRunning) return undefined;
+
     if (type === "ghost") {
       let startedAt = null;
-      let requestId;
+      let requestId = 0;
+      let lastStep = 0;
       const duration = frameMs * 12;
       const tick = (now) => {
         if (startedAt === null) startedAt = now;
-        draw((((now - startedAt) % duration) / duration) * 12);
+        const progress = ((now - startedAt) % duration) / duration;
+        const step = Math.floor(progress * GHOST_QUANTIZED_STEPS) % GHOST_QUANTIZED_STEPS;
+        if (step !== lastStep) {
+          lastStep = step;
+          draw((step / GHOST_QUANTIZED_STEPS) * 12, `g${step}`);
+        }
         requestId = window.requestAnimationFrame(tick);
       };
       requestId = window.requestAnimationFrame(tick);
       return () => window.cancelAnimationFrame(requestId);
     }
+
     let frame = 1;
     const interval = window.setInterval(() => {
-      draw(frame);
+      draw(frame, String(frame));
       frame = (frame + 1) % 12;
     }, frameMs);
     return () => window.clearInterval(interval);
-  }, [animate, canvasScale, frameMs, type]);
+  }, [isRunning, canvasScale, frameMs, type]);
 
   return (
     <Box
+      ref={wrapperRef}
       w={size}
       h={size}
       animation={animate ? `${dances[type]} ${frameMs * 12}ms ${easing} infinite` : undefined}
+      sx={animate ? { animationPlayState: isRunning ? "running" : "paused" } : undefined}
       transformOrigin="center 65%"
     >
       <canvas

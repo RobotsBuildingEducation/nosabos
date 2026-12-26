@@ -25,6 +25,7 @@ export default function VoiceOrbNext({ state = "idle", theme, palette, size = 75
   const [reaction, setReaction] = useState(() => ({ id: 1, kind: personality.reaction }));
   const [defaultTutorMood] = useState(() => TUTOR_DEFAULT_MOODS[Math.floor(Math.random() * TUTOR_DEFAULT_MOODS.length)]);
   const [tutorFeedback, setTutorFeedback] = useState(null);
+  const hostRef = useRef(null);
   const reactionId = useRef(1);
   const voiceState = isDisplay ? (excludeThinking && personality.state === "thinking" ? "idle" : personality.state) : (callActive && ["idle", "listening", "thinking", "speaking"].includes(state) ? state : "idle");
   const mood = isDisplay ? personality.mood : tutorFeedback?.mood || (callActive ? defaultTutorMood : "sleepy");
@@ -32,13 +33,44 @@ export default function VoiceOrbNext({ state = "idle", theme, palette, size = 75
 
   useEffect(() => {
     if (!isDisplay) return undefined;
-    const timer = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.hidden) return;
-      const next = randomDisplayOrb(Math.random, { excludeThinking });
-      setPersonality(next);
-      setReaction({ id: ++reactionId.current, kind: next.reaction });
-    }, 6500);
-    return () => window.clearInterval(timer);
+    let inView = typeof IntersectionObserver === "undefined";
+    let timer = 0;
+
+    const syncTimer = () => {
+      const canRun = inView && (typeof document === "undefined" || !document.hidden);
+      if (canRun && !timer) {
+        timer = window.setInterval(() => {
+          const next = randomDisplayOrb(Math.random, { excludeThinking });
+          setPersonality(next);
+          setReaction({ id: ++reactionId.current, kind: next.reaction });
+        }, 6500);
+      } else if (!canRun && timer) {
+        window.clearInterval(timer);
+        timer = 0;
+      }
+    };
+
+    const node = hostRef.current;
+    let observer = null;
+    if (typeof IntersectionObserver !== "undefined" && node) {
+      observer = new IntersectionObserver(([entry]) => {
+        inView = Boolean(entry?.isIntersecting);
+        syncTimer();
+      });
+      observer.observe(node);
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", syncTimer);
+    }
+    syncTimer();
+
+    return () => {
+      observer?.disconnect();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", syncTimer);
+      }
+      if (timer) window.clearInterval(timer);
+    };
   }, [isDisplay, excludeThinking]);
 
   useEffect(() => {
@@ -65,6 +97,7 @@ export default function VoiceOrbNext({ state = "idle", theme, palette, size = 75
 
   return (
     <span
+      ref={hostRef}
       className={`voice-orb-next${isDisplay ? " is-interactive" : ""}`}
       style={{ width: size, height: size, margin: centered ? "0 auto" : 0 }}
       role={isDisplay ? (useMini ? "button" : undefined) : "img"}
@@ -89,6 +122,7 @@ export default function VoiceOrbNext({ state = "idle", theme, palette, size = 75
           onInteract={isDisplay ? boop : undefined}
           reaction={currentReaction}
           compact
+          tileSize={typeof size === "number" ? size : undefined}
           showShadow={showShadow}
           sharedRenderer={sharedRenderer}
           maxDpr={maxDpr}

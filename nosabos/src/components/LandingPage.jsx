@@ -236,8 +236,6 @@ const LanguageMenu = ({ lang, setLang, playSound }) => {
 
 const GlobalStyles = () => (
   <style>{`
-    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
-    
     *, *::before, *::after {
       box-sizing: border-box;
       margin: 0;
@@ -398,6 +396,34 @@ const GlobalStyles = () => (
       0% { transform: rotate(0deg) translateX(150px) rotate(0deg); }
       100% { transform: rotate(360deg) translateX(150px) rotate(-360deg); }
     }
+
+    @keyframes landing-float-word {
+      0%, 100% {
+        opacity: 0.1;
+        transform: translate3d(0, 0, 0);
+      }
+      50% {
+        opacity: 0.25;
+        transform: translate3d(0, -30px, 0);
+      }
+    }
+
+    @keyframes landing-float-word-featured {
+      0%, 100% {
+        opacity: 0.16;
+        transform: translate3d(0, 0, 0);
+      }
+      50% {
+        opacity: 0.36;
+        transform: translate3d(0, -30px, 0);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .piyali-floating-word {
+        animation: none !important;
+      }
+    }
   `}</style>
 );
 
@@ -405,24 +431,60 @@ const GlobalStyles = () => (
 // FLOATING LANGUAGE ELEMENTS
 // ═══════════════════════════════════════════════════════════════════════════════
 
+const FLOATING_WORDS = [
+  { text: "Hola", x: "15%", y: "20%", delay: 0 },
+  { text: "Bonjour", x: "80%", y: "15%", delay: 1 },
+  { text: "Ciao", x: "10%", y: "70%", delay: 2 },
+  { text: "Olá", x: "85%", y: "60%", delay: 0.5 },
+  { text: "Hello", x: "25%", y: "85%", delay: 1.5 },
+  { text: "Piyali", x: "70%", y: "80%", delay: 2.5, featured: true },
+  { text: "Hallo", x: "50%", y: "12%", delay: 1.8 },
+  { text: "Привет", x: "35%", y: "10%", delay: 2.2 },
+  { text: "こんにちは", x: "60%", y: "30%", delay: 1.2 },
+  { text: "Guten Tag", x: "5%", y: "45%", delay: 2.8 },
+  { text: "Cześć", x: "90%", y: "35%", delay: 0.8 },
+  { text: "Dia dhuit", x: "40%", y: "65%", delay: 2.1 },
+];
+
 const FloatingElements = () => {
-  const words = [
-    { text: "Hola", x: "15%", y: "20%", delay: 0 },
-    { text: "Bonjour", x: "80%", y: "15%", delay: 1 },
-    { text: "Ciao", x: "10%", y: "70%", delay: 2 },
-    { text: "Olá", x: "85%", y: "60%", delay: 0.5 },
-    { text: "Hello", x: "25%", y: "85%", delay: 1.5 },
-    { text: "Piyali", x: "70%", y: "80%", delay: 2.5, featured: true },
-    { text: "Hallo", x: "50%", y: "12%", delay: 1.8 },
-    { text: "Привет", x: "35%", y: "10%", delay: 2.2 },
-    { text: "こんにちは", x: "60%", y: "30%", delay: 1.2 },
-    { text: "Guten Tag", x: "5%", y: "45%", delay: 2.8 },
-    { text: "Cześć", x: "90%", y: "35%", delay: 0.8 },
-    { text: "Dia dhuit", x: "40%", y: "65%", delay: 2.1 },
-  ];
+  const containerRef = useRef(null);
+  const [isVisible, setIsVisible] = useState(
+    () => typeof IntersectionObserver === "undefined",
+  );
+  const [isDocVisible, setIsDocVisible] = useState(
+    () => typeof document === "undefined" || !document.hidden,
+  );
+
+  useEffect(() => {
+    const node = containerRef.current;
+    let observer = null;
+    if (typeof IntersectionObserver !== "undefined" && node) {
+      observer = new IntersectionObserver(([entry]) => {
+        setIsVisible(Boolean(entry?.isIntersecting));
+      });
+      observer.observe(node);
+    } else {
+      setIsVisible(true);
+    }
+    const onVisibility = () => {
+      setIsDocVisible(!document.hidden);
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+    return () => {
+      observer?.disconnect();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+    };
+  }, []);
+
+  const isRunning = isVisible && isDocVisible;
 
   return (
     <div
+      ref={containerRef}
       style={{
         position: "absolute",
         inset: 0,
@@ -431,20 +493,10 @@ const FloatingElements = () => {
         zIndex: 1,
       }}
     >
-      {words.map((word, i) => (
-        <motion.div
+      {FLOATING_WORDS.map((word, i) => (
+        <div
           key={i}
-          initial={{ opacity: 0, y: 20 }}
-          animate={{
-            opacity: word.featured ? [0.16, 0.36, 0.16] : [0.1, 0.25, 0.1],
-            y: [0, -30, 0],
-          }}
-          transition={{
-            duration: 6 + i,
-            repeat: Infinity,
-            delay: word.delay,
-            ease: "easeInOut",
-          }}
+          className="piyali-floating-word"
           style={{
             position: "absolute",
             left: word.x,
@@ -453,17 +505,22 @@ const FloatingElements = () => {
             fontSize: "clamp(1.5rem, 3vw, 2.5rem)",
             fontWeight: 500,
             color: theme.colors.accent.primary,
-            opacity: word.featured ? 0.24 : 0.15,
+            opacity: word.featured ? 0.16 : 0.1,
             textShadow: word.featured
               ? "0 0 18px rgba(20, 184, 166, 0.5), 0 0 42px rgba(14, 165, 233, 0.32), 0 10px 28px rgba(20, 184, 166, 0.22)"
               : `0 0 40px ${theme.colors.accent.primary}`,
             filter: word.featured
               ? "drop-shadow(0 12px 22px rgba(20, 184, 166, 0.22))"
               : "none",
+            animation: `${
+              word.featured ? "landing-float-word-featured" : "landing-float-word"
+            } ${6 + i}s ease-in-out ${word.delay}s infinite`,
+            animationPlayState: isRunning ? "running" : "paused",
+            willChange: isRunning ? "transform, opacity" : "auto",
           }}
         >
           {word.text}
-        </motion.div>
+        </div>
       ))}
     </div>
   );
@@ -995,6 +1052,7 @@ const LandingPage = ({ onAuthenticated }) => {
   const [showHeaderActions, setShowHeaderActions] = useState(false);
   const [isHeaderScrolled, setIsHeaderScrolled] = useState(false);
   const heroSectionRef = useRef(null);
+  const topSentinelRef = useRef(null);
   const [isSignupOpen, setIsSignupOpen] = useState(false);
   const inviteCode = useSignupInviteCode();
 
@@ -1035,34 +1093,49 @@ const LandingPage = ({ onAuthenticated }) => {
     if (view !== "landing") {
       setShowHeaderActions(false);
       setIsHeaderScrolled(false);
-      return;
+      return undefined;
     }
 
-    let frame = 0;
-    const updateVisibility = () => {
-      frame = 0;
-      setIsHeaderScrolled(window.scrollY > 0);
-      const hero = heroSectionRef.current;
-      if (!hero) {
-        setShowHeaderActions(false);
-        return;
-      }
-      const threshold = hero.offsetTop + hero.offsetHeight - 96;
-      setShowHeaderActions(window.scrollY >= threshold);
-    };
-    const scheduleUpdate = () => {
-      if (frame) return;
-      frame = window.requestAnimationFrame(updateVisibility);
-    };
+    if (typeof IntersectionObserver === "undefined") {
+      return undefined;
+    }
 
-    updateVisibility();
-    window.addEventListener("scroll", scheduleUpdate, { passive: true });
-    window.addEventListener("resize", scheduleUpdate);
+    const hero = heroSectionRef.current;
+    const topSentinel = topSentinelRef.current;
+
+    const heroObserver = hero
+      ? new IntersectionObserver(
+          ([entry]) => {
+            if (!entry) return;
+            // Show header CTAs once the hero bottom scrolls past the 96px top threshold.
+            const pastHero = !entry.isIntersecting && entry.boundingClientRect.bottom <= 96;
+            setShowHeaderActions(pastHero);
+          },
+          { rootMargin: "-96px 0px 0px 0px", threshold: 0 },
+        )
+      : null;
+
+    if (hero && heroObserver) {
+      heroObserver.observe(hero);
+    }
+
+    const topObserver = topSentinel
+      ? new IntersectionObserver(
+          ([entry]) => {
+            if (!entry) return;
+            setIsHeaderScrolled(!entry.isIntersecting);
+          },
+          { threshold: 0 },
+        )
+      : null;
+
+    if (topSentinel && topObserver) {
+      topObserver.observe(topSentinel);
+    }
 
     return () => {
-      if (frame) window.cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", scheduleUpdate);
-      window.removeEventListener("resize", scheduleUpdate);
+      heroObserver?.disconnect();
+      topObserver?.disconnect();
     };
   }, [view]);
 
@@ -1327,6 +1400,18 @@ const LandingPage = ({ onAuthenticated }) => {
       {identityRuntime}
       <GlobalStyles />
       <AnimatedBackground />
+      <div
+        ref={topSentinelRef}
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          width: "1px",
+          height: "1px",
+          pointerEvents: "none",
+        }}
+      />
 
       <LandingHeader
         copy={copy}

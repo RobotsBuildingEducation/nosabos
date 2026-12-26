@@ -143,7 +143,7 @@ export default function LandingTutorDemo({ copy, lang, visible = true }) {
           state={orbState} callActive={active} audioLevelRef={audioLevelRef} />
       </div>
       <div className="lp-demo-voice" aria-hidden="true">
-        <VoiceWaveIcon size={28} barCount={9} audioLevelRef={audioLevelRef} color="var(--lp-green)" />
+        <VoiceWaveIcon size={28} barCount={9} active={active} audioLevelRef={audioLevelRef} color="var(--lp-green)" />
       </div>
       <div className="lp-speech-bubble lp-speech-bubble--reply lp-demo-transcript" lang={targetLanguage} dir="ltr" aria-live="off">
         {showSample ? sample[1] : session.learnerText || words.emptyLearner}

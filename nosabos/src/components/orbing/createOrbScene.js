@@ -252,14 +252,27 @@ export function createOrbScene(host, initialOptions, onFailure) {
   const body = new THREE.Mesh(getSurfaceGeometry(), material);
   character.add(body);
 
+  const isCompactTile = Boolean(
+    initialOptions?.compact &&
+    ((typeof initialOptions?.tileSize === "number" && initialOptions.tileSize <= 120) ||
+      (host.clientWidth > 0 && host.clientWidth <= 120) ||
+      initialOptions?.sharedRenderer),
+  );
   const faceCanvas = document.createElement("canvas");
-  faceCanvas.width = 512; faceCanvas.height = 384;
+  faceCanvas.width = isCompactTile ? 128 : 512;
+  faceCanvas.height = isCompactTile ? 96 : 384;
   const faceContext = faceCanvas.getContext("2d");
   const initialMoodResolver = options.resolveOrbMood || resolveOrbMood;
   const eyeMorph = createEyeMorph(initialMoodResolver(options.mood, options.state, null), options.expressions);
   const faceTexture = new THREE.CanvasTexture(faceCanvas);
   faceTexture.colorSpace = THREE.SRGBColorSpace;
-  faceTexture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  if (isCompactTile) {
+    faceTexture.generateMipmaps = false;
+    faceTexture.minFilter = THREE.LinearFilter;
+    faceTexture.anisotropy = 1;
+  } else {
+    faceTexture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  }
   const face = new THREE.Mesh(getFaceGeometry(), new THREE.MeshBasicMaterial({ map: faceTexture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
   character.add(face);
 
@@ -269,21 +282,40 @@ export function createOrbScene(host, initialOptions, onFailure) {
   shadow.rotation.x = -Math.PI / 2.7;
   scene.add(shadow);
 
-  const sparkGeometry = getStarGeometry();
-  const sparks = Array.from({ length: 10 }, (_, index) => {
-    const spark = new THREE.Mesh(sparkGeometry, new THREE.MeshStandardMaterial({ color: index % 2 ? 0xffc47e : 0x66cbae, roughness: 0.36, transparent: true }));
-    spark.visible = false;
-    scene.add(spark);
-    return spark;
-  });
-  const dotGeometry = getDotGeometry();
-  const thinkingDots = Array.from({ length: 3 }, (_, index) => {
-    const dot = new THREE.Mesh(dotGeometry, new THREE.MeshStandardMaterial({ color: 0x378e7b }));
-    dot.position.set((index - 1) * 0.2 + 0.68, 1.38, 0);
-    dot.visible = false;
-    scene.add(dot);
-    return dot;
-  });
+  // Lazily allocate spark & thinking-dot meshes/materials only if an orb enters
+  // a state that actually displays them (avoids 13 unused materials per tile).
+  let sparks = null;
+  let sparkMaterials = null;
+  const ensureSparks = () => {
+    if (sparks) return sparks;
+    const sparkGeometry = getStarGeometry();
+    sparkMaterials = [
+      new THREE.MeshStandardMaterial({ color: 0x66cbae, roughness: 0.36, transparent: true }),
+      new THREE.MeshStandardMaterial({ color: 0xffc47e, roughness: 0.36, transparent: true }),
+    ];
+    sparks = Array.from({ length: 10 }, (_, index) => {
+      const spark = new THREE.Mesh(sparkGeometry, sparkMaterials[index % 2]);
+      spark.visible = false;
+      scene.add(spark);
+      return spark;
+    });
+    return sparks;
+  };
+
+  let thinkingDots = null;
+  const ensureThinkingDots = () => {
+    if (thinkingDots) return thinkingDots;
+    const dotGeometry = getDotGeometry();
+    const dotMaterial = new THREE.MeshStandardMaterial({ color: 0x378e7b });
+    thinkingDots = Array.from({ length: 3 }, (_, index) => {
+      const dot = new THREE.Mesh(dotGeometry, dotMaterial);
+      dot.position.set((index - 1) * 0.2 + 0.68, 1.38, 0);
+      dot.visible = false;
+      scene.add(dot);
+      return dot;
+    });
+    return thinkingDots;
+  };
 
   const pointer = { x: 0, y: 0, down: false, startX: 0, startY: 0, dragged: false, turn: 0 };
   const raycaster = new THREE.Raycaster();
@@ -374,11 +406,13 @@ export function createOrbScene(host, initialOptions, onFailure) {
 
   function render(now) {
     if (disposed || document.hidden || !inView) { frame = 0; return; }
-    frame = requestAnimationFrame(render);
-    if (now - lastRender < 1000 / 40) return;
+    const moving = !options.paused && !options.reducedMotion;
+    if (moving && now - lastRender < 1000 / 40) {
+      frame = requestAnimationFrame(render);
+      return;
+    }
     const dt = Math.min((now - (previousTime || now)) / 1000, 0.05);
     previousTime = now; lastRender = now;
-    const moving = !options.paused && !options.reducedMotion;
     if (!options.paused) reactionClock += dt;
     if (options.reaction?.id !== reactionId) {
       reactionId = options.reaction?.id;
@@ -394,8 +428,17 @@ export function createOrbScene(host, initialOptions, onFailure) {
       completedReactionId = reactionId;
       options.onReactionComplete?.(reactionId);
     }
-    if (!moving && !dirty) return;
+    if (!moving && !dirty) {
+      // Static/paused orb already rendered its snapshot — stop rAF until dirtied or unpaused.
+      frame = 0;
+      return;
+    }
     dirty = false;
+    if (moving) {
+      frame = requestAnimationFrame(render);
+    } else {
+      frame = 0;
+    }
     if (moving) time += dt;
     const amount = moving ? clamp(options.energy ?? 0.7, 0, 1.5) : 0;
     const reacting = reactionKind && elapsed < duration;
@@ -500,31 +543,54 @@ export function createOrbScene(host, initialOptions, onFailure) {
     shadow.scale.setScalar((options.compact ? 0.72 : 1) * (1 + character.position.y * 0.22));
     shadow.material.opacity = (options.dark ? 0.48 : 0.9) - pose.y * 0.4;
     const isThinking = options.state === "thinking";
-    for (let index = 0; index < thinkingDots.length; index++) {
-      const dot = thinkingDots[index];
-      dot.visible = isThinking;
-      dot.position.y = 1.32 + Math.sin(time * 4 - index * 0.7) * 0.065 * amount;
+    if (isThinking || thinkingDots) {
+      const dots = ensureThinkingDots();
+      for (let index = 0; index < dots.length; index++) {
+        const dot = dots[index];
+        dot.visible = isThinking;
+        if (isThinking) {
+          dot.position.y = 1.32 + Math.sin(time * 4 - index * 0.7) * 0.065 * amount;
+        }
+      }
     }
     const celebration = reacting && (reactionKind === "celebrate" || reactionKind === "blastoff" || reactionKind === "heartbeat");
     const joyful = currentMood === "excited" || currentMood === "love" || currentMood === "grateful" || currentMood === "awestruck";
-    for (let index = 0; index < sparks.length; index++) {
-      const spark = sparks[index];
-      spark.visible = moving && (celebration || (joyful && index < 3));
-      if (!spark.visible) continue;
-      const angle = index / sparks.length * TAU + time * 0.16;
-      const distance = celebration ? 1.15 + elapsed * 0.35 : 1.45;
-      spark.position.set(Math.cos(angle) * distance, Math.sin(angle) * distance * 0.75 + 0.35, 0.25 + Math.sin(index * 2) * 0.4);
-      const flutter = 0.7 + Math.sin(time * 3 + index) * 0.3;
-      spark.scale.setScalar((celebration ? 0.08 : 0.055) * flutter * (celebration ? pose.burst : 1));
-      spark.rotation.set(0, time * 0.7 + index, Math.sin(time + index) * 0.25);
-      spark.material.opacity = celebration ? pose.burst : 0.75;
+    const showAnySparks = moving && (celebration || joyful);
+    if (showAnySparks || sparks) {
+      const list = ensureSparks();
+      const sparkOpacity = celebration ? pose.burst : 0.75;
+      if (sparkMaterials) {
+        sparkMaterials[0].opacity = sparkOpacity;
+        sparkMaterials[1].opacity = sparkOpacity;
+      }
+      for (let index = 0; index < list.length; index++) {
+        const spark = list[index];
+        spark.visible = moving && (celebration || (joyful && index < 3));
+        if (!spark.visible) continue;
+        const angle = index / list.length * TAU + time * 0.16;
+        const distance = celebration ? 1.15 + elapsed * 0.35 : 1.45;
+        spark.position.set(Math.cos(angle) * distance, Math.sin(angle) * distance * 0.75 + 0.35, 0.25 + Math.sin(index * 2) * 0.4);
+        const flutter = 0.7 + Math.sin(time * 3 + index) * 0.3;
+        spark.scale.setScalar((celebration ? 0.08 : 0.055) * flutter * (celebration ? pose.burst : 1));
+        spark.rotation.set(0, time * 0.7 + index, Math.sin(time + index) * 0.25);
+      }
     }
     if (sharedRenderer) sharedRenderer.render(scene, camera, renderWidth, renderHeight);
     else renderer.render(scene, camera);
     if (!drawn) { drawn = true; options.onReady?.(); }
   }
+  function pause() {
+    if (frame) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    }
+  }
   function resume() {
-    if (!disposed && !document.hidden && inView && !frame) {
+    if (disposed || document.hidden || !inView) {
+      pause();
+      return;
+    }
+    if (!frame) {
       previousTime = 0; dirty = true; faceNeedsRedraw = true;
       frame = requestAnimationFrame(render);
     }
@@ -532,6 +598,7 @@ export function createOrbScene(host, initialOptions, onFailure) {
   const intersection = new IntersectionObserver(([entry]) => {
     inView = entry.isIntersecting;
     if (inView) resume();
+    else pause();
   });
   intersection.observe(host);
   document.addEventListener("visibilitychange", resume);

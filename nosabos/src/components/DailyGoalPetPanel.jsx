@@ -1860,6 +1860,38 @@ function drawCompanionCharacter(ctx, frame, stage, petType) {
   drawDogCharacter(ctx, frame, stage);
 }
 
+const dailyGoalSpriteCache = new Map();
+const MAX_DAILY_GOAL_SPRITE_CACHE = 144;
+
+function drawCachedDailyGoalCompanion(ctx, frame, stage, petType) {
+  if (typeof document === "undefined") {
+    drawCompanionCharacter(ctx, frame, stage, petType);
+    return;
+  }
+  const motion = stage?.motion ?? stage?.key ?? "healthy";
+  const key = `${petType}:${stage?.key ?? "healthy"}:${motion}:${frame}`;
+  let sprite = dailyGoalSpriteCache.get(key);
+  if (!sprite) {
+    sprite = document.createElement("canvas");
+    sprite.width = T;
+    sprite.height = T;
+    const sCtx = sprite.getContext("2d");
+    if (!sCtx) {
+      drawCompanionCharacter(ctx, frame, stage, petType);
+      return;
+    }
+    sCtx.imageSmoothingEnabled = false;
+    drawCompanionCharacter(sCtx, frame, stage, petType);
+    if (dailyGoalSpriteCache.size >= MAX_DAILY_GOAL_SPRITE_CACHE) {
+      const oldest = dailyGoalSpriteCache.keys().next().value;
+      dailyGoalSpriteCache.delete(oldest);
+    }
+    dailyGoalSpriteCache.set(key, sprite);
+  }
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(sprite, 0, 0);
+}
+
 function CompanionCanvas({
   stage,
   petType = "ghost",
@@ -1890,18 +1922,48 @@ function CompanionCanvas({
     const renderFrame = () => {
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, T, T);
-      drawCompanionCharacter(ctx, frame, stage, resolvedPetType);
+      drawCachedDailyGoalCompanion(ctx, frame, stage, resolvedPetType);
     };
 
     renderFrame();
     if (stage.key === "dead") return undefined;
 
-    const interval = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.hidden) return;
-      frame = (frame + 1) % 12;
-      renderFrame();
-    }, 180);
-    return () => window.clearInterval(interval);
+    let inView = typeof IntersectionObserver === "undefined";
+    let interval = 0;
+
+    const syncInterval = () => {
+      const canRun = inView && (typeof document === "undefined" || !document.hidden);
+      if (canRun && !interval) {
+        interval = window.setInterval(() => {
+          frame = (frame + 1) % 12;
+          renderFrame();
+        }, 180);
+      } else if (!canRun && interval) {
+        window.clearInterval(interval);
+        interval = 0;
+      }
+    };
+
+    let observer = null;
+    if (typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver(([entry]) => {
+        inView = Boolean(entry?.isIntersecting);
+        syncInterval();
+      });
+      observer.observe(canvas);
+    }
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", syncInterval);
+    }
+    syncInterval();
+
+    return () => {
+      observer?.disconnect();
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", syncInterval);
+      }
+      if (interval) window.clearInterval(interval);
+    };
   }, [resolvedPetType, stage]);
 
   return (
