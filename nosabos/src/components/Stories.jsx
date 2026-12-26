@@ -727,7 +727,6 @@ function SpeakingStoryMode({
       });
     }
   }, [currentSentenceIndex]);
-  const currentAudioUrlRef = useRef(null);
   const sessionAwardedRef = useRef(false);
   const rewardedSentenceKeysRef = useRef(new Set());
   const usageStatsRef = useRef({
@@ -1185,12 +1184,6 @@ function SpeakingStoryMode({
         currentAudioRef.current.pause();
         currentAudioRef.current = null;
       }
-      if (currentAudioUrlRef.current) {
-        try {
-          URL.revokeObjectURL(currentAudioUrlRef.current);
-        } catch {}
-        currentAudioUrlRef.current = null;
-      }
 
       setSynthesizing?.(true);
 
@@ -1208,7 +1201,6 @@ function SpeakingStoryMode({
         finishWait();
         return;
       }
-      currentAudioUrlRef.current = player.audioUrl;
 
       let tokenMap = null;
       if (alignToText) {
@@ -1859,12 +1851,6 @@ function SpeakingStoryMode({
         eventSourceRef.current = null;
       }
       if (audioRef.current) clearInterval(audioRef.current);
-      if (currentAudioUrlRef.current) {
-        try {
-          URL.revokeObjectURL(currentAudioUrlRef.current);
-        } catch {}
-        currentAudioUrlRef.current = null;
-      }
     };
     window.addEventListener("beforeunload", cleanup);
     return () => {

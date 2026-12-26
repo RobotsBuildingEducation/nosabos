@@ -1655,6 +1655,9 @@ if (typeof window !== "undefined") {
   }
 }
 
+// Every replay of a clip shares its one URL, handed out as player.audioUrl.
+// Screens must stop playback through the player and never revoke that URL:
+// the cached clip would then point at a dead address and replay as silence.
 const blobUrlCache = new WeakMap();
 
 function getOrCreateBlobUrl(blob) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import { createStoryAudio } from "../features/stories/storyAudio.js";
@@ -140,7 +140,7 @@ function harness({ stored = new Map(), edgeStored = new Map(), fetchImpl, setupF
     prepareTTSCacheAudio: prepareCache,
     createRealtimeTTSConnectionPool,
     Date: class extends Date { static now() { return now; } },
-    URL: class extends URL { static createObjectURL(blob) { const url = `blob:test-${urls.size}`; urls.set(url, blob); return url; } },
+    URL: class extends URL { static createObjectURL(blob) { const url = `blob:test-${urls.size}`; urls.set(url, blob); return url; } static revokeObjectURL(url) { urls.delete(url); } },
     console: { warn() {} },
     setTimeout(fn, delay) { const id = ++nextTimer; timers.set(id, { fn, at: now + delay }); return id; },
     clearTimeout(id) { timers.delete(id); },
@@ -918,4 +918,33 @@ test("playCachedTTS returns played: false when audio is not cached", async () =>
   assert.equal(result.played, false, "Did not play uncached audio");
   assert.equal(result.player, null);
   assert.equal(h.peers.length, 0, "Did not start WebRTC");
+});
+
+test("a cached clip keeps playing however many times it is stopped and replayed", async () => {
+  const phrase = "perro";
+  const key = "v2::realtime-v7::es-MX::alloy::::perro";
+  const blob = new Blob(["cached audio word"], { type: "audio/wav" });
+  const h = harness({ stored: new Map([[key, { key, blob, timestamp: Date.now() }]]) });
+  for (let play = 1; play <= 4; play++) {
+    const player = await h.api.getTTSPlayer({ text: phrase, langTag: "es-MX", voice: "alloy" });
+    assert.equal(h.urls.get(player.audioUrl), blob, `Play ${play} points at the saved clip`);
+    assert.equal(player.audio.src, player.audioUrl);
+    await player.audio.play();
+    h.api.stopAllTTSPlayback();
+  }
+  assert.equal(h.urls.size, 1, "Replays reuse one URL instead of adding more");
+});
+
+test("no screen revokes a player's audioUrl, which every replay of the clip shares", () => {
+  const root = new URL("../", import.meta.url);
+  const offenders = [];
+  for (const file of readdirSync(root, { recursive: true })) {
+    if (!/\.jsx?$/.test(file) || file.endsWith(".test.js")) continue;
+    const code = readFileSync(new URL(file, root), "utf8");
+    const holders = [...code.matchAll(/([\w.]+)\s*=\s*[\w.]+\.audioUrl\b/g)].map((match) => match[1]);
+    for (const [, revoked] of code.matchAll(/revokeObjectURL\(\s*([\w.?]+)/g)) {
+      if (holders.includes(revoked) || /\.audioUrl$/.test(revoked)) offenders.push(`${file}: ${revoked}`);
+    }
+  }
+  assert.deepEqual(offenders, []);
 });

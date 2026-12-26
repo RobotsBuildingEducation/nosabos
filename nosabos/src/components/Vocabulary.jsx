@@ -2133,13 +2133,11 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
   const [isJudgingSpeech, setIsJudgingSpeech] = useState(false);
   const [loadingQSpeak, setLoadingQSpeak] = useState(false);
   const speakAudioRef = useRef(null);
-  const speakAudioUrlRef = useRef(null);
   const [isSpeakPlaying, setIsSpeakPlaying] = useState(false);
   const [isSpeakSynthesizing, setIsSpeakSynthesizing] = useState(false);
   const [isQuestionPlaying, setIsQuestionPlaying] = useState(false);
   const [isQuestionSynthesizing, setIsQuestionSynthesizing] = useState(false);
   const questionAudioRef = useRef(null);
-  const questionAudioUrlRef = useRef(null);
   const questionTextRef = useRef("");
   const questionPlaybackRequestRef = useRef(0);
   const primedWarmAudioPromiseRef = useRef(null);
@@ -2155,20 +2153,6 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
     questionAudioRef.current = null;
     matchWordAudioRef.current = null;
     questionTextRef.current = "";
-
-    if (questionAudioUrlRef.current) {
-      try {
-        URL.revokeObjectURL(questionAudioUrlRef.current);
-      } catch {}
-      questionAudioUrlRef.current = null;
-    }
-
-    if (speakAudioUrlRef.current) {
-      try {
-        URL.revokeObjectURL(speakAudioUrlRef.current);
-      } catch {}
-      speakAudioUrlRef.current = null;
-    }
 
     setIsSpeakPlaying(false);
     setIsSpeakSynthesizing(false);
@@ -5307,8 +5291,6 @@ Return JSON ONLY:
         return;
       }
 
-      speakAudioUrlRef.current = player.audioUrl;
-
       const audio = player.audio;
       const cleanup = () => {
         if (requestId !== questionPlaybackRequestRef.current) return;
@@ -5382,7 +5364,6 @@ Return JSON ONLY:
           return;
         }
 
-        questionAudioUrlRef.current = player.audioUrl;
         const audio = player.audio;
         questionAudioRef.current = audio;
         const cleanup = () => {
