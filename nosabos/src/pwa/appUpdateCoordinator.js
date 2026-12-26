@@ -624,6 +624,13 @@ export class AppUpdateCoordinator {
    * activate a newer waiting worker when there is one; otherwise reload.
    */
   async recoverFromChunkError() {
+    if (!this.initialized) {
+      try {
+        await this.init();
+      } catch {
+        /* Recovery still attempts update check / reload below. */
+      }
+    }
     try {
       await this.checkForUpdate({ force: true, reason: "chunk_error_recovery" });
     } catch {

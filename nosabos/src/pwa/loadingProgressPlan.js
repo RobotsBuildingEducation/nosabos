@@ -16,11 +16,19 @@ export function loadingStepsFor(key) {
     : ["shell", "code", "page"];
 }
 
+export function findBundleChunkBySuffix(bundle, suffix) {
+  if (!bundle || !suffix) return null;
+  const chunks = Object.values(bundle).filter((item) => item?.type === "chunk");
+  const matches = (id) => id?.replaceAll("\\", "/").endsWith(suffix);
+  return (
+    chunks.find((chunk) => matches(chunk.facadeModuleId)) ||
+    chunks.find((chunk) => chunk.moduleIds?.some((id) => matches(id))) ||
+    null
+  );
+}
+
 export function buildLoadingProgressPlans(bundle, base = "/") {
-  const chunks = Object.values(bundle).filter((item) => item.type === "chunk");
-  const matches = (id, suffix) => id?.replaceAll("\\", "/").endsWith(suffix);
-  const find = (suffix) => chunks.find((chunk) => matches(chunk.facadeModuleId, suffix))
-    || chunks.find((chunk) => chunk.moduleIds?.some((id) => matches(id, suffix)));
+  const find = (suffix) => findBundleChunkBySuffix(bundle, suffix);
   const resourcesFor = (chunk, seen = new Set()) => {
     if (!chunk || seen.has(chunk.fileName)) return seen;
     seen.add(chunk.fileName);

@@ -159,7 +159,37 @@ function ProficiencyContainer() {
   );
 }
 
-initAppUpdateCoordinator();
+// Defer SW registration and /version.json metadata checks until after initial
+// load + idle so they never compete with cold-boot chunks on Slow 3G.
+function scheduleAppUpdateCoordinatorInit() {
+  if (typeof window === "undefined") return;
+  if (import.meta.env.DEV) {
+    void initAppUpdateCoordinator();
+    return;
+  }
+  let started = false;
+  const start = () => {
+    if (started) return;
+    started = true;
+    void initAppUpdateCoordinator();
+  };
+  const queueAfterLoad = () => {
+    window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(start, { timeout: 1000 });
+      } else {
+        start();
+      }
+    }, 1500);
+  };
+  if (document.readyState === "complete") {
+    queueAfterLoad();
+  } else {
+    window.addEventListener("load", queueAfterLoad, { once: true });
+  }
+}
+
+scheduleAppUpdateCoordinatorInit();
 createRoot(document.getElementById("root")).render(
   <ChakraProvider theme={theme}>
     <div className="app-shell">
