@@ -42,12 +42,12 @@ export const GAME_LOADING_MESSAGES = {
   fr: [
     "Construction de votre monde...",
     "Placement des PNJ...",
-    "Ecriture des dialogues de quete...",
-    "Generation des defis de vocabulaire...",
+    "Écriture des dialogues de quête...",
+    "Génération des défis de vocabulaire...",
     "Conception de la carte...",
-    "Preparation des enigmes de langue...",
-    "Mise en scene...",
-    "Creation de votre aventure...",
+    "Préparation des énigmes de langue...",
+    "Mise en scène...",
+    "Création de votre aventure...",
   ],
   de: [
     "Deine Welt wird gebaut...",

@@ -149,6 +149,7 @@ function CompanionCarousel({ copy, words, lang }) {
         <div key={type} className="lp-companion-character" aria-hidden="true">
           <CompanionRewardDance
             petType={type}
+            label={names[type]}
             prefersReducedMotion={prefersReducedMotion}
           />
         </div>

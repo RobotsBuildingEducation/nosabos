@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { drawCompanionCharacter, getHealthyCompanionStage } from "../companionDrawing.js";
 
-export default function TeamCompanionAvatar({ companion, size = 42 }) {
+export default function TeamCompanionAvatar({ companion, label, size = 42 }) {
   const canvasRef = useRef(null);
 
   useEffect(() => {
@@ -20,7 +20,7 @@ export default function TeamCompanionAvatar({ companion, size = 42 }) {
       width={48}
       height={48}
       role="img"
-      aria-label={`${companion.name || companion.type} companion`}
+      aria-label={label}
       style={{ width: size, height: size, imageRendering: "pixelated", flex: "none" }}
     />
   );

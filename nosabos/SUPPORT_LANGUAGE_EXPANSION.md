@@ -680,21 +680,18 @@ If a rendering helper reads these fields, make sure it falls back to English whe
 
 Tutorial / realtime goal UI is a separate required audit. Any learner-visible goal, objective, or criteria line must read the localized suffix field (`successCriteria_<code>`, localized goal text, or equivalent) before falling back to English. Search for renderers that print `successCriteria`, `criteria`, `goal`, or tutorial objective text directly; a localized UI can still leak English data strings such as `The learner says hello.` if the renderer ignores `successCriteria_fr`.
 
-**Italian implementation note:** `src/data/skillTree/italianLocalizer.js` is the current Italian coverage layer for both skill-tree data paths:
-- The frontend-rendered legacy path: `src/data/skillTreeData.js`, which powers `SkillTree.jsx` through `getLearningPath(...)` / `getMultiLevelLearningPath(...)`.
-- The seven split CEFR files in `src/data/skillTree/{pre-a1,a1,a2,b1,b2,c1,c2}.js`.
+**Where lesson text lives:** titles, descriptions and objectives are written by hand, in every support language, in `src/data/skillTree/text/{pre-a1,a1,a2,b1,b2,c1,c2}.js`. There are no skill-tree localizers.
+- `copy` maps an English title or description to its text in the other languages.
+- `objectives` maps the English goal(s) of a lesson to one sentence per language, plus a Spanish example.
+- `vocabularyNotes` covers word lists that carry a note.
 
-Each path applies `withItalianSkillTreeText(...)`, which recursively adds `it` to every `{ en, es }` object, including unit titles, unit descriptions, lesson titles, lesson descriptions, generated supplemental lessons, and `content.*.tutorialDescription`. `SkillTree.jsx` reads these through `getUIDisplayText(...)`, so both the skill-tree cards and `LessonDetailModal` render Italian when `appLanguage` is `it`. The CEFR level header is separate UI chrome in `CEFRLevelNavigator.jsx`; add the new language to its `CEFR_LEVEL_INFO` names/descriptions too.
+`src/data/skillTree/lessonText.js` adds this text to the path and holds the few repeated templates (quiz, game review, skill builder). `SkillTree.jsx` and `Tutor.jsx` show each objective with its example through `LessonObjectiveText.jsx`. The CEFR level header is separate UI chrome in `CEFRLevelNavigator.jsx`; add the new language to its `CEFR_LEVEL_INFO` names/descriptions too.
 
 `SkillTree.jsx` also has a separate review-game loader surface inside `LessonDetailModal`: its local `GAME_LOADING_MESSAGES` table is independent from `LoadingMiniGame.jsx`. Audit that table for every support language (`pt`, `fr`, `ja`, and future additions) instead of assuming the loading minigame copy covers the review modal too.
 
-**French implementation note:** `src/data/skillTree/frenchLocalizer.js` must be treated as a full coverage layer, not a small phrase glossary. The French rollout originally left most Pre-A1 through C2 unit/lesson titles in English (`People & Family`, `My Family`, etc.). The corrected localizer now recursively covers all seven split CEFR files and adds `fr` to 1,100 `{ en, es }` objects plus all 13 `successCriteria_fr` strings. For the next support language, run the audit in §8 and require `frSame/newCodeSame = 0` for skill-tree objects before calling the tree complete.
-
 `LessonDetailModal` also has action/loading chrome outside the data-localized lesson objects. The standard lesson start button must use a dedicated translation key (`skill_tree_starting_lesson`) for its loading state and resolve it from `supportLang`; otherwise Italian users can see English/generic loading text while the lesson is starting. Keep `generic_loading` present in every support-language block as a fallback for shared loaders.
 
-When adding the next support language, either author the new key directly in each CEFR file or add an equivalent centralized data-localization pass. In both cases, run a recursive audit that confirms every `{ en, es }` object in `src/data/skillTreeData.js` and `src/data/skillTree/{pre-a1,a1,a2,b1,b2,c1,c2}.js` resolves the new key before marking the skill tree done.
-
-**Comprehensiveness note:** lesson-node titles and unit descriptions must be localized across the entire A0/Pre-A1 through C2 tree, not just the beginner levels. A centralized localizer is acceptable, but the renderer should also have a support-language-aware fallback so a missing `ja` object key does not leak English lesson nodes (`Zero to Five`, `Count from zero to ten`, etc.) in production.
+When adding the next support language, write its text for every entry in the seven `text/` files and in the `lessonText.js` templates. Write whole sentences; never translate word by word. `src/data/lessonText.test.js` fails until every level is covered.
 
 ### 5.2 Flashcard decks (`src/data/flashcards/` and `flashcardData.js`)
 
@@ -799,13 +796,7 @@ Listening\.\.\.|Reading\.\.\.|Thinking\.\.\.|Generating
 The learner says|successCriteria|Critères:\s*The learner
 ```
 
-For the data layer, also run a runtime audit against the localized modules instead of only grepping source files. Grep finds raw `{ en, es }` authoring data by design; the localizer pass is what matters. Use a tiny Node ESM script that imports the exact named exports (`SKILL_TREE_PRE_A1`, `SKILL_TREE_A1`, ..., `FLASHCARDS_C2`) and counts:
-
-- skill-tree objects where `typeof value.en === "string" && typeof value.es === "string"` but `value[code]` is missing or equals `value.en`;
-- `successCriteria` strings without `successCriteria_<code>`;
-- flashcards where `card.concept[code]` is missing or unintentionally equals `card.concept.en`.
-
-For French after the regression pass, the skill-tree audit is `0` missing / `0` English fallbacks across 1,100 objects and `0` missing across 13 success criteria. Flashcards cover all 1,150 split CEFR cards; identical-spelling hits are acceptable only when they are true cognates or unchanged French forms.
+For the data layer, run `node --test src/data/lessonText.test.js src/data/flashcardDeck.test.js`. They check every lesson title, description, objective and flashcard in every support language, including text that is still English.
 
 Replace hits with either:
 
@@ -953,7 +944,7 @@ Current state (to keep this doc honest):
 | Conversation/realtime UI and loaders localized | Done — `Conversations.jsx`, `RealTimeTest.jsx`, realtime `translations.it` keys, and `LoadingMiniGame.jsx` loader copy |
 | Flashcard `concept` entries include `it`       | Done — written on every card in the seven CEFR decks |
 | Flashcard correct-answer level/XP footer localized | Done — `flashcard_xp_level` / `flashcard_total_xp` keys added to `translations.en/es/it` and used in `FlashcardPractice.jsx` |
-| Skill-tree `{ en, es }` pairs include `it`     | Done — `italianLocalizer.js` covers `skillTreeData.js`, generated lesson data, all seven CEFR split files, and lesson modal data |
+| Skill-tree `{ en, es }` pairs include `it`     | Done — written by hand in `src/data/skillTree/text/` |
 | Alphabet bootcamp UI and all card content     | Done — `AlphabetBootcamp.jsx` UI copy plus `alphabetItalianLocalizer.js` coverage for all registered alphabet datasets |
 | `conversationTopics.js` includes `it`          | Done |
 | `flashcards/common.js` `getConceptText` bilingual list includes `it` | Done |
@@ -1002,7 +993,7 @@ Treat the "Partial" rows as the working TODO for Italian — they become the acc
 | Quiz & lesson wrappers                 | 3     |
 | Flashcards / skill tree                | 4     |
 | Utility helpers (tts, llm, notes, speech, flashcardReview) | 5 |
-| Skill tree data files                  | 10 (`skillTreeData.js` + `skillTree/{pre-a1,a1,a2,b1,b2,c1,c2,index,italianLocalizer}.js`) |
+| Skill tree data files                  | 8 (`skillTree/text/{pre-a1,a1,a2,b1,b2,c1,c2}.js` + `skillTree/lessonText.js`) |
 | Flashcard data                         | 9 (`flashcards/{pre-a1,a1,a2,b1,b2,c1,c2,common,index}.js`) |
 | Conversation topics                    | 1 (`conversationTopics.js`) |
 | Alphabet bootcamp data/localizers       | 1–2 (`alphabetItalianLocalizer.js`; `<lang>Alphabet.js` only if new script; Italian uses `italianAlphabet.js`) |

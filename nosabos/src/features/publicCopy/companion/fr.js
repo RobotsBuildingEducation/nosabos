@@ -11,9 +11,9 @@ export const companionNames = {
   "robot": "Robot",
   "slime": "Slime",
   "axolotl": "Axolotl",
-  "starter": "Depart",
+  "starter": "Départ",
   "unlockLevel": "Niveau {level}",
-  "locked": "Verrouille",
+  "locked": "Verrouillé",
   "save": "Enregistrer",
   "cancel": "Annuler"
 };

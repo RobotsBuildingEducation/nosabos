@@ -75,6 +75,7 @@ export default function CompanionRewardDance({
   petType,
   prefersReducedMotion,
   size = DEFAULT_SIZE,
+  label = "",
 }) {
   const canvasRef = useRef(null);
   const type = normalizePetType(petType);
@@ -125,8 +126,9 @@ export default function CompanionRewardDance({
         ref={canvasRef}
         width={48 * canvasScale}
         height={48 * canvasScale}
-        role="img"
-        aria-label={`${type} companion`}
+        role={label ? "img" : undefined}
+        aria-label={label || undefined}
+        aria-hidden={label ? undefined : true}
         style={{ width: "100%", height: "100%", display: "block", imageRendering: "pixelated" }}
       />
     </Box>

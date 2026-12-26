@@ -3976,7 +3976,7 @@ export default {
   },
   "lesson-pre-a1-7-1": {
     "grammar-el-libro-rojo-1": {
-      concept: "the red book (adjective before noun)",
+      concept: "the red book",
       examples: ["The red book.", "The red house."],
     },
     "vocabulary-amarillo-3": {

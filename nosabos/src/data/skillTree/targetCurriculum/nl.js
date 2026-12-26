@@ -3394,7 +3394,7 @@ export default {
       examples: ["Een Nederlandse magnetron heet in België vaak microgolfoven."],
     },
     "vocabulary-la-computadora-el-ordenador-2": {
-      concept: "jus d'orange / sinaasappelsap; fruitsap (Belgian usage)",
+      concept: "jus d'orange / sinaasappelsap; fruitsap (België)",
       examples: ["In Vlaanderen is fruitsap gangbaar waar elders vruchtensap wordt gebruikt."],
     },
     "vocabulary-la-papa-la-patata-5": {

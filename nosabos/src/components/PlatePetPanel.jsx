@@ -198,27 +198,27 @@ function getCopy(lang) {
   if (lang === "fr") {
     return {
       title: "Ton compagnon",
-      subtitle: "Garde sa sante elevee en atteignant ton objectif XP quotidien.",
+      subtitle: "Garde sa santé élevée en atteignant ton objectif XP quotidien.",
       dailyXp: "XP du jour",
-      health: "Sante",
+      health: "Santé",
       happy: "Heureux",
       healthy: "En forme",
       unhappy: "Triste",
-      stressed: "Stresse",
+      stressed: "Stressé",
       unhealthy: "Fragile",
-      dead: "Epuise",
+      dead: "Épuisé",
       reward: "Objectif atteint",
-      penalty: "Objectif manque",
-      rewardFooter: "La sante monte a {health}%",
-      penaltyFooter: "La sante descend a {health}%",
-      latestAchieved: "Derniere mise a jour : +{delta}% pour l'objectif atteint",
-      latestMissed: "Derniere mise a jour : {delta}% pour l'objectif manque",
+      penalty: "Objectif manqué",
+      rewardFooter: "La santé monte à {health}%",
+      penaltyFooter: "La santé descend à {health}%",
+      latestAchieved: "Dernière mise à jour : +{delta}% pour l'objectif atteint",
+      latestMissed: "Dernière mise à jour : {delta}% pour l'objectif manqué",
       managementHint: "Atteins l'objectif aujourd'hui pour le garder fort.",
-      celebrationHint: "Ton compagnon a recu un bonus de sante.",
-      rewardBadge: "Recompense +{delta}%",
+      celebrationHint: "Ton compagnon a reçu un bonus de santé.",
+      rewardBadge: "Récompense +{delta}%",
       penaltyBadge: "Risque -{delta}%",
       previewHint:
-        "Apercu seulement. Cela ne change pas sa vraie sante.",
+        "Aperçu seulement. Cela ne change pas sa vraie santé.",
     };
   }
 
@@ -279,27 +279,27 @@ function getCopy(lang) {
   if (lang === "pt") {
     return {
       title: "Seu companheiro",
-      subtitle: "Cuide da saude dele alcancando sua meta diaria de XP.",
-      dailyXp: "XP diária",
-      health: "Saude",
+      subtitle: "Cuide da saúde dele alcançando sua meta diária de XP.",
+      dailyXp: "XP diário",
+      health: "Saúde",
       happy: "Feliz",
-      healthy: "Saudavel",
+      healthy: "Saudável",
       unhappy: "Triste",
       stressed: "Estressado",
       unhealthy: "Doentinho",
       dead: "Morto",
-      reward: "Meta concluida",
-      penalty: "Meta nao concluida",
-      rewardFooter: "A saude sobe para {health}%",
-      penaltyFooter: "A saude cai para {health}%",
-      latestAchieved: "Ultima atualizacao: +{delta}% por cumprir sua meta",
-      latestMissed: "Ultima atualizacao: {delta}% por nao cumprir sua meta",
-      managementHint: "Cumpra a meta de hoje para mante-lo forte.",
-      celebrationHint: "Seu companheiro recebeu um aumento de saude.",
+      reward: "Meta concluída",
+      penalty: "Meta não concluída",
+      rewardFooter: "A saúde sobe para {health}%",
+      penaltyFooter: "A saúde cai para {health}%",
+      latestAchieved: "Última atualização: +{delta}% por cumprir sua meta",
+      latestMissed: "Última atualização: {delta}% por não cumprir sua meta",
+      managementHint: "Cumpra a meta de hoje para mantê-lo forte.",
+      celebrationHint: "Seu companheiro recebeu um aumento de saúde.",
       rewardBadge: "Recompensa +{delta}%",
       penaltyBadge: "Risco -{delta}%",
       previewHint:
-        "Isto e apenas uma visualizacao. Nao muda a saude real do seu companheiro.",
+        "Isto é apenas uma visualização. Não muda a saúde real do seu companheiro.",
     };
   }
 
@@ -418,6 +418,7 @@ function CompanionCanvas({
   petType = "ghost",
   isLightTheme,
   isCelebration = false,
+  petLabel = "",
 }) {
   const canvasRef = useRef(null);
   const resolvedPetType = normalizePetType(petType);
@@ -458,7 +459,7 @@ function CompanionCanvas({
       as="canvas"
       ref={canvasRef}
       role="img"
-      aria-label={`${stage.label} ${resolvedPetType} companion`}
+      aria-label={`${petLabel}: ${stage.label}`}
       w={{ base: "96px", md: "144px" }}
       h={{ base: "96px", md: "144px" }}
       borderRadius={{ base: "20px", md: APP_DAILY_QUEST_RADIUS }}
@@ -658,6 +659,7 @@ export default function PlatePetPanel({
               <CompanionCanvas
                 stage={stage}
                 petType={resolvedPetType}
+                petLabel={petName || customizeModalCopy[resolvedPetType]}
                 isLightTheme={isLightTheme}
                 isCelebration={isCelebration}
               />

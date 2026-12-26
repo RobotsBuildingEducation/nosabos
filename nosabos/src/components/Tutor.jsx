@@ -209,6 +209,7 @@ import { buildTutorPersistentResponseSuffix } from "../utils/tutorResponsePersis
 import { buildVoicePersonaPolicy } from "../utils/voicePersonaPrompt";
 import { getLocalizedTutorTaskFormatSentence } from "../utils/tutorTaskFormatCopy";
 import {
+  getAgendaExample,
   getAgendaGoal,
   getAgendaTargetForms,
   buildUnitQuizBlueprint,
@@ -248,6 +249,7 @@ import useModalStore from "../hooks/useModalStore";
 import { listeningCueSound, submitActionSound } from "../constants/sounds";
 import XpProgressHeader from "./XpProgressHeader";
 import { WaveBar } from "./WaveBar";
+import LessonObjectiveText from "./LessonObjectiveText.jsx";
 import RandomCharacter from "./RandomCharacter";
 import { useThemeStore } from "../useThemeStore";
 import { APP_MESSAGE_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
@@ -629,7 +631,7 @@ const TUTOR_STARTER_AGENDA_ITEMS = [
     label: {
       en: "hello",
       es: "hola",
-      pt: "ola",
+      pt: "olá",
       it: "ciao",
       fr: "bonjour",
       de: "hallo",
@@ -642,7 +644,7 @@ const TUTOR_STARTER_AGENDA_ITEMS = [
     examples: {
       en: ["hello", "hi"],
       es: ["hola", "ola"],
-      pt: ["ola", "olá", "oi"],
+      pt: ["olá", "oi"],
       it: ["ciao", "salve"],
       fr: ["bonjour", "salut"],
       de: ["hallo", "guten tag"],
@@ -656,10 +658,10 @@ const TUTOR_STARTER_AGENDA_ITEMS = [
     label: {
       en: "my name is",
       es: "me llamo",
-      pt: "meu nome e",
+      pt: "meu nome é",
       it: "mi chiamo",
       fr: "je m'appelle",
-      de: "ich heisse",
+      de: "ich heiße",
       ja: "私の名前は",
       hi: "मेरा नाम है",
       ar: "اسمي",
@@ -676,10 +678,10 @@ const TUTOR_STARTER_AGENDA_ITEMS = [
         "mi yamo",
         "mi nombre es",
       ],
-      pt: ["meu nome e", "meu nome é", "me chamo"],
+      pt: ["meu nome é", "me chamo"],
       it: ["mi chiamo", "il mio nome e", "il mio nome è"],
       fr: ["je m'appelle", "mon nom est"],
-      de: ["ich heisse", "ich heiße", "mein name ist"],
+      de: ["ich heiße", "ich heisse", "mein name ist"],
       ja: ["私の名前は", "と申します"],
       zh: ["我叫", "我的名字是"],
       nl: ["ik heet", "mijn naam is"],
@@ -719,7 +721,7 @@ const TUTOR_STARTER_AGENDA_ITEMS = [
       es: "buenas tardes",
       pt: "boa tarde",
       it: "buon pomeriggio",
-      fr: "bon apres-midi",
+      fr: "bon après-midi",
       de: "guten nachmittag",
       ja: "こんにちは",
       hi: "नमस्कार",
@@ -732,7 +734,7 @@ const TUTOR_STARTER_AGENDA_ITEMS = [
       es: ["buenas tardes"],
       pt: ["boa tarde"],
       it: ["buon pomeriggio"],
-      fr: ["bon apres-midi", "bon après-midi"],
+      fr: ["bon après-midi", "bon après-midi"],
       de: ["guten nachmittag"],
       ja: ["こんにちは"],
       zh: ["下午好"],
@@ -771,9 +773,9 @@ const TUTOR_STARTER_AGENDA_ITEMS = [
     label: {
       en: "how are you",
       es: "cómo estás",
-      pt: "como voce esta",
+      pt: "como você está",
       it: "come stai",
-      fr: "comment ca va",
+      fr: "comment ça va",
       de: "wie geht es dir",
       ja: "お元気ですか",
       hi: "आप कैसे हैं",
@@ -791,9 +793,9 @@ const TUTOR_STARTER_AGENDA_ITEMS = [
         "qué tal",
         "que tal",
       ],
-      pt: ["como voce esta", "como você está", "tudo bem"],
+      pt: ["como você está", "tudo bem"],
       it: ["come stai"],
-      fr: ["comment ca va", "comment ça va"],
+      fr: ["comment ça va"],
       de: ["wie geht es dir", "wie geht es ihnen"],
       ja: ["お元気ですか"],
       zh: ["你好吗", "你怎么样"],
@@ -818,7 +820,7 @@ const TUTOR_STARTER_AGENDA_ITEMS = [
     examples: {
       en: ["goodbye", "bye", "see you"],
       es: ["adiós", "adios", "chao", "hasta luego"],
-      pt: ["adeus", "tchau", "ate logo", "até logo"],
+      pt: ["adeus", "tchau", "até logo"],
       it: ["arrivederci", "ciao"],
       fr: ["au revoir", "salut"],
       de: ["auf wiedersehen", "tschuss", "tschüss"],
@@ -1653,11 +1655,11 @@ function getTutorLessonAgendaTitle(lesson, unit, lang = "en") {
     getTutorDisplayText(unit?.title, lang) ||
     tutorCopy(lang, {
       en: "Choose a lesson",
-      es: "Elige una leccion",
-      pt: "Escolha uma licao",
+      es: "Elige una lección",
+      pt: "Escolha uma lição",
       it: "Scegli una lezione",
-      fr: "Choisis une lecon",
-      de: "Waehle eine Lektion",
+      fr: "Choisis une leçon",
+      de: "Wähle eine Lektion",
       ja: "レッスンを選択",
       hi: "एक पाठ चुनें",
       ar: "اختار درس",
@@ -1682,10 +1684,10 @@ function getTutorLessonAgendaSubtitle(lesson, unit, lang = "en") {
     getTutorDisplayText(unit?.description, lang) ||
     tutorCopy(lang, {
       en: "Follow the lesson agenda with your tutor.",
-      es: "Sigue la agenda de la leccion con tu tutor.",
-      pt: "Siga a agenda da licao com seu tutor.",
+      es: "Sigue la agenda de la lección con tu tutor.",
+      pt: "Siga a agenda da lição com seu tutor.",
       it: "Segui l'agenda della lezione con il tutor.",
-      fr: "Suis le programme de la lecon avec ton tuteur.",
+      fr: "Suis le programme de la leçon avec ton tuteur.",
       de: "Folge der Lektionsagenda mit deinem Tutor.",
       ja: "チューターとレッスン内容に沿って進めます。",
       hi: "अपने tutor के साथ पाठ एजेंडा का पालन करें।",
@@ -1737,6 +1739,7 @@ function getTutorLessonFocusAgendaItems(
       targetForms,
       goal: getAgendaGoal(item),
       label: getLocalizedAgendaLabel(item, supportLang),
+      example: getAgendaExample(item, supportLang),
       activityBrief: item.activityBrief || "",
       // Spanish-authored base concept ("papá" for "dad") — a support-language
       // gloss when the support language is Spanish.
@@ -1782,6 +1785,7 @@ function getTutorLessonPreviewAgendaItems(
   ).map((item) => ({
     id: item.id,
     label: item.label || item.phrase,
+    example: item.example,
   }));
 }
 
@@ -1815,7 +1819,9 @@ function buildTutorCompletedAgendaData({
       ).map((item) => ({
         id: item.id,
         task: item.label,
-        phrase: item.phrase || item.label,
+        phrase: item.phrase || item.example || item.label,
+        phraseLang:
+          item.phrase || item.example ? targetLang : normalizedSupport,
         meaning: getTutorLessonAgendaSubtitle(lesson, unit, normalizedSupport),
         completed: forceComplete,
       }));
@@ -1832,10 +1838,10 @@ function buildTutorCompletedAgendaData({
           id: "lesson-focus",
           task: tutorCopy(normalizedSupport, {
             en: "completed the lesson focus",
-            es: "completaste el enfoque de la leccion",
-            pt: "concluiu o foco da licao",
+            es: "completaste el enfoque de la lección",
+            pt: "concluiu o foco da lição",
             it: "hai completato il focus della lezione",
-            fr: "tu as termine l'objectif de la lecon",
+            fr: "tu as terminé l'objectif de la leçon",
             de: "du hast den Lektionsfokus abgeschlossen",
             ja: "レッスンの目標を完了しました",
             hi: "आपने पाठ का लक्ष्य पूरा किया",
@@ -2877,10 +2883,10 @@ function TutorInlineFeedbackNote({
             {tutorCopy(lang, {
               en: "Tiny next step",
               es: "Siguiente pasito",
-              pt: "Proximo passinho",
+              pt: "Próximo passinho",
               it: "Piccolo passo",
               fr: "Petit pas suivant",
-              de: "Kleiner naechster Schritt",
+              de: "Kleiner nächster Schritt",
               ja: "次の小さな一歩",
               hi: "अगला छोटा कदम",
               ar: "خطوة صغيرة",
@@ -2939,10 +2945,10 @@ function TutorInlineFeedbackNote({
           {tutorCopy(lang, {
             en: "Tiny next step",
             es: "Siguiente pasito",
-            pt: "Proximo passinho",
+            pt: "Próximo passinho",
             it: "Piccolo passo",
             fr: "Petit pas suivant",
-            de: "Kleiner naechster Schritt",
+            de: "Kleiner nächster Schritt",
             ja: "次の小さな一歩",
             hi: "अगला छोटा कदम",
             ar: "خطوة صغيرة",
@@ -11698,10 +11704,10 @@ export default function Tutor({
 
   const lessonProgressLabel = tutorCopy(uiLang, {
     en: "Lesson progress",
-    es: "Progreso de la leccion",
-    pt: "Progresso da licao",
+    es: "Progreso de la lección",
+    pt: "Progresso da lição",
     it: "Progresso della lezione",
-    fr: "Progression de la lecon",
+    fr: "Progression de la leçon",
     de: "Lektionsfortschritt",
     ja: "レッスンの進捗",
     hi: "पाठ प्रगति",
@@ -11781,10 +11787,11 @@ export default function Tutor({
         isComplete: true,
         label: tutorCopy(uiLang, {
           en: "Lesson complete",
-          es: "Leccion completada",
-          pt: "Licao completa",
+          es: "Lección completada",
+          pt: "Lição completa",
           it: "Lezione completata",
-          fr: "Lecon terminee",
+          fr: "Leçon terminée",
+          de: "Lektion abgeschlossen",
           ja: "レッスン完了",
           hi: "पाठ पूरा हुआ",
           ar: "الدرس اكتمل",
@@ -12740,16 +12747,15 @@ export default function Tutor({
                           >
                             <RiCheckLine size={14} />
                           </Center>
-                          <Text
-                            fontSize="sm"
-                            lineHeight="1.45"
+                          <LessonObjectiveText
+                            label={agendaItem.label}
+                            example={agendaItem.example}
+                            targetLang={targetLang}
                             color={
                               isLightTheme ? APP_TEXT_SECONDARY : "gray.300"
                             }
                             sx={MOBILE_TEXT_SX}
-                          >
-                            {agendaItem.label}
-                          </Text>
+                          />
                         </HStack>
                       ))}
                     </VStack>
@@ -12785,11 +12791,11 @@ export default function Tutor({
                   <Text fontSize="sm" lineHeight="1.5">
                     {tutorCopy(uiLang, {
                       en: "This lesson is locked. You can preview it now, then complete the earlier lessons to unlock it.",
-                      es: "Esta leccion esta bloqueada. Puedes verla ahora y completar las lecciones anteriores para desbloquearla.",
-                      pt: "Esta licao esta bloqueada. Voce pode ve-la agora e concluir as licoes anteriores para desbloquea-la.",
-                      it: "Questa lezione e bloccata. Puoi vederla ora e completare le lezioni precedenti per sbloccarla.",
-                      fr: "Cette lecon est verrouillee. Tu peux la consulter maintenant, puis terminer les lecons precedentes pour la deverrouiller.",
-                      de: "Diese Lektion ist gesperrt. Du kannst sie jetzt ansehen und die vorherigen Lektionen abschliessen, um sie freizuschalten.",
+                      es: "Esta lección está bloqueada. Puedes verla ahora y completar las lecciones anteriores para desbloquearla.",
+                      pt: "Esta lição está bloqueada. Você pode vê-la agora e concluir as lições anteriores para desbloqueá-la.",
+                      it: "Questa lezione è bloccata. Puoi vederla ora e completare le lezioni precedenti per sbloccarla.",
+                      fr: "Cette leçon est verrouillée. Tu peux la consulter maintenant, puis terminer les leçons précédentes pour la déverrouiller.",
+                      de: "Diese Lektion ist gesperrt. Du kannst sie jetzt ansehen und die vorherigen Lektionen abschließen, um sie freizuschalten.",
                       ja: "このレッスンはロックされています。内容は今すぐ確認でき、前のレッスンを完了すると開始できます。",
                       hi: "यह पाठ लॉक है। आप अभी इसका पूर्वावलोकन कर सकते हैं और पिछले पाठ पूरे करके इसे अनलॉक कर सकते हैं।",
                       ar: "الدرس ده مقفول. تقدر تشوف خطته دلوقتي، وبعدها كمّل الدروس اللي قبله علشان تفتحه.",
@@ -12862,7 +12868,7 @@ export default function Tutor({
                     {tutorCopy(uiLang, {
                       en: "XP required to complete",
                       es: "XP necesarios para completar",
-                      pt: "XP necessario para concluir",
+                      pt: "XP necessário para concluir",
                       it: "XP necessari per completare",
                       fr: "XP requis pour terminer",
                       de: "Zum Abschluss erforderliche XP",
@@ -12929,7 +12935,7 @@ export default function Tutor({
                 es: "Iniciando...",
                 pt: "Iniciando...",
                 it: "Avvio...",
-                fr: "Demarrage...",
+                fr: "Démarrage...",
                 de: "Startet...",
                 ja: "開始しています...",
                 hi: "शुरू हो रहा है...",
@@ -12953,10 +12959,10 @@ export default function Tutor({
                   })
                 : tutorCopy(uiLang, {
                     en: "Start lesson",
-                    es: "Iniciar leccion",
-                    pt: "Iniciar licao",
+                    es: "Iniciar lección",
+                    pt: "Iniciar lição",
                     it: "Inizia la lezione",
-                    fr: "Commencer la lecon",
+                    fr: "Commencer la leçon",
                     de: "Lektion starten",
                     ja: "レッスンを開始",
                     hi: "पाठ शुरू करें",
@@ -13033,10 +13039,11 @@ export default function Tutor({
                 >
                   {tutorCopy(uiLang, {
                     en: "Lesson Complete!",
-                    es: "Leccion completada!",
-                    pt: "Licao concluida!",
+                    es: "¡Lección completada!",
+                    pt: "Lição concluída!",
                     it: "Lezione completata!",
-                    fr: "Lecon terminee !",
+                    fr: "Leçon terminée !",
+                    de: "Lektion abgeschlossen!",
                     ja: "レッスン完了！",
                     hi: "पाठ पूरा हुआ!",
                     ar: "الدرس اكتمل!",
@@ -13080,11 +13087,12 @@ export default function Tutor({
                       es: "XP ganado",
                       pt: "XP ganho",
                       it: "XP guadagnati",
-                      fr: "XP gagne",
+                      fr: "XP gagnés",
                       ja: "獲得XP",
                       hi: "कमाया XP",
                       ar: "XP مكتسب",
                       zh: "获得 XP",
+                      de: "XP erhalten",
                     })}
                   </Text>
                   <Text
@@ -13206,11 +13214,11 @@ export default function Tutor({
               <Heading size="lg" lineHeight="1.1">
                 {tutorCopy(uiLang, {
                   en: "Lesson Review",
-                  es: "Repaso de la leccion",
-                  pt: "Revisao da licao",
+                  es: "Repaso de la lección",
+                  pt: "Revisão da lição",
                   it: "Ripasso della lezione",
-                  fr: "Revision de la lecon",
-                  de: "Lektionsrueckblick",
+                  fr: "Révision de la leçon",
+                  de: "Lektionsrückblick",
                   ja: "レッスン復習",
                   hi: "पाठ समीक्षा",
                   ar: "مراجعة الدرس",
@@ -13273,21 +13281,26 @@ export default function Tutor({
                       <RiCheckLine size={14} />
                     </Center>
                     <VStack align="stretch" spacing={1} flex={1} minW={0}>
-                      <Text
-                        fontSize="xs"
-                        color={isLightTheme ? APP_TEXT_SECONDARY : "gray.400"}
-                        fontWeight="700"
-                        textTransform="capitalize"
-                      >
-                        {agendaItem.task}
-                      </Text>
+                      {agendaItem.task !== agendaItem.phrase && (
+                        <Text
+                          fontSize="xs"
+                          color={isLightTheme ? APP_TEXT_SECONDARY : "gray.400"}
+                          fontWeight="700"
+                          sx={{
+                            "&::first-letter": { textTransform: "uppercase" },
+                          }}
+                        >
+                          {agendaItem.task}
+                        </Text>
+                      )}
                       <Text
                         fontSize={{ base: "md", md: "lg" }}
                         fontWeight="900"
                         color={isLightTheme ? APP_TEXT_PRIMARY : "white"}
                         {...getBidiTextProps(
-                          agendaItem.phrase,
-                          completedTutorAgendaData?.targetLang || targetLang,
+                          agendaItem.phraseLang ||
+                            completedTutorAgendaData?.targetLang ||
+                            targetLang,
                         )}
                       >
                         {agendaItem.phrase}

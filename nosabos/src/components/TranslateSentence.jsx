@@ -331,7 +331,7 @@ export default function TranslateSentence({
           : isChineseUI
           ? `要翻译的句子：${sourceSentence}`
           : isFrenchUI
-          ? `Phrase a traduire : ${sourceSentence}`
+          ? `Phrase à traduire : ${sourceSentence}`
           : isPortugueseUI
           ? `Frase para traduzir: ${sourceSentence}`
           : isGermanUI
@@ -381,9 +381,9 @@ export default function TranslateSentence({
         : isChineseUI
         ? "请组合词库中的选项，回答正确翻译。"
         : isFrenchUI
-        ? "Reponds avec la traduction correcte assemblee a partir des options de la banque de mots."
+        ? "Réponds avec la traduction correcte assemblée à partir des options de la banque de mots."
         : isPortugueseUI
-        ? "Responda com a traducao correta montada com as opcoes do banco de palavras."
+        ? "Responda com a tradução correta montada com as opções do banco de palavras."
         : isGermanUI
         ? "Antworte mit der richtigen Übersetzung, zusammengesetzt aus den Optionen der Wortbank."
         : isSpanishUI

@@ -913,12 +913,12 @@ function buildStreamingPrompt({
    Speech format grading helpers
 --------------------------- */
 const SPEECH_CRITERIA = [
-  { key: "accuracy", en: "Accuracy", es: "Precisión", it: "Precisione", fr: "Precision", de: "Genauigkeit", ja: "正確さ", hi: "शुद्धता", ar: "الدقة", zh: "准确性" },
-  { key: "completeness", en: "Completeness", es: "Completitud", it: "Completezza", fr: "Completude", de: "Vollständigkeit", ja: "完全性", hi: "पूर्णता", ar: "الاكتمال", zh: "完整性" },
-  { key: "pronunciation", en: "Pronunciation", es: "Pronunciación", it: "Pronuncia", fr: "Prononciation", de: "Aussprache", ja: "発音", hi: "उच्चारण", ar: "النطق", zh: "发音" },
-  { key: "fluency", en: "Fluency", es: "Fluidez", it: "Fluidità", fr: "Fluidite", de: "Flüssigkeit", ja: "流暢さ", hi: "प्रवाह", ar: "الطلاقة", zh: "流利度" },
-  { key: "confidence", en: "Confidence", es: "Confianza", it: "Sicurezza", fr: "Confiance", de: "Sicherheit", ja: "自信", hi: "आत्मविश्वास", ar: "الثقة", zh: "自信度" },
-  { key: "comprehension", en: "Comprehension", es: "Comprensión", it: "Comprensione", fr: "Comprehension", de: "Verständnis", ja: "理解", hi: "समझ", ar: "الفهم", zh: "理解力" },
+  { key: "accuracy", en: "Accuracy", es: "Precisión", it: "Precisione", fr: "Précision", de: "Genauigkeit", ja: "正確さ", hi: "शुद्धता", ar: "الدقة", zh: "准确性", pt: "Precisão" },
+  { key: "completeness", en: "Completeness", es: "Completitud", it: "Completezza", fr: "Complétude", de: "Vollständigkeit", ja: "完全性", hi: "पूर्णता", ar: "الاكتمال", zh: "完整性", pt: "Completude" },
+  { key: "pronunciation", en: "Pronunciation", es: "Pronunciación", it: "Pronuncia", fr: "Prononciation", de: "Aussprache", ja: "発音", hi: "उच्चारण", ar: "النطق", zh: "发音", pt: "Pronúncia" },
+  { key: "fluency", en: "Fluency", es: "Fluidez", it: "Fluidità", fr: "Fluidité", de: "Flüssigkeit", ja: "流暢さ", hi: "प्रवाह", ar: "الطلاقة", zh: "流利度", pt: "Fluência" },
+  { key: "confidence", en: "Confidence", es: "Confianza", it: "Sicurezza", fr: "Confiance", de: "Sicherheit", ja: "自信", hi: "आत्मविश्वास", ar: "الثقة", zh: "自信度", pt: "Confiança" },
+  { key: "comprehension", en: "Comprehension", es: "Comprensión", it: "Comprensione", fr: "Compréhension", de: "Verständnis", ja: "理解", hi: "समझ", ar: "الفهم", zh: "理解力", pt: "Compreensão" },
 ];
 
 function speechScoreColor(score) {
@@ -2062,10 +2062,13 @@ Return ONLY valid JSON:
           en: "Could not generate feedback. Keep practicing!",
           es: "No se pudo generar retroalimentación. ¡Sigue practicando!",
           it: "Impossibile generare il feedback. Continua a praticare!",
-          fr: "Impossible de generer un retour. Continue a pratiquer !",
+          fr: "Impossible de générer un retour. Continue à pratiquer !",
           ja: "フィードバックを生成できませんでした。練習を続けましょう！",
           ar: "مقدرناش نولّد تقييم. كمّل تدريب!",
           zh: "无法生成反馈。继续练习！",
+          pt: "Não foi possível gerar o feedback. Continue praticando!",
+          de: "Feedback konnte nicht erstellt werden. Übe weiter!",
+          hi: "फ़ीडबैक तैयार नहीं हो सका। अभ्यास जारी रखें!",
         }),
         scores: {},
       });
@@ -2677,12 +2680,16 @@ Return ONLY valid JSON:
                   fr: "Nous n'avons pas pu créer une nouvelle lecture. Réessayez.",
                   de: "Es konnte kein neuer Lesetext erstellt werden. Bitte versuche es erneut.",
                   ja: "新しい読解文を作成できませんでした。もう一度お試しください。",
+                  pt: "Não foi possível criar uma nova leitura. Tente de novo.",
+                  hi: "नया पाठ तैयार नहीं हो सका। फिर से कोशिश करें।",
+                  ar: "ماقدرناش نعمل نص جديد للقراءة. جرّب تاني.",
+                  zh: "无法生成新的阅读内容。请重试。",
                 })}</Text>
                 <Button onClick={() => {
                   noteHandsFreeHandAction("Try again");
                   generateNextLectureGeminiStream();
                 }}>{uiCopy(supportLang, {
-                  en: "Try again", es: "Intentar de nuevo", it: "Riprova", fr: "Réessayer", de: "Erneut versuchen", ja: "再試行",
+                  en: "Try again", es: "Intentar de nuevo", it: "Riprova", fr: "Réessayer", de: "Erneut versuchen", ja: "再試行", pt: "Tentar de novo", hi: "फिर से कोशिश करें", ar: "جرّب تاني", zh: "重试",
                 })}</Button>
               </VStack>
             ) : viewLecture ? (

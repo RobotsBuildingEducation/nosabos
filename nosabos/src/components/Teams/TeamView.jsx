@@ -44,6 +44,7 @@ import {
   publishLearningProgress,
   teamProgressRow,
 } from "../../utils/learningTeams";
+import { getCustomizeModalCopy } from "../companionCustomizeCopy";
 import TeamCompanionAvatar from "./TeamCompanionAvatar";
 import TeamCreation from "./TeamCreation";
 import { WaveBar } from "../WaveBar";
@@ -65,7 +66,9 @@ export default function TeamView({
   currentUser,
   targetLang,
   t,
+  userLanguage = "en",
 }) {
+  const petNames = getCustomizeModalCopy(userLanguage);
   const toast = useToast();
   const themeMode = useThemeStore((s) => s.themeMode);
   const isLightTheme = themeMode === "light";
@@ -423,7 +426,8 @@ export default function TeamView({
         title: t?.teams_edit_success || "Team renamed",
         description: result.mirrorSynced
           ? undefined
-          : "The team name changed, but some local copies may still show the old name",
+          : t?.teams_edit_partial_desc ||
+            "The team name changed, but some local copies may still show the old name",
         status: result.mirrorSynced ? "success" : "warning",
       });
     } catch (error) {
@@ -722,20 +726,22 @@ export default function TeamView({
                                 borderWidth="1px"
                                 borderColor={isLightTheme ? APP_BORDER : "whiteAlpha.100"}
                               >
-                                <TeamCompanionAvatar companion={member.companion} size={64} />
+                                <TeamCompanionAvatar
+                                  companion={member.companion}
+                                  label={member.companion.name || petNames[member.companion.type]}
+                                  size={64}
+                                />
                                 <Box minW={0} flex="1">
                                   <Text fontWeight="semibold" noOfLines={1}>
                                     {member.companion.name ||
-                                      (member.companion.type === "ghost"
-                                        ? "Ghost"
-                                        : member.companion.type)}
+                                      petNames[member.companion.type]}
                                   </Text>
                                   <Text
                                     fontSize="xs"
                                     color={isLightTheme ? APP_TEXT_SECONDARY : "gray.400"}
                                     mb={2}
                                   >
-                                    {`${member.companion.type.charAt(0).toUpperCase()}${member.companion.type.slice(1)} · ${t?.teams_view_companion_level || "Level"} ${member.companion.level}`}
+                                    {`${petNames[member.companion.type]} · ${t?.teams_view_companion_level || "Level"} ${member.companion.level}`}
                                   </Text>
                                   <HStack spacing={2}>
                                     <Text

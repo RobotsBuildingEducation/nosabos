@@ -11,7 +11,7 @@
 ### Current Pain Points
 1. **Support / App UI Languages (10 active: `en`, `es`, `pt`, `it`, `fr`, `de`, `ja`, `hi`, `ar`, `zh`):**
    - Split across **two incompatible core stores**: `src/utils/translations/*.jsx` (`en`, `es`, `fr`, `it`, `ja`) vs. `src/utils/translation*Static.js` (`ar`, `de`, `hi`, `pt`, `zh`).
-   - **16 bespoke `*Localizer.js` scripts** across `src/data/skillTree/` (8 files + `portugueseTextMap.js`) and `src/data/flashcards/` (7 files + `portugueseConceptMap.js`), eagerly imported and chained together even though only 1 support language is active at runtime.
+   - ~~16 bespoke `*Localizer.js` scripts~~ — deleted 2026-12-25; lesson and flashcard text is now written by hand in every language (see Phase 2).
    - **~30+ disconnected `*Copy.js` / `*I18n.js` registries** (`dailyPlateCopy.js`, `activityMenuCopy.js`, 9 Delight Question `*I18n.js` files, 5 `subscription*Copy.js` files, 3 `achievements/*copy.js` files, `storyCopy.js`, `publicCopy/`, etc.) plus ad-hoc shims like `src/utils/germanCopy.js`.
    - **~30 React components** with inline `{ en: ..., es: ..., ... }` objects.
    - **139 total files** must be inspected to add an 11th support language.
@@ -26,7 +26,6 @@
 ```text
 src/locales/
   registry.js                  # Canonical list, metadata, lazy namespace loader, React hook
-  localizePayload.js           # ONE generic localizer engine for skillTree & flashcards
   en/
     manifest.js                # Locale metadata: code, locale, dir, sortLocale, timezones, browserPriority
     app.js                     # Core UI dictionary (replaces translations/en.jsx + translation*Static.js)
@@ -148,43 +147,15 @@ Execute phases strictly in order. Commit (or checkpoint) after each phase passes
 
 ---
 
-### Phase 2: Replace the 16 Bespoke `*Localizer.js` Scripts with ONE Generic Engine + Lazy JSON Tables
+### Phase 2: Remove the 16 Bespoke `*Localizer.js` Scripts (done 2026-12-25)
 
-**Goal:** Eliminate all 16 duplicated localizer scripts (`src/data/skillTree/*Localizer.js` + `src/data/flashcards/*Localizer.js`) and stop eagerly downloading all 8 inactive language localizers when loading Skill Tree or Flashcards.
+All of them are deleted. They translated word by word, and much of their output was wrong or still in English, so do not restore them, rebuild them as a generic engine, or test against their output.
 
-> **Bonus Performance Win:** Currently `skillTreeLevelBuilder.js` eagerly imports 8 localizers (~380 KB raw) and runs 8 nested passes on every load, and `flashcards/common.js` eagerly imports 6 localizers (~300+ KB raw). Converting these to lazy per-locale JSON tables will significantly shrink both the Skill Tree and Flashcards chunks!
+- **Flashcards:** every card in `src/data/flashcards/` holds its text in all ten languages.
+- **Lessons:** titles, descriptions and objectives are written by hand in `src/data/skillTree/text/<level>.js`. `src/data/skillTree/lessonText.js` adds them to the path, and `src/data/skillTree/index.js` loads one level's text at a time.
+- **Tests:** `src/data/flashcardDeck.test.js` and `src/data/lessonText.test.js` fail when a language is missing or English leaks through.
 
-> **Flashcards are done (2026-12-25), a different way.** The eight flashcard localizers and `portugueseConceptMap.js` are deleted, and every card now holds its text in all ten languages. Their output was wrong for much of Chinese, Hindi and Portuguese, so do not restore it or test against it. Only the skill tree half of this phase is left.
-
-#### Tasks
-1. Inspect every file in:
-   - `src/data/skillTree/*Localizer.js` + `portugueseTextMap.js` + `curriculumRepairSupportText.js`
-   - `src/data/flashcards/*Localizer.js` + `portugueseConceptMap.js`
-   Identify the exact common operations (typically: `normalizeKey`, exact dictionary lookup, optional template/regex pattern replacements for `"<topic> quiz"` / `"learn ..."` patterns, `applySourceCase` capitalization, and tree traversal).
-2. Create `src/locales/localizePayload.js`:
-   - Pure, well-tested generic localization helpers:
-     - `createTextTranslator(dict, { locale, patterns, fallback })`
-     - `localizeSkillTreeUnits(units, lang, dict)` (writes only the requested `lang` key onto `title`, `description`, lesson fields, etc. — or merges `en`/`es` base + active `lang` on demand!)
-     - `localizeFlashcardConcept(card, lang, dict)`
-   - **Important:** Preserve `"bilingual"` flashcard mode in `src/data/flashcards/common.js` (deterministically selecting among loaded languages or lazy-loading the needed language table).
-3. Extract pure data tables into:
-   - `src/locales/<lang>/skillTree.json` (for `pt`, `it`, `fr`, `de`, `ja`, `hi`, `ar`, `zh`; plus `en`/`es` overrides if any exist in `curriculumRepairSupportText.js`)
-   - `src/locales/<lang>/flashcards.json` (for `pt`, `it`, `fr`, `de`, `ja`, `hi`, `ar`, `zh`)
-   - Keep a **byte-for-byte / output-equivalence snapshot test** comparing the old localizer outputs against `localizePayload.js` + JSON tables across all CEFR levels (`Pre-A1`..`C2`) and all 1,050 flashcards BEFORE deleting the old `*Localizer.js` files!
-4. Update `src/data/skillTree/index.js` and `src/data/skillTreeLevelBuilder.js` (and `scripts/generateSplitSkillTreeModules.mjs`!):
-   - Change `loadLearningPath(targetLang, level, supportLang)` / `loadMultiLevelLearningPath(..., { supportLang })` so it dynamically loads **only** `src/locales/${supportLang}/skillTree.json` (if `supportLang` is not `en`/`es`), and caches by `${targetLang}:${level}:${supportLang}`.
-   - Keep `supportLang` optional with safe default so any existing caller or test calling `loadLearningPath(targetLang, level)` still works cleanly.
-   - Update `src/data/skillTreeData.js` and `scripts/generateSplitSkillTreeModules.mjs` so `npm run generate:skill-tree-splits` stays in sync.
-5. Update `src/data/flashcards/index.js` and `src/data/flashcards/common.js`:
-   - Add `ensureFlashcardLocaleLoaded(supportLang)` (called automatically by `loadFlashcardsForLevel` / `loadFlashcardsForLevels` and by `Vocabulary.jsx` / `LessonFlashcard.jsx` when `supportLang` changes).
-   - Remove the 6 eager `*Localizer.js` imports from `src/data/flashcards/common.js`.
-6. Delete the 16 legacy `*Localizer.js`, `portugueseTextMap.js`, and `portugueseConceptMap.js` files once equivalence tests pass.
-
-#### Verification Gate
-- Equivalence test confirms 100% identical localized titles/descriptions/concepts for every CEFR level and flashcard across all 10 support languages.
-- `npm run audit:curriculum` passes.
-- `npm run build` passes and `skillTreeLevelBuilder-*.js` + `flashcards` chunks are dramatically smaller than Phase 0 baseline.
-- `npm test` has zero new failures.
+Still open: each level's text file carries all ten languages. Splitting it by app language would make the download smaller.
 
 ---
 
@@ -345,7 +316,7 @@ export default {
 | Difficulty to add a **Support Language** | **8.5 / 10** | **2 / 10** |
 | Files touched to add a **Target Language** | ~49 files | **1 folder** (`src/languages/<code/>/`) + flag + UI labels |
 | Difficulty to add a **Target Language** | **6.5 / 10** | **3 / 10** |
-| Bespoke `*Localizer.js` scripts | 16 duplicated JS files | **1** generic `localizePayload.js` + pure JSON tables |
+| Bespoke `*Localizer.js` scripts | 16 duplicated JS files | **0** — text written by hand in `skillTree/text/` and `flashcards/` (done) |
 | Inactive locale code loaded in Skill Tree & Flashcards | ~680 KB raw eagerly bundled | **0 KB** (lazy-loaded per active locale only) |
 | Silent runtime fallback bugs when adding a language | Common (untested maps) | Caught immediately by contract + completeness tests |
 

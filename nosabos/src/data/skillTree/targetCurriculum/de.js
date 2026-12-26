@@ -3386,7 +3386,7 @@ export default {
       examples: ["Im Alltag fahre ich Auto; « Kraftfahrzeug » gehört in einen amtlichen Text."],
     },
     "vocabulary-el-celular-el-movil-3": {
-      concept: "Handy (Germany/Austria) / Natel (Swiss usage)",
+      concept: "Handy (Deutschland/Österreich) / Natel (Schweiz)",
       examples: ["Mein Handy hat keinen Empfang; « Natel » hört man in der Schweiz."],
     },
     "vocabulary-el-jugo-el-zumo-4": {

@@ -36,7 +36,7 @@ export const MAP_CHOICES = [
       es: "Mundo generado",
       pt: "Mundo gerado",
       it: "Mondo generato",
-      fr: "Monde genere",
+      fr: "Monde généré",
       ja: "生成された世界",
       hi: "बनाई गई दुनिया",
       ar: "العالم المتولّد",
@@ -48,11 +48,11 @@ export const MAP_CHOICES = [
 ];
 
 const MAP_NAME_BY_ID = {
-  [REVIEW_WORLD_ID]: { en: "Generated World", es: "Mundo generado", pt: "Mundo gerado", it: "Mondo generato", fr: "Monde genere", de: "Erstellte Welt", ja: "生成された世界", hi: "बनाई गई दुनिया", ar: "العالم المتولّد", zh: "生成的世界" },
+  [REVIEW_WORLD_ID]: { en: "Generated World", es: "Mundo generado", pt: "Mundo gerado", it: "Mondo generato", fr: "Monde généré", de: "Erstellte Welt", ja: "生成された世界", hi: "बनाई गई दुनिया", ar: "العالم المتولّد", zh: "生成的世界" },
   livingRoom: { en: "Living Room", es: "Sala", pt: "Sala", it: "Soggiorno", fr: "Salon", de: "Wohnzimmer", ja: "リビングルーム", hi: "बैठक कक्ष", ar: "غرفة المعيشة", zh: "客厅" },
   park: { en: "Park", es: "Parque", pt: "Parque", it: "Parco", fr: "Parc", de: "Park", ja: "公園", hi: "उद्यान", ar: "الحديقة", zh: "公园" },
-  airport: { en: "Airport", es: "Aeropuerto", pt: "Aeroporto", it: "Aeroporto", fr: "Aeroport", de: "Flughafen", ja: "空港", hi: "हवाई अड्डा", ar: "المطار", zh: "机场" },
-  [TUTORIAL_MAP_ID]: { en: "Greeting Plaza", es: "Plaza de Saludos", pt: "Praca das Saudacoes", it: "Piazza dei Saluti", fr: "Place des salutations", de: "Begrüßungsplatz", ja: "あいさつ広場", hi: "अभिवादन चौक", ar: "ساحة التحية", zh: "问候广场" },
+  airport: { en: "Airport", es: "Aeropuerto", pt: "Aeroporto", it: "Aeroporto", fr: "Aéroport", de: "Flughafen", ja: "空港", hi: "हवाई अड्डा", ar: "المطار", zh: "机场" },
+  [TUTORIAL_MAP_ID]: { en: "Greeting Plaza", es: "Plaza de Saludos", pt: "Praça das Saudações", it: "Piazza dei Saluti", fr: "Place des salutations", de: "Begrüßungsplatz", ja: "あいさつ広場", hi: "अभिवादन चौक", ar: "ساحة التحية", zh: "问候广场" },
 };
 
 function getMapName(mapId, lang = "en") {
@@ -412,7 +412,7 @@ function normalizeQuestions(questions, supportLang) {
     {
       en: "Choose the correct option.",
       es: "Elige la opción correcta.",
-      pt: "Escolha a opcao correta.",
+      pt: "Escolha a opção correta.",
       it: "Scegli l'opzione corretta.",
       fr: "Choisis la bonne option.",
       de: "Wähle die richtige Option.",
@@ -1825,7 +1825,7 @@ const REVIEW_ROOM_BLUEPRINTS = {
     },
     {
       slug: "garden-patio",
-      name: { en: "Garden Patio", es: "Patio del Jardin", it: "Patio del Giardino", fr: "Patio du jardin", ja: "庭のパティオ" },
+      name: { en: "Garden Patio", es: "Patio del Jardín", it: "Patio del Giardino", fr: "Patio du jardin", ja: "庭のパティオ" },
       markerType: "pavilion",
       shape: "courtyard",
       objects: ["bench", "plant", "table"],
@@ -1834,7 +1834,7 @@ const REVIEW_ROOM_BLUEPRINTS = {
   market: [
     {
       slug: "prep-room",
-      name: { en: "Prep Room", es: "Sala de Preparacion", it: "Sala Preparazione", fr: "Salle de preparation", ja: "準備室" },
+      name: { en: "Prep Room", es: "Sala de Preparación", it: "Sala Preparazione", fr: "Salle de préparation", ja: "準備室" },
       markerType: "doorway",
       shape: "annex",
       objects: ["counter", "stove", "fridge"],
@@ -1848,7 +1848,7 @@ const REVIEW_ROOM_BLUEPRINTS = {
     },
     {
       slug: "cafe-patio",
-      name: { en: "Cafe Patio", es: "Patio del Cafe", it: "Patio del Caffè", fr: "Patio du cafe", ja: "カフェのパティオ" },
+      name: { en: "Cafe Patio", es: "Patio del Café", it: "Patio del Caffè", fr: "Patio du café", ja: "カフェのパティオ" },
       markerType: "pavilion",
       shape: "courtyard",
       objects: ["table", "bench", "plant"],
@@ -1864,7 +1864,7 @@ const REVIEW_ROOM_BLUEPRINTS = {
     },
     {
       slug: "reading-nook",
-      name: { en: "Reading Nook", es: "Rincon de Lectura", it: "Angolo Lettura", fr: "Coin lecture", ja: "読書コーナー" },
+      name: { en: "Reading Nook", es: "Rincón de Lectura", it: "Angolo Lettura", fr: "Coin lecture", ja: "読書コーナー" },
       markerType: "doorway",
       shape: "alcove",
       objects: ["table", "bench", "lamp"],
@@ -1903,7 +1903,7 @@ const REVIEW_ROOM_BLUEPRINTS = {
   nature: [
     {
       slug: "garden-pavilion",
-      name: { en: "Garden Pavilion", es: "Pabellon del Jardin", it: "Padiglione del Giardino", fr: "Pavillon du jardin", ja: "庭の東屋" },
+      name: { en: "Garden Pavilion", es: "Pabellón del Jardín", it: "Padiglione del Giardino", fr: "Pavillon du jardin", ja: "庭の東屋" },
       markerType: "pavilion",
       shape: "courtyard",
       objects: ["bench", "plant", "sign"],
@@ -1917,7 +1917,7 @@ const REVIEW_ROOM_BLUEPRINTS = {
     },
     {
       slug: "ranger-station",
-      name: { en: "Ranger Station", es: "Estacion del Guardabosques", it: "Stazione del Guardaboschi", fr: "Poste du garde", ja: "レンジャー詰所" },
+      name: { en: "Ranger Station", es: "Estación del Guardabosques", it: "Stazione del Guardaboschi", fr: "Poste du garde", ja: "レンジャー詰所" },
       markerType: "building",
       shape: "annex",
       objects: ["desk", "shelf", "bench"],
@@ -1940,7 +1940,7 @@ const REVIEW_ROOM_BLUEPRINTS = {
     },
     {
       slug: "courtyard-pavilion",
-      name: { en: "Courtyard Pavilion", es: "Pabellon del Patio", it: "Padiglione del Cortile", fr: "Pavillon de la cour", ja: "中庭の東屋" },
+      name: { en: "Courtyard Pavilion", es: "Pabellón del Patio", it: "Padiglione del Cortile", fr: "Pavillon de la cour", ja: "中庭の東屋" },
       markerType: "pavilion",
       shape: "courtyard",
       objects: ["bench", "plant", "sign"],
@@ -1949,21 +1949,21 @@ const REVIEW_ROOM_BLUEPRINTS = {
   lab: [
     {
       slug: "prep-lab",
-      name: { en: "Prep Lab", es: "Laboratorio de Preparacion", it: "Laboratorio Preparazione", fr: "Labo de preparation", ja: "準備ラボ" },
+      name: { en: "Prep Lab", es: "Laboratorio de Preparación", it: "Laboratorio Preparazione", fr: "Labo de préparation", ja: "準備ラボ" },
       markerType: "doorway",
       shape: "annex",
       objects: ["freezer", "table", "lamp"],
     },
     {
       slug: "analysis-booth",
-      name: { en: "Analysis Booth", es: "Cabina de Analisis", it: "Cabina Analisi", fr: "Cabine d'analyse", ja: "分析ブース" },
+      name: { en: "Analysis Booth", es: "Cabina de Análisis", it: "Cabina Analisi", fr: "Cabine d'analyse", ja: "分析ブース" },
       markerType: "building",
       shape: "offset",
       objects: ["desk", "shelf", "lamp"],
     },
     {
       slug: "equipment-store",
-      name: { en: "Equipment Store", es: "Deposito de Equipo", it: "Magazzino Attrezzature", fr: "Reserve d'equipement", ja: "備品倉庫" },
+      name: { en: "Equipment Store", es: "Depósito de Equipo", it: "Magazzino Attrezzature", fr: "Réserve d'équipement", ja: "備品倉庫" },
       markerType: "building",
       shape: "alcove",
       objects: ["shelf", "freezer", "desk"],
@@ -1972,7 +1972,7 @@ const REVIEW_ROOM_BLUEPRINTS = {
   festival: [
     {
       slug: "performance-stage",
-      name: { en: "Performance Stage", es: "Escenario", it: "Palco delle Esibizioni", fr: "Scene", ja: "ステージ" },
+      name: { en: "Performance Stage", es: "Escenario", it: "Palco delle Esibizioni", fr: "Scène", ja: "ステージ" },
       markerType: "pavilion",
       shape: "courtyard",
       objects: ["speaker", "speaker", "balloons"],
@@ -2032,25 +2032,25 @@ Object.values(REVIEW_ROOM_BLUEPRINTS).forEach((rooms) => {
 const SCENARIO_NAME_PT_BY_ES = {
   Cocina: "Cozinha",
   Estudio: "Estúdio",
-  "Patio del Jardin": "Pátio do Jardim",
-  "Sala de Preparacion": "Sala de Preparação",
+  "Patio del Jardín": "Pátio do Jardim",
+  "Sala de Preparación": "Sala de Preparação",
   Despensa: "Despensa",
-  "Patio del Cafe": "Pátio do Café",
+  "Patio del Café": "Pátio do Café",
   "Ala de Archivo": "Ala do Arquivo",
-  "Rincon de Lectura": "Cantinho de Leitura",
+  "Rincón de Lectura": "Cantinho de Leitura",
   "Oficina Principal": "Escritório Principal",
   "Oficina de Boletos": "Bilheteria",
   "Sala de Embarque": "Sala de Embarque",
   "Mesa de Viaje": "Mesa de Viagem",
-  "Pabellon del Jardin": "Pavilhão do Jardim",
+  "Pabellón del Jardín": "Pavilhão do Jardim",
   Invernadero: "Estufa",
-  "Estacion del Guardabosques": "Estação do Guarda-Florestal",
+  "Estación del Guardabosques": "Estação do Guarda-Florestal",
   "Sala del Consejo": "Sala do Conselho",
   "Sala de Registros": "Sala de Registros",
-  "Pabellon del Patio": "Pavilhão do Pátio",
-  "Laboratorio de Preparacion": "Laboratório de Preparação",
-  "Cabina de Analisis": "Cabine de Análise",
-  "Deposito de Equipo": "Depósito de Equipamentos",
+  "Pabellón del Patio": "Pavilhão do Pátio",
+  "Laboratorio de Preparación": "Laboratório de Preparação",
+  "Cabina de Análisis": "Cabine de Análise",
+  "Depósito de Equipo": "Depósito de Equipamentos",
   Escenario: "Palco",
   "Puesto de Comida": "Barraca de Comida",
   "Taller Creativo": "Tenda Criativa",
@@ -2793,16 +2793,16 @@ function buildReviewWorldMaps({
         : environment?.names?.en || "Lesson World",
       es: Array.isArray(environment?.names?.es)
         ? environment.names.es[0]
-        : environment?.names?.es || "Mundo de Leccion",
+        : environment?.names?.es || "Mundo de Lección",
       pt: Array.isArray(environment?.names?.pt)
         ? environment.names.pt[0]
-        : environment?.names?.pt || "Mundo da Licao",
+        : environment?.names?.pt || "Mundo da Lição",
       it: Array.isArray(environment?.names?.it)
         ? environment.names.it[0]
         : environment?.names?.it || "Mondo della Lezione",
       fr: Array.isArray(environment?.names?.fr)
         ? environment.names.fr[0]
-        : environment?.names?.fr || "Monde de la lecon",
+        : environment?.names?.fr || "Monde de la leçon",
       ja: Array.isArray(environment?.names?.ja)
         ? environment.names.ja[0]
         : environment?.names?.ja || "レッスンの世界",
@@ -3242,7 +3242,7 @@ async function fallbackScenario(
       quest: localizedQuest,
       greetings: {
         en: ["Generating scenario unavailable; using safe fallback."],
-        es: ["Generacion no disponible; usando respaldo."],
+        es: ["Generación no disponible; usando respaldo."],
       },
     };
   }
@@ -3336,7 +3336,7 @@ async function fallbackScenario(
         "Scenario generation was incomplete, so we built a lesson-themed world locally.",
       ],
       es: [
-        "La generacion fue incompleta, asi que creamos un mundo del tema de la leccion.",
+        "La generación fue incompleta, así que creamos un mundo del tema de la lección.",
       ],
     },
   };

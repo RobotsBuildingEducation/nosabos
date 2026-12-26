@@ -1670,11 +1670,12 @@ function TopBar({
       es: "Más corta = más sensible; más larga = te deja terminar de hablar. 0.6 segundos es lo recomendado para una respuesta rápida.",
       pt: "Mais curta = mais responsiva; mais longa = dá tempo para terminar de falar. 0,6 segundos é o recomendado para uma resposta rápida.",
       it: "Più breve = più reattiva; più lunga = ti lascia finire di parlare. 0,6 secondi è consigliato per una risposta rapida.",
-      fr: "Plus court = plus reactif ; plus long = te laisse finir de parler. 0,6 seconde est recommande pour une reponse rapide.",
+      fr: "Plus court = plus réactif ; plus long = te laisse finir de parler. 0,6 seconde est recommandée pour une réponse rapide.",
       de: "Kürzer = reaktionsschneller; länger = gibt dir Zeit, auszusprechen. 0,6 Sekunden werden für eine schnelle Antwort empfohlen.",
       ja: "短いほど反応が速く、長いほど話し終える時間ができます。素早い応答には0.6秒がおすすめです。",
       ar: "الأقصر = استجابة أسرع؛ الأطول = يديك وقت تخلص كلامك. ٠٫٦ ثانية مناسب لرد سريع.",
       zh: "更短 = 反应更快；更长 = 给你更多时间说完。快速回应建议 0.6 秒。",
+      hi: "छोटा रखने पर जवाब जल्दी आता है; लंबा रखने पर आपको बात पूरी करने का समय मिलता है। जल्दी जवाब के लिए 0.6 सेकंड सही रहता है।",
     });
 
   // Japanese is visible for everyone (beta label applied in UI)
@@ -1769,6 +1770,10 @@ function TopBar({
             it: "Salvataggio non riuscito",
             ja: "保存に失敗しました",
             zh: "保存失败",
+            pt: "Não foi possível salvar",
+            fr: "Échec de l’enregistrement",
+            hi: "सहेजा नहीं जा सका",
+            ar: "ماقدرناش نحفظ",
           }),
           description: String(e?.message || e),
         });
@@ -1884,6 +1889,10 @@ function TopBar({
             it: "Salvataggio non riuscito",
             ja: "保存に失敗しました",
             zh: "保存失败",
+            pt: "Não foi possível salvar",
+            fr: "Échec de l’enregistrement",
+            hi: "सहेजा नहीं जा सका",
+            ar: "ماقدرناش نحفظ",
           }),
           description: String(e?.message || e),
         });
@@ -2076,7 +2085,7 @@ function TopBar({
   const dailyGoalLabel = uiCopy(appLanguage, {
     en: "Daily XP",
     es: "XP diaria",
-    pt: "XP diária",
+    pt: "XP diário",
     fr: "XP du jour",
     it: "XP giornaliera",
     de: "Tägliche XP",
@@ -2230,6 +2239,11 @@ function TopBar({
                       it: "Apri obiettivo giornaliero",
                       ja: "デイリー目標を開く",
                       zh: "打开每日目标",
+                      pt: "Abrir meta diária",
+                      fr: "Ouvrir l’objectif quotidien",
+                      de: "Tagesziel öffnen",
+                      hi: "दैनिक लक्ष्य खोलें",
+                      ar: "افتح الهدف اليومي",
                     })}
                     borderColor="transparent"
                     _hover={dailyDone ? { boxShadow: "none" } : undefined}
@@ -2265,6 +2279,11 @@ function TopBar({
                       it: "Apri timer",
                       ja: "タイマーを開く",
                       zh: "打开计时器",
+                      pt: "Abrir temporizador",
+                      fr: "Ouvrir le minuteur",
+                      de: "Timer öffnen",
+                      hi: "टाइमर खोलें",
+                      ar: "افتح المؤقت",
                     })}
                     _hover={isTimerRunning ? { boxShadow: "none" } : undefined}
                     _active={{ boxShadow: "none", transform: "none" }}
@@ -2994,6 +3013,7 @@ function TopBar({
                             hi: "प्रवीणता स्तर बदलें",
                             ar: "تغيير مستوى الكفاءة",
                             zh: "更改语言水平",
+                            de: "Sprachniveau ändern",
                           })}
                         </Button>
 
@@ -5173,6 +5193,10 @@ export default function App() {
       it: "Mostra traduzione",
       fr: "Afficher la traduction",
       ja: "翻訳を表示",
+      pt: "Mostrar tradução",
+      hi: "अनुवाद दिखाएँ",
+      ar: "ورّي الترجمة",
+      zh: "显示翻译",
     });
     const template = translations[appLanguage]?.onboarding_translations_toggle;
     if (!template) return fallback;
@@ -6214,6 +6238,9 @@ export default function App() {
           fr: "Connecte ton compte pour utiliser cette fonction.",
           ja: "この機能を使うにはアカウントを接続してください。",
           zh: "请连接你的账户以使用此功能。",
+          pt: "Conecte sua conta para usar este recurso.",
+          hi: "इस सुविधा का उपयोग करने के लिए अपना खाता जोड़ें।",
+          ar: "اربط حسابك علشان تستخدم الميزة دي.",
         });
         throw new Error(message);
       }
@@ -6250,6 +6277,9 @@ export default function App() {
           fr: "Connecte ton compte pour utiliser cette fonction.",
           ja: "この機能を使うにはアカウントを接続してください。",
           zh: "请连接你的账户以使用此功能。",
+          pt: "Conecte sua conta para usar este recurso.",
+          hi: "इस सुविधा का उपयोग करने के लिए अपना खाता जोड़ें।",
+          ar: "اربط حسابك علشان تستخدم الميزة دي.",
         });
         throw new Error(message);
       }
@@ -6959,9 +6989,13 @@ export default function App() {
           en: "Failed to start lesson",
           es: "No se pudo iniciar la lección",
           it: "Impossibile avviare la lezione",
-          fr: "Impossible de demarrer la lecon",
+          fr: "Impossible de démarrer la leçon",
           ja: "レッスンを開始できませんでした",
           zh: "无法开始课程",
+          pt: "Não foi possível iniciar a lição",
+          de: "Lektion konnte nicht gestartet werden",
+          hi: "पाठ शुरू नहीं हो सका",
+          ar: "ماقدرناش نبدأ الدرس",
         }),
         status: "error",
         duration: 3000,
@@ -7163,6 +7197,10 @@ export default function App() {
             fr: "Impossible d'enregistrer la progression",
             ja: "進捗を保存できませんでした",
             zh: "无法保存进度",
+            pt: "Não foi possível salvar o progresso",
+            de: "Fortschritt konnte nicht gespeichert werden",
+            hi: "प्रगति सहेजी नहीं जा सकी",
+            ar: "ماقدرناش نحفظ تقدّمك",
           }),
           status: "error",
           duration: 3000,
@@ -7882,7 +7920,7 @@ export default function App() {
             en: "Analysis complete",
             es: "Análisis completado",
             it: "Analisi completata",
-            fr: "Analyse terminee",
+            fr: "Analyse terminée",
             ja: "分析が完了しました",
           });
         const successDescTemplate =
@@ -7891,7 +7929,7 @@ export default function App() {
             en: "Assigned level: {level}.",
             es: "Nivel asignado: {level}.",
             it: "Livello assegnato: {level}.",
-            fr: "Niveau attribue : {level}.",
+            fr: "Niveau attribué : {level}.",
             ja: "判定レベル: {level}",
           });
 
@@ -7917,8 +7955,8 @@ export default function App() {
           uiCopy(appLanguage, {
             en: "Please try again later.",
             es: "Vuelve a intentarlo más tarde.",
-            it: "Riprova piu tardi.",
-            fr: "Reessaie plus tard.",
+            it: "Riprova più tardi.",
+            fr: "Réessaie plus tard.",
             ja: "あとでもう一度試してください。",
           });
         setCefrError(errorDesc);
@@ -7990,9 +8028,12 @@ export default function App() {
               en: "Save failed",
               es: "Error al guardar",
               it: "Salvataggio non riuscito",
-              fr: "Echec de l'enregistrement",
+              fr: "Échec de l'enregistrement",
               ja: "保存に失敗しました",
               zh: "保存失败",
+              pt: "Não foi possível salvar",
+              hi: "सहेजा नहीं जा सका",
+              ar: "ماقدرناش نحفظ",
             }),
             description: uiCopy(appLanguage, {
               en: "Couldn't find the current user.",
@@ -8001,6 +8042,9 @@ export default function App() {
               fr: "Impossible de trouver l'utilisateur actuel.",
               ja: "現在のユーザーが見つかりませんでした。",
               zh: "找不到当前用户。",
+              pt: "Não encontramos o usuário atual.",
+              hi: "मौजूदा उपयोगकर्ता नहीं मिला।",
+              ar: "مالقيناش المستخدم الحالي.",
             }),
           });
           return;
@@ -8021,9 +8065,12 @@ export default function App() {
               en: "Save failed",
               es: "Error al guardar",
               it: "Salvataggio non riuscito",
-              fr: "Echec de l'enregistrement",
+              fr: "Échec de l'enregistrement",
               ja: "保存に失敗しました",
               zh: "保存失败",
+              pt: "Não foi possível salvar",
+              hi: "सहेजा नहीं जा सका",
+              ar: "ماقدرناش نحفظ",
             }),
             description: String(error?.message || error),
           });
@@ -8080,9 +8127,12 @@ export default function App() {
             en: "Save failed",
             es: "Error al guardar",
             it: "Salvataggio non riuscito",
-            fr: "Echec de l'enregistrement",
+            fr: "Échec de l'enregistrement",
             ja: "保存に失敗しました",
             zh: "保存失败",
+            pt: "Não foi possível salvar",
+            hi: "सहेजा नहीं जा सका",
+            ar: "ماقدرناش نحفظ",
           }),
           description: String(error?.message || error),
         });
@@ -8646,7 +8696,7 @@ export default function App() {
             en: "Nice job!",
             es: "¡Buen trabajo!",
             it: "Ottimo lavoro!",
-            fr: "Bien joue !",
+            fr: "Bien joué !",
             ja: "よくできました！",
             zh: "做得好！",
           });
@@ -8656,7 +8706,7 @@ export default function App() {
             en: "You earned +{xp} XP.",
             es: "Ganaste +{xp} XP.",
             it: "Hai guadagnato +{xp} XP.",
-            fr: "Tu as gagne +{xp} XP.",
+            fr: "Tu as gagné +{xp} XP.",
             ja: "+{xp} XPを獲得しました。",
             zh: "你获得了 +{xp} XP。",
           });
@@ -8970,8 +9020,12 @@ export default function App() {
         es: "Principiante Total",
         pt: "Iniciante absoluto",
         it: "Principiante assoluto",
-        fr: "Grand debutant",
+        fr: "Grand débutant",
         zh: "零基础入门",
+        de: "Absoluter Anfänger",
+        ja: "入門",
+        hi: "बिल्कुल नए",
+        ar: "مبتدئ تمامًا",
       },
       color: "#8B5CF6",
       gradient: "linear(135deg, #A78BFA, #8B5CF6)",
@@ -8982,6 +9036,10 @@ export default function App() {
         it: "Prime parole e riconoscimento",
         fr: "Premiers mots et reconnaissance",
         zh: "最初的词语与识别",
+        de: "Erste Wörter und Wiedererkennen",
+        ja: "はじめての単語と認識",
+        hi: "पहले शब्द और पहचान",
+        ar: "أول الكلمات والتعرّف عليها",
       },
     },
     A1: {
@@ -8990,8 +9048,12 @@ export default function App() {
         es: "Principiante",
         pt: "Iniciante",
         it: "Principiante",
-        fr: "Debutant",
+        fr: "Débutant",
         zh: "初学者",
+        de: "Anfänger",
+        ja: "初級",
+        hi: "शुरुआती",
+        ar: "مبتدئ",
       },
       color: "#3B82F6",
       gradient: "linear(135deg, #60A5FA, #3B82F6)",
@@ -9002,6 +9064,10 @@ export default function App() {
         it: "Lingua essenziale di base",
         fr: "Langue essentielle de base",
         zh: "基础生存语言",
+        de: "Grundlegende Alltagssprache",
+        ja: "基本的なサバイバル表現",
+        hi: "रोज़मर्रा की ज़रूरी भाषा",
+        ar: "لغة أساسية لتدبير الأمور",
       },
     },
     A2: {
@@ -9010,8 +9076,12 @@ export default function App() {
         es: "Elemental",
         pt: "Elementar",
         it: "Elementare",
-        fr: "Elementaire",
+        fr: "Élémentaire",
         zh: "初级",
+        de: "Grundstufe",
+        ja: "初中級",
+        hi: "प्रारंभिक",
+        ar: "أساسي",
       },
       color: "#8B5CF6",
       gradient: "linear(135deg, #A78BFA, #8B5CF6)",
@@ -9022,6 +9092,10 @@ export default function App() {
         it: "Comunicazione quotidiana semplice",
         fr: "Communication simple du quotidien",
         zh: "简单日常交流",
+        de: "Einfache Alltagsgespräche",
+        ja: "簡単な日常会話",
+        hi: "रोज़मर्रा की आसान बातचीत",
+        ar: "تواصل يومي بسيط",
       },
     },
     B1: {
@@ -9030,8 +9104,12 @@ export default function App() {
         es: "Intermedio",
         pt: "Intermediário",
         it: "Intermedio",
-        fr: "Intermediaire",
+        fr: "Intermédiaire",
         zh: "中级",
+        de: "Mittelstufe",
+        ja: "中級",
+        hi: "मध्यम",
+        ar: "متوسط",
       },
       color: "#A855F7",
       gradient: "linear(135deg, #C084FC, #A855F7)",
@@ -9040,8 +9118,12 @@ export default function App() {
         es: "Manejo de situaciones cotidianas",
         pt: "Lidar com situações do dia a dia",
         it: "Gestire situazioni quotidiane",
-        fr: "Gerer les situations quotidiennes",
+        fr: "Gérer les situations quotidiennes",
         zh: "应对日常情境",
+        de: "Alltagssituationen meistern",
+        ja: "日常の場面に対応",
+        hi: "रोज़मर्रा की स्थितियाँ सँभालना",
+        ar: "التعامل مع المواقف اليومية",
       },
     },
     B2: {
@@ -9050,8 +9132,12 @@ export default function App() {
         es: "Intermedio Alto",
         pt: "Intermediário avançado",
         it: "Intermedio alto",
-        fr: "Intermediaire avance",
+        fr: "Intermédiaire avancé",
         zh: "中高级",
+        de: "Obere Mittelstufe",
+        ja: "中上級",
+        hi: "उच्च मध्यम",
+        ar: "متوسط أعلى",
       },
       color: "#F97316",
       gradient: "linear(135deg, #FB923C, #F97316)",
@@ -9062,6 +9148,10 @@ export default function App() {
         it: "Discussioni complesse",
         fr: "Discussions complexes",
         zh: "复杂讨论",
+        de: "Komplexe Diskussionen",
+        ja: "複雑な議論",
+        hi: "जटिल चर्चाएँ",
+        ar: "مناقشات معقّدة",
       },
     },
     C1: {
@@ -9070,8 +9160,12 @@ export default function App() {
         es: "Avanzado",
         pt: "Avançado",
         it: "Avanzato",
-        fr: "Avance",
+        fr: "Avancé",
         zh: "高级",
+        de: "Fortgeschritten",
+        ja: "上級",
+        hi: "उन्नत",
+        ar: "متقدم",
       },
       color: "#EF4444",
       gradient: "linear(135deg, #F87171, #EF4444)",
@@ -9080,8 +9174,12 @@ export default function App() {
         es: "Uso sofisticado del idioma",
         pt: "Uso sofisticado do idioma",
         it: "Uso sofisticato della lingua",
-        fr: "Usage sophistique de la langue",
+        fr: "Usage sophistiqué de la langue",
         zh: "成熟精细的语言运用",
+        de: "Anspruchsvoller Sprachgebrauch",
+        ja: "洗練された言葉づかい",
+        hi: "परिष्कृत भाषा प्रयोग",
+        ar: "استخدام راقي للغة",
       },
     },
     C2: {
@@ -9090,8 +9188,12 @@ export default function App() {
         es: "Maestría",
         pt: "Domínio",
         it: "Padronanza",
-        fr: "Maitrise",
+        fr: "Maîtrise",
         zh: "精通",
+        de: "Meisterschaft",
+        ja: "熟達",
+        hi: "महारत",
+        ar: "إتقان",
       },
       color: "#EC4899",
       gradient: "linear(135deg, #F472B6, #EC4899)",
@@ -9100,8 +9202,12 @@ export default function App() {
         es: "Competencia casi nativa",
         pt: "Proficiência quase nativa",
         it: "Competenza quasi nativa",
-        fr: "Competence quasi native",
+        fr: "Compétence quasi native",
         zh: "接近母语水平",
+        de: "Fast muttersprachliches Niveau",
+        ja: "ネイティブに近い運用力",
+        hi: "लगभग मातृभाषी जैसी दक्षता",
+        ar: "مستوى قريب من أهل اللغة",
       },
     },
   };
@@ -14920,6 +15026,8 @@ export default function App() {
                 de: `${pendingTimeUp.durationMinutes} Min. fertig`,
                 ja: `${pendingTimeUp.durationMinutes}分完了`,
                 zh: `已完成 ${pendingTimeUp.durationMinutes} 分钟`,
+                hi: `${pendingTimeUp.durationMinutes} मिनट पूरे`,
+                ar: `${pendingTimeUp.durationMinutes} دقيقة تركيز خلصت`,
               })}
             </Text>
             <Button
@@ -15077,6 +15185,8 @@ export default function App() {
                     hi: "दैनिक लक्ष्य पूरा हुआ!",
                     ar: "الهدف اليومي اكتمل!",
                     zh: "每日目标已完成！",
+                    pt: "Meta diária concluída!",
+                    de: "Tagesziel erreicht!",
                   })}
                 </Text>
                 <Text fontSize={{ base: "md", md: "lg" }} opacity={0.9}>
@@ -15089,6 +15199,8 @@ export default function App() {
                     hi: "आपने आज का XP लक्ष्य पूरा कर लिया।",
                     ar: "حققت هدف XP بتاع النهارده.",
                     zh: "你已达成今天的 XP 目标。",
+                    pt: "Você alcançou a meta de XP de hoje.",
+                    de: "Du hast dein heutiges XP-Ziel erreicht.",
                   })}
                 </Text>
               </VStack>
@@ -15115,6 +15227,7 @@ export default function App() {
                           hi: "लक्ष्य",
                           ar: "الهدف",
                           zh: "目标",
+                          pt: "Meta",
                         })}
                       </Text>
                       <Text fontSize="3xl" fontWeight="bold" color="yellow.200">
@@ -15127,11 +15240,13 @@ export default function App() {
                       en: "Keep the streak going and come back tomorrow for a new goal!",
                       es: "¡Sigue la racha y vuelve mañana para un nuevo objetivo!",
                       it: "Mantieni la serie e torna domani per un nuovo obiettivo!",
-                      fr: "Garde la serie et reviens demain pour un nouvel objectif !",
+                      fr: "Garde la série et reviens demain pour un nouvel objectif !",
                       ja: "連続記録を続けて、明日また新しい目標に挑戦しましょう！",
                       hi: "अपनी श्रृंखला बनाए रखें और नए लक्ष्य के लिए कल फिर आएँ!",
                       ar: "كمّل السلسلة وارجع بكرة لهدف جديد!",
                       zh: "保持连续学习，明天回来挑战新目标！",
+                      pt: "Mantenha a sequência e volte amanhã para uma nova meta!",
+                      de: "Halte deine Serie und komm morgen für ein neues Ziel zurück!",
                     })}
                   </Text>
                 </VStack>
@@ -15169,7 +15284,7 @@ export default function App() {
                   es: "Seguir practicando",
                   pt: "Continuar aprendendo",
                   it: "Continua ad imparare",
-                  fr: "Continuer a apprendre",
+                  fr: "Continuer à apprendre",
                   ja: "学習を続ける",
                   hi: "सीखना जारी रखें",
                   ar: "كمّل تعلّم",
@@ -15213,11 +15328,12 @@ export default function App() {
                     es: "¡Desbloqueaste {companion}!",
                     pt: "{companion} desbloqueado!",
                     it: "{companion} sbloccato!",
-                    fr: "{companion} debloque !",
+                    fr: "{companion} débloqué !",
                     ja: "{companion}をアンロック！",
                     hi: "{companion} अनलॉक हुआ!",
                     ar: "{companion} اتفتح!",
                     zh: "{companion} 已解锁！",
+                    de: "{companion} freigeschaltet!",
                   }).replace("{companion}", companionUnlockModal?.name || "")}
                 </Text>
                 <Text
@@ -15229,13 +15345,14 @@ export default function App() {
                   {uiCopy(appLanguage, {
                     en: "You reached Level {level}.\nThis companion can join you now.",
                     es: "Llegaste al nivel {level}.\nEste compañero ya puede acompañarte.",
-                    pt: "Voce chegou ao nivel {level}.\nEste companheiro ja pode ir com voce.",
-                    it: "Hai raggiunto il livello {level}.\nQuesto compagno ora puo unirsi a te.",
+                    pt: "Você chegou ao nível {level}.\nEste companheiro já pode ir com você.",
+                    it: "Hai raggiunto il livello {level}.\nQuesto compagno ora può unirsi a te.",
                     fr: "Tu as atteint le niveau {level}.\nCe compagnon peut maintenant te rejoindre.",
                     ja: "レベル{level}に到達しました。\nこの相棒を連れていけます。",
                     hi: "आप स्तर {level} पर पहुंच गए।\nयह साथी अब आपके साथ आ सकता है।",
                     ar: "وصلت للمستوى {level}.\nالرفيق ده يقدر ينضم لك دلوقتي.",
                     zh: "你达到了等级 {level}。\n这个伙伴现在可以加入你了。",
+                    de: "Du hast Level {level} erreicht.\nDieser Begleiter kann jetzt mitkommen.",
                   }).replace(
                     "{level}",
                     String(companionUnlockModal?.unlockLevel || companionLevel),
@@ -15280,11 +15397,12 @@ export default function App() {
                     es: "Equipar",
                     pt: "Equipar",
                     it: "Equipaggia",
-                    fr: "Equiper",
+                    fr: "Équiper",
                     ja: "設定する",
                     hi: "लगाएँ",
                     ar: "استخدمه",
                     zh: "装备",
+                    de: "Auswählen",
                   })}
                 </Button>
                 <Button
@@ -15305,6 +15423,7 @@ export default function App() {
                     hi: "मौजूदा रखें",
                     ar: "خليك على الحالي",
                     zh: "保留当前",
+                    de: "Aktuellen behalten",
                   })}
                 </Button>
               </VStack>
@@ -15378,7 +15497,7 @@ export default function App() {
                     es: "¡Lección Completada!",
                     pt: "Lição concluída!",
                     it: "Lezione Completata!",
-                    fr: "Lecon terminee !",
+                    fr: "Leçon terminée !",
                     ja: "レッスン完了！",
                     hi: "पाठ पूरा हुआ!",
                     ar: "الدرس اكتمل!",
@@ -15419,7 +15538,7 @@ export default function App() {
                       es: "XP Ganado",
                       pt: "XP ganho",
                       it: "XP Guadagnato",
-                      fr: "XP gagne",
+                      fr: "XP gagnés",
                       ja: "獲得XP",
                       hi: "प्राप्त XP",
                       ar: "XP المكتسبة",
@@ -15443,7 +15562,7 @@ export default function App() {
                       es: "Puntos de Experiencia",
                       pt: "Pontos de experiência",
                       it: "Punti Esperienza",
-                      fr: "Points d'experience",
+                      fr: "Points d'expérience",
                       ja: "経験値",
                       hi: "अनुभव अंक",
                       ar: "نقاط الخبرة",
@@ -15611,10 +15730,13 @@ export default function App() {
                     en: "Level Complete!",
                     es: "¡Nivel Completado!",
                     it: "Livello completato!",
-                    fr: "Niveau termine !",
+                    fr: "Niveau terminé !",
                     ja: "レベル完了！",
                     hi: "स्तर पूरा हुआ!",
                     zh: "等级完成！",
+                    pt: "Nível concluído!",
+                    de: "Niveau abgeschlossen!",
+                    ar: "المستوى اكتمل!",
                   })}
                 </Text>
                 <Text fontSize="2xl" opacity={0.95} fontWeight="semibold">
@@ -15642,10 +15764,13 @@ export default function App() {
                       en: "Congratulations!",
                       es: "¡Felicitaciones!",
                       it: "Congratulazioni!",
-                      fr: "Felicitations !",
+                      fr: "Félicitations !",
                       ja: "おめでとうございます！",
                       hi: "बधाई हो!",
                       zh: "恭喜！",
+                      pt: "Parabéns!",
+                      de: "Glückwunsch!",
+                      ar: "مبروك!",
                     })}
                   </Text>
                   <Text fontSize="md" opacity={0.9}>
@@ -15655,20 +15780,24 @@ export default function App() {
                           es: `Has desbloqueado el nivel ${completedProficiencyData.nextLevel}`,
                           pt: `Você desbloqueou o nível ${completedProficiencyData.nextLevel}`,
                           it: `Hai sbloccato il livello ${completedProficiencyData.nextLevel}`,
-                          fr: `Tu as debloque le niveau ${completedProficiencyData.nextLevel}`,
+                          fr: `Tu as débloqué le niveau ${completedProficiencyData.nextLevel}`,
                           ja: `レベル${completedProficiencyData.nextLevel}が開放されました`,
                           hi: `आपने स्तर ${completedProficiencyData.nextLevel} खोल लिया है`,
                           zh: `你已解锁等级 ${completedProficiencyData.nextLevel}`,
+                          de: `Du hast Niveau ${completedProficiencyData.nextLevel} freigeschaltet`,
+                          ar: `فتحت المستوى ${completedProficiencyData.nextLevel}`,
                         })
                       : uiCopy(appLanguage, {
                           en: "You've completed all levels!",
                           es: "¡Has completado todos los niveles!",
                           pt: "Você concluiu todos os níveis!",
                           it: "Hai completato tutti i livelli!",
-                          fr: "Tu as termine tous les niveaux !",
+                          fr: "Tu as terminé tous les niveaux !",
                           ja: "すべてのレベルを完了しました！",
                           hi: "आपने सभी स्तर पूरे कर लिए हैं!",
                           zh: "你已完成所有等级！",
+                          de: "Du hast alle Niveaus abgeschlossen!",
+                          ar: "خلّصت كل المستويات!",
                         })}
                   </Text>
                 </VStack>
@@ -15702,6 +15831,8 @@ export default function App() {
                       ja: "次のレベルへ",
                       hi: "अगले स्तर पर जाएँ",
                       zh: "前往下一等级",
+                      de: "Zum nächsten Niveau",
+                      ar: "روح للمستوى الجاي",
                     })
                   : uiCopy(appLanguage, {
                       en: "Continue",
@@ -15712,6 +15843,7 @@ export default function App() {
                       ja: "続ける",
                       hi: "जारी रखें",
                       zh: "继续",
+                      ar: "كمّل",
                     })}
               </Button>
             </VStack>

@@ -1349,7 +1349,7 @@ function GrammarBookLegacy({
       title:
         t("copied_to_clipboard_all") ||
         (userLanguage === "pt"
-          ? "Copiado (pergunta + dica + traducao)"
+          ? "Copiado (pergunta + dica + tradução)"
           : userLanguage === "ar"
             ? "اتنسخ (السؤال + التلميح + الترجمة)"
           : userLanguage === "de"
@@ -1812,75 +1812,75 @@ Fornisci una breve spiegazione incoraggiante (2-3 frasi) che:
 Mantieni un tono conciso, di supporto e orientato all'apprendimento. Scrivi tutta la risposta in ${supportName}.`,
           },
           fr: {
-            fill: `Tu es un tuteur de langues serviable qui enseigne ${targetName}. Un eleve a mal repondu a une question a trou.
+            fill: `Tu es un tuteur de langues serviable qui enseigne ${targetName}. Un élève a mal répondu à une question à trou.
 
 Question : ${question}
-Reponse de l'eleve : ${userAnswer}
-Reponse correcte (ou indice) : ${correctAnswer}
+Réponse de l'élève : ${userAnswer}
+Réponse correcte (ou indice) : ${correctAnswer}
 
 IMPORTANT : Fournis ton explication en ${supportName}.
 
-Fournis une breve explication encourageante (2-3 phrases) qui :
-1. Explique pourquoi sa reponse ne convient pas ou ce qu'il a mal compris
-2. Clarifie la bonne reponse et son sens
+Fournis une brève explication encourageante (2-3 phrases) qui :
+1. Explique pourquoi sa réponse ne convient pas ou ce qu'il a mal compris
+2. Clarifie la bonne réponse et son sens
 3. Donne une astuce utile pour s'en souvenir
 
-Reste concis, bienveillant et centre sur l'apprentissage. Ecris toute ta reponse en ${supportName}.`,
-            mc: `Tu es un tuteur de langues serviable qui enseigne ${targetName}. Un eleve a mal repondu a une question a choix multiple.
+Reste concis, bienveillant et centré sur l'apprentissage. Écris toute ta réponse en ${supportName}.`,
+            mc: `Tu es un tuteur de langues serviable qui enseigne ${targetName}. Un élève a mal répondu à une question à choix multiple.
 
 Question : ${question}
-Reponse de l'eleve : ${userAnswer}
-Bonne reponse : ${correctAnswer}
+Réponse de l'élève : ${userAnswer}
+Bonne réponse : ${correctAnswer}
 
 IMPORTANT : Fournis ton explication en ${supportName}.
 
-Fournis une breve explication encourageante (2-3 phrases) qui :
-1. Explique pourquoi son choix etait incorrect
-2. Clarifie pourquoi la bonne reponse est correcte
-3. Donne une astuce utile pour retenir la difference
+Fournis une brève explication encourageante (2-3 phrases) qui :
+1. Explique pourquoi son choix était incorrect
+2. Clarifie pourquoi la bonne réponse est correcte
+3. Donne une astuce utile pour retenir la différence
 
-Reste concis, bienveillant et centre sur l'apprentissage. Ecris toute ta reponse en ${supportName}.`,
-            ma: `Tu es un tuteur de langues serviable qui enseigne ${targetName}. Un eleve a mal repondu a une question a reponses multiples.
+Reste concis, bienveillant et centré sur l'apprentissage. Écris toute ta réponse en ${supportName}.`,
+            ma: `Tu es un tuteur de langues serviable qui enseigne ${targetName}. Un élève a mal répondu à une question à réponses multiples.
 
 Question : ${question}
-Reponses de l'eleve : ${userAnswer}
-Bonnes reponses : ${correctAnswer}
+Réponses de l'élève : ${userAnswer}
+Bonnes réponses : ${correctAnswer}
 
 IMPORTANT : Fournis ton explication en ${supportName}.
 
-Fournis une breve explication encourageante (2-3 phrases) qui :
-1. Explique quelles reponses il a oubliees ou selectionnees par erreur
-2. Clarifie pourquoi les bonnes reponses sont correctes
-3. Donne une astuce utile pour identifier les bonnes reponses
+Fournis une brève explication encourageante (2-3 phrases) qui :
+1. Explique quelles réponses il a oubliées ou sélectionnées par erreur
+2. Clarifie pourquoi les bonnes réponses sont correctes
+3. Donne une astuce utile pour identifier les bonnes réponses
 
-Reste concis, bienveillant et centre sur l'apprentissage. Ecris toute ta reponse en ${supportName}.`,
-            speak: `Tu es un tuteur de langues serviable qui enseigne ${targetName}. Un eleve a essaye de dire quelque chose en ${targetName}, mais n'a pas ete compris correctement.
+Reste concis, bienveillant et centré sur l'apprentissage. Écris toute ta réponse en ${supportName}.`,
+            speak: `Tu es un tuteur de langues serviable qui enseigne ${targetName}. Un élève a essayé de dire quelque chose en ${targetName}, mais n'a pas été compris correctement.
 
 Phrase cible : ${correctAnswer}
 Ce qu'il a dit : ${userAnswer}
 
 IMPORTANT : Fournis ton explication en ${supportName}.
 
-Fournis une breve explication encourageante (2-3 phrases) qui :
-1. Explique les problemes possibles de prononciation ou de formulation
+Fournis une brève explication encourageante (2-3 phrases) qui :
+1. Explique les problèmes possibles de prononciation ou de formulation
 2. Donne des conseils pour prononcer la phrase correcte
-3. Encourage a reessayer
+3. Encourage à réessayer
 
-Reste concis, bienveillant et centre sur l'apprentissage. Ecris toute ta reponse en ${supportName}.`,
-            match: `Tu es un tuteur de langues serviable qui enseigne ${targetName}. Un eleve a essaye d'associer des elements mais a fait des correspondances incorrectes.
+Reste concis, bienveillant et centré sur l'apprentissage. Écris toute ta réponse en ${supportName}.`,
+            match: `Tu es un tuteur de langues serviable qui enseigne ${targetName}. Un élève a essayé d'associer des éléments mais a fait des correspondances incorrectes.
 
 Question : ${question}
-Associations de l'eleve : ${userAnswer}
+Associations de l'élève : ${userAnswer}
 Indice : ${correctAnswer}
 
 IMPORTANT : Fournis ton explication en ${supportName}.
 
-Fournis une breve explication encourageante (2-3 phrases) qui :
-1. Explique quelles associations etaient incorrectes
+Fournis une brève explication encourageante (2-3 phrases) qui :
+1. Explique quelles associations étaient incorrectes
 2. Clarifie les relations correctes
 3. Donne une astuce pour retenir les bonnes associations
 
-Reste concis, bienveillant et centre sur l'apprentissage. Ecris toute ta reponse en ${supportName}.`,
+Reste concis, bienveillant et centré sur l'apprentissage. Écris toute ta réponse en ${supportName}.`,
           },
           de: {
             fill: `Du bist ein hilfreicher Sprachcoach für ${targetName}. Ein Lernender hat eine Lückentextfrage falsch beantwortet.
@@ -4775,9 +4775,9 @@ Return JSON ONLY:
         : isChineseUI
         ? "这是单词配对练习。请把左侧项目与词库中的正确选项配对作答。"
         : isFrenchUI
-        ? "Exercice d'association de mots. Reponds en associant chaque element de la colonne gauche avec la bonne option de la banque de mots."
+        ? "Exercice d'association de mots. Réponds en associant chaque élément de la colonne gauche avec la bonne option de la banque de mots."
         : isPortugueseUI
-        ? "Exercicio de associacao de palavras. Responda ligando cada item da coluna esquerda a opcao correta do banco de palavras."
+        ? "Exercício de associação de palavras. Responda ligando cada item da coluna esquerda à opção correta do banco de palavras."
         : isGermanUI
         ? "Wortzuordnungsübung. Antworte, indem du jedes Element der linken Spalte mit der richtigen Option aus der Wortbank verbindest."
         : isSpanishUI
@@ -4793,7 +4793,7 @@ Return JSON ONLY:
           : isFrenchUI
           ? `Invite ou consigne : ${mStem}`
           : isPortugueseUI
-          ? `Instrucao: ${mStem}`
+          ? `Instrução: ${mStem}`
           : isGermanUI
           ? `Anweisung: ${mStem}`
           : isSpanishUI
@@ -6402,7 +6402,7 @@ Return JSON ONLY:
                                 title:
                                   t("grammar_speak_unavailable") ||
                                   (userLanguage === "pt"
-                                    ? "Reconhecimento de voz indisponivel"
+                                    ? "Reconhecimento de voz indisponível"
                                     : userLanguage === "ar"
                                     ? "التعرّف على الصوت غير متاح"
                                     : userLanguage === "es"

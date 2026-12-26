@@ -237,10 +237,6 @@ import {
   loadMultiLevelLearningPath,
   SKILL_STATUS,
 } from "../data/skillTree/index.js";
-import { translateSkillTreeTextToArabic } from "../data/skillTree/arabicLocalizer";
-import { translateSkillTreeTextToChinese } from "../data/skillTree/chineseLocalizer";
-import { translateSkillTreeTextToHindi } from "../data/skillTree/hindiLocalizer";
-import { translateSkillTreeTextToJapanese } from "../data/skillTree/japaneseLocalizer";
 import { translations } from "../utils/translation";
 import {
   getLanguageDirection,
@@ -248,6 +244,7 @@ import {
 } from "../constants/languages";
 import { FiTarget } from "react-icons/fi";
 import { WaveBar } from "./WaveBar";
+import LessonObjectiveText from "./LessonObjectiveText.jsx";
 import {
   getAllLessonProgress,
   getAllFlashcardProgress,
@@ -264,6 +261,7 @@ import useModalStore from "../hooks/useModalStore";
 import { selectSound } from "../constants/sounds";
 import { buildGameReviewContext } from "../utils/gameReviewContext";
 import {
+  getAgendaExample,
   getLessonAgenda,
   getLocalizedAgendaLabel,
 } from "../utils/lessonCurriculum";
@@ -428,18 +426,6 @@ const getDisplayText = (textObj, supportLang = "en") => {
     }
     return en || es || fallback;
   }
-  if (supportLang === "ja" && !textObj.ja) {
-    return translateSkillTreeTextToJapanese(fallback);
-  }
-  if (supportLang === "hi" && !textObj.hi) {
-    return translateSkillTreeTextToHindi(fallback);
-  }
-  if (supportLang === "ar" && !textObj.ar) {
-    return translateSkillTreeTextToArabic(fallback);
-  }
-  if (supportLang === "zh" && !textObj.zh) {
-    return translateSkillTreeTextToChinese(fallback);
-  }
   return textObj[supportLang] || fallback;
 };
 
@@ -457,18 +443,6 @@ const getUIDisplayText = (textObj) => {
   if (typeof textObj === "string") return textObj;
   const lang = getAppLanguage();
   const fallback = textObj.en || textObj.es || Object.values(textObj)[0] || "";
-  if (lang === "ja" && !textObj.ja) {
-    return translateSkillTreeTextToJapanese(fallback);
-  }
-  if (lang === "hi" && !textObj.hi) {
-    return translateSkillTreeTextToHindi(fallback);
-  }
-  if (lang === "ar" && !textObj.ar) {
-    return translateSkillTreeTextToArabic(fallback);
-  }
-  if (lang === "zh" && !textObj.zh) {
-    return translateSkillTreeTextToChinese(fallback);
-  }
   return textObj[lang] || fallback;
 };
 
@@ -2393,20 +2367,22 @@ export function LessonDetailModal({
                                 mt="2px"
                                 flexShrink={0}
                               />
-                              <Text
-                                fontSize="sm"
-                                lineHeight="1.45"
+                              <LessonObjectiveText
+                                label={getLocalizedAgendaLabel(
+                                  item,
+                                  resolvedSupportLang,
+                                )}
+                                example={getAgendaExample(
+                                  item,
+                                  resolvedSupportLang,
+                                )}
+                                targetLang={targetLang}
                                 color={
                                   isLightTheme
                                     ? "var(--app-text-secondary)"
                                     : "gray.300"
                                 }
-                              >
-                                {getLocalizedAgendaLabel(
-                                  item,
-                                  resolvedSupportLang,
-                                )}
-                              </Text>
+                              />
                             </HStack>
                           ))}
                         </VStack>

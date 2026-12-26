@@ -126,10 +126,12 @@ export default function TeamCreation({ team = null, onTeamCreated, onMembersAdde
 
       toast({
         title: isAddingMembers
-          ? (membersToInvite.length === 1 ? "Member added" : "Members added")
+          ? (membersToInvite.length === 1
+              ? t?.teams_add_member_success_one || "Member added"
+              : t?.teams_add_member_success_many || "Members added")
           : t?.teams_create_success || "Team created",
         description: isAddingMembers
-          ? "The team roster has been updated"
+          ? t?.teams_add_member_success_desc || "The team roster has been updated"
           : t?.teams_create_invites || "Teammates can see this team in either app",
         status: "success",
       });

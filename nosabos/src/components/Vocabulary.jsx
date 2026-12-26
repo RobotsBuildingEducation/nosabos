@@ -1406,7 +1406,7 @@ function VocabularyLegacy({
       title:
         t("copied_to_clipboard_all") ||
         (userLanguage === "pt"
-          ? "Copiado (pergunta + dica + traducao)"
+          ? "Copiado (pergunta + dica + tradução)"
           : userLanguage === "ar"
             ? "اتنسخ (السؤال + التلميح + الترجمة)"
             : userLanguage === "de"
@@ -4716,7 +4716,7 @@ Return JSON ONLY:
           : isChineseUI
             ? "这是单词配对练习。请把单词与词库中的正确选项配对作答。"
             : isPortugueseUI
-              ? "Exercicio de associacao de palavras. Responda relacionando as palavras com as opcoes do banco de palavras."
+              ? "Exercício de associação de palavras. Responda relacionando as palavras com as opções do banco de palavras."
               : isGermanUI
                 ? "Wortzuordnungsübung. Antworte, indem du die Wörter den Optionen in der Wortbank zuordnest."
                 : isSpanishUI
@@ -4730,7 +4730,7 @@ Return JSON ONLY:
             : isChineseUI
               ? `说明：${mStem}`
               : isPortugueseUI
-                ? `Instrucao: ${mStem}`
+                ? `Instrução: ${mStem}`
                 : isGermanUI
                   ? `Anweisung: ${mStem}`
                   : isSpanishUI
@@ -4818,7 +4818,7 @@ Return JSON ONLY:
             : isChineseUI
               ? "大声说出来（翻译）。请说出给定单词在练习语言中的翻译。"
               : isPortugueseUI
-                ? "Fale em voz alta (traducao). Diga a traducao para o idioma de pratica da palavra mostrada."
+                ? "Fale em voz alta (tradução). Diga a tradução para o idioma de prática da palavra mostrada."
                 : isGermanUI
                   ? "Laut sagen (übersetzen). Sage die Übersetzung des gezeigten Wortes in der Übungssprache."
                   : isSpanishUI
@@ -4847,7 +4847,7 @@ Return JSON ONLY:
             : isChineseUI
               ? `说明：${sPrompt}`
               : isPortugueseUI
-                ? `Instrucao: ${sPrompt}`
+                ? `Instrução: ${sPrompt}`
                 : isGermanUI
                   ? `Anweisung: ${sPrompt}`
                   : isSpanishUI
@@ -4907,7 +4907,7 @@ Return JSON ONLY:
             : isChineseUI
               ? `辅助翻译/上下文：${sTranslation}`
               : isPortugueseUI
-                ? `Traducao ou contexto de apoio: ${sTranslation}`
+                ? `Tradução ou contexto de apoio: ${sTranslation}`
                 : isGermanUI
                   ? `Hilfsübersetzung/Kontext: ${sTranslation}`
                   : isSpanishUI
@@ -5204,7 +5204,7 @@ Return JSON ONLY:
   const nextLabel =
     t("practice_next_question") ||
     (userLanguage === "pt"
-      ? "Proxima pergunta"
+      ? "Próxima pergunta"
       : userLanguage === "ar"
         ? "السؤال التالي"
         : userLanguage === "es"
@@ -6479,7 +6479,7 @@ Return JSON ONLY:
                                 title:
                                   t("vocab_speak_unavailable") ||
                                   (userLanguage === "pt"
-                                    ? "Reconhecimento de voz indisponivel"
+                                    ? "Reconhecimento de voz indisponível"
                                     : userLanguage === "ar"
                                     ? "التعرّف على الصوت غير متاح"
                                     : userLanguage === "es"

@@ -288,46 +288,46 @@ Mantenlo conciso, de apoyo y enfocado en el aprendizaje. Escribe toda tu respues
 اجعل الرد مختصرًا، داعمًا، ومركّزًا على التعلّم. اكتب كل الرد باللغة ${supportLang}.`,
     },
     pt: {
-      fillPrompt: `Voce e um tutor de idiomas prestativo que ensina ${targetLang}. Um aluno respondeu incorretamente a uma questao de preencher a lacuna.
+      fillPrompt: `Você é um tutor de idiomas prestativo que ensina ${targetLang}. Um aluno respondeu incorretamente a uma questão de preencher a lacuna.
 
 Pergunta: ${question}
 Resposta do aluno: ${userAnswer}
 Resposta correta (ou dica): ${correctAnswer}
 
-IMPORTANTE: Forneca sua explicacao em ${supportLang}.
+IMPORTANTE: Forneça sua explicação em ${supportLang}.
 
-Forneca uma explicacao breve e encorajadora (2-3 frases) que:
-1. Explique por que a resposta nao se encaixa ou o que foi mal compreendido
-2. Esclareca a resposta correta e o seu significado
-3. Diga uma dica util para lembrar dela
+Forneça uma explicação breve e encorajadora (2-3 frases) que:
+1. Explique por que a resposta não se encaixa ou o que foi mal compreendido
+2. Esclareça a resposta correta e o seu significado
+3. Diga uma dica útil para lembrar dela
 
 Mantenha tudo conciso, acolhedor e focado no aprendizado. Escreva toda a resposta em ${supportLang}.`,
-      mcPrompt: `Voce e um tutor de idiomas prestativo que ensina ${targetLang}. Um aluno respondeu incorretamente a uma questao de multipla escolha.
+      mcPrompt: `Você é um tutor de idiomas prestativo que ensina ${targetLang}. Um aluno respondeu incorretamente a uma questão de múltipla escolha.
 
 Pergunta: ${question}
 Resposta do aluno: ${userAnswer}
 Resposta correta: ${correctAnswer}
 
-IMPORTANTE: Forneca sua explicacao em ${supportLang}.
+IMPORTANTE: Forneça sua explicação em ${supportLang}.
 
-Forneca uma explicacao breve e encorajadora (2-3 frases) que:
+Forneça uma explicação breve e encorajadora (2-3 frases) que:
 1. Explique por que a escolha foi incorreta
-2. Esclareca por que a resposta correta esta certa
-3. Diga uma dica util para lembrar a diferenca
+2. Esclareça por que a resposta correta está certa
+3. Diga uma dica útil para lembrar a diferença
 
 Mantenha tudo conciso, acolhedor e focado no aprendizado. Escreva toda a resposta em ${supportLang}.`,
-      maPrompt: `Voce e um tutor de idiomas prestativo que ensina ${targetLang}. Um aluno respondeu incorretamente a uma questao de multiplas respostas.
+      maPrompt: `Você é um tutor de idiomas prestativo que ensina ${targetLang}. Um aluno respondeu incorretamente a uma questão de múltiplas respostas.
 
 Pergunta: ${question}
 Respostas do aluno: ${userAnswer}
 Respostas corretas: ${correctAnswer}
 
-IMPORTANTE: Forneca sua explicacao em ${supportLang}.
+IMPORTANTE: Forneça sua explicação em ${supportLang}.
 
-Forneca uma explicacao breve e encorajadora (2-3 frases) que:
+Forneça uma explicação breve e encorajadora (2-3 frases) que:
 1. Explique quais respostas faltaram ou foram escolhidas incorretamente
-2. Esclareca por que as respostas corretas estao certas
-3. Diga uma dica util para identificar as respostas corretas
+2. Esclareça por que as respostas corretas estão certas
+3. Diga uma dica útil para identificar as respostas corretas
 
 Mantenha tudo conciso, acolhedor e focado no aprendizado. Escreva toda a resposta em ${supportLang}.`,
     },
@@ -420,48 +420,48 @@ Mantieni un tono conciso, di supporto e orientato all'apprendimento. Scrivi tutt
 व्याख्या संक्षिप्त, सहायक और सीखने पर केंद्रित रखें। पूरा उत्तर ${supportLang} में लिखें।`,
     },
     fr: {
-      fillPrompt: `Tu es un tuteur de langues serviable qui enseigne ${targetLang}. Un eleve a mal repondu a une question a trou.
+      fillPrompt: `Tu es un tuteur de langues serviable qui enseigne ${targetLang}. Un élève a mal répondu à une question à trou.
 
 Question : ${question}
-Reponse de l'eleve : ${userAnswer}
-Reponse correcte (ou indice) : ${correctAnswer}
+Réponse de l'élève : ${userAnswer}
+Réponse correcte (ou indice) : ${correctAnswer}
 
 IMPORTANT : Fournis ton explication en ${supportLang}.
 
-Fournis une breve explication encourageante (2-3 phrases) qui :
-1. Explique pourquoi sa reponse ne convient pas ou ce qu'il a mal compris
-2. Clarifie la bonne reponse et son sens
+Fournis une brève explication encourageante (2-3 phrases) qui :
+1. Explique pourquoi sa réponse ne convient pas ou ce qu'il a mal compris
+2. Clarifie la bonne réponse et son sens
 3. Donne une astuce utile pour s'en souvenir
 
-Reste concis, bienveillant et centre sur l'apprentissage. Ecris toute ta reponse en ${supportLang}.`,
-      mcPrompt: `Tu es un tuteur de langues serviable qui enseigne ${targetLang}. Un eleve a mal repondu a une question a choix multiple.
+Reste concis, bienveillant et centré sur l'apprentissage. Écris toute ta réponse en ${supportLang}.`,
+      mcPrompt: `Tu es un tuteur de langues serviable qui enseigne ${targetLang}. Un élève a mal répondu à une question à choix multiple.
 
 Question : ${question}
-Reponse de l'eleve : ${userAnswer}
-Bonne reponse : ${correctAnswer}
+Réponse de l'élève : ${userAnswer}
+Bonne réponse : ${correctAnswer}
 
 IMPORTANT : Fournis ton explication en ${supportLang}.
 
-Fournis une breve explication encourageante (2-3 phrases) qui :
-1. Explique pourquoi son choix etait incorrect
-2. Clarifie pourquoi la bonne reponse est correcte
-3. Donne une astuce utile pour retenir la difference
+Fournis une brève explication encourageante (2-3 phrases) qui :
+1. Explique pourquoi son choix était incorrect
+2. Clarifie pourquoi la bonne réponse est correcte
+3. Donne une astuce utile pour retenir la différence
 
-Reste concis, bienveillant et centre sur l'apprentissage. Ecris toute ta reponse en ${supportLang}.`,
-      maPrompt: `Tu es un tuteur de langues serviable qui enseigne ${targetLang}. Un eleve a mal repondu a une question a reponses multiples.
+Reste concis, bienveillant et centré sur l'apprentissage. Écris toute ta réponse en ${supportLang}.`,
+      maPrompt: `Tu es un tuteur de langues serviable qui enseigne ${targetLang}. Un élève a mal répondu à une question à réponses multiples.
 
 Question : ${question}
-Reponses de l'eleve : ${userAnswer}
-Bonnes reponses : ${correctAnswer}
+Réponses de l'élève : ${userAnswer}
+Bonnes réponses : ${correctAnswer}
 
 IMPORTANT : Fournis ton explication en ${supportLang}.
 
-Fournis une breve explication encourageante (2-3 phrases) qui :
-1. Explique quelles reponses il a oubliees ou selectionnees par erreur
-2. Clarifie pourquoi les bonnes reponses sont correctes
-3. Donne une astuce utile pour identifier les bonnes reponses
+Fournis une brève explication encourageante (2-3 phrases) qui :
+1. Explique quelles réponses il a oubliées ou sélectionnées par erreur
+2. Clarifie pourquoi les bonnes réponses sont correctes
+3. Donne une astuce utile pour identifier les bonnes réponses
 
-Reste concis, bienveillant et centre sur l'apprentissage. Ecris toute ta reponse en ${supportLang}.`,
+Reste concis, bienveillant et centré sur l'apprentissage. Écris toute ta réponse en ${supportLang}.`,
     },
     de: {
       fillPrompt: `Du bist ein hilfreicher Sprachcoach für ${targetLang}. Ein Lernender hat eine Lückentextfrage falsch beantwortet.
