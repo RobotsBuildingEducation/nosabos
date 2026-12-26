@@ -13653,11 +13653,10 @@ export default function App() {
         (justDone === "speak" && !reward)
       : justDone === "learn" || justDone === "speak";
 
-    // Live voice surfaces are keep-alive across mode switches, so finishing
-    // the Conversation or Tutor course would otherwise leave the session talking
-    // under the transition overlay and even after Continue navigates onward. In
-    // a guided session, tell the surface its course is done so it can hang up
-    // before the transition lands.
+    // The Conversation or Tutor screen stays open under the transition overlay,
+    // so finishing its course would otherwise leave the session talking until
+    // Continue navigates onward. In a guided session, tell the surface its
+    // course is done so it can hang up before the transition lands.
     if (plateSessionActive && typeof window !== "undefined") {
       window.dispatchEvent(
         new CustomEvent("plate:courseComplete", {
@@ -14367,9 +14366,9 @@ export default function App() {
             </FeatureErrorBoundary>
           ) : hasVisitedSkillTree ? (
             // Mount SkillTree only after the learner visits a non-plate mode
-            // (path, flashcards, conversations, tutor). Once visited, keep it
-            // mounted (display:none in plate mode) so keep-alive voice surfaces
-            // survive mode switches without contributing scroll height.
+            // (path, flashcards, conversations, tutor). Once visited, its shell
+            // stays mounted (display:none in plate mode) to keep the loaded
+            // units; the modes inside it unmount as soon as they are left.
             <Box
               display={pathMode === "plate" ? "none" : "block"}
               aria-hidden={pathMode === "plate"}

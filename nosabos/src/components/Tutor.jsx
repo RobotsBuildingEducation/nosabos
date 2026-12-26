@@ -4143,7 +4143,7 @@ export default function Tutor({
     supportLangRef.current = supportLang || "";
   }, [supportLang]);
 
-  // Global settings can change while this keep-alive surface is mounted.
+  // Global settings can change while this surface is mounted.
   // Consume the same selected voice/personality immediately instead of
   // waiting for a remount or another Firestore settings load.
   useEffect(() => {
@@ -6025,13 +6025,14 @@ export default function Tutor({
     loadXp();
   }, [currentNpub, isActive, targetLang, maxProficiencyLevel]);
 
-  // Cleanup on unmount
-  useEffect(
-    () => () => {
-      stop();
-    },
-    [],
-  );
+  // Leaving Tutor unmounts it: hang up and release the mic.
+  const unmountStopRef = useRef(null);
+  useEffect(() => {
+    unmountStopRef.current = null;
+    return () => {
+      unmountStopRef.current = stop();
+    };
+  }, []);
   useEffect(
     () => () => {
       stopReplayAudio();
@@ -6992,17 +6993,10 @@ export default function Tutor({
       },
     };
   }
-  // Declared before the hands-free effect so its cleanup runs first on
-  // unmount; the unmount effect above already stops the session then.
-  const handsFreeUnmountingRef = useRef(false);
-  useEffect(() => {
-    handsFreeUnmountingRef.current = false;
-    return () => {
-      handsFreeUnmountingRef.current = true;
-    };
-  }, []);
-  async function stopHiddenHandsFreeSession() {
-    if (handsFreeUnmountingRef.current) return;
+  // On unmount the effect above has already started hanging up: wait for that
+  // same stop, so the voice guide never reconnects while this call is open.
+  async function stopHandsFreeSession() {
+    if (unmountStopRef.current) return unmountStopRef.current;
     if (aliveRef.current || connectionTransitionRef.current || dcRef.current) {
       await handsFreeStopRef.current?.();
     }
@@ -7034,11 +7028,11 @@ export default function Tutor({
     })();
     return () => {
       cancelled = true;
-      // Tutor stays mounted (hidden) when the learner taps to another mode:
-      // close its own live session before the orchestrator reconnects.
+      // Leaving Tutor or ending voice mode: close this live session before the
+      // orchestrator reconnects.
       void useHandsFreeVoiceStore
         .getState()
-        .leaveNativeVoiceSurface("tutor", stopHiddenHandsFreeSession);
+        .leaveNativeVoiceSurface("tutor", stopHandsFreeSession);
     };
     // Intentionally triggers when Tutor becomes active under Voice-Only Mode
     // eslint-disable-next-line react-hooks/exhaustive-deps

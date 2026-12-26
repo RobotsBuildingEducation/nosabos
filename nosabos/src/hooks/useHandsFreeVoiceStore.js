@@ -3721,9 +3721,9 @@ const useHandsFreeVoiceStore = create((set, get) => ({
   },
 
   /**
-   * Tutor, Conversations and RealTimeTest stay mounted (hidden) when the
-   * learner taps over to another mode, so their own live session would keep
-   * running while the orchestrator reconnects: two paid sessions on one mic.
+   * Leaving Tutor, Conversations or RealTimeTest unmounts it, but its live
+   * session takes a moment to close. Reconnecting the orchestrator before that
+   * would mean two paid sessions on one mic.
    * Stop the surface's session FIRST, then hand the mic back. If something
    * else claimed the mic meanwhile (another live surface, a reclaim, voice mode
    * ending), the epoch has moved and we leave the orchestrator alone.
