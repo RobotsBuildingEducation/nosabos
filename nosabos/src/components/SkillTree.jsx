@@ -35,7 +35,6 @@ import {
   ModalCloseButton,
   Flex,
   Center,
-  useBreakpointValue,
   Accordion,
   AccordionItem,
   AccordionButton,
@@ -279,7 +278,9 @@ import {
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
 import FeatureErrorBoundary from "./FeatureErrorBoundary.jsx";
+import InactiveFreezeBoundary from "./InactiveFreezeBoundary.jsx";
 import LoadingEllipsis from "./LoadingEllipsis.jsx";
+import { useIsDesktop, useResponsiveValue } from "../hooks/useMediaBreakpoint";
 
 const LoadingMiniGame = lazy(() => import("./LoadingMiniGame"));
 const Conversations = lazy(() => import("./Conversations"));
@@ -1326,6 +1327,9 @@ const LessonNode = React.memo(function LessonNode({
  * Unit Component
  * Represents a unit containing multiple lessons
  */
+const SKILL_TREE_ZIGZAG_OFFSET_MAP = { base: 90, sm: 110, md: 140, lg: 180 };
+const SKILL_TREE_SVG_WIDTH_MAP = { base: 240, sm: 260, md: 300, lg: 320 };
+
 const UnitSection = React.memo(function UnitSection({
   unit,
   lessonProgressById = {},
@@ -1339,6 +1343,8 @@ const UnitSection = React.memo(function UnitSection({
   isTutorialComplete = true,
   isPlacementUnlocked = false,
   animateEntrance = false,
+  zigzagOffset = 90,
+  svgWidth = 240,
 }) {
   const themeMode = useThemeStore((s) => s.themeMode);
   const isLightTheme = themeMode === "light";
@@ -1359,30 +1365,6 @@ const UnitSection = React.memo(function UnitSection({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-
-  // Responsive horizontal offset for zigzag pattern
-  const zigzagOffset =
-    useBreakpointValue(
-      {
-        base: 90, // Mobile devices
-        sm: 110, // Small tablets
-        md: 140, // Medium tablets
-        lg: 180, // Desktop
-      },
-      { ssr: false },
-    ) || 90; // Fallback to mobile size
-
-  // Responsive SVG container width
-  const svgWidth =
-    useBreakpointValue(
-      {
-        base: 240,
-        sm: 260,
-        md: 300,
-        lg: 320,
-      },
-      { ssr: false },
-    ) || 240;
 
   const completedCount = unit.lessons.filter(
     (lesson) =>
@@ -1769,12 +1751,12 @@ export function LessonDetailModal({
   const [objectivesExpanded, setObjectivesExpanded] = useState(false);
   const [loadingMsgIdx, setLoadingMsgIdx] = useState(0);
   const [loadingModalSize, setLoadingModalSize] = useState(null);
-  const isDesktop = useBreakpointValue({ base: false, md: true }) ?? false;
+  const isDesktop = useIsDesktop(false, isOpen);
   const modalContentRef = useRef(null);
   const generationTokenRef = useRef(0);
   const preparationRef = useRef(null);
   const startingLessonRef = useRef(null);
-  const preparationUser = useUserStore((state) => state.user);
+  const preparationUser = useUserStore((state) => (isOpen ? state.user : null));
   const prepareContext = preparationContext({ lesson: lesson && unit
     ? { ...lesson, gameReviewContext: buildGameReviewContext({ lesson, unit, targetLang }) } : lesson, account: activeNpub, targetLang, supportLang, user: preparationUser });
   const prepareScope = lessonPreparationScope(prepareContext);
@@ -2871,8 +2853,13 @@ export default function SkillTree({
     [onRandomPracticeFlashcard],
   );
 
+  const [conversationsVoiceActive, setConversationsVoiceActive] = useState(false);
+  const [tutorVoiceActive, setTutorVoiceActive] = useState(false);
+
   const handleConversationsConnectionStatusChange = useCallback(
     (status) => {
+      const nextActive = status === "connecting" || status === "connected";
+      setConversationsVoiceActive((prev) => (prev === nextActive ? prev : nextActive));
       onVoiceConnectionStatusChange?.("conversations", status);
     },
     [onVoiceConnectionStatusChange],
@@ -2880,10 +2867,24 @@ export default function SkillTree({
 
   const handleTutorConnectionStatusChange = useCallback(
     (status) => {
+      const nextActive = status === "connecting" || status === "connected";
+      setTutorVoiceActive((prev) => (prev === nextActive ? prev : nextActive));
       onVoiceConnectionStatusChange?.("tutor", status);
     },
     [onVoiceConnectionStatusChange],
   );
+
+  const isPathModeActive = isModeVisible("path");
+  const skillTreeZigzagOffset =
+    useResponsiveValue(SKILL_TREE_ZIGZAG_OFFSET_MAP, {
+      fallback: 90,
+      enabled: isPathModeActive,
+    }) || 90;
+  const skillTreeSvgWidth =
+    useResponsiveValue(SKILL_TREE_SVG_WIDTH_MAP, {
+      fallback: 240,
+      enabled: isPathModeActive,
+    }) || 240;
 
   // Calculate overall progress
   const totalLessons = renderUnits.reduce(
@@ -3142,6 +3143,8 @@ export default function SkillTree({
                     isTutorialComplete={isTutorialComplete}
                     isPlacementUnlocked={isContentUnlockedByPlacement(placementLevel, unit.cefrLevel || effectiveActiveLevel)}
                     animateEntrance={index < 2}
+                    zigzagOffset={skillTreeZigzagOffset}
+                    svgWidth={skillTreeSvgWidth}
                   />
                 );
               })
@@ -3173,6 +3176,8 @@ export default function SkillTree({
     targetLang,
     unitRenderProgress,
     visibleUnits,
+    skillTreeZigzagOffset,
+    skillTreeSvgWidth,
   ]);
 
   // Calculate current level progress (for the active CEFR level)
@@ -3198,6 +3203,21 @@ export default function SkillTree({
       ? (levelCompletedLessons / levelTotalLessons) * 100
       : 0;
   }, [visibleUnits, userProgress.lessons]);
+
+  const activeModeCoursePercentage = useMemo(() => {
+    if (isConversationStyleMode) return 0;
+    const progressByLevel =
+      pathMode === "path"
+        ? getAllLessonProgress(userProgress, targetLang)
+        : getAllFlashcardProgress(userProgress, targetLang);
+    return progressByLevel?.[effectiveActiveLevel]?.percentage ?? 0;
+  }, [
+    isConversationStyleMode,
+    pathMode,
+    userProgress,
+    targetLang,
+    effectiveActiveLevel,
+  ]);
 
   return (
     <Box
@@ -3263,8 +3283,12 @@ export default function SkillTree({
 
         {/* Shared course progress header */}
         {!isConversationStyleMode && (
-          <CourseProgressHeader totalXp={totalXp} activeLevel={effectiveActiveLevel} supportLang={supportLang}
-            percentage={(pathMode === "path" ? getAllLessonProgress(userProgress, targetLang) : getAllFlashcardProgress(userProgress, targetLang))[effectiveActiveLevel].percentage} />
+          <CourseProgressHeader
+            totalXp={totalXp}
+            activeLevel={effectiveActiveLevel}
+            supportLang={supportLang}
+            percentage={activeModeCoursePercentage}
+          />
         )}
 
         {/* Desktop keeps these modes mounted for fast switching. On iOS WebKit,
@@ -3290,7 +3314,9 @@ export default function SkillTree({
                   : undefined
               }
             >
-              {pathModeContent}
+              <InactiveFreezeBoundary isActive={isModeVisible("path")}>
+                {pathModeContent}
+              </InactiveFreezeBoundary>
             </Box>
 
             {shouldMountMode("flashcards") ? (
@@ -3314,20 +3340,22 @@ export default function SkillTree({
               >
                 <FeatureErrorBoundary>
                   <Suspense fallback={<SkillTreeModeFallback />}>
-                    <KeepAliveFlashcardSkillTree key={goalSessionKey}
-                      userProgress={userProgress}
-                      dailyPlateSnapshot={dailyPlateSnapshot}
-                      plateSessionActive={plateSessionActive}
-                      onStartFlashcard={handleFlashcardComplete}
-                      onRandomPractice={handleRandomPractice}
-                      targetLang={targetLang}
-                      supportLang={supportLang}
-                      activeCEFRLevel={effectiveActiveLevel}
-                      placementLevel={placementLevel}
-                      pauseMs={pauseMs}
-                      isActive={isModeVisible("flashcards")}
-                      isProgressReady={isFlashcardProgressReady}
-                    />
+                    <InactiveFreezeBoundary isActive={isModeVisible("flashcards")}>
+                      <KeepAliveFlashcardSkillTree key={goalSessionKey}
+                        userProgress={userProgress}
+                        dailyPlateSnapshot={dailyPlateSnapshot}
+                        plateSessionActive={plateSessionActive}
+                        onStartFlashcard={handleFlashcardComplete}
+                        onRandomPractice={handleRandomPractice}
+                        targetLang={targetLang}
+                        supportLang={supportLang}
+                        activeCEFRLevel={effectiveActiveLevel}
+                        placementLevel={placementLevel}
+                        pauseMs={pauseMs}
+                        isActive={isModeVisible("flashcards")}
+                        isProgressReady={isFlashcardProgressReady}
+                      />
+                    </InactiveFreezeBoundary>
                   </Suspense>
                 </FeatureErrorBoundary>
               </Box>
@@ -3354,19 +3382,25 @@ export default function SkillTree({
               >
                 <FeatureErrorBoundary>
                   <Suspense fallback={<SkillTreeModeFallback />}>
-                    <KeepAliveConversations key="conversations"
-                      autoStartOnEntry={autoStartConversations}
-                      activeNpub={activeNpub}
-                      targetLang={targetLang}
-                      supportLang={supportLang}
-                      pauseMs={pauseMs}
-                      maxProficiencyLevel={maxProficiencyLevel}
-                      isActive={isModeVisible("conversations")}
-                      bottomActionBarMinimized={bottomActionBarMinimized}
-                      onConnectionStatusChange={
-                        handleConversationsConnectionStatusChange
+                    <InactiveFreezeBoundary
+                      isActive={
+                        isModeVisible("conversations") || conversationsVoiceActive
                       }
-                    />
+                    >
+                      <KeepAliveConversations key="conversations"
+                        autoStartOnEntry={autoStartConversations}
+                        activeNpub={activeNpub}
+                        targetLang={targetLang}
+                        supportLang={supportLang}
+                        pauseMs={pauseMs}
+                        maxProficiencyLevel={maxProficiencyLevel}
+                        isActive={isModeVisible("conversations")}
+                        bottomActionBarMinimized={bottomActionBarMinimized}
+                        onConnectionStatusChange={
+                          handleConversationsConnectionStatusChange
+                        }
+                      />
+                    </InactiveFreezeBoundary>
                   </Suspense>
                 </FeatureErrorBoundary>
               </Box>
@@ -3393,19 +3427,23 @@ export default function SkillTree({
               >
                 <FeatureErrorBoundary>
                   <Suspense fallback={<SkillTreeModeFallback />}>
-                    <KeepAliveTutor key={goalSessionKey}
-                      activeNpub={activeNpub}
-                      targetLang={targetLang}
-                      supportLang={supportLang}
-                      pauseMs={pauseMs}
-                      maxProficiencyLevel={maxProficiencyLevel}
-                      onFirstLessonComplete={onTutorFirstLessonComplete}
-                      onDailyGoalCelebration={onTutorDailyGoalCelebration}
-                      isActive={isModeVisible("tutor")}
-                      plateSessionActive={plateSessionActive}
-                      bottomActionBarMinimized={bottomActionBarMinimized}
-                      onConnectionStatusChange={handleTutorConnectionStatusChange}
-                    />
+                    <InactiveFreezeBoundary
+                      isActive={isModeVisible("tutor") || tutorVoiceActive}
+                    >
+                      <KeepAliveTutor key={goalSessionKey}
+                        activeNpub={activeNpub}
+                        targetLang={targetLang}
+                        supportLang={supportLang}
+                        pauseMs={pauseMs}
+                        maxProficiencyLevel={maxProficiencyLevel}
+                        onFirstLessonComplete={onTutorFirstLessonComplete}
+                        onDailyGoalCelebration={onTutorDailyGoalCelebration}
+                        isActive={isModeVisible("tutor")}
+                        plateSessionActive={plateSessionActive}
+                        bottomActionBarMinimized={bottomActionBarMinimized}
+                        onConnectionStatusChange={handleTutorConnectionStatusChange}
+                      />
+                    </InactiveFreezeBoundary>
                   </Suspense>
                 </FeatureErrorBoundary>
               </Box>

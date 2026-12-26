@@ -10,8 +10,8 @@ import {
   PopoverContent,
   PopoverArrow,
   PopoverBody,
-  useBreakpointValue,
 } from "@chakra-ui/react";
+import { useIsDesktop } from "../hooks/useMediaBreakpoint";
 import { CheckIcon } from "@chakra-ui/icons";
 import {
   FaBook,
@@ -285,7 +285,7 @@ export default function TutorialStepper({
   supportLang = "en",
   tutorialDescription = null,
 }) {
-  const isMobile = useBreakpointValue({ base: true, md: false });
+  const isMobile = !useIsDesktop();
   // Ensure currentModule is valid, fallback to first module if not
   const validModule = MODULE_CONFIG[currentModule] ? currentModule : modules[0];
   const currentIndex = modules.indexOf(validModule);

@@ -997,16 +997,18 @@ export default function FlashcardSkillTree({
     userProgress.flashcardActivity,
   ]);
 
-  const currentUser = useUserStore((s) => s.user);
+  const flashcardUserKey = useUserStore(
+    (s) => s.user?.local_npub || s.user?.identity || s.user?.id || "",
+  );
 
   const effectiveDailyTarget = useMemo(() => {
     return getFlashcardDailyTarget({
       plateSnapshot: dailyPlateSnapshot,
-      user: currentUser,
+      userKey: flashcardUserKey,
       langKey: targetLang,
       dayKey: getLocalDayKey(new Date()),
     });
-  }, [dailyPlateSnapshot, currentUser, targetLang]);
+  }, [dailyPlateSnapshot, flashcardUserKey, targetLang]);
 
   const reviewedTodayCount = useMemo(
     () => Number(dailyActivityMap[getLocalDayKey(new Date())]) || 0,

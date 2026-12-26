@@ -4,7 +4,7 @@
 // deliberate copy of the daily-goal modal's heatmap so the plate surface
 // has zero coupling to modal internals — it imports only stable utils,
 // reads the theme itself, and builds its own localized labels.
-import React, { useMemo } from "react";
+import React, { memo, useMemo } from "react";
 import { Box, HStack, Text, VStack } from "@chakra-ui/react";
 import DailyPlateActions from "./DailyPlateActions.jsx";
 import {
@@ -166,7 +166,7 @@ function buildGoalHeatmapWeeks(
   });
 }
 
-export default function PlateActivityHeatmap({
+function PlateActivityHeatmap({
   npub,
   lang = "en",
   completedGoalDates = [],
@@ -396,3 +396,5 @@ export default function PlateActivityHeatmap({
     </Box>
   );
 }
+
+export default memo(PlateActivityHeatmap);

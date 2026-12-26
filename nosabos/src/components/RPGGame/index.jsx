@@ -17,7 +17,6 @@ import {
   Wrap,
   WrapItem,
   useToast,
-  useBreakpointValue,
   Modal,
   ModalOverlay,
   ModalContent,
@@ -30,6 +29,7 @@ import {
   SimpleGrid,
 } from "@chakra-ui/react";
 import { ArrowBackIcon, CloseIcon } from "@chakra-ui/icons";
+import { useIsDesktop } from "../../hooks/useMediaBreakpoint";
 import { useNavigate } from "react-router-dom";
 import { MdOutlineSupportAgent, MdUndo } from "react-icons/md";
 import {
@@ -3092,8 +3092,7 @@ export default function RPGGame({
   const objectSearchCopy =
     OBJECT_SEARCH_TEST_COPY[supportLang] || OBJECT_SEARCH_TEST_COPY.en;
   const questLogCopy = QUEST_LOG_COPY[supportLang] || QUEST_LOG_COPY.en;
-  const isMobileDialogueLayout =
-    useBreakpointValue({ base: true, md: false }) ?? false;
+  const isMobileDialogueLayout = !useIsDesktop();
 
   // Scenario selection - initialize from pre-generated scenario if provided
   const [scenarioId, setScenarioId] = useState(

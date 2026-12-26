@@ -36,11 +36,11 @@ import {
   FormControl,
   FormLabel,
   Divider,
-  useBreakpointValue,
   Flex,
   Textarea,
   Spinner,
 } from "@chakra-ui/react";
+import { useIsDesktop } from "../hooks/useMediaBreakpoint";
 import {
   FaPaperPlane,
   FaStop,
@@ -2074,7 +2074,7 @@ const HelpChatFab = forwardRef(
     // -- UI --------------------------------------------------------------------
 
     // Responsive: detect if desktop (md and up)
-    const isDesktop = useBreakpointValue({ base: false, md: true });
+    const isDesktop = useIsDesktop();
     const orderedMessages = getOrderedMessages(messages);
     const hasMessages = orderedMessages.length > 0;
     const composerBg = isLightTheme ? APP_SURFACE_ELEVATED : "gray.800";

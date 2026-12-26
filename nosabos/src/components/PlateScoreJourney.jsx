@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { memo, useEffect, useRef } from "react";
 import {
   Box, HStack, IconButton, Popover, PopoverArrow, PopoverBody,
   PopoverContent, PopoverTrigger, Portal, Text, VStack,
@@ -358,7 +358,7 @@ function displayLanguage(targetLang, appLanguage) {
   return LANGUAGE_FALLBACK_LABELS[targetLang] || targetLang;
 }
 
-export default function PlateScoreJourney({ score, targetLang = "es", appLanguage = "en", immersion = null, petType = "ghost", skillProfile = null }) {
+function PlateScoreJourney({ score, targetLang = "es", appLanguage = "en", immersion = null, petType = "ghost", skillProfile = null }) {
   const isLightTheme = useThemeStore((s) => s.themeMode) === "light";
   const progress = getScoreMilestoneProgress(score);
   const copy = COPY[appLanguage] || COPY.en;
@@ -520,3 +520,5 @@ export default function PlateScoreJourney({ score, targetLang = "es", appLanguag
     </Box>
   );
 }
+
+export default memo(PlateScoreJourney);

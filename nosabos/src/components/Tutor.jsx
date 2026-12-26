@@ -61,9 +61,13 @@ import {
   Spinner,
   WrapItem,
   useDisclosure,
-  useBreakpointValue,
-  useMediaQuery,
 } from "@chakra-ui/react";
+import { useShallow } from "zustand/react/shallow";
+import {
+  useIsDesktop,
+  useMediaBreakpoint,
+  useResponsiveValue,
+} from "../hooks/useMediaBreakpoint";
 import { AnimatePresence, motion } from "framer-motion";
 import { layoutWithLines, prepareWithSegments } from "@chenglou/pretext";
 import {
@@ -3683,6 +3687,12 @@ function getTutorPathLessonStatus({
   return previousCompleted ? SKILL_STATUS.AVAILABLE : SKILL_STATUS.LOCKED;
 }
 
+const TUTOR_ZIGZAG_OFFSET_MAP = { base: 90, sm: 110, md: 140, lg: 180 };
+const TUTOR_SVG_WIDTH_MAP = { base: 240, sm: 260, md: 300, lg: 320 };
+const TUTOR_VOICE_ORB_SIZE_MAP = { base: 64, sm: 70, md: 75 };
+const TUTOR_VOICE_ORB_WRAP_WIDTH_MAP = { base: "112px", md: "132px" };
+const EMPTY_TUTOR_LESSONS = {};
+
 const TutorPathUnit = React.memo(function TutorPathUnit({
   unit,
   unitIndex,
@@ -3694,21 +3704,13 @@ const TutorPathUnit = React.memo(function TutorPathUnit({
   isTestUnlocked,
   isPlacementUnlocked = false,
   onLessonSelect,
+  zigzagOffset = 90,
+  svgWidth = 240,
 }) {
   const unitRef = useRef(null);
   const [isNearViewport, setIsNearViewport] = useState(unitIndex < 2);
   const themeMode = useThemeStore((s) => s.themeMode);
   const isLightTheme = themeMode === "light";
-  const zigzagOffset =
-    useBreakpointValue(
-      { base: 90, sm: 110, md: 140, lg: 180 },
-      { ssr: false },
-    ) || 90;
-  const svgWidth =
-    useBreakpointValue(
-      { base: 240, sm: 260, md: 300, lg: 320 },
-      { ssr: false },
-    ) || 240;
   const completedCount = unit.lessons.filter(
     (lesson) =>
       lessonProgressById?.[lesson.id]?.status === SKILL_STATUS.COMPLETED,
@@ -3927,16 +3929,75 @@ export default function Tutor({
   const tutorVolume = useSoundSettings((s) => s.tutorVolume);
   const themeMode = useThemeStore((s) => s.themeMode);
   const isLightTheme = themeMode === "light";
+  const tutorZigzagOffset =
+    useResponsiveValue(TUTOR_ZIGZAG_OFFSET_MAP, {
+      fallback: 90,
+      enabled: isActive,
+    }) || 90;
+  const tutorSvgWidth =
+    useResponsiveValue(TUTOR_SVG_WIDTH_MAP, {
+      fallback: 240,
+      enabled: isActive,
+    }) || 240;
   const voiceOrbSize =
-    useBreakpointValue({ base: 64, sm: 70, md: 75 }, { ssr: false }) || 64;
+    useResponsiveValue(TUTOR_VOICE_ORB_SIZE_MAP, {
+      fallback: 64,
+      enabled: isActive,
+    }) || 64;
   const voiceOrbWrapWidth =
-    useBreakpointValue({ base: "112px", md: "132px" }, { ssr: false }) ||
-    "112px";
+    useResponsiveValue(TUTOR_VOICE_ORB_WRAP_WIDTH_MAP, {
+      fallback: "112px",
+      enabled: isActive,
+    }) || "112px";
 
-  // User id
-  const user = useUserStore((s) => s.user);
-  const tutorPlacementLevel = user?.proficiencyPlacements?.[targetLang] || null;
-  const currentNpub = activeNpub?.trim?.() || strongNpub(user);
+  // Narrow shallow-equal user selector so unrelated scalar updates (e.g.
+  // dailyXpToday on DailyPlateHome) never re-render this keep-alive surface.
+  const progressLanguageKey = String(targetLang || "es").toLowerCase();
+  const tutorStorageLang = getTutorStorageLang(targetLang);
+  const {
+    tutorPlacementLevel,
+    userNpub,
+    userTutorVoice,
+    userTutorVoiceByLang,
+    userVoice,
+    userTutorVoicePersona,
+    userVoicePersona,
+    tutorLessonsForLanguage,
+    tutorCourseSummary,
+    currentTutorLesson,
+    storedTutorUnlockedLevel,
+    userSupportLang,
+  } = useUserStore(
+    useShallow((s) => {
+      const progress = s.user?.progress;
+      const tutorLanguageLessons = progress?.tutorLanguageLessons;
+      const hasTutorLanguageLessons =
+        tutorLanguageLessons && typeof tutorLanguageLessons === "object";
+      return {
+        tutorPlacementLevel: s.user?.proficiencyPlacements?.[targetLang] || null,
+        userNpub: strongNpub(s.user),
+        userTutorVoice: progress?.tutorVoice || "",
+        userTutorVoiceByLang: progress?.tutorVoiceByLang || null,
+        userVoice: progress?.voice || "",
+        userTutorVoicePersona: progress?.tutorVoicePersona,
+        userVoicePersona: progress?.voicePersona,
+        tutorLessonsForLanguage: hasTutorLanguageLessons
+          ? tutorLanguageLessons?.[progressLanguageKey] ||
+            tutorLanguageLessons?.[targetLang] ||
+            null
+          : null,
+        tutorCourseSummary: getCourseProgressSummary(
+          progress,
+          progressLanguageKey,
+        ),
+        currentTutorLesson: progress?.currentTutorLesson,
+        storedTutorUnlockedLevel:
+          progress?.tutorUnlockedLevels?.[tutorStorageLang],
+        userSupportLang: progress?.supportLang,
+      };
+    }),
+  );
+  const currentNpub = activeNpub?.trim?.() || userNpub;
   const loadedUserSettingsKeyRef = useRef("");
 
   useEffect(() => {
@@ -4094,23 +4155,32 @@ export default function Tutor({
 
   // Learning prefs. Normalized per ACTIVE provider so a stored OpenAI voice
   // survives round-trips; each connect path re-normalizes for its own backend.
-  const [voice, setVoice] = useState(
-    normalizeTutorVoice(user?.progress?.tutorVoice || user?.progress?.voice),
-  );
-  const [voicePersona, setVoicePersona] = useState(
-    user?.progress?.tutorVoicePersona ||
-      user?.progress?.voicePersona ||
-      translations.en.onboarding_persona_default_example,
-  );
+  const [voice, setVoice] = useState(() => {
+    const initialProgress = useUserStore.getState().user?.progress;
+    return normalizeTutorVoice(
+      initialProgress?.tutorVoice || initialProgress?.voice,
+    );
+  });
+  const [voicePersona, setVoicePersona] = useState(() => {
+    const initialProgress = useUserStore.getState().user?.progress;
+    return (
+      initialProgress?.tutorVoicePersona ||
+      initialProgress?.voicePersona ||
+      translations.en.onboarding_persona_default_example
+    );
+  });
   const [showTranslations, setShowTranslations] = useState(
-    user?.progress?.showTranslations !== false,
+    () => useUserStore.getState().user?.progress?.showTranslations !== false,
   );
 
   // Conversation settings state
-  const [conversationSettings, setConversationSettings] = useState({
-    proficiencyLevel: maxProficiencyLevel || "A1",
-    practicePronunciation: user?.progress?.practicePronunciation || false,
-    conversationSubjects: user?.progress?.conversationSubjects || "",
+  const [conversationSettings, setConversationSettings] = useState(() => {
+    const initialProgress = useUserStore.getState().user?.progress;
+    return {
+      proficiencyLevel: maxProficiencyLevel || "A1",
+      practicePronunciation: initialProgress?.practicePronunciation || false,
+      conversationSubjects: initialProgress?.conversationSubjects || "",
+    };
   });
   const conversationSettingsRef = useRef(conversationSettings);
 
@@ -4123,7 +4193,9 @@ export default function Tutor({
   // Live refs
   const voiceRef = useRef(voice);
   // Gemini 4 Live voice picked per practice language (progress.tutorVoiceByLang).
-  const voiceByLangRef = useRef(user?.progress?.tutorVoiceByLang || null);
+  const voiceByLangRef = useRef(
+    useUserStore.getState().user?.progress?.tutorVoiceByLang || null,
+  );
   const voicePersonaRef = useRef(voicePersona);
   const targetLangRef = useRef(targetLang);
   const supportLangRef = useRef(supportLang || "");
@@ -4147,21 +4219,19 @@ export default function Tutor({
   // Consume the same selected voice/personality immediately instead of
   // waiting for a remount or another Firestore settings load.
   useEffect(() => {
-    const selectedVoice =
-      user?.progress?.tutorVoice || user?.progress?.voice || "";
+    const selectedVoice = userTutorVoice || userVoice || "";
     if (selectedVoice) setVoice(normalizeTutorVoice(selectedVoice));
-    voiceByLangRef.current = user?.progress?.tutorVoiceByLang || null;
-    const selectedPersona =
-      user?.progress?.tutorVoicePersona ?? user?.progress?.voicePersona;
+    voiceByLangRef.current = userTutorVoiceByLang || null;
+    const selectedPersona = userTutorVoicePersona ?? userVoicePersona;
     if (typeof selectedPersona === "string" && selectedPersona.trim()) {
       setVoicePersona(selectedPersona);
     }
   }, [
-    user?.progress?.tutorVoice,
-    user?.progress?.tutorVoiceByLang,
-    user?.progress?.voice,
-    user?.progress?.tutorVoicePersona,
-    user?.progress?.voicePersona,
+    userTutorVoice,
+    userTutorVoiceByLang,
+    userVoice,
+    userTutorVoicePersona,
+    userVoicePersona,
   ]);
 
   // Keep conversation settings ref updated
@@ -4174,25 +4244,12 @@ export default function Tutor({
   const [streak, setStreak] = useState(0);
 
   const tutorUserProgress = useMemo(() => {
-    const progressLanguageKey = String(targetLang || "es").toLowerCase();
-    const tutorLanguageLessons = user?.progress?.tutorLanguageLessons;
-    const hasTutorLanguageLessons =
-      tutorLanguageLessons && typeof tutorLanguageLessons === "object";
-    const lessonsForLanguage = hasTutorLanguageLessons
-      ? tutorLanguageLessons?.[progressLanguageKey] ||
-        tutorLanguageLessons?.[targetLang] ||
-        {}
-      : {};
-
     return {
-      lessons: lessonsForLanguage,
+      lessons: tutorLessonsForLanguage || EMPTY_TUTOR_LESSONS,
       targetLang,
-      courseSummary: getCourseProgressSummary(
-        user?.progress,
-        progressLanguageKey,
-      ),
+      courseSummary: tutorCourseSummary,
     };
-  }, [targetLang, user?.progress]);
+  }, [targetLang, tutorLessonsForLanguage, tutorCourseSummary]);
 
   const isTutorPathOpen = useModalStore((s) => s.tutorLessonsOpen);
   const openTutorPath = useModalStore((s) => s.openTutorLessons);
@@ -4234,14 +4291,12 @@ export default function Tutor({
   }, [currentNpub, targetLang]);
 
   useEffect(() => {
-    const resumeLevel = getLessonLevelFromId(
-      user?.progress?.currentTutorLesson,
-    );
+    const resumeLevel = getLessonLevelFromId(currentTutorLesson);
     if (!resumeLevel || tutorLevelWasManuallySelectedRef.current) return;
     setActiveTutorLevel((current) =>
       current === resumeLevel ? current : resumeLevel,
     );
-  }, [targetLang, user?.progress?.currentTutorLesson]);
+  }, [targetLang, currentTutorLesson]);
 
   useEffect(() => {
     if (!isActive) return undefined;
@@ -4377,14 +4432,14 @@ export default function Tutor({
   const [completedTutorLessonData, setCompletedTutorLessonData] =
     useState(null);
   const [showTutorLessonComplete, setShowTutorLessonComplete] = useState(false);
-  const [hasRoomyTutorCompletionViewport] = useMediaQuery(
+  const hasRoomyTutorCompletionViewport = useMediaBreakpoint(
     "(min-width: 400px) and (min-height: 740px)",
+    false,
+    isActive && showTutorLessonComplete,
   );
+  const isTutorDesktop = useIsDesktop(false, isActive);
   const tutorCompletionCharacterSize =
-    useBreakpointValue({
-      base: hasRoomyTutorCompletionViewport ? 96 : 80,
-      md: 96,
-    }) ?? 80;
+    isTutorDesktop || hasRoomyTutorCompletionViewport ? 96 : 80;
   const [completedTutorAgendaData, setCompletedTutorAgendaData] =
     useState(null);
   const [showTutorCompletedAgenda, setShowTutorCompletedAgenda] =
@@ -4633,9 +4688,6 @@ export default function Tutor({
     [tutorLevelCompletionStatus],
   );
 
-  const storedTutorUnlockedLevel =
-    user?.progress?.tutorUnlockedLevels?.[getTutorStorageLang(targetLang)];
-
   useEffect(() => {
     if (!currentNpub || isTutorPathLoading || isTutorProgressLoading || !tutorPathUnits.length) return;
     void awardTutorLevelAchievements({ npub: currentNpub, level: tutorEarnedLevel })
@@ -4732,8 +4784,8 @@ export default function Tutor({
     const progressLessons = tutorUserProgress.lessons || {};
     const storedLevel = readStoredTutorLevel(targetLang);
     const currentTutorLessonId =
-      typeof user?.progress?.currentTutorLesson === "string"
-        ? user.progress.currentTutorLesson
+      typeof currentTutorLesson === "string"
+        ? currentTutorLesson
         : "";
     const storedLessonId =
       currentTutorLessonId || readStoredTutorLessonId(targetLang);
@@ -4854,7 +4906,7 @@ export default function Tutor({
     targetLang,
     tutorPathUnits,
     tutorUserProgress.lessons,
-    user?.progress?.currentTutorLesson,
+    currentTutorLesson,
     xp,
     tutorRepairRestoreTick,
     isTutorProgressLoading,
@@ -5556,7 +5608,7 @@ export default function Tutor({
 
   const resolvedSupportLang = resolveSupportUiLanguage({
     supportLang: supportLangRef.current || supportLang,
-    persistedSupportLang: user?.progress?.supportLang,
+    persistedSupportLang: userSupportLang,
     storedUiLang,
   });
   supportLangRef.current = resolvedSupportLang;
@@ -5775,7 +5827,7 @@ export default function Tutor({
   ]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || !isActive) return undefined;
     const handleViewportChange = () => captureLiveBubbleSnapshot();
 
     handleViewportChange();
@@ -5786,7 +5838,7 @@ export default function Tutor({
       window.removeEventListener("resize", handleViewportChange);
       window.removeEventListener("scroll", handleViewportChange);
     };
-  }, [captureLiveBubbleSnapshot]);
+  }, [captureLiveBubbleSnapshot, isActive]);
 
   useEffect(
     () => () => {
@@ -12448,6 +12500,8 @@ export default function Tutor({
                                 isTestUnlocked={isTutorTestUnlockActive()}
                                 isPlacementUnlocked={isContentUnlockedByPlacement(tutorPlacementLevel, unit.cefrLevel)}
                                 onLessonSelect={handleTutorLessonPreview}
+                                zigzagOffset={tutorZigzagOffset}
+                                svgWidth={tutorSvgWidth}
                               />
                             );
                           })}
@@ -13113,7 +13167,7 @@ export default function Tutor({
                         Number(xp) || 0,
                         Number(
                           getLanguageXp(
-                            user?.progress || {},
+                            useUserStore.getState().user?.progress || {},
                             targetLangRef.current || targetLang,
                           ),
                         ) || 0,

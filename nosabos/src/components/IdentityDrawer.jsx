@@ -36,9 +36,9 @@ import {
   RadioGroup,
   Text,
   VStack,
-  useBreakpointValue,
   useToast,
 } from "@chakra-ui/react";
+import { useIsDesktop } from "../hooks/useMediaBreakpoint";
 import { QRCodeSVG } from "qrcode.react";
 import { BsQrCode } from "react-icons/bs";
 import { SiCashapp } from "react-icons/si";
@@ -1098,33 +1098,33 @@ export function BitcoinWalletSection({
     DEFAULT_SUPPORT_LANGUAGE,
   );
   const isPaperStyle = visualStyle === "paper";
+  const isDesktop = useIsDesktop();
   const shouldCenterContent =
-    centerContent ||
-    (useBreakpointValue({
-      base: false,
-      md: centerContentDesktop,
-    }) ??
-      false);
-  const cardSizeVariant =
-    useBreakpointValue({
-      base: compactCardMobile ? "soft" : "default",
-      md: compactCardDesktop
-        ? "compact"
-        : compactCardMobile
-          ? "soft"
-          : "default",
-    }) ?? "default";
+    centerContent || (isDesktop ? centerContentDesktop : false);
+  const cardSizeVariant = isDesktop
+    ? compactCardDesktop
+      ? "compact"
+      : compactCardMobile
+        ? "soft"
+        : "default"
+    : compactCardMobile
+      ? "soft"
+      : "default";
   const cardMaxWidth =
     cardSizeVariant === "compact"
       ? "260px"
       : cardSizeVariant === "soft"
         ? "256px"
         : "400px";
-  const qrCodeSize =
-    useBreakpointValue({
-      base: compactCardMobile ? 140 : 184,
-      md: compactCardDesktop ? 136 : compactCardMobile ? 156 : 192,
-    }) ?? 184;
+  const qrCodeSize = isDesktop
+    ? compactCardDesktop
+      ? 136
+      : compactCardMobile
+        ? 156
+        : 192
+    : compactCardMobile
+      ? 140
+      : 184;
   const walletTheme = useMemo(
     () =>
       isPaperStyle

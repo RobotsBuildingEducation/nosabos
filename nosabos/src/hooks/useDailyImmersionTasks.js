@@ -27,10 +27,17 @@ export default function useDailyImmersionTasks({
   const dayKey = getDailyPlateDayKey(new Date(now));
   const awaitingPlacement = !hasImmersionPlacement(user, targetLang);
   const batch = user?.realWorldTasks || null;
+  const goalId = goal?.id || "";
+  const goalText = goal?.text || "";
+  const stableGoal = useMemo(
+    () => (goalId || goalText ? goal : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [goalId, goalText],
+  );
   const state = useMemo(() => getDailyImmersionState(batch, {
-    dayKey, targetLang, appLanguage, goal,
+    dayKey, targetLang, appLanguage, goal: stableGoal,
     placementAt: user?.proficiencyPlacementAt || null,
-  }), [batch, dayKey, targetLang, appLanguage, goal, user?.proficiencyPlacementAt]);
+  }), [batch, dayKey, targetLang, appLanguage, stableGoal, user?.proficiencyPlacementAt]);
   const [pending, setPending] = useState(false);
   const [claiming, setClaiming] = useState(false);
   const [rewardJustAwarded, setRewardJustAwarded] = useState(false);
@@ -177,10 +184,13 @@ export default function useDailyImmersionTasks({
     void sync();
   }, [enabled, awaitingPlacement, user, npub, pending, state.status, attemptKey, sync]);
 
+  const syncRef = useRef(sync);
+  syncRef.current = sync;
+
   const retry = useCallback(() => {
     attemptedRef.current = "";
-    void sync();
-  }, [sync]);
+    void syncRef.current?.();
+  }, []);
 
   const awardCompletion = useCallback(async (completedBatch, expectedScope = scopeRef.current, options = {}) => {
     if (!npub || !targetLang || !dayKey || rewardGuardRef.current) return;
@@ -351,11 +361,47 @@ export default function useDailyImmersionTasks({
     void awardCompletion(batch).catch(() => {});
   }, [batch, state, awardCompletion]);
 
-  return {
-    ...state,
-    ...(awaitingPlacement ? { status: "awaiting_placement", tasks: [], completed: [] } : {}),
-    awaitingPlacement, goal: Boolean(goal?.text),
-    isGenerating: !awaitingPlacement && (pending || (enabled && Boolean(user) && Boolean(npub) && state.status !== "ready" && !error)),
-    isClaiming: claiming, rewardJustAwarded, rewardError, error, retry, retryReward, toggleTask, setTasksCompleted,
-  };
+  const hasGoalText = Boolean(goal?.text);
+  const isGenerating =
+    !awaitingPlacement &&
+    (pending ||
+      (enabled &&
+        Boolean(user) &&
+        Boolean(npub) &&
+        state.status !== "ready" &&
+        !error));
+
+  return useMemo(
+    () => ({
+      ...state,
+      ...(awaitingPlacement
+        ? { status: "awaiting_placement", tasks: [], completed: [] }
+        : {}),
+      awaitingPlacement,
+      goal: hasGoalText,
+      isGenerating,
+      isClaiming: claiming,
+      rewardJustAwarded,
+      rewardError,
+      error,
+      retry,
+      retryReward,
+      toggleTask,
+      setTasksCompleted,
+    }),
+    [
+      state,
+      awaitingPlacement,
+      hasGoalText,
+      isGenerating,
+      claiming,
+      rewardJustAwarded,
+      rewardError,
+      error,
+      retry,
+      retryReward,
+      toggleTask,
+      setTasksCompleted,
+    ],
+  );
 }

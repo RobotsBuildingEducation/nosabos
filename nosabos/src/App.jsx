@@ -107,9 +107,9 @@ import {
   Badge,
   Tooltip,
   useDisclosure,
-  useBreakpointValue,
-  useMediaQuery,
 } from "@chakra-ui/react";
+import { useIsDesktop, useMediaBreakpoint } from "./hooks/useMediaBreakpoint";
+import InactiveFreezeBoundary from "./components/InactiveFreezeBoundary.jsx";
 import {
   SettingsIcon,
   ChevronDownIcon,
@@ -3408,7 +3408,7 @@ export default function App() {
   const navigate = useNavigate();
   const isOnboardingRoute = location.pathname.startsWith("/onboarding");
   const isSubscriptionRoute = location.pathname.startsWith("/subscribe");
-  const isMobile = useBreakpointValue({ base: true, md: false });
+  const isMobile = !useIsDesktop();
   const helpChatDisclosure = useDisclosure();
   const helpChatRef = useRef(null);
   const pendingHelpChatPromptRef = useRef("");
@@ -4780,14 +4780,13 @@ export default function App() {
   // Lesson completion celebration modal
   const [showCompletionModal, setShowCompletionModal] = useState(false);
   const [completedLessonData, setCompletedLessonData] = useState(null);
-  const [hasRoomyPhoneViewport] = useMediaQuery(
+  const hasRoomyPhoneViewport = useMediaBreakpoint(
     "(min-width: 400px) and (min-height: 740px)",
+    false,
+    showCompletionModal,
   );
   const completionCharacterSize =
-    useBreakpointValue({
-      base: hasRoomyPhoneViewport ? 96 : 80,
-      md: 96,
-    }) ?? 80;
+    !isMobile || hasRoomyPhoneViewport ? 96 : 80;
   const [showTutorialBitcoinModal, setShowTutorialBitcoinModal] =
     useState(false);
   const [pendingTutorialBitcoinModal, setPendingTutorialBitcoinModal] =
@@ -5198,9 +5197,14 @@ export default function App() {
     return template.replace("{language}", languageName(targetNameKey));
   }, [appLanguage, user?.progress]);
 
-  const handleToggleTranslations = () => {
-    saveGlobalSettings({ showTranslations: !showTranslationsEnabled });
-  };
+  const saveGlobalSettingsRef = useRef(null);
+  const showTranslationsEnabledRef = useRef(showTranslationsEnabled);
+  showTranslationsEnabledRef.current = showTranslationsEnabled;
+  const handleToggleTranslations = useCallback(() => {
+    saveGlobalSettingsRef.current?.({
+      showTranslations: !showTranslationsEnabledRef.current,
+    });
+  }, []);
 
   const handleSelectTab = useCallback((value) => {
     const next = String(value || "realtime");
@@ -6475,6 +6479,7 @@ export default function App() {
       }),
     );
   };
+  saveGlobalSettingsRef.current = saveGlobalSettings;
 
   const handleOnboardingDraftSave = useCallback(
     async (partial = {}, stepNumber = 1) => {
@@ -13800,6 +13805,15 @@ export default function App() {
     ]);
   }, [activeNpub, resolvedTargetLang, endPlateSession]);
 
+  const handleBottomBarOpenNotes = useCallback(() => {
+    setNotesOpen(true);
+  }, []);
+  const handleBottomBarScrollToLatest = useCallback(() => {
+    if (viewMode === "skillTree") {
+      setScrollToLatestTrigger((prev) => prev + 1);
+    }
+  }, [viewMode]);
+
   const handleBottomBarPathModeChange = useCallback(
     (newMode) => {
       if (viewMode !== "skillTree") {
@@ -14283,7 +14297,7 @@ export default function App() {
           t={t}
           onOpenSettings={handleBottomBarSettingsOpen}
           onOpenTeams={handleOpenTeams}
-          onOpenNotes={() => setNotesOpen(true)}
+          onOpenNotes={handleBottomBarOpenNotes}
           showTranslations={showTranslationsEnabled}
           onToggleTranslations={handleToggleTranslations}
           translationLabel={translationToggleLabel}
@@ -14299,12 +14313,7 @@ export default function App() {
           pathMode={pathMode}
           onMinimizedChange={handleBottomActionBarMinimizedChange}
           onPathModeChange={handleBottomBarPathModeChange}
-          onScrollToLatest={() => {
-            // Trigger scroll when already in path mode
-            if (viewMode === "skillTree") {
-              setScrollToLatestTrigger((prev) => prev + 1);
-            }
-          }}
+          onScrollToLatest={handleBottomBarScrollToLatest}
           currentTab={currentTab}
         />
       )}
@@ -14382,63 +14391,71 @@ export default function App() {
                     </Flex>
                   }
                 >
-                  <SkillTree
-                    autoStartConversations={autoStartConversations}
-                    targetLang={resolvedTargetLang}
-                    level={resolvedLevel}
-                    supportLang={resolvedSupportLang}
-                    userProgress={userProgress}
-                    dailyPlateSnapshot={plateSnapshot}
-                    plateSessionActive={plateSessionActive}
-                    onStartLesson={handleStartLesson}
-                    onCompleteFlashcard={handleCompleteFlashcard}
-                    onRandomPracticeFlashcard={handleRandomPracticeFlashcard}
-                    pauseMs={user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS}
-                    showMultipleLevels={true}
-                    levels={relevantLevels}
-                    introTutorialLevel={introTutorialLevel}
-                    // Mode-specific level props
-                    activeLessonLevel={displayActiveLessonLevel}
-                    activeFlashcardLevel={displayActiveFlashcardLevel}
-                    currentLessonLevel={currentLessonLevel}
-                    currentFlashcardLevel={currentFlashcardLevel}
-                    tutorUnlockedLevel={tutorUnlockedLevel}
-                    placementLevel={
-                      user?.proficiencyPlacements?.[resolvedTargetLang] || null
+                  <InactiveFreezeBoundary
+                    isActive={
+                      pathMode !== "plate" ||
+                      voiceConnectionStatuses.conversations !== "disconnected" ||
+                      voiceConnectionStatuses.tutor !== "disconnected"
                     }
-                    onLessonLevelChange={handleLessonLevelChange}
-                    onFlashcardLevelChange={handleFlashcardLevelChange}
-                    lessonLevelCompletionStatus={lessonLevelCompletionStatus}
-                    flashcardLevelCompletionStatus={
-                      flashcardLevelCompletionStatus
-                    }
-                    isLessonProgressReady={isActiveLessonProgressReady}
-                    isFlashcardProgressReady={isActiveFlashcardProgressReady}
-                    // Legacy props (for backwards compatibility)
-                    activeCEFRLevel={activeCEFRLevel}
-                    currentCEFRLevel={currentCEFRLevel}
-                    onLevelChange={handleLevelChange}
-                    levelCompletionStatus={levelCompletionStatus}
-                    // Conversations props
-                    activeNpub={activeNpub}
-                    // Path mode props (lifted from SkillTree)
-                    pathMode={pathMode}
-                    onPathModeChange={setPathMode}
-                    scrollToLatestTrigger={scrollToLatestTrigger}
-                    scrollToLatestUnlockedRef={scrollToLatestUnlockedRef}
-                    initialUnits={skillTreeInitialUnits.units}
-                    initialUnitsKey={skillTreeInitialUnits.key || ""}
-                    onTutorFirstLessonComplete={handleTutorFirstLessonComplete}
-                    onTutorDailyGoalCelebration={
-                      handleTutorDailyGoalCelebration
-                    }
-                    bottomActionBarMinimized={isBottomActionBarMinimized}
-                    onVoiceConnectionStatusChange={
-                      handleVoiceConnectionStatusChange
-                    }
-                    // Tutorial props
-                    isTutorialComplete={hasCompletedSkillTreeTutorial}
-                  />
+                  >
+                    <SkillTree
+                      autoStartConversations={autoStartConversations}
+                      targetLang={resolvedTargetLang}
+                      level={resolvedLevel}
+                      supportLang={resolvedSupportLang}
+                      userProgress={userProgress}
+                      dailyPlateSnapshot={plateSnapshot}
+                      plateSessionActive={plateSessionActive}
+                      onStartLesson={handleStartLesson}
+                      onCompleteFlashcard={handleCompleteFlashcard}
+                      onRandomPracticeFlashcard={handleRandomPracticeFlashcard}
+                      pauseMs={user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS}
+                      showMultipleLevels={true}
+                      levels={relevantLevels}
+                      introTutorialLevel={introTutorialLevel}
+                      // Mode-specific level props
+                      activeLessonLevel={displayActiveLessonLevel}
+                      activeFlashcardLevel={displayActiveFlashcardLevel}
+                      currentLessonLevel={currentLessonLevel}
+                      currentFlashcardLevel={currentFlashcardLevel}
+                      tutorUnlockedLevel={tutorUnlockedLevel}
+                      placementLevel={
+                        user?.proficiencyPlacements?.[resolvedTargetLang] || null
+                      }
+                      onLessonLevelChange={handleLessonLevelChange}
+                      onFlashcardLevelChange={handleFlashcardLevelChange}
+                      lessonLevelCompletionStatus={lessonLevelCompletionStatus}
+                      flashcardLevelCompletionStatus={
+                        flashcardLevelCompletionStatus
+                      }
+                      isLessonProgressReady={isActiveLessonProgressReady}
+                      isFlashcardProgressReady={isActiveFlashcardProgressReady}
+                      // Legacy props (for backwards compatibility)
+                      activeCEFRLevel={activeCEFRLevel}
+                      currentCEFRLevel={currentCEFRLevel}
+                      onLevelChange={handleLevelChange}
+                      levelCompletionStatus={levelCompletionStatus}
+                      // Conversations props
+                      activeNpub={activeNpub}
+                      // Path mode props (lifted from SkillTree)
+                      pathMode={pathMode}
+                      onPathModeChange={setPathMode}
+                      scrollToLatestTrigger={scrollToLatestTrigger}
+                      scrollToLatestUnlockedRef={scrollToLatestUnlockedRef}
+                      initialUnits={skillTreeInitialUnits.units}
+                      initialUnitsKey={skillTreeInitialUnits.key || ""}
+                      onTutorFirstLessonComplete={handleTutorFirstLessonComplete}
+                      onTutorDailyGoalCelebration={
+                        handleTutorDailyGoalCelebration
+                      }
+                      bottomActionBarMinimized={isBottomActionBarMinimized}
+                      onVoiceConnectionStatusChange={
+                        handleVoiceConnectionStatusChange
+                      }
+                      // Tutorial props
+                      isTutorialComplete={hasCompletedSkillTreeTutorial}
+                    />
+                  </InactiveFreezeBoundary>
                 </Suspense>
               </FeatureErrorBoundary>
             </Box>
@@ -16140,7 +16157,7 @@ function NoteCaptureCrystalShards() {
 
 const MotionBox = motion.create(Box);
 
-function BottomActionBar({
+const BottomActionBar = React.memo(function BottomActionBar({
   t,
   onOpenSettings,
   onOpenTeams,
@@ -16503,4 +16520,4 @@ function BottomActionBar({
       {feedbackModal}
     </>
   );
-}
+});

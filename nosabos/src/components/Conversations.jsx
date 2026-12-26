@@ -35,8 +35,9 @@ import {
   Spinner,
   WrapItem,
   useDisclosure,
-  useBreakpointValue,
 } from "@chakra-ui/react";
+import { useShallow } from "zustand/react/shallow";
+import { useResponsiveValue } from "../hooks/useMediaBreakpoint";
 import { layoutWithLines, prepareWithSegments } from "@chenglou/pretext";
 import {
   FaMicrophone,
@@ -1080,6 +1081,10 @@ async function idbGetClip(id) {
 /* ---------------------------
    Component
 --------------------------- */
+const VOICE_ORB_SIZE_MAP = { base: 64, sm: 70, md: 75 };
+const VOICE_ORB_WRAP_WIDTH_MAP = { base: "112px", md: "132px" };
+const SUMMARY_CHARACTER_SIZE_MAP = { base: 76, sm: 92 };
+
 export default function Conversations({
   activeNpub = "",
   targetLang = "es",
@@ -1096,16 +1101,39 @@ export default function Conversations({
   const themeMode = useThemeStore((s) => s.themeMode);
   const isLightTheme = themeMode === "light";
   const voiceOrbSize =
-    useBreakpointValue({ base: 64, sm: 70, md: 75 }, { ssr: false }) || 64;
+    useResponsiveValue(VOICE_ORB_SIZE_MAP, { fallback: 64, enabled: isActive }) ||
+    64;
   const voiceOrbWrapWidth =
-    useBreakpointValue({ base: "112px", md: "132px" }, { ssr: false }) ||
-    "112px";
+    useResponsiveValue(VOICE_ORB_WRAP_WIDTH_MAP, {
+      fallback: "112px",
+      enabled: isActive,
+    }) || "112px";
   const summaryCharacterSize =
-    useBreakpointValue({ base: 76, sm: 92 }, { ssr: false }) || 76;
+    useResponsiveValue(SUMMARY_CHARACTER_SIZE_MAP, {
+      fallback: 76,
+      enabled: isActive,
+    }) || 76;
 
-  // User id
-  const user = useUserStore((s) => s.user);
-  const currentNpub = activeNpub?.trim?.() || strongNpub(user);
+  // Narrow shallow-equal user selector so unrelated scalar updates (e.g.
+  // dailyXpToday on DailyPlateHome) never re-render this keep-alive surface.
+  const {
+    userNpub,
+    userTutorVoice,
+    userVoice,
+    userTutorVoicePersona,
+    userVoicePersona,
+    userSupportLang,
+  } = useUserStore(
+    useShallow((s) => ({
+      userNpub: strongNpub(s.user),
+      userTutorVoice: s.user?.progress?.tutorVoice || "",
+      userVoice: s.user?.progress?.voice || "",
+      userTutorVoicePersona: s.user?.progress?.tutorVoicePersona,
+      userVoicePersona: s.user?.progress?.voicePersona,
+      userSupportLang: s.user?.progress?.supportLang,
+    })),
+  );
+  const currentNpub = activeNpub?.trim?.() || userNpub;
   const loadedUserSettingsKeyRef = useRef("");
 
   useEffect(() => {
@@ -1182,23 +1210,26 @@ export default function Conversations({
 
   // Learning prefs
   const [voice, setVoice] = useState(() =>
-    resolveConversationVoice(user?.progress),
+    resolveConversationVoice(useUserStore.getState().user?.progress),
   );
-  const [voicePersona, setVoicePersona] = useState(
+  const [voicePersona, setVoicePersona] = useState(() =>
     resolveConversationPersona(
-      user?.progress,
+      useUserStore.getState().user?.progress,
       translations.en.onboarding_persona_default_example,
     ),
   );
   const [showTranslations, setShowTranslations] = useState(
-    user?.progress?.showTranslations !== false,
+    () => useUserStore.getState().user?.progress?.showTranslations !== false,
   );
 
   // Conversation settings state
-  const [conversationSettings, setConversationSettings] = useState({
-    proficiencyLevel: maxProficiencyLevel || "A1",
-    practicePronunciation: user?.progress?.practicePronunciation || false,
-    conversationSubjects: user?.progress?.conversationSubjects || "",
+  const [conversationSettings, setConversationSettings] = useState(() => {
+    const initialProgress = useUserStore.getState().user?.progress;
+    return {
+      proficiencyLevel: maxProficiencyLevel || "A1",
+      practicePronunciation: initialProgress?.practicePronunciation || false,
+      conversationSubjects: initialProgress?.conversationSubjects || "",
+    };
   });
   const conversationSettingsRef = useRef(conversationSettings);
   const conversationSubjectsDraftRef = useRef(null);
@@ -1255,21 +1286,19 @@ export default function Conversations({
   // Conversations keeps its Shimmer voice fixed, but still consumes the
   // personality selected in the global Tutor settings.
   useEffect(() => {
-    const selectedVoice =
-      user?.progress?.tutorVoice || user?.progress?.voice || "";
+    const selectedVoice = userTutorVoice || userVoice || "";
     if (selectedVoice) {
       setVoice(resolveConversationVoice({ tutorVoice: selectedVoice }));
     }
-    const selectedPersona =
-      user?.progress?.tutorVoicePersona ?? user?.progress?.voicePersona;
+    const selectedPersona = userTutorVoicePersona ?? userVoicePersona;
     if (typeof selectedPersona === "string" && selectedPersona.trim()) {
       setVoicePersona(selectedPersona);
     }
   }, [
-    user?.progress?.tutorVoice,
-    user?.progress?.voice,
-    user?.progress?.tutorVoicePersona,
-    user?.progress?.voicePersona,
+    userTutorVoice,
+    userVoice,
+    userTutorVoicePersona,
+    userVoicePersona,
   ]);
 
   // Keep conversation settings ref updated
@@ -1355,12 +1384,16 @@ export default function Conversations({
   const [goalsCompleted, setGoalsCompleted] = useState(0);
 
   // Goal system - initialize with fallback, then generate AI topic
-  const [currentGoal, setCurrentGoal] = useState(() => ({
-    text: getRandomFallbackTopic(practiceLevelForElo(eloForUser(user, targetLang))),
-    completed: false,
-    questionLevel: practiceLevelForElo(eloForUser(user, targetLang)),
-    worth: questionWorthForUser(user, targetLang, practiceLevelForElo(eloForUser(user, targetLang))),
-  }));
+  const [currentGoal, setCurrentGoal] = useState(() => {
+    const initialUser = useUserStore.getState().user;
+    const initialLevel = practiceLevelForElo(eloForUser(initialUser, targetLang));
+    return {
+      text: getRandomFallbackTopic(initialLevel),
+      completed: false,
+      questionLevel: initialLevel,
+      worth: questionWorthForUser(initialUser, targetLang, initialLevel),
+    };
+  });
   const currentGoalRef = useRef(currentGoal);
   currentGoalRef.current = currentGoal;
   const achievementOwnerRef = useRef(null);
@@ -1625,7 +1658,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
 
   const resolvedSupportLang = resolveSupportUiLanguage({
     supportLang: supportLangRef.current || supportLang,
-    persistedSupportLang: user?.progress?.supportLang,
+    persistedSupportLang: userSupportLang,
     storedUiLang,
   });
 
@@ -1847,7 +1880,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
   ]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || !isActive) return undefined;
     const handleViewportChange = () => captureLiveBubbleSnapshot();
 
     handleViewportChange();
@@ -1858,7 +1891,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       window.removeEventListener("resize", handleViewportChange);
       window.removeEventListener("scroll", handleViewportChange);
     };
-  }, [captureLiveBubbleSnapshot]);
+  }, [captureLiveBubbleSnapshot, isActive]);
 
   useEffect(
     () => () => {

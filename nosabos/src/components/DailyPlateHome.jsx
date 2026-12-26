@@ -7,7 +7,7 @@
 // Deliberately plain (no entrance animations, no imports from other
 // component files' internals) — App.jsx's conductor drives the guided
 // session; this screen is where it starts and ends.
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, HStack, Text, VStack } from "@chakra-ui/react";
 import { CheckCircleIcon } from "@chakra-ui/icons";
 import { FiHeadphones, FiPlay, FiRotateCcw } from "react-icons/fi";
@@ -17,6 +17,7 @@ import { WaveBar } from "./WaveBar";
 import PlatePetPanel from "./PlatePetPanel";
 import PlateScoreJourney from "./PlateScoreJourney";
 import PlateActivityHeatmap from "./PlateActivityHeatmap";
+import InactiveFreezeBoundary from "./InactiveFreezeBoundary.jsx";
 import FeatureErrorBoundary from "./FeatureErrorBoundary.jsx";
 const AchievementCelebrationModal = lazy(() => import("./AchievementCelebrationModal.jsx"));
 import useSoundSettings from "../hooks/useSoundSettings";
@@ -129,7 +130,7 @@ const RESET_COPY = {
   hi: "प्लेट रीसेट करें",
 };
 
-export default function DailyPlateHome({
+function DailyPlateHome({
   user,
   targetLang = "es",
   appLanguage = "en",
@@ -158,6 +159,20 @@ export default function DailyPlateHome({
   const isLightTheme = useThemeStore((s) => s.themeMode) === "light";
   const reduceMotion = useReducedMotion();
   const [showActivity, setShowActivity] = useState(false);
+  const [hasOpenedActivity, setHasOpenedActivity] = useState(false);
+  useEffect(() => {
+    if (showActivity) setHasOpenedActivity(true);
+  }, [showActivity]);
+  const handleViewActivity = useCallback(() => {
+    setHasOpenedActivity(true);
+    setShowActivity(true);
+  }, []);
+  const handleViewCompanion = useCallback(() => {
+    setShowActivity(false);
+  }, []);
+  const handleViewAchievements = useCallback(() => {
+    setIsAchievementModalOpen(true);
+  }, []);
 
   // Completed-quest styling — stronger teal so a done row reads clearly on
   // both the cream (light) and navy (dark) page backgrounds.
@@ -643,9 +658,14 @@ export default function DailyPlateHome({
     }
   }, [appLanguage, now]);
   const currentScore = scoreForUser(user, targetLang);
+  const langKeyLower = String(targetLang || "es").toLowerCase();
+  const langIntelligence = user?.learningIntelligence?.[langKeyLower];
+  const langPlacement = user?.proficiencyPlacements?.[targetLang];
+  const userProgressRef = user?.progress;
   const currentSkillProfile = useMemo(
     () => skillDisplayProfileForUser(user, targetLang),
-    [user, targetLang],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [langIntelligence, langPlacement, userProgressRef, targetLang],
   );
 
   const hasStartedTask =
@@ -1065,8 +1085,8 @@ export default function DailyPlateHome({
               companionLevel={companionLevel}
               fillHeight
               onCustomizePet={onCustomizePet}
-              onViewActivity={() => setShowActivity(true)}
-              onViewAchievements={() => setIsAchievementModalOpen(true)}
+              onViewActivity={handleViewActivity}
+              onViewAchievements={handleViewAchievements}
               questBubble={
                 showBubble
                   ? {
@@ -1096,16 +1116,20 @@ export default function DailyPlateHome({
               zIndex: showActivity ? 1 : 0,
             }}
           >
-            <PlateActivityHeatmap
-              npub={user?.id || user?.local_npub || ""}
-              lang={appLanguage}
-              completedGoalDates={completedGoalDates}
-              dailyXpHistory={dailyXpHistory}
-              currentDailyXp={dailyXp}
-              currentGoalXp={dailyGoalXp}
-              onViewCompanion={() => setShowActivity(false)}
-              onViewAchievements={() => setIsAchievementModalOpen(true)}
-            />
+            {hasOpenedActivity ? (
+              <InactiveFreezeBoundary isActive={showActivity}>
+                <PlateActivityHeatmap
+                  npub={user?.id || user?.local_npub || ""}
+                  lang={appLanguage}
+                  completedGoalDates={completedGoalDates}
+                  dailyXpHistory={dailyXpHistory}
+                  currentDailyXp={dailyXp}
+                  currentGoalXp={dailyGoalXp}
+                  onViewCompanion={handleViewCompanion}
+                  onViewAchievements={handleViewAchievements}
+                />
+              </InactiveFreezeBoundary>
+            ) : null}
           </motion.div>
         </Box>
         <PlateScoreJourney
@@ -1150,3 +1174,5 @@ export default function DailyPlateHome({
     </Box>
   );
 }
+
+export default memo(DailyPlateHome);

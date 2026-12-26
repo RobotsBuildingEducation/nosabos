@@ -2,6 +2,7 @@ import React, {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -954,6 +955,26 @@ export default function ActivityMenu({
   const backRef = useRef(null);
   const modesRef = useRef(null);
   const previousView = useRef(view);
+  const popperUpdateRef = useRef(null);
+  const resolvedMenuModifiers = useMemo(
+    () => [
+      ...menuModifiers,
+      {
+        name: "capturePopperInstance",
+        enabled: true,
+        phase: "afterWrite",
+        fn({ instance }) {
+          popperUpdateRef.current = instance?.update || null;
+        },
+      },
+    ],
+    [],
+  );
+  const schedulePopperUpdate = useCallback(() => {
+    requestAnimationFrame(() => {
+      popperUpdateRef.current?.();
+    });
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -968,9 +989,7 @@ export default function ActivityMenu({
         }
         setMenuOpen(true);
         onOpen?.();
-        requestAnimationFrame(() => {
-          window.dispatchEvent(new Event("resize"));
-        });
+        schedulePopperUpdate();
       } else if (action === "close") {
         setMenuOpen(false);
         setView("actions");
@@ -995,9 +1014,7 @@ export default function ActivityMenu({
       } else {
         modesRef.current?.focus();
       }
-      requestAnimationFrame(() => {
-        window.dispatchEvent(new Event("resize"));
-      });
+      schedulePopperUpdate();
     }
     previousView.current = view;
   }, [view]);
@@ -1119,13 +1136,11 @@ export default function ActivityMenu({
         placement={placement}
         strategy="fixed"
         gutter={10}
-        modifiers={menuModifiers}
+        modifiers={resolvedMenuModifiers}
         onOpen={() => {
           setMenuOpen(true);
           onOpen?.();
-          requestAnimationFrame(() => {
-            window.dispatchEvent(new Event("resize"));
-          });
+          schedulePopperUpdate();
         }}
         onClose={() => {
           setMenuOpen(false);
