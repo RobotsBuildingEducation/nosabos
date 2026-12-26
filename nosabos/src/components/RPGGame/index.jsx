@@ -1,3 +1,4 @@
+import { optionalComponent } from "../../utils/optionalComponent.js";
 import React, {
   useEffect,
   useRef,
@@ -94,7 +95,9 @@ import VoiceWaveIcon from "../VoiceWaveIcon";
 import { useUserStore } from "../../hooks/useUserStore";
 import HelpChatFab from "../HelpChatFab";
 import VoiceOrb from "../VoiceOrbNext";
-const LoadingMiniGame = React.lazy(() => import("../LoadingMiniGame"));
+const LoadingMiniGame = React.lazy(
+  optionalComponent(() => import("../LoadingMiniGame")),
+);
 import RandomCharacter from "../RandomCharacter";
 import { drawGridPetFrame, GRID_PET_SPRITE } from "./gridPetSprites";
 import { createWorldItemCanvas, drawEpisodeItem } from "./episodes/itemArt";

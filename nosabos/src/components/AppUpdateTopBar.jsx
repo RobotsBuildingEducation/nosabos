@@ -3,56 +3,14 @@ import { Button, HStack, Icon } from "@chakra-ui/react";
 import { IoSparkles } from "react-icons/io5";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound } from "../constants/sounds";
-
-const UPDATE_BAR_COPY = {
-  en: {
-    updateApp: "Update App",
-    updating: "Updating…",
-  },
-  es: {
-    updateApp: "Actualizar app",
-    updating: "Actualizando…",
-  },
-  pt: {
-    updateApp: "Atualizar app",
-    updating: "Atualizando…",
-  },
-  it: {
-    updateApp: "Aggiorna app",
-    updating: "Aggiornamento…",
-  },
-  fr: {
-    updateApp: "Mettre à jour l'app",
-    updating: "Mise à jour…",
-  },
-  de: {
-    updateApp: "App aktualisieren",
-    updating: "Wird aktualisiert…",
-  },
-  ja: {
-    updateApp: "アプリを更新",
-    updating: "更新中…",
-  },
-  hi: {
-    updateApp: "ऐप अपडेट करें",
-    updating: "अपडेट हो रहा है…",
-  },
-  ar: {
-    updateApp: "تحديث التطبيق",
-    updating: "جارٍ التحديث…",
-  },
-  zh: {
-    updateApp: "更新应用",
-    updating: "正在更新…",
-  },
-};
+import { getUpdateCopy } from "../pwa/updateCopy.js";
 
 export default function AppUpdateTopBar({
   onUpdate,
   isApplying = false,
   language = "en",
 }) {
-  const copy = UPDATE_BAR_COPY[language] || UPDATE_BAR_COPY.en;
+  const copy = getUpdateCopy(language);
   const [isPressed, setIsPressed] = useState(false);
   const playSound = useSoundSettings((s) => s.playSound);
 

@@ -1,8 +1,12 @@
 import { lazy, Suspense } from "react";
 import { clearMicAccessIssue, useMicAccessStore } from "../utils/micAccess";
 import { detectInitialLanguage } from "../utils/initialLanguage";
+import { optionalComponent } from "../utils/optionalComponent.js";
 
-const MicAccessHelpModal = lazy(() => import("./MicAccessHelpModal"));
+// Mounted outside every error boundary, so a failed download must not throw.
+const MicAccessHelpModal = lazy(
+  optionalComponent(() => import("./MicAccessHelpModal")),
+);
 
 // Mounted once at the root (main.jsx) so every screen and route — signed in,
 // onboarding, landing demo, /proficiency — gets the same mic help. Renders

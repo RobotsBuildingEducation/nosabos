@@ -350,6 +350,7 @@ import TutorialStepper from "./components/TutorialStepper";
 import AnimatedBackground from "./components/AnimatedBackground";
 import useAppUpdate from "./hooks/useAppUpdate";
 import AppUpdateTopBar from "./components/AppUpdateTopBar";
+import { optionalComponent } from "./utils/optionalComponent.js";
 import { useUpdateBlocker } from "./pwa/updateSafety";
 import GlassContainer from "./components/GlassContainer";
 import ThemeModeField from "./components/ThemeModeField";
@@ -486,7 +487,9 @@ import { isLegacyDefaultPersona } from "./utils/personaDefaults";
 // screen until the game can paint directly — no Suspense fallback commits in
 // between. The cached promise resets on failure so a later attempt can retry.
 let rpgGameComponentPromise = null;
-const LoadingMiniGame = lazy(() => import("./components/LoadingMiniGame.jsx"));
+const LoadingMiniGame = lazy(
+  optionalComponent(() => import("./components/LoadingMiniGame.jsx")),
+);
 const SkillTree = lazy(() => import("./components/SkillTree"));
 const Onboarding = lazy(() => import("./components/Onboarding"));
 const IdentityPanel = lazy(() =>

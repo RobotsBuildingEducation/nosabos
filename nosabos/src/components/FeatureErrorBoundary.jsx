@@ -3,6 +3,8 @@ import { Box, Button, Text, VStack } from "@chakra-ui/react";
 import { appUpdateCoordinator } from "../pwa/appUpdateCoordinator";
 import { isChunkLoadError } from "../pwa/staleAssetRecovery";
 import { recordCrashlyticsError } from "../firebaseResources/crashlytics.js";
+import { getUpdateCopy } from "../pwa/updateCopy.js";
+import { detectInitialLanguage } from "../utils/initialLanguage.js";
 
 /**
  * Lightweight local error boundary for lazy-loaded feature surfaces (tabs,
@@ -13,7 +15,7 @@ import { recordCrashlyticsError } from "../firebaseResources/crashlytics.js";
 export default class FeatureErrorBoundary extends Component {
   constructor(props) {
     super(props);
-    this.state = { error: null };
+    this.state = { error: null, isRecovering: false };
     this.handleRetry = this.handleRetry.bind(this);
   }
 
@@ -39,12 +41,21 @@ export default class FeatureErrorBoundary extends Component {
     }
   }
 
+  componentWillUnmount() {
+    this.unsubscribeCoordinator?.();
+  }
+
   handleRetry() {
     const error = this.state.error;
     if (isChunkLoadError(error) && typeof window !== "undefined") {
-      // Activates a waiting update when there is one; a bare reload would
-      // keep serving the stale shell that references the missing chunk.
+      // Switches to the new version; a bare reload would keep serving the
+      // stale shell that references the missing chunk.
+      this.setState({ isRecovering: true });
       void appUpdateCoordinator.recoverFromChunkError();
+      // Ends in a reload into the new version. If that fails, free the button.
+      this.unsubscribeCoordinator ??= appUpdateCoordinator.subscribe(({ uiState }) => {
+        if (uiState === "error") this.setState({ isRecovering: false });
+      });
       return;
     }
     this.setState({ error: null });
@@ -63,16 +74,25 @@ export default class FeatureErrorBoundary extends Component {
       });
     }
 
+    const isChunkError = isChunkLoadError(this.state.error);
+    const copy = getUpdateCopy(detectInitialLanguage());
+
     return (
       <Box py={8} px={4} textAlign="center">
         <VStack spacing={3}>
           <Text fontSize="sm" color="var(--app-text-muted)">
-            {isChunkLoadError(this.state.error)
-              ? "This section needs a quick reload to finish updating."
+            {isChunkError
+              ? copy.section
               : "Something went wrong loading this section."}
           </Text>
-          <Button size="sm" colorScheme="teal" onClick={this.handleRetry}>
-            {isChunkLoadError(this.state.error) ? "Reload" : "Try again"}
+          <Button
+            size="sm"
+            colorScheme="teal"
+            onClick={this.handleRetry}
+            isLoading={isChunkError && this.state.isRecovering}
+            loadingText={copy.updating}
+          >
+            {isChunkError ? copy.updateApp : "Try again"}
           </Button>
         </VStack>
       </Box>

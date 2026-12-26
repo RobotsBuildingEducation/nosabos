@@ -698,7 +698,7 @@ When adding the next support language, either author the new key directly in eac
 
 ### 5.2 Flashcard decks (`src/data/flashcards/` and `flashcardData.js`)
 
-Each level file is a flat list of card objects of the shape `concept: { en, es }`.
+Each level file is a flat list of card objects. `concept` holds the card text in every support language, side by side: `concept: { en, es, pt, it, fr, de, ja, hi, ar, zh }`. There are no flashcard localizers.
 
 | File                                     | Card count |
 | ---------------------------------------- | ---------- |
@@ -709,21 +709,21 @@ Each level file is a flat list of card objects of the shape `concept: { en, es }
 | `src/data/flashcards/b2.js`              | 150        |
 | `src/data/flashcards/c1.js`              | 100        |
 | `src/data/flashcards/c2.js`              | 50         |
-| `src/data/flashcardData.js`              | ~400 legacy entries (deprecated path; still referenced) |
+| `src/data/flashcardData.js`              | — (the A1–C2 files as one list, for the game) |
 | `src/data/flashcards/common.js`          | — (reader + constants) |
 | `src/data/flashcards/index.js`           | — (barrel) |
 
 **Canonical count**: `CEFR_LEVEL_COUNTS` in `common.js:47` enumerates 1,150 cards across the CEFR levels; adding a new support language means adding `<code>: "..."` to every one of them.
 
 **Reader (`src/data/flashcards/common.js`)**:
-- `getConceptText(card, supportLang)` (lines 23–42) — the bilingual branch hard-codes `["en", "es"]` at line 35. Extend this list (or accept any valid support-language code) so cards rendered in "bilingual" mode include the new language.
+- `getConceptText(card, supportLang)` returns `concept[supportLang]`. Add the new code to `CARD_LANGUAGES` so "bilingual" mode includes it.
 - `CEFR_COLORS`, `CEFR_LEVELS`, `CEFR_LEVEL_COUNTS` — no change; they're language-agnostic.
 
-**Italian implementation note:** `src/data/flashcards/italianLocalizer.js` is the current Italian coverage layer for flashcard concepts. `src/data/flashcardData.js` and every split CEFR deck in `src/data/flashcards/{pre-a1,a1,a2,b1,b2,c1,c2}.js` applies `withItalianFlashcardText(...)`, which adds `concept.it` for the card prompt shown in flashcard mode and flashcard practice modals. Audit both the legacy dataset and split decks; the frontend can render from either path depending on initial load, lazy-load success, and fallback state.
+**Write real translations.** Do not generate card text word by word or fall back to transliteration or another language. That is how the Chinese, Hindi and Portuguese decks once ended up with placeholders, English in Hindi letters, and Spanish.
 
-**French implementation note:** `src/data/flashcards/frenchLocalizer.js` now covers all 1,150 split CEFR cards from Pre-A1 through C2, including the B2 idiom deck that was visibly falling back to English (`It costs an arm and a leg`, `Break a leg`, etc.). Equality-based audits will still flag true French cognates and unchanged forms (`taxi`, `visa`, `culture`, `six`, `orange`, etc.), so verify either that the key is explicitly present in the localizer or that the identical spelling is intentional. Do not mark the rollout complete while the first card in any level still displays its English `concept.en` as the support-language prompt.
+**Idioms and proverbs** (`category: "idiom"` and `"proverb"`, 45 cards) need the saying native speakers use for the same meaning, or the plain meaning if there is none. Never a word-for-word copy. The same text is the card's answer when that language is being practiced (`src/utils/flashcardIdioms.js`).
 
-**Renderer fallback note:** flashcard mode must not rely exclusively on pre-expanded `concept.<code>` fields. Add a support-language-aware fallback in both the legacy `flashcardData.js` reader and the split-deck `flashcards/common.js` reader so a missing `concept.ja` is translated before the UI falls back to English. Run an audit against all unique concept strings and require zero unintended English fallbacks before declaring flashcards complete for the new support language.
+`src/data/flashcardDeck.test.js` checks that every card has every support language.
 
 ### 5.3 Alphabet bootcamps (`src/data/<lang>Alphabet.js`)
 
@@ -863,7 +863,7 @@ These misses came from the French rollout and must be treated as acceptance test
 - Landing page practice-language cards render the localized `langOption.label` for all 14 cards. Selecting French should show labels such as `Anglais`, `Allemand`, `Italien`, `Portugais`, etc.; it must not render the English fallback list.
 - `/links` support-language dropdown labels come from the active `linksPageTranslations` locale and include `language_fr` in every support-language block.
 - Skill-tree data is not complete until Pre-A1 through C2 unit/lesson titles, descriptions, tutorial descriptions, and `successCriteria_<code>` pass the runtime audit. Smoke target: French Pre-A1 People & Family should render `Personnes et famille`, `Ma famille`, `Plus de famille`, and `Les gens autour de moi`, not English.
-- Flashcard data is not complete until all 1,150 split CEFR concepts resolve `concept.<code>`. Smoke target: French B2 idiom cards should render `Ca coute les yeux de la tete`, `Bonne chance`, `Il pleut des cordes`, etc., not English idioms.
+- Flashcard data is not complete until all 1,150 split CEFR concepts resolve `concept.<code>`. Smoke target: French B2 idiom cards should render `Ça coûte les yeux de la tête`, `Bonne chance !`, `Il pleut des cordes`, etc., not English idioms.
 - Onboarding tabs and section labels (`LANGUAGES`, `VOICE`, `EFFECTS`) render in the support language.
 - Onboarding voice-activation slider localizes both the label and the value suffix (`seconds`).
 - Onboarding navigation localizes `Back` and all neighboring button states.
@@ -951,7 +951,7 @@ Current state (to keep this doc honest):
 | Account settings menu fully localized        | Done — Italian intentionally keeps `Account` for the tab label |
 | HelpChatFab visible UI localized             | Done |
 | Conversation/realtime UI and loaders localized | Done — `Conversations.jsx`, `RealTimeTest.jsx`, realtime `translations.it` keys, and `LoadingMiniGame.jsx` loader copy |
-| Flashcard `concept` entries include `it`       | Done — `italianLocalizer.js` covers `flashcardData.js` and all seven split CEFR decks |
+| Flashcard `concept` entries include `it`       | Done — written on every card in the seven CEFR decks |
 | Flashcard correct-answer level/XP footer localized | Done — `flashcard_xp_level` / `flashcard_total_xp` keys added to `translations.en/es/it` and used in `FlashcardPractice.jsx` |
 | Skill-tree `{ en, es }` pairs include `it`     | Done — `italianLocalizer.js` covers `skillTreeData.js`, generated lesson data, all seven CEFR split files, and lesson modal data |
 | Alphabet bootcamp UI and all card content     | Done — `AlphabetBootcamp.jsx` UI copy plus `alphabetItalianLocalizer.js` coverage for all registered alphabet datasets |
@@ -1003,7 +1003,7 @@ Treat the "Partial" rows as the working TODO for Italian — they become the acc
 | Flashcards / skill tree                | 4     |
 | Utility helpers (tts, llm, notes, speech, flashcardReview) | 5 |
 | Skill tree data files                  | 10 (`skillTreeData.js` + `skillTree/{pre-a1,a1,a2,b1,b2,c1,c2,index,italianLocalizer}.js`) |
-| Flashcard data                         | 10 (`flashcardData.js` + `flashcards/{pre-a1,a1,a2,b1,b2,c1,c2,common,index,italianLocalizer}.js`) |
+| Flashcard data                         | 9 (`flashcards/{pre-a1,a1,a2,b1,b2,c1,c2,common,index}.js`) |
 | Conversation topics                    | 1 (`conversationTopics.js`) |
 | Alphabet bootcamp data/localizers       | 1–2 (`alphabetItalianLocalizer.js`; `<lang>Alphabet.js` only if new script; Italian uses `italianAlphabet.js`) |
 | Flag icons                             | 1     |

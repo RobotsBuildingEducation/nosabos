@@ -34,6 +34,7 @@ const DEV_SW_CLEANUP_KEY = "nosabos_dev_sw_cleanup_reload";
 export const STORAGE_KEYS = {
   RELOAD_TARGET: "nosabos_update_reload_target",
   ATTEMPT_COUNT: "nosabos_update_reload_attempts",
+  CHUNK_RECOVERY_AT: "nosabos_chunk_recovery_at",
 };
 
 // Check if running in browser
@@ -50,7 +51,12 @@ const RUNNING_BUILT_AT =
   (isBrowser && window.__NOSABOS_BUILT_AT__) ||
   null;
 
-const CHUNK_RECOVERY_INSTALL_WAIT_MS = 8000;
+// Long enough to download the new version on a slow phone connection.
+const CHUNK_RECOVERY_INSTALL_WAIT_MS = 60 * 1000;
+const CHUNK_RECOVERY_UPDATE_WAIT_MS = 15 * 1000;
+// A second failure this soon after a reload means the stored copy is broken.
+const CHUNK_RECOVERY_REPEAT_MS = 5 * 60 * 1000;
+const APP_SHELL_CACHE_PATTERN = /^(?:workbox-precache|piyali-lazy-assets)/;
 
 // Resolve once a newly found service worker finishes installing (becomes
 // "waiting"), or after the timeout so chunk recovery never hangs.
@@ -73,6 +79,16 @@ function waitForWorkerInstalled(worker, timeoutMs) {
   });
 }
 
+function settleWithin(promise, timeoutMs) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise).catch(() => null),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, timeoutMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 export class AppUpdateCoordinator {
   constructor(options = {}) {
     this.fetchFn = options.fetch || (isBrowser ? window.fetch.bind(window) : null);
@@ -80,6 +96,7 @@ export class AppUpdateCoordinator {
     this.location = options.location || (isBrowser ? window.location : null);
     this.navigator = options.navigator || (isBrowser ? window.navigator : null);
     this.document = options.document || (isBrowser ? window.document : null);
+    this.caches = options.caches || (isBrowser ? window.caches : null);
 
     this.runningBuildId = options.runningBuildId || RUNNING_BUILD_ID;
     this.runningBuiltAt = options.runningBuiltAt || RUNNING_BUILT_AT;
@@ -103,6 +120,7 @@ export class AppUpdateCoordinator {
 
     this.subscribers = new Set();
     this.inFlightCheck = null;
+    this.inFlightRecovery = null;
     this.periodicTimer = null;
     this.activationTimer = null;
     this.wb = null;
@@ -520,15 +538,17 @@ export class AppUpdateCoordinator {
 
   /**
    * Apply the update: verify safety, coordinate clients, trigger SKIP_WAITING, and reload.
+   * `force` skips the safety checks: used when the current page is already
+   * broken by a missing file, so there is no working activity left to protect.
    */
-  async applyUpdate({ automatic = false } = {}) {
+  async applyUpdate({ automatic = false, force = false } = {}) {
     if (this.isApplying) return;
     if (automatic) {
       console.info("[PWA Update] Executing automatic update application.");
     }
 
     // 1. Confirm local safety
-    if (!isUpdateSafe()) {
+    if (!force && !isUpdateSafe()) {
       // Attempt to settle persistable drafts
       const settled = await requestSafetySettlement();
       if (!settled) {
@@ -541,7 +561,7 @@ export class AppUpdateCoordinator {
     }
 
     // 2. Coordinate with other clients sharing the registration
-    const coordination = await coordinateClientsSafety();
+    const coordination = force ? { safe: true } : await coordinateClientsSafety();
     if (!coordination.safe) {
       console.warn("[PWA Update] Cannot apply update: another open tab is performing protected work.");
       this.setState({
@@ -619,25 +639,102 @@ export class AppUpdateCoordinator {
   }
 
   /**
-   * Recover from a lazy chunk that failed to load (usually a deploy replaced
-   * it). A plain reload keeps the old worker serving the stale shell, so
-   * activate a newer waiting worker when there is one; otherwise reload.
+   * Recover from a file that failed to load (usually a deploy replaced it).
+   * A plain reload would let the current worker serve the same old app again,
+   * so download the new version and switch to it before reloading.
    */
-  async recoverFromChunkError() {
+  recoverFromChunkError() {
+    if (!this.inFlightRecovery) {
+      this.inFlightRecovery = this._recoverFromChunkError().finally(() => {
+        this.inFlightRecovery = null;
+      });
+    }
+    return this.inFlightRecovery;
+  }
+
+  async _recoverFromChunkError() {
+    // Clear an earlier failure so the button shows progress for this attempt.
+    if (this.state.uiState === "error") {
+      this.setState({ uiState: "idle", errorMessage: null });
+    }
     try {
       await this.checkForUpdate({ force: true, reason: "chunk_error_recovery" });
     } catch {
       /* Recovery still reloads below. */
     }
-    const registration = this.registration;
-    if (registration?.installing && !registration.waiting) {
-      await waitForWorkerInstalled(registration.installing, CHUNK_RECOVERY_INSTALL_WAIT_MS);
+
+    if (this.state.discoveryStatus === "check_failed") {
+      // Offline: the stored copy is all this device has, so keep it.
+      this.executeReload();
+      return;
     }
-    if (registration?.waiting) {
-      const applied = await this.applyUpdate({ automatic: false });
-      if (applied !== false) return;
+
+    const registration = this.registration;
+    if (registration) {
+      // checkForUpdate only starts this request. Wait for it, otherwise the
+      // new worker isn't visible yet and we would reload into the old app.
+      if (!registration.waiting && !registration.installing) {
+        await settleWithin(
+          Promise.resolve().then(() => registration.update()),
+          CHUNK_RECOVERY_UPDATE_WAIT_MS,
+        );
+      }
+      if (!registration.waiting && registration.installing) {
+        await waitForWorkerInstalled(registration.installing, CHUNK_RECOVERY_INSTALL_WAIT_MS);
+      }
+      if (registration.waiting) {
+        const applied = await this.applyUpdate({ force: true });
+        if (applied !== false) return;
+      }
+    }
+
+    // Already on the newest worker: reload once, then replace the stored copy
+    // if the same thing happens again.
+    if (this.markChunkRecovery()) {
+      await this.reloadWithFreshShell();
+      return;
     }
     this.executeReload();
+  }
+
+  // Records this recovery; returns true when one already ran moments ago.
+  markChunkRecovery(now = Date.now()) {
+    try {
+      const last = Number(this.storage?.getItem(STORAGE_KEYS.CHUNK_RECOVERY_AT)) || 0;
+      this.storage?.setItem(STORAGE_KEYS.CHUNK_RECOVERY_AT, String(now));
+      return last > 0 && now - last < CHUNK_RECOVERY_REPEAT_MS;
+    } catch {
+      return false;
+    }
+  }
+
+  // Last resort: drop the stored app files (never the learner's data) and open
+  // the app straight from the server.
+  async reloadWithFreshShell() {
+    try {
+      const registrations =
+        (await this.navigator?.serviceWorker?.getRegistrations?.()) || [];
+      await Promise.all(registrations.map((entry) => entry.unregister()));
+    } catch (error) {
+      console.warn("[PWA Update] Could not unregister the stored app:", error);
+    }
+    try {
+      const names = (await this.caches?.keys?.()) || [];
+      await Promise.all(
+        names
+          .filter((name) => APP_SHELL_CACHE_PATTERN.test(name))
+          .map((name) => this.caches.delete(name)),
+      );
+    } catch (error) {
+      console.warn("[PWA Update] Could not clear stored app files:", error);
+    }
+    if (!this.location?.replace) {
+      this.executeReload();
+      return;
+    }
+    const freshUrl = new URL(this.location.href);
+    freshUrl.searchParams.set("_piyali_reload", String(Date.now()));
+    this.location.replace(freshUrl.href);
   }
 
   destroy() {

@@ -4,6 +4,7 @@ import {
   isChunkLoadError,
   getStaleAssetRecoveryInfo,
 } from "./staleAssetRecovery.js";
+import { UPDATE_COPY } from "./updateCopy.js";
 
 test("isChunkLoadError detects chunk and dynamic import errors", () => {
   assert.equal(isChunkLoadError(null), false);
@@ -26,18 +27,26 @@ test("isChunkLoadError detects chunk and dynamic import errors", () => {
     true,
   );
 
+  // Safari's wording when a missing file is answered with a web page, and
+  // Vite's wording for a missing stylesheet.
+  assert.equal(
+    isChunkLoadError(new TypeError("'text/html' is not a valid JavaScript MIME type.")),
+    true,
+  );
+  assert.equal(
+    isChunkLoadError(new Error("Unable to preload CSS for /assets/App-abc.css")),
+    true,
+  );
+
   const chunkError = new Error("Custom");
   chunkError.name = "ChunkLoadError";
   assert.equal(isChunkLoadError(chunkError), true);
 });
 
 test("getStaleAssetRecoveryInfo provides offline messaging when offline", () => {
-  const error = new Error("Failed to fetch dynamically imported module");
   const info = getStaleAssetRecoveryInfo({
-    error,
+    error: new Error("Failed to fetch dynamically imported module"),
     isOnline: false,
-    isUpdateReady: false,
-    hasAttemptedReload: false,
   });
 
   assert.equal(info.type, "offline_missing_chunk");
@@ -46,50 +55,32 @@ test("getStaleAssetRecoveryInfo provides offline messaging when offline", () => 
   assert.equal(info.actionType, "reload");
 });
 
-test("getStaleAssetRecoveryInfo offers update when update is ready", () => {
-  const error = new Error("Failed to fetch dynamically imported module");
-  const info = getStaleAssetRecoveryInfo({
-    error,
-    isOnline: true,
-    isUpdateReady: true,
-    hasAttemptedReload: false,
-  });
-
-  assert.equal(info.type, "update_ready");
-  assert.ok(info.title.includes("new version"));
-  assert.equal(info.actionLabel, "Update now");
-  assert.equal(info.actionType, "update");
+test("a missing file always offers the update button, in the learner's language", () => {
+  for (const [language, copy] of Object.entries(UPDATE_COPY)) {
+    const info = getStaleAssetRecoveryInfo({
+      error: new Error("Failed to fetch dynamically imported module"),
+      isOnline: true,
+      language,
+    });
+    assert.equal(info.type, "update_required");
+    assert.equal(info.title, copy.title);
+    assert.equal(info.actionLabel, copy.updateApp);
+    assert.equal(info.actionType, "update");
+  }
 });
 
-test("getStaleAssetRecoveryInfo distinguishes first reload vs repeated failure", () => {
-  const error = new Error("Failed to fetch dynamically imported module");
-
-  const firstAttempt = getStaleAssetRecoveryInfo({
-    error,
-    isOnline: true,
-    isUpdateReady: false,
-    hasAttemptedReload: false,
-  });
-  assert.equal(firstAttempt.type, "stale_chunk_first_attempt");
-  assert.ok(firstAttempt.description.includes("new deployment was published"));
-
-  const persistingFailure = getStaleAssetRecoveryInfo({
-    error,
-    isOnline: true,
-    isUpdateReady: false,
-    hasAttemptedReload: true,
-  });
-  assert.equal(persistingFailure.type, "stale_chunk_persisting");
-  assert.ok(persistingFailure.description.includes("couldn't fetch the latest files"));
+test("every update language has the same complete copy", () => {
+  const keys = Object.keys(UPDATE_COPY.en).sort();
+  for (const [language, copy] of Object.entries(UPDATE_COPY)) {
+    assert.deepEqual(Object.keys(copy).sort(), keys, language);
+    assert.ok(Object.values(copy).every((text) => text.trim()), language);
+  }
 });
 
 test("getStaleAssetRecoveryInfo preserves ordinary runtime error copy", () => {
-  const error = new TypeError("Cannot read properties of undefined (reading 'foo')");
   const info = getStaleAssetRecoveryInfo({
-    error,
+    error: new TypeError("Cannot read properties of undefined (reading 'foo')"),
     isOnline: true,
-    isUpdateReady: true,
-    hasAttemptedReload: false,
   });
 
   assert.equal(info.type, "runtime_error");

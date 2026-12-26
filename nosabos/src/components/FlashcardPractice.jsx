@@ -67,6 +67,12 @@ import useHandsFreeVoiceStore, {
 } from "../hooks/useHandsFreeVoiceStore";
 import { voiceHandBeat } from "../utils/lessonVoiceHands";
 import {
+  authoredSaying,
+  buildFlashcardAnswerPrompt,
+  sayingExplanationRule,
+  sayingGradingRules,
+} from "../utils/flashcardIdioms";
+import {
   buildFlashcardVoiceState,
   flashcardRatingRelay,
   ratingDelayLabel,
@@ -166,6 +172,7 @@ const LANG_NAME = (code) => {
 
 // Build AI grading prompt for flashcard translation
 function buildFlashcardJudgePrompt({
+  card,
   concept,
   userAnswer,
   targetLang,
@@ -190,7 +197,9 @@ Policy:
 - Ignore minor grammatical errors if the meaning is clear.
 - Allow missing or incorrect accent marks/diacritics.
 - For common phrases, accept culturally appropriate equivalents.
-- If the meaning is significantly wrong or incomprehensible, say NO.
+- If the meaning is significantly wrong or incomprehensible, say NO.${sayingGradingRules(
+    { card, targetLang, targetName: TARGET },
+  )}
 
 Reply with ONE of these formats:
 YES | <xp_amount>
@@ -608,6 +617,7 @@ export default function FlashcardPractice({
       const response = await callResponses({
         model: DEFAULT_RESPONSES_MODEL,
         input: buildFlashcardJudgePrompt({
+          card,
           concept: getConceptText(card, effectiveCardLanguage),
           userAnswer: answer,
           targetLang,
@@ -949,14 +959,21 @@ export default function FlashcardPractice({
     }
     streamingRef.current = true;
 
-    const sourceText = getConceptText(card, effectiveCardLanguage);
-    const prompt = `Translate "${sourceText}" to ${LANG_NAME(
-      targetLang,
-    )}. Reply with ONLY the translated word or phrase, nothing else. No explanations, no quotes, no punctuation unless part of the translation.`;
-
-    let resolvedTranslation = "";
+    // Sayings have a fixed answer in the deck, so there is nothing to ask.
+    const saying = authoredSaying(card, targetLang);
+    let resolvedTranslation = saying;
     try {
-      const result = await simplemodel.generateContentStream(prompt);
+      if (saying) {
+        setStreamedAnswer(saying);
+        return saying;
+      }
+      const result = await simplemodel.generateContentStream(
+        buildFlashcardAnswerPrompt({
+          card,
+          concept: getConceptText(card, effectiveCardLanguage),
+          targetName: LANG_NAME(targetLang),
+        }),
+      );
 
       let fullText = "";
       for await (const chunk of result.stream) {
@@ -1018,7 +1035,9 @@ export default function FlashcardPractice({
     )} to ${LANG_NAME(targetLang)}.
 
 Prompt (${LANG_NAME(effectiveCardLanguage)}): ${concept}
-Student translation attempt (${LANG_NAME(targetLang)}): ${userAnswer}
+Student translation attempt (${LANG_NAME(targetLang)}): ${userAnswer}${sayingExplanationRule(
+      { card, targetLang, targetName: LANG_NAME(targetLang) },
+    )}
 
 Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
 1) Correct translation: the best translation into ${LANG_NAME(targetLang)}

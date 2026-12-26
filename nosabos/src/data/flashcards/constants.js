@@ -1,5 +1,5 @@
 /**
- * Lightweight flashcard CEFR constants (no localizer dictionary imports)
+ * Lightweight flashcard CEFR constants (no card text)
  */
 
 export const CEFR_COLORS = {

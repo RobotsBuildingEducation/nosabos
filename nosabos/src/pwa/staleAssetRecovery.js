@@ -4,7 +4,7 @@
  * Utilities to detect stale chunk/module load failures and determine recovery actions.
  */
 
-export const CHUNK_RELOAD_KEY = "nosabos_chunk_reload_attempt";
+import { getUpdateCopy } from "./updateCopy.js";
 
 /**
  * Identify if an error is caused by a missing chunk / stale dynamic import.
@@ -22,18 +22,20 @@ export function isChunkLoadError(error) {
     /failed to load module script/i.test(msg) ||
     /expected a javascript-or-wasm module script/i.test(msg) ||
     /loading chunk .* failed/i.test(msg) ||
-    /dynamically imported module/i.test(msg)
+    /dynamically imported module/i.test(msg) ||
+    // Safari's wording when Hosting answers a missing file with a web page.
+    /not a valid javascript mime type/i.test(msg) ||
+    /unable to preload css/i.test(msg)
   );
 }
 
 /**
- * Determine appropriate user recovery information based on error type, online status, and PWA update state.
+ * Determine appropriate user recovery information based on error type and online status.
  */
 export function getStaleAssetRecoveryInfo({
   error,
   isOnline = typeof navigator !== "undefined" ? navigator.onLine : true,
-  isUpdateReady = false,
-  hasAttemptedReload = false,
+  language = "en",
 }) {
   const isChunk = isChunkLoadError(error);
 
@@ -59,34 +61,12 @@ export function getStaleAssetRecoveryInfo({
     };
   }
 
-  if (isUpdateReady) {
-    return {
-      type: "update_ready",
-      title: "A new version of Piyali is available",
-      description:
-        "A recent deployment changed the application files. Update now to continue using Piyali.",
-      actionLabel: "Update now",
-      actionType: "update",
-    };
-  }
-
-  if (!hasAttemptedReload) {
-    return {
-      type: "stale_chunk_first_attempt",
-      title: "Piyali updated in the background",
-      description:
-        "A new deployment was published. Reloading will fetch the latest application files.",
-      actionLabel: "Reload Piyali",
-      actionType: "reload",
-    };
-  }
-
+  const copy = getUpdateCopy(language);
   return {
-    type: "stale_chunk_persisting",
-    title: "Unable to load required files",
-    description:
-      "Piyali couldn't fetch the latest files. Please check your connection and reload.",
-    actionLabel: "Reload Piyali",
-    actionType: "reload",
+    type: "update_required",
+    title: copy.title,
+    description: copy.description,
+    actionLabel: copy.updateApp,
+    actionType: "update",
   };
 }

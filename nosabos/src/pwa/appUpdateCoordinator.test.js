@@ -211,3 +211,121 @@ test("applyUpdate enforces safety checks", async () => {
   assert.equal(reloadCalled, true);
   assert.equal(storage.getItem(STORAGE_KEYS.RELOAD_TARGET), "build-v2");
 });
+
+function createRecovery({ online = true, liveBuildId = "build-v2", update } = {}) {
+  const calls = { reloads: 0, replaced: [], messages: [], unregistered: 0, deletedCaches: [] };
+  const registration = {
+    installing: null,
+    waiting: null,
+    update: async () => update?.(registration),
+    unregister: async () => {
+      calls.unregistered += 1;
+      return true;
+    },
+  };
+  const coordinator = new AppUpdateCoordinator({
+    runningBuildId: "build-v1",
+    storage: createMockStorage(),
+    fetch: async () => {
+      if (!online) throw new TypeError("Failed to fetch");
+      return {
+        ok: true,
+        headers: new Map([["content-type", "application/json"]]),
+        json: async () => ({ buildId: liveBuildId }),
+      };
+    },
+    location: {
+      href: "https://piyali.app/?lesson=1",
+      reload: () => { calls.reloads += 1; },
+      replace: (url) => calls.replaced.push(url),
+    },
+    navigator: { serviceWorker: { getRegistrations: async () => [registration] } },
+    caches: {
+      keys: async () => ["workbox-precache-v2-https://piyali.app/", "piyali-lazy-assets", "learner-audio"],
+      delete: async (name) => calls.deletedCaches.push(name),
+    },
+  });
+  coordinator.registration = registration;
+  return { coordinator, registration, calls };
+}
+
+function createWaitingWorker(calls) {
+  return { state: "installed", postMessage: (message) => calls.messages.push(message.type) };
+}
+
+test("chunk recovery waits for the new version and switches to it instead of reloading the old one", async () => {
+  resetBlockersForTest();
+  let finishInstall;
+  const { coordinator, registration, calls } = createRecovery({
+    // The worker only shows up a moment after update() is called.
+    update: async (current) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      if (current.installing || current.waiting) return;
+      const worker = {
+        state: "installing",
+        addEventListener: (_type, listener) => {
+          finishInstall = () => {
+            worker.state = "installed";
+            current.installing = null;
+            current.waiting = createWaitingWorker(calls);
+            listener();
+          };
+        },
+        removeEventListener: () => {},
+      };
+      current.installing = worker;
+    },
+  });
+  // A lesson that just lost its screen must not block the update.
+  const unregister = registerUpdateBlocker("active-lesson");
+
+  try {
+    const recovery = coordinator.recoverFromChunkError();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(calls.reloads, 0, "Never reloads the old app while the new one downloads");
+    finishInstall();
+    await recovery;
+
+    assert.deepEqual(calls.messages, ["SKIP_WAITING"]);
+    assert.equal(calls.reloads, 0);
+    assert.ok(registration.waiting);
+  } finally {
+    unregister();
+    coordinator.destroy();
+  }
+});
+
+test("repeated taps share one chunk recovery", async () => {
+  const { coordinator, calls } = createRecovery();
+  const first = coordinator.recoverFromChunkError();
+  assert.equal(coordinator.recoverFromChunkError(), first);
+  await first;
+  assert.equal(calls.reloads, 1);
+});
+
+test("a file still missing on the newest version replaces the stored app, not learner data", async () => {
+  const { coordinator, calls } = createRecovery({ liveBuildId: "build-v1" });
+
+  await coordinator.recoverFromChunkError();
+  assert.equal(calls.reloads, 1, "First try is an ordinary reload");
+  assert.equal(calls.unregistered, 0);
+
+  await coordinator.recoverFromChunkError();
+  assert.equal(calls.reloads, 1);
+  assert.equal(calls.unregistered, 1);
+  assert.deepEqual(calls.deletedCaches, [
+    "workbox-precache-v2-https://piyali.app/",
+    "piyali-lazy-assets",
+  ]);
+  assert.equal(calls.replaced.length, 1);
+  assert.match(calls.replaced[0], /^https:\/\/piyali\.app\/\?lesson=1&_piyali_reload=\d+$/);
+});
+
+test("offline recovery never deletes the stored app", async () => {
+  const { coordinator, calls } = createRecovery({ online: false });
+  await coordinator.recoverFromChunkError();
+  await coordinator.recoverFromChunkError();
+  assert.equal(calls.reloads, 2);
+  assert.equal(calls.unregistered, 0);
+  assert.deepEqual(calls.deletedCaches, []);
+});

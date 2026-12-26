@@ -273,12 +273,15 @@ import {
 import { getResponsesUrl } from "../utils/proxyEndpoints";
 import { getReportedMicIssue } from "../utils/micAccess";
 import { getMicAccessInlineText } from "../utils/micAccessCopy";
+import { optionalComponent } from "../utils/optionalComponent.js";
 
 const MotionBox = motion.create(Box);
 
 const DEFAULT_TUTOR_PAUSE_MS = 1200;
 const TUTOR_CONVERSATION_DRAFT_SAVE_DELAY_MS = 900;
-const TutorLoadingMiniGame = React.lazy(() => import("./LoadingMiniGame"));
+const TutorLoadingMiniGame = React.lazy(
+  optionalComponent(() => import("./LoadingMiniGame")),
+);
 let tutorGameRouterComponentPromise = null;
 
 function loadTutorGameRouterComponent() {

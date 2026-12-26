@@ -279,9 +279,12 @@ import {
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
 import FeatureErrorBoundary from "./FeatureErrorBoundary.jsx";
+import { optionalComponent } from "../utils/optionalComponent.js";
 import LoadingEllipsis from "./LoadingEllipsis.jsx";
 
-const LoadingMiniGame = lazy(() => import("./LoadingMiniGame"));
+const LoadingMiniGame = lazy(
+  optionalComponent(() => import("./LoadingMiniGame")),
+);
 const Conversations = lazy(() => import("./Conversations"));
 const FlashcardSkillTree = lazy(() => import("./FlashcardSkillTree"));
 const Tutor = lazy(() => import("./Tutor"));

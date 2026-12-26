@@ -34,7 +34,7 @@ import {
   useToast,
 } from "@chakra-ui/react";
 import { keyframes } from "@emotion/react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useInView } from "framer-motion";
 import {
   RiArrowDownLine,
   RiCheckLine,
@@ -328,6 +328,10 @@ const FlashcardCard = React.memo(function FlashcardCard({
     [glowColor, softGlowColor],
   );
 
+  // Every glowing card costs work on each frame, so only visible ones run.
+  const cardRef = useRef(null);
+  const glowPlayState = useInView(cardRef) ? "running" : "paused";
+
   const stackOffset = isStacked ? stackPosition * 4 : 0;
   const animateProps = {
     opacity: decor.opacity,
@@ -337,6 +341,7 @@ const FlashcardCard = React.memo(function FlashcardCard({
 
   return (
     <MotionBox
+      ref={cardRef}
       initial={skipInitialAnimation ? false : { opacity: 0.8, scale: 0.95 }}
       animate={animateProps}
       exit={{ opacity: 0, scale: 0.9 }}
@@ -399,6 +404,7 @@ const FlashcardCard = React.memo(function FlashcardCard({
               }
             : isActionable
             ? {
+                animationPlayState: glowPlayState,
                 "&::before": {
                   content: '""',
                   position: "absolute",
@@ -410,6 +416,7 @@ const FlashcardCard = React.memo(function FlashcardCard({
                         ? "radial-gradient(circle at 20% 15%, rgba(244,114,182,0.14) 0%, transparent 40%), radial-gradient(circle at 82% 25%, rgba(125,211,252,0.12) 0%, transparent 40%), radial-gradient(circle at 50% 100%, rgba(59,130,246,0.18) 0%, transparent 60%), linear-gradient(180deg, rgba(17,36,61,0.95) 0%, rgba(10,24,45,0.98) 100%)"
                       : "radial-gradient(circle at 20% 15%, rgba(56,189,248,0.14) 0%, transparent 42%), radial-gradient(circle at 82% 25%, rgba(45,212,191,0.12) 0%, transparent 40%), radial-gradient(circle at 50% 100%, rgba(30,64,175,0.28) 0%, transparent 62%), linear-gradient(180deg, rgba(8,20,43,0.95) 0%, rgba(5,16,36,0.98) 100%)",
                   animation: "flashcardGlowShift 10s ease-in-out infinite",
+                  animationPlayState: glowPlayState,
                   zIndex: 0,
                 },
                 "&::after": {
@@ -552,6 +559,36 @@ function DashboardStat({ label, value }) {
   );
 }
 
+// A row can hold 300 cards with only a few on screen, so draw one batch and add
+// the next before the learner scrolls to the end. Both sides get the margin
+// because right-to-left rows grow the other way.
+const CARD_BATCH_SIZE = 20;
+const CARD_BATCH_MARGIN = "0px 2000px";
+
+function useCardBatches(cardCount) {
+  const rowRef = useRef(null);
+  const rowEndRef = useRef(null);
+  const [drawnCount, setDrawnCount] = useState(CARD_BATCH_SIZE);
+  const hasMore = drawnCount < cardCount;
+
+  // Runs again after each batch: if the end is still close, the next follows.
+  useEffect(() => {
+    if (!hasMore || !rowRef.current || !rowEndRef.current) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setDrawnCount((count) => count + CARD_BATCH_SIZE);
+        }
+      },
+      { root: rowRef.current, rootMargin: CARD_BATCH_MARGIN },
+    );
+    observer.observe(rowEndRef.current);
+    return () => observer.disconnect();
+  }, [drawnCount, hasMore]);
+
+  return { rowRef, rowEndRef, drawnCount, hasMore };
+}
+
 function DeckSection({
   title,
   subtitle,
@@ -564,6 +601,9 @@ function DeckSection({
   supportLang,
   skipInitialAnimation,
 }) {
+  const { rowRef, rowEndRef, drawnCount, hasMore } = useCardBatches(
+    cards.length,
+  );
   if (cards.length === 0) return null;
 
   return (
@@ -580,6 +620,7 @@ function DeckSection({
       </VStack>
 
       <Box
+        ref={rowRef}
         overflowX="auto"
         overflowY="hidden"
         w="100%"
@@ -594,7 +635,7 @@ function DeckSection({
       >
         <HStack spacing={6} px={4} minW="min-content" padding={6}>
           <AnimatePresence initial={false}>
-            {cards.map((card) => {
+            {cards.slice(0, drawnCount).map((card) => {
               const status = resolveCardStatus
                 ? resolveCardStatus(card, reviewSnapshotMap.get(card.id))
                 : getCardStatus(card);
@@ -629,6 +670,9 @@ function DeckSection({
               );
             })}
           </AnimatePresence>
+          {hasMore ? (
+            <Box ref={rowEndRef} w="1px" h="1px" flexShrink={0} aria-hidden />
+          ) : null}
         </HStack>
       </Box>
     </VStack>

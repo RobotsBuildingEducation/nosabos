@@ -154,6 +154,8 @@ Execute phases strictly in order. Commit (or checkpoint) after each phase passes
 
 > **Bonus Performance Win:** Currently `skillTreeLevelBuilder.js` eagerly imports 8 localizers (~380 KB raw) and runs 8 nested passes on every load, and `flashcards/common.js` eagerly imports 6 localizers (~300+ KB raw). Converting these to lazy per-locale JSON tables will significantly shrink both the Skill Tree and Flashcards chunks!
 
+> **Flashcards are done (2026-12-25), a different way.** The eight flashcard localizers and `portugueseConceptMap.js` are deleted, and every card now holds its text in all ten languages. Their output was wrong for much of Chinese, Hindi and Portuguese, so do not restore it or test against it. Only the skill tree half of this phase is left.
+
 #### Tasks
 1. Inspect every file in:
    - `src/data/skillTree/*Localizer.js` + `portugueseTextMap.js` + `curriculumRepairSupportText.js`
