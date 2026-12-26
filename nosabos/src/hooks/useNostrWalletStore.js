@@ -49,6 +49,7 @@ const DEFAULT_RELAYS = [
 ];
 const DEFAULT_RECEIVER =
   "npub1auhch9697q3jxjjtj7jq3glqtl2eyf7quu357ppja2fr5fvvhlxsqla9n5";
+export const NDK_CONNECT_TIMEOUT_MS = 3000;
 const PENDING_DEPOSIT_STORAGE_PREFIX = "nosabos:cashu-pending-deposit:v1";
 const activeDepositMonitors = new Map();
 
@@ -181,6 +182,9 @@ export const useNostrWalletStore = create((set, get) => ({
   // Connect to Nostr relays
   connectToNostr: async (npubRef = null, nsecRef = null) => {
     void npubRef; // Retained for compatibility with existing two-argument callers.
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return null;
+    }
     const { setError, nostrPrivKey } = get();
 
     const storedNsec = localStorage.getItem("local_nsec");
@@ -197,7 +201,7 @@ export const useNostrWalletStore = create((set, get) => ({
         explicitRelayUrls: DEFAULT_RELAYS,
       });
 
-      await ndkInstance.connect();
+      await ndkInstance.connect(NDK_CONNECT_TIMEOUT_MS);
 
       // Handle NIP-07 mode
       if (isNip07 && typeof window !== "undefined" && window.nostr) {

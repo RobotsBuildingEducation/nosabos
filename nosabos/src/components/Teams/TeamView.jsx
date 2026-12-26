@@ -43,6 +43,7 @@ import {
   progressSnapshot,
   publishLearningProgress,
   teamProgressRow,
+  withTeamPool,
 } from "../../utils/learningTeams";
 import TeamCompanionAvatar from "./TeamCompanionAvatar";
 import TeamCreation from "./TeamCreation";
@@ -124,6 +125,7 @@ export default function TeamView({
 
   useEffect(() => {
     if (!isOpen || !userNpub || !hasNostrTeams || !shareKey) return undefined;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return undefined;
     const timer = window.setTimeout(() => {
       const userData = currentUserRef.current;
       if (!userData) return;
@@ -159,54 +161,65 @@ export default function TeamView({
         if (initialTeamMemberProgress) setTeamMemberProgress(initialTeamMemberProgress);
       }
 
-      const [teams, invites] = await Promise.all([
-        getUserTeams(userNpub),
-        getUserTeamInvites(userNpub),
-      ]);
-      const mergedTeams =
-        justCreatedTeam &&
-        !teams.some(
-          (team) =>
-            team.id === justCreatedTeam.id &&
-            team.createdBy === justCreatedTeam.createdBy,
-        )
-          ? [justCreatedTeam, ...teams]
-          : teams;
-      setMyTeams(mergedTeams);
-      setTeamInvites(invites);
-      setLoading(false);
+      await withTeamPool(async (pool) => {
+        const [teams, invites] = await Promise.all([
+          getUserTeams(userNpub, { pool }),
+          Array.isArray(initialTeamInvites)
+            ? Promise.resolve(initialTeamInvites)
+            : getUserTeamInvites(userNpub),
+        ]);
+        const mergedTeams =
+          justCreatedTeam &&
+          !teams.some(
+            (team) =>
+              team.id === justCreatedTeam.id &&
+              team.createdBy === justCreatedTeam.createdBy,
+          )
+            ? [justCreatedTeam, ...teams]
+            : teams;
+        setMyTeams(mergedTeams);
+        setTeamInvites(invites);
+        setLoading(false);
 
-      // The signed-in user's data is already in memory. Show their row while
-      // relay/member progress for the rest of the team is still loading.
-      const creatorRows = {};
-      const creatorSnapshot = currentUserRef.current
-        ? progressSnapshot(currentUserRef.current, targetLang)
-        : null;
-      if (creatorSnapshot) {
-        mergedTeams.forEach((team) => {
-          if (team.isCreator) {
-            creatorRows[team.id] = [teamProgressRow(userNpub, creatorSnapshot, true)];
-          }
+        // The signed-in user's data is already in memory. Show their row while
+        // relay/member progress for the rest of the team is still loading.
+        const creatorRows = {};
+        const creatorSnapshot = currentUserRef.current
+          ? progressSnapshot(currentUserRef.current, targetLang)
+          : null;
+        if (creatorSnapshot) {
+          mergedTeams.forEach((team) => {
+            if (team.isCreator) {
+              creatorRows[team.id] = [teamProgressRow(userNpub, creatorSnapshot, true)];
+            }
+          });
+          setTeamMemberProgress((previous) => ({ ...previous, ...creatorRows }));
+        }
+
+        setTeamProgressLoading(Object.fromEntries(mergedTeams.map((team) => [team.id, true])));
+        const progressData = {};
+        const results = await Promise.allSettled(mergedTeams.map((team) => {
+          const creatorNpub = team.isCreator ? userNpub : team.createdBy;
+          return getTeamMemberProgress(
+            creatorNpub,
+            team.id,
+            userNpub,
+            currentUserRef.current,
+            targetLang,
+            { teamData: team, pool },
+          );
+        }));
+        results.forEach((result, index) => {
+          progressData[mergedTeams[index].id] = result.status === "fulfilled"
+            ? result.value
+            : creatorRows[mergedTeams[index].id] || null;
+          if (result.status === "rejected") console.error("Team progress error", result.reason);
         });
-        setTeamMemberProgress((previous) => ({ ...previous, ...creatorRows }));
-      }
-
-      setTeamProgressLoading(Object.fromEntries(mergedTeams.map((team) => [team.id, true])));
-      const progressData = {};
-      const results = await Promise.allSettled(mergedTeams.map((team) => {
-        const creatorNpub = team.isCreator ? userNpub : team.createdBy;
-        return getTeamMemberProgress(creatorNpub, team.id, userNpub, currentUserRef.current, targetLang);
-      }));
-      results.forEach((result, index) => {
-        progressData[mergedTeams[index].id] = result.status === "fulfilled"
-          ? result.value
-          : creatorRows[mergedTeams[index].id] || null;
-        if (result.status === "rejected") console.error("Team progress error", result.reason);
+        setTeamMemberProgress((previous) => ({ ...previous, ...progressData }));
+        setTeamProgressLoading((previous) => Object.fromEntries(
+          Object.keys(previous).map((teamId) => [teamId, false]),
+        ));
       });
-      setTeamMemberProgress((previous) => ({ ...previous, ...progressData }));
-      setTeamProgressLoading((previous) => Object.fromEntries(
-        Object.keys(previous).map((teamId) => [teamId, false]),
-      ));
     } catch (error) {
       console.error("load teams error", error);
       toast({
@@ -283,11 +296,18 @@ export default function TeamView({
     if (!isOpen || !teamRefs.length || !userNpub) return () => {};
     const unsubscribers = teamRefs.map((team) => {
       const creatorNpub = team.isCreator ? userNpub : team.createdBy;
+      // Skip the immediate initial snapshot emission because loadData() already
+      // fetched the team roster and member progress when Teams opened.
+      let isFirstSnapshot = true;
       return subscribeToTeamUpdates(
         creatorNpub,
         team.id,
         async (updatedTeam) => {
           if (!updatedTeam) return;
+          if (isFirstSnapshot) {
+            isFirstSnapshot = false;
+            return;
+          }
           setMyTeams((prev) =>
             prev.map((entry) =>
               entry.id === updatedTeam.id && entry.createdBy === creatorNpub
@@ -296,7 +316,14 @@ export default function TeamView({
             ),
           );
           try {
-            const progress = await getTeamMemberProgress(creatorNpub, team.id, userNpub, currentUserRef.current, targetLang);
+            const progress = await getTeamMemberProgress(
+              creatorNpub,
+              team.id,
+              userNpub,
+              currentUserRef.current,
+              targetLang,
+              { teamData: updatedTeam },
+            );
             setTeamMemberProgress((prev) => ({ ...prev, [team.id]: progress }));
           } catch (error) {
             console.error("refresh progress error", error);

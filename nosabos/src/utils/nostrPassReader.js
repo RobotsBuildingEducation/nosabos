@@ -74,6 +74,9 @@ export async function readCachedPass(npub, options = {}) {
 }
 
 async function queryRelays(filter) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return [];
+  }
   const { SimplePool } = await import("nostr-tools");
   const pool = new SimplePool();
   try {

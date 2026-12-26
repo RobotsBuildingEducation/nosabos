@@ -3738,80 +3738,28 @@ export default function App() {
   const hasUserHydrated = Boolean(user);
   const activeTeamsPreload =
     teamsPreload?.npub === activeNpub ? teamsPreload : null;
-  const teamsPreloadComplete = activeTeamsPreload?.memberProgress != null;
 
+  // Teams data loads on demand when TeamsDrawer opens (TeamView.loadData)
+  // rather than running an unprompted boot fan-out across every team and member.
   useEffect(() => {
     if (!activeNpub) {
       setTeamsPreload(null);
+    }
+  }, [activeNpub]);
+
+  // Only warm the global team feed when the learner actually opens Teams and is online.
+  useEffect(() => {
+    if (!activeNpub || !teamsOpen) return undefined;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
       return undefined;
     }
-    if (teamsPreloadComplete) return undefined;
-    if (!teamsOpen && (isLoadingApp || !hasUserHydrated)) return undefined;
-    let active = true;
-    const delayMs = teamsOpen ? 0 : 2500;
-    const timerId = setTimeout(async () => {
-      try {
-        const { getUserTeams, getTeamMemberProgress } =
-          await import("./utils/teams");
-        const teams = await getUserTeams(activeNpub);
-        if (!active) return;
-        setTeamsPreload({ npub: activeNpub, teams, memberProgress: null });
-        const results = await Promise.allSettled(
-          teams.map((team) =>
-            getTeamMemberProgress(
-              team.isCreator ? activeNpub : team.createdBy,
-              team.id,
-              activeNpub,
-            ),
-          ),
-        );
-        if (!active) return;
-        const memberProgress = {};
-        results.forEach((result, index) => {
-          if (result.status === "fulfilled") {
-            memberProgress[teams[index].id] = result.value;
-          } else {
-            console.error("Preload team member progress error", result.reason);
-          }
-        });
-        setTeamsPreload({ npub: activeNpub, teams, memberProgress });
-      } catch (error) {
-        console.error("Preload teams error", error);
-        if (active)
-          setTeamsPreload({ npub: activeNpub, teams: [], memberProgress: {} });
-      }
-    }, delayMs);
-    return () => {
-      active = false;
-      clearTimeout(timerId);
-    };
-  }, [
-    activeNpub,
-    teamsOpen,
-    isLoadingApp,
-    hasUserHydrated,
-    teamsPreloadComplete,
-  ]);
-
-  useEffect(() => {
-    if (!activeNpub) return undefined;
-    if (!teamsOpen && (isLoadingApp || !hasUserHydrated)) return undefined;
-    const delayMs = teamsOpen ? 0 : 3000;
-    const timerId = setTimeout(() => {
-      void loadGlobalTeamFeed(getGlobalNotesWithProfilesByHashtag).catch(
-        (error) => {
-          console.error("Preload global team feed error", error);
-        },
-      );
-    }, delayMs);
-    return () => clearTimeout(timerId);
-  }, [
-    activeNpub,
-    teamsOpen,
-    isLoadingApp,
-    hasUserHydrated,
-    getGlobalNotesWithProfilesByHashtag,
-  ]);
+    void loadGlobalTeamFeed(getGlobalNotesWithProfilesByHashtag).catch(
+      (error) => {
+        console.error("Preload global team feed error", error);
+      },
+    );
+    return undefined;
+  }, [activeNpub, teamsOpen, getGlobalNotesWithProfilesByHashtag]);
 
   const isTestUnlockActive = useMemo(
     () => isMasterUnlockActive(activeNpub),
@@ -5575,8 +5523,10 @@ export default function App() {
     if (isLoadingApp || !hasUserHydrated) return undefined;
     if (useNostrWalletStore.getState().isWalletReady) return undefined;
     let cancelled = false;
-    const timerId = setTimeout(async () => {
+    let timerId = null;
+    const hydrateWallet = async () => {
       if (cancelled || useNostrWalletStore.getState().isWalletReady) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       const connected = await init();
       if (
         !cancelled &&
@@ -5585,10 +5535,25 @@ export default function App() {
       ) {
         await initWallet();
       }
-    }, 4000);
+    };
+    const scheduleHydrate = () => {
+      if (cancelled || timerId !== null) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      timerId = setTimeout(() => {
+        timerId = null;
+        void hydrateWallet();
+      }, 4000);
+    };
+    scheduleHydrate();
+    if (typeof window !== "undefined") {
+      window.addEventListener("online", scheduleHydrate);
+    }
     return () => {
       cancelled = true;
-      clearTimeout(timerId);
+      if (timerId !== null) clearTimeout(timerId);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("online", scheduleHydrate);
+      }
     };
   }, [isLoadingApp, hasUserHydrated, init, initWallet]);
 
@@ -6433,13 +6398,10 @@ export default function App() {
       practicePronunciation: next.practicePronunciation,
     });
 
-    try {
-      localStorage.setItem("progress", JSON.stringify(next));
-    } catch {}
-
-    // Strip subcollection-backed data from the progress field before writing
-    // to the user document. languageLessons, tutorLanguageLessons, and languageFlashcards live in
-    // their own subcollections and must not be duplicated (stale) in the doc.
+    // Strip subcollection-backed data from the progress field before persisting
+    // to localStorage or the user document. languageLessons, tutorLanguageLessons,
+    // languageFlashcards, and courseProgress live in their own subcollections and
+    // must not bloat localStorage or duplicate stale maps in the user doc.
     const {
       languageLessons: _ll,
       tutorLanguageLessons: _tll,
@@ -6447,6 +6409,10 @@ export default function App() {
       courseProgress: _courseProgress,
       ...progressForFirestore
     } = next;
+
+    try {
+      localStorage.setItem("progress", JSON.stringify(progressForFirestore));
+    } catch {}
 
     const writeSettings = () =>
       setDoc(
@@ -9448,6 +9414,11 @@ export default function App() {
     ],
   );
 
+  // Track last persisted/hydrated levels so cold boot and language switches
+  // do not echo unchanged levels back to Firestore.
+  const prevLessonLevelRef = useRef(null);
+  const prevFlashcardLevelRef = useRef(null);
+
   // Sync active levels from user document when it loads
   useEffect(() => {
     if (isLoadingApp) return;
@@ -9456,6 +9427,8 @@ export default function App() {
     if (!normalizedTargetLang) return;
     if (initializedLevelsKey === levelsPersistenceKey) return;
 
+    prevLessonLevelRef.current = savedLessonLevel;
+    prevFlashcardLevelRef.current = savedFlashcardLevel;
     setActiveLessonLevel(savedLessonLevel);
     setActiveFlashcardLevel(savedFlashcardLevel);
     setInitializedLevelsKey(levelsPersistenceKey);
@@ -9542,6 +9515,8 @@ export default function App() {
           [lang]: bucket,
         },
       });
+      prevLessonLevelRef.current = level;
+      prevFlashcardLevelRef.current = level;
       setActiveLessonLevel(level);
       setActiveFlashcardLevel(level);
       try {
@@ -9558,7 +9533,6 @@ export default function App() {
   const [activeCEFRLevel, setActiveCEFRLevel] = useState(currentCEFRLevel);
 
   // Persist active lesson level to Firestore
-  const prevLessonLevelRef = useRef(null);
   useEffect(() => {
     if (!normalizedTargetLang) return;
     if (initializedLevelsKey !== levelsPersistenceKey || !activeNpub) return;
@@ -9594,7 +9568,6 @@ export default function App() {
   ]);
 
   // Persist active flashcard level to Firestore
-  const prevFlashcardLevelRef = useRef(null);
   useEffect(() => {
     if (!normalizedTargetLang) return;
     if (initializedLevelsKey !== levelsPersistenceKey || !activeNpub) return;
@@ -9817,12 +9790,20 @@ export default function App() {
       hydratedFlashcardProgressKeys.has(activeFlashcardProgressKey));
 
   useEffect(() => {
-    if (!activeNpub || !normalizedTargetLang || activeCourseSummaryReady) {
+    if (
+      isLoadingApp ||
+      !hasUserHydrated ||
+      !activeNpub ||
+      !normalizedTargetLang ||
+      activeCourseSummaryReady
+    ) {
       return undefined;
     }
 
     let cancelled = false;
-    hydrateCourseProgress(database, activeNpub, normalizedTargetLang)
+    hydrateCourseProgress(database, activeNpub, normalizedTargetLang, {
+      allowBootPrefetch: true,
+    })
       .then((hydration) => {
         if (cancelled) return;
         const latestUser = useUserStore.getState()?.user || {};
@@ -9865,7 +9846,14 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [activeCourseSummaryReady, activeNpub, normalizedTargetLang, patchUser]);
+  }, [
+    activeCourseSummaryReady,
+    activeNpub,
+    hasUserHydrated,
+    isLoadingApp,
+    normalizedTargetLang,
+    patchUser,
+  ]);
 
   // Keep the compact summary live on every learning surface. Detailed
   // proficiency slices subscribe only while their mode is selected; visited
