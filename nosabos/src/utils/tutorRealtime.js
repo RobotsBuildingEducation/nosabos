@@ -14,7 +14,7 @@ import {
   getGeminiLiveVoiceOption,
   normalizeClassicGeminiLiveVoice,
 } from "./geminiLiveVoices";
-import { TTS_VOICE_OPTIONS, getTTSVoiceOption } from "./tts";
+import { TTS_VOICE_OPTIONS, getTTSVoiceOption } from "./ttsVoiceOptions";
 import {
   DEFAULT_OPENAI_TUTOR_VOICE,
   OPENAI_TUTOR_VOICE_VALUES,

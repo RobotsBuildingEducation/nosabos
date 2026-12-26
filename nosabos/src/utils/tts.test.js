@@ -6,6 +6,13 @@ import vm from "node:vm";
 import { createStoryAudio } from "../features/stories/storyAudio.js";
 import { prepareTTSCacheAudio } from "./ttsCacheAudio.js";
 import { createRealtimeTTSConnectionPool } from "./realtimeTTSConnection.js";
+import {
+  DEFAULT_TTS_VOICE,
+  SUPPORTED_TTS_VOICES,
+  TTS_VOICE_OPTIONS,
+  normalizeTTSVoice,
+  getTTSVoiceOption,
+} from "./ttsVoiceOptions.js";
 
 // Execute the real player with controllable browser/media APIs. Only Firebase
 // and Vite's environment binding are replaced; completion/cache code is intact.
@@ -17,7 +24,7 @@ const source = readFileSync(new URL("./tts.js", import.meta.url), "utf8")
 const options = { text: "Lee esta frase completa hasta la última palabra.", voice: "ash", langTag: "es-MX" };
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 
-function harness({ stored = new Map(), edgeStored = new Map(), fetchImpl, setupFails = false, noTracks = false, stats = new Map(), recorderFails = false, recorderStalls = false, storageFails = false, storageStalls = false, mutedAutoplayFails = false, mutedPlayPending = false, unlockPlayPending = false, exchange, prepareCache = prepareTTSCacheAudio } = {}) {
+function harness({ stored = new Map(), edgeStored = new Map(), fetchImpl, navigator: customNavigator, setupFails = false, noTracks = false, stats = new Map(), recorderFails = false, recorderStalls = false, storageFails = false, storageStalls = false, mutedAutoplayFails = false, mutedPlayPending = false, unlockPlayPending = false, exchange, prepareCache = prepareTTSCacheAudio } = {}) {
   let now = 10000;
   let nextTimer = 0;
   const timers = new Map();
@@ -25,6 +32,7 @@ function harness({ stored = new Map(), edgeStored = new Map(), fetchImpl, setupF
   const recorders = [];
   const audios = [];
   const urls = new Map();
+  const revokedUrls = new Set();
   let posts = 0;
   const requests = [];
   class Audio extends EventTarget {
@@ -137,10 +145,19 @@ function harness({ stored = new Map(), edgeStored = new Map(), fetchImpl, setupF
   };
   const context = vm.createContext({
     Audio, MediaStream, MediaRecorder, RTCPeerConnection, indexedDB, Blob, Event, AbortController,
+    ...(customNavigator !== undefined ? { navigator: customNavigator } : {}),
+    DEFAULT_TTS_VOICE,
+    SUPPORTED_TTS_VOICES,
+    TTS_VOICE_OPTIONS,
+    normalizeTTSVoice,
+    getTTSVoiceOption,
     prepareTTSCacheAudio: prepareCache,
     createRealtimeTTSConnectionPool,
     Date: class extends Date { static now() { return now; } },
-    URL: class extends URL { static createObjectURL(blob) { const url = `blob:test-${urls.size}`; urls.set(url, blob); return url; } },
+    URL: class extends URL {
+      static createObjectURL(blob) { const url = `blob:test-${urls.size}`; urls.set(url, blob); return url; }
+      static revokeObjectURL(url) { revokedUrls.add(url); }
+    },
     console: { warn() {} },
     setTimeout(fn, delay) { const id = ++nextTimer; timers.set(id, { fn, at: now + delay }); return id; },
     clearTimeout(id) { timers.delete(id); },
@@ -174,9 +191,9 @@ function harness({ stored = new Map(), edgeStored = new Map(), fetchImpl, setupF
       return { ok: !setupFails, status: 502, text: async () => "answer" };
     },
   });
-  vm.runInContext(`${source}\nglobalThis.api = { getTTSPlayer, startTTSPlayback, createWarmTTSAudio, primeTTSAudio, isCached, stopAllTTSPlayback, warmRealtimeTTS, setTTSConnectionWarmupEnabled, clearPreparedConnection: () => realtimeConnections.clear(), prefetchTTSAudio, playCachedTTS };`, context);
+  vm.runInContext(`${source}\nglobalThis.api = { getTTSPlayer, startTTSPlayback, createWarmTTSAudio, primeTTSAudio, isCached, stopAllTTSPlayback, warmRealtimeTTS, setTTSConnectionWarmupEnabled, clearPreparedConnection: () => realtimeConnections.clear(), prefetchTTSAudio, playCachedTTS, clearTTSCache };`, context);
   return {
-    api: context.api, peers, recorders, audios, stored, edgeStored, urls, timers, requests,
+    api: context.api, peers, recorders, audios, stored, edgeStored, urls, revokedUrls, timers, requests,
     get posts() { return posts; },
     send(message) { peers.at(-1).channel.onmessage({ data: JSON.stringify(message) }); },
     async advance(ms) {
@@ -918,4 +935,110 @@ test("playCachedTTS returns played: false when audio is not cached", async () =>
   assert.equal(result.played, false, "Did not play uncached audio");
   assert.equal(result.player, null);
   assert.equal(h.peers.length, 0, "Did not start WebRTC");
+});
+
+test("memoryCache enforces LRU bounds, revokes evicted Blob URLs, and keeps cached replay alive after cleanup", async () => {
+  const edgeStored = new Map();
+  for (let i = 0; i < 40; i++) {
+    const text = `Bounded cache phrase ${i}`;
+    const key = `v2::realtime-v7::es-MX::ash::::${text}`;
+    edgeStored.set(key, new Blob([new Uint8Array(64 * 1024)], { type: "audio/wav" }));
+  }
+  const h = harness({ edgeStored });
+  const urls = [];
+  for (let i = 0; i < 40; i++) {
+    const p = await h.api.getTTSPlayer({ text: `Bounded cache phrase ${i}`, langTag: "es-MX", voice: "ash" });
+    urls.push(p.audioUrl);
+    p.cleanup();
+  }
+  // 40 utterances > max 30 entries -> at least 10 oldest Blob URLs must be revoked
+  const liveCount = urls.filter((u) => !h.revokedUrls.has(u)).length;
+  assert.ok(liveCount <= 30, `Expected <= 30 live Blob URLs, got ${liveCount}`);
+  assert.ok(h.revokedUrls.size >= 10, `Expected >= 10 revoked Blob URLs, got ${h.revokedUrls.size}`);
+
+  // Replay of a recently cached phrase after cleanup() must keep its URL unrevoked
+  const lastText = "Bounded cache phrase 39";
+  const replay = await h.api.getTTSPlayer({ text: lastText, langTag: "es-MX", voice: "ash" });
+  assert.equal(h.revokedUrls.has(replay.audioUrl), false, "Recently cached replay URL must remain valid");
+  replay.cleanup();
+  assert.equal(h.revokedUrls.has(replay.audioUrl), false, "cleanup() must not poison cached URL");
+});
+
+test("in-flight edge cache deduplication coalesces 5 concurrent requests into 1 fetch", async () => {
+  let fetches = 0;
+  let releaseFetch;
+  const gate = new Promise((r) => { releaseFetch = r; });
+  const h = harness({
+    fetchImpl: async () => {
+      fetches += 1;
+      await gate;
+      return {
+        status: 200,
+        headers: new Headers({ "Content-Type": "audio/wav" }),
+        blob: async () => new Blob(["deduped audio"], { type: "audio/wav" }),
+      };
+    },
+  });
+  const pending = Promise.all(
+    Array.from({ length: 5 }, () => h.api.getTTSPlayer({ text: "Same phrase concurrently", langTag: "es-MX", voice: "ash" })),
+  );
+  await flush();
+  assert.equal(fetches, 1, "5 concurrent requests for the same phrase must issue 1 edge fetch");
+  releaseFetch();
+  const players = await pending;
+  players.forEach((p) => {
+    assert.ok(p.audioUrl);
+    p.cleanup();
+  });
+});
+
+test("adaptive Slow 3G edge cache timeout succeeds at 2000ms RTT instead of aborting at 1500ms", async () => {
+  let aborted = false;
+  const h = harness({
+    navigator: { onLine: true, connection: { effectiveType: "slow-2g", rtt: 2000, saveData: false } },
+    fetchImpl: (_url, init) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        resolve({
+          status: 200,
+          headers: new Headers({ "Content-Type": "audio/wav" }),
+          blob: async () => new Blob(["slow 3g audio"], { type: "audio/wav" }),
+        });
+      }, 2000);
+      init?.signal?.addEventListener("abort", () => {
+        aborted = true;
+        clearTimeout(timer);
+        reject(new Error("Aborted"));
+      }, { once: true });
+    }),
+  });
+  const diagnostics = [];
+  const pending = h.api.getTTSPlayer({
+    text: "Slow 3G test phrase",
+    langTag: "es-MX",
+    voice: "ash",
+    onDiagnostic: (d) => diagnostics.push(d),
+  });
+  await h.advance(2000);
+  const player = await pending;
+  assert.equal(aborted, false, "Edge fetch must not abort prematurely at 1500ms on Slow 3G");
+  assert.ok(diagnostics.some((d) => d.phase === "cache-hit" && d.source === "edge"));
+  assert.equal(h.posts, 0);
+  player.cleanup();
+});
+
+test("offline gating prevents warmRealtimeTTS and prefetchTTSAudio network calls", async () => {
+  let fetches = 0;
+  const h = harness({
+    navigator: { onLine: false },
+    fetchImpl: async () => {
+      fetches += 1;
+      return { status: 404, blob: async () => null };
+    },
+  });
+  assert.equal(await h.api.warmRealtimeTTS(), false, "warmRealtimeTTS must bail out offline");
+  assert.equal(h.peers.length, 0);
+  const cancel = h.api.prefetchTTSAudio(["uno", "dos", "tres"], { langTag: "es-MX", voice: "ash" });
+  await h.advance(500);
+  assert.equal(fetches, 0, "prefetchTTSAudio must issue 0 network calls offline");
+  cancel();
 });

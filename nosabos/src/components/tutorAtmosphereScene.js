@@ -232,12 +232,14 @@ export function createTutorAtmosphereScene(canvas, { isLightTheme = false, audio
         geometry.dispose();
         material.dispose();
         renderer.dispose();
+        renderer.forceContextLoss?.();
       },
     };
   } catch (error) {
     geometry?.dispose();
     material?.dispose();
     renderer.dispose();
+    renderer.forceContextLoss?.();
     throw error;
   }
 }

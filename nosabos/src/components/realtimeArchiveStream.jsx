@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import { Box } from "@chakra-ui/react";
 import { layoutWithLines, prepareWithSegments } from "@chenglou/pretext";
+import { archiveLayoutCache } from "../utils/archiveLayoutCache";
 
 const ARCHIVE_GLYPH_DURATION_MS = 680;
 const ARCHIVE_GLYPH_DURATION_VARIANCE_MS = 150;
@@ -16,7 +17,6 @@ const ARCHIVE_GLYPH_STREAM_JITTER_MS = 22;
 const ARCHIVE_INCOMING_HOLD_MS = 170;
 export const CHAT_LOG_HIGHLIGHT_DURATION_MS = 1350;
 
-const archiveLayoutCache = new Map();
 let archiveMeasureContext = null;
 
 const uid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
