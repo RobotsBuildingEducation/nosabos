@@ -5,7 +5,7 @@ setTTSConnectionWarmupEnabled(false);
 
 const $ = (id) => document.getElementById(id);
 $("endpoint-a").value = import.meta.env.VITE_REALTIME_URL || "";
-$("configuration").textContent = `Model: ${import.meta.env.VITE_REALTIME_MODEL || "gpt-realtime-2.1-mini"}; language: es-MX. Firebase server authentication is unknown unless its response reports it. If a live Worker requires App Check, configure VITE_REALTIME_URL to that Worker and register the localhost App Check debug token first.`;
+$("configuration").textContent = `Model: ${import.meta.env.VITE_REALTIME_MODEL || "gpt-realtime-2.1-mini"}; language: es-MX. If a live Worker requires App Check, configure VITE_REALTIME_URL to that Worker and register the localhost App Check debug token first.`;
 const measurements = [];
 let activePlayer;
 let cancelled = false;

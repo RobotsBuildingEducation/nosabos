@@ -47,6 +47,10 @@ test("real lesson and Tutor transactions increment achievements once and retry f
         for (const [path, patch] of writes) database.set(path, merge(database.get(path), patch));
       },
     };
+    // completeLesson saves inside awardXp's transaction. How the two combine is
+    // covered with the real awardXp in goalPreparationXp.integration.test.js.
+    dependencies.awardXp = (_npub, _amount, _lang, { alongside }) =>
+      dependencies.runTransaction(database, async tx => alongside.write(tx, await alongside.read(tx)));
     const production = Function(...Object.keys(dependencies), declarations + "\nreturn { completeLesson, completeTutorLesson };")(...Object.values(dependencies));
     const lessonId = "lesson-pre-a1-last";
     const errors = console.error;

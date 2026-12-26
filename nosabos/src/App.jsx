@@ -365,10 +365,15 @@ import {
   classifyPatreonReplacementResponse,
   clearPatreonRestoreMiss,
   createPatreonRecheckGate,
+  forgetPatreonMember,
   hasFreshPatreonRestoreMiss,
+  isRememberedPatreonMember,
+  rememberPatreonMember,
   rememberPatreonRestoreMiss,
+  settlePatreonAnswer,
   shouldAttemptPatreonKeyRestore,
   shouldHoldForInitialPatreonStatus,
+  startPatreonRetryLoop,
 } from "./utils/patreonRecoveryState";
 import {
   beginPatreonDrawerReturn,
@@ -711,8 +716,9 @@ const REPAIR_MODE_TO_SURFACE = {
   flashcards: "flashcards",
 };
 
+// The "Task complete" overlay is not a Chakra modal, so it marks itself.
 const CHAKRA_MODAL_SURFACE_SELECTOR =
-  ".chakra-modal__content-container, .chakra-modal__overlay";
+  ".chakra-modal__content-container, .chakra-modal__overlay, [data-modal-surface]";
 
 function hasVisibleChakraModalSurface() {
   if (typeof document === "undefined" || typeof window === "undefined") {
@@ -1519,6 +1525,7 @@ function TopBar({
   patreonStatusError = "",
   isPatreonBusy = false,
   onPatreonRefresh,
+  onPatreonRetry,
   onPatreonReconnect,
   onPatreonDisconnect,
   onPatreonCheckout,
@@ -3325,6 +3332,7 @@ function TopBar({
                         }
                         patreonResult={patreonResult}
                         onRefresh={onPatreonRefresh}
+                        onRetry={onPatreonRetry}
                         onReconnect={onPatreonReconnect}
                         onDisconnect={onPatreonDisconnect}
                         onCheckout={onPatreonCheckout}
@@ -3985,6 +3993,8 @@ export default function App() {
   const [patreonStatusResolved, setPatreonStatusResolved] = useState(false);
   const [patreonAvailable, setPatreonAvailable] = useState(true);
   const [patreonStatusError, setPatreonStatusError] = useState("");
+  // The last check got no clear answer, so keep trying in the background.
+  const [patreonCheckFailed, setPatreonCheckFailed] = useState(false);
   const [patreonStatusPayload, setPatreonStatusPayload] = useState({
     authorized: false,
     linked: false,
@@ -3993,6 +4003,7 @@ export default function App() {
   const patreonCheckGenerationRef = useRef(0);
   const patreonCheckPromiseRef = useRef(null);
   const patreonLastCheckAtRef = useRef(0);
+  const patreonCheckSilentRef = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [subscriptionDrawerRequested, setSubscriptionDrawerRequested] =
     useState(false);
@@ -4011,17 +4022,55 @@ export default function App() {
     patreonResult === "awaiting_subscription" ||
     Boolean(patreonStatusPayload.checkoutRequired);
 
+  // Applies the result of a finished check. When there was no clear answer, a
+  // member this phone confirmed recently keeps their access.
+  const applyPatreonAnswer = useCallback(
+    (status, payload) => {
+      const { answer, verified } = settlePatreonAnswer({
+        npub: activeNpub,
+        status,
+        payload,
+      });
+      const isUnknown = answer === "unknown";
+      setPatreonStatusPayload((current) => {
+        if (!isUnknown) return payload;
+        return {
+          ...current,
+          ...payload,
+          authorized: false,
+          // Show a remembered member their membership, not the sales page.
+          linked: verified || Boolean(payload.linked),
+          error: payload.error || "patreon_unavailable",
+        };
+      });
+      setPatreonAvailable(payload.configured !== false);
+      setPatreonSubscriptionVerified(verified);
+      // A rate limit only means "too soon", so there is nothing to report.
+      const isFailure = isUnknown && status !== 429;
+      setPatreonStatusError(isFailure ? "unavailable" : "");
+      setPatreonCheckFailed(isFailure);
+      if (answer === "member") clearPatreonRestoreMiss({ npub: activeNpub });
+      return answer;
+    },
+    [activeNpub],
+  );
+
   const checkPatreonSubscription = useCallback(
-    ({ allowRestore = true } = {}) => {
+    ({ allowRestore = true, silent = false } = {}) => {
       if (patreonCheckPromiseRef.current) {
+        // Someone tapped while a background check was running: show progress.
+        if (!silent && patreonCheckSilentRef.current) {
+          patreonCheckSilentRef.current = false;
+          setIsCheckingPatreon(true);
+        }
         return patreonCheckPromiseRef.current;
       }
 
       const generation = ++patreonCheckGenerationRef.current;
       const isCurrent = () => patreonCheckGenerationRef.current === generation;
       patreonLastCheckAtRef.current = Date.now();
-      setIsCheckingPatreon(true);
-      setPatreonStatusError("");
+      patreonCheckSilentRef.current = silent;
+      if (!silent) setIsCheckingPatreon(true);
       const request = (async () => {
         try {
           const response = await fetchWithTimeout(PATREON_STATUS_ENDPOINT, {
@@ -4034,16 +4083,10 @@ export default function App() {
           });
           const payload = await response.json().catch(() => ({}));
           if (!isCurrent()) return;
-          setPatreonStatusPayload(payload);
-          setPatreonAvailable(payload.configured !== false);
-          if (payload.authorized) {
-            clearPatreonRestoreMiss({ npub: activeNpub });
-            setPatreonSubscriptionVerified(true);
-            return;
-          }
 
           if (
             allowRestore &&
+            payload.configured !== false &&
             shouldAttemptPatreonKeyRestore(payload) &&
             activeNpub &&
             canSilentlySignPatreonProof() &&
@@ -4070,47 +4113,31 @@ export default function App() {
               .json()
               .catch(() => ({}));
             if (!isCurrent()) return;
-            setPatreonStatusPayload(restorePayload);
-            setPatreonAvailable(restorePayload.configured !== false);
-            setPatreonSubscriptionVerified(Boolean(restorePayload.authorized));
-            if (restorePayload.authorized || restorePayload.linked) {
+            const answer = applyPatreonAnswer(
+              restoreResponse.status,
+              restorePayload,
+            );
+            if (restorePayload.linked) {
               clearPatreonRestoreMiss({ npub: activeNpub });
             } else if (
-              restoreResponse.ok &&
-              restorePayload.configured !== false &&
+              answer === "not-member" &&
               !restorePayload.replacementRequired &&
               !restorePayload.checkoutRequired
             ) {
               rememberPatreonRestoreMiss({ npub: activeNpub });
             }
-            if (
-              !restoreResponse.ok &&
-              restorePayload.error !== "invalid_nostr_proof"
-            ) {
-              setPatreonStatusError("unavailable");
-            }
             return;
           }
 
-          setPatreonSubscriptionVerified(false);
-          if (!response.ok && !payload.authorized) {
-            setPatreonStatusError("unavailable");
-          }
+          applyPatreonAnswer(response.status, payload);
         } catch (error) {
           if (!isCurrent()) return;
           console.warn("Unable to check Patreon subscription", error);
-          setPatreonAvailable(false);
-          setPatreonSubscriptionVerified(false);
-          setPatreonStatusError("unavailable");
-          setPatreonStatusPayload((current) => ({
-            ...current,
-            authorized: false,
-            error: "patreon_unavailable",
-          }));
+          applyPatreonAnswer(0, {});
         } finally {
           if (isCurrent()) {
             setPatreonStatusResolved(true);
-            setIsCheckingPatreon(false);
+            if (!patreonCheckSilentRef.current) setIsCheckingPatreon(false);
           }
           if (patreonCheckPromiseRef.current === request) {
             patreonCheckPromiseRef.current = null;
@@ -4120,7 +4147,7 @@ export default function App() {
       patreonCheckPromiseRef.current = request;
       return request;
     },
-    [activeNpub],
+    [activeNpub, applyPatreonAnswer],
   );
 
   useEffect(() => {
@@ -4131,6 +4158,7 @@ export default function App() {
     patreonLastCheckAtRef.current = 0;
     setPatreonSubscriptionVerified(false);
     setPatreonStatusResolved(false);
+    setPatreonCheckFailed(false);
     setPatreonStatusPayload({
       authorized: false,
       linked: false,
@@ -4141,6 +4169,34 @@ export default function App() {
   useEffect(() => {
     void checkPatreonSubscription({ allowRestore: true });
   }, [checkPatreonSubscription]);
+
+  useEffect(() => {
+    if (!patreonCheckFailed) return undefined;
+    const isVisible = () => document.visibilityState !== "hidden";
+    const retries = startPatreonRetryLoop({
+      isVisible,
+      check: () =>
+        checkPatreonSubscription({ allowRestore: true, silent: true }),
+    });
+    const handleOnline = () => void retries.retryNow();
+    const handleVisible = () => {
+      if (isVisible() && Date.now() - patreonLastCheckAtRef.current > 10_000) {
+        void retries.retryNow();
+      }
+    };
+    window.addEventListener("online", handleOnline);
+    document.addEventListener("visibilitychange", handleVisible);
+    return () => {
+      retries.stop();
+      window.removeEventListener("online", handleOnline);
+      document.removeEventListener("visibilitychange", handleVisible);
+    };
+  }, [checkPatreonSubscription, patreonCheckFailed]);
+
+  const handlePatreonRetry = useCallback(
+    () => checkPatreonSubscription({ allowRestore: true }),
+    [checkPatreonSubscription],
+  );
 
   const invitePasses = useInvitePasses(activeNpub);
   const { loadPasses: loadGuestPasses } = invitePasses;
@@ -4322,6 +4378,8 @@ export default function App() {
         }
         setPatreonStatusPayload(payload);
         setPatreonSubscriptionVerified(true);
+        setPatreonCheckFailed(false);
+        rememberPatreonMember({ npub: activeNpub });
         clearPatreonRestoreMiss({ npub: activeNpub });
         if (stayInDrawer) {
           setDrawerPatreonResult("");
@@ -4393,22 +4451,14 @@ export default function App() {
         },
       });
       const payload = await response.json().catch(() => ({}));
-      setPatreonStatusPayload(payload);
-      setPatreonSubscriptionVerified(Boolean(payload.authorized));
-      if (!response.ok && response.status !== 429) {
-        setPatreonStatusError("unavailable");
-      }
+      applyPatreonAnswer(response.status, payload);
     } catch (error) {
       console.warn("Unable to refresh Patreon status", error);
-      setPatreonStatusError("unavailable");
-      setPatreonStatusPayload((current) => ({
-        ...current,
-        error: "patreon_unavailable",
-      }));
+      applyPatreonAnswer(0, {});
     } finally {
       setIsCheckingPatreon(false);
     }
-  }, [activeNpub]);
+  }, [activeNpub, applyPatreonAnswer]);
 
   const handlePatreonDisconnect = useCallback(async () => {
     if (!activeNpub) return;
@@ -4438,6 +4488,8 @@ export default function App() {
         linked: false,
         subscription: null,
       });
+      setPatreonCheckFailed(false);
+      forgetPatreonMember({ npub: activeNpub });
       rememberPatreonRestoreMiss({ npub: activeNpub });
       navigate("/subscribe", { replace: true });
     } catch (error) {
@@ -4459,16 +4511,26 @@ export default function App() {
     subscriptionPasscode,
     user?.subscriptionPasscodeVerified,
   ]);
+  // Until this visit's first answer arrives, trust a recent "yes" from Patreon
+  // so members go straight in. The answer then decides, either way.
+  const isRememberedMember = useMemo(
+    () => isRememberedPatreonMember({ npub: activeNpub }),
+    [activeNpub],
+  );
   const subscriptionAccess = useMemo(
     () =>
       resolveSubscriptionAccess({
-        patreonVerified: patreonSubscriptionVerified,
+        patreonVerified:
+          patreonSubscriptionVerified ||
+          (!patreonStatusResolved && isRememberedMember),
         passcodeVerified: passcodeSubscriptionVerified,
         passVerified: invitePasses.verified,
       }),
     [
       invitePasses.verified,
+      isRememberedMember,
       passcodeSubscriptionVerified,
+      patreonStatusResolved,
       patreonSubscriptionVerified,
     ],
   );
@@ -5052,6 +5114,8 @@ export default function App() {
       : null;
 
   const lessonCompletionTriggeredRef = useRef(false);
+  // Names one finish of the open lesson, so a retried save never pays twice.
+  const lessonCompletionReceiptRef = useRef("");
   const activeLessonLanguageRef = useRef(resolvedTargetLang);
   const lastTargetLangRef = useRef(resolvedTargetLang);
   useEffect(() => {
@@ -6932,6 +6996,7 @@ export default function App() {
       const savedLessonData =
         freshProgressSource?.languageLessons?.[langKey]?.[enrichedLesson.id];
       lessonCompletionTriggeredRef.current = false; // Reset completion flag
+      lessonCompletionReceiptRef.current = "";
       console.log("[Lesson Start] Loaded lesson-owned progress:", {
         lessonId: enrichedLesson.id,
         lessonTitle: enrichedLesson.title.en,
@@ -7230,6 +7295,7 @@ export default function App() {
     setTutorialGamePreparationFailed(false);
     setTutorialGameRevealReady(false);
     lessonCompletionTriggeredRef.current = false;
+    lessonCompletionReceiptRef.current = "";
     activeLessonLanguageRef.current = resolvedTargetLang;
     // Reset tutorial state
     setIsTutorialMode(false);
@@ -7333,49 +7399,13 @@ export default function App() {
           return;
         }
 
-        // completeLesson marks the lesson complete (status tracking only, no XP)
         const completedLessonLevel =
           getLessonLevelFromId(activeLesson.id) ||
           activeLesson?.content?.game?.cefrLevel ||
           resolvedLevel;
-        await completeLesson(
-          npub,
-          activeLesson.id,
-          earnedXp,
-          lessonLang,
-          completedLessonLevel,
-        );
-
         const languageKey = String(lessonLang || "es").toLowerCase();
-        const latestUser = useUserStore.getState()?.user || {};
-        const latestProgress = latestUser.progress || {};
-        const languageLessons = latestProgress.languageLessons || {};
-        const lessonsForLanguage = languageLessons[languageKey] || {};
-        const priorLessonProgress = lessonsForLanguage[activeLesson.id] || {};
 
-        patchUser?.({
-          progress: {
-            ...latestProgress,
-            currentLesson: null,
-            languageLessons: {
-              ...languageLessons,
-              [languageKey]: {
-                ...lessonsForLanguage,
-                [activeLesson.id]: {
-                  ...priorLessonProgress,
-                  targetLang: languageKey,
-                  lessonId: activeLesson.id,
-                  cefrLevel: completedLessonLevel,
-                  status: "completed",
-                  xpEarned: earnedXp,
-                  earnedXp,
-                },
-              },
-            },
-            courseProgress: latestProgress.courseProgress,
-          },
-        });
-
+        // Decided before saving: the save itself counts today's Learn task.
         const deferToFocusFlow =
           Boolean(plateSessionActiveRef.current) &&
           !(activeLesson.isTutorial && !user?.tutorialBitcoinModalShown) &&
@@ -7397,8 +7427,51 @@ export default function App() {
           lessonCompletionSequenceActiveRef.current = false;
         }
 
+        // Saving can reach the daily goal. Hold that celebration until this
+        // lesson's own has been closed.
         deferDailyGoalCelebrationRef.current = true;
-        const xpAward = await awardXp(npub, earnedXp, lessonLang, "lesson");
+        lessonCompletionReceiptRef.current ||= `lesson:${activeLesson.id}:${globalThis.crypto.randomUUID()}`;
+        const xpAward = await completeLesson(
+          npub,
+          activeLesson.id,
+          earnedXp,
+          lessonLang,
+          completedLessonLevel,
+          {
+            receiptKey: lessonCompletionReceiptRef.current,
+            onSaved: () => {
+              const latestUser = useUserStore.getState()?.user || {};
+              const latestProgress = latestUser.progress || {};
+              const languageLessons = latestProgress.languageLessons || {};
+              const lessonsForLanguage = languageLessons[languageKey] || {};
+              const priorLessonProgress =
+                lessonsForLanguage[activeLesson.id] || {};
+
+              patchUser?.({
+                progress: {
+                  ...latestProgress,
+                  currentLesson: null,
+                  languageLessons: {
+                    ...languageLessons,
+                    [languageKey]: {
+                      ...lessonsForLanguage,
+                      [activeLesson.id]: {
+                        ...priorLessonProgress,
+                        targetLang: languageKey,
+                        lessonId: activeLesson.id,
+                        cefrLevel: completedLessonLevel,
+                        status: "completed",
+                        xpEarned: earnedXp,
+                        earnedXp,
+                      },
+                    },
+                  },
+                  courseProgress: latestProgress.courseProgress,
+                },
+              });
+            },
+          },
+        );
 
         if (!activeLesson.isGame && !activeLesson.isTutorial) {
           void warmUpcomingGameReview(
@@ -7445,6 +7518,9 @@ export default function App() {
         }
 
         setTimeout(() => {
+          // The last answer can reach the daily goal by itself. Closing that
+          // celebration opens this one, so leave it waiting until then.
+          if (plateCelebrationBlockersRef.current.celebrateOpen) return;
           if (pendingLessonCompletionRef.current) {
             setShowCompletionModal(true);
             pendingLessonCompletionRef.current = null;
@@ -7454,12 +7530,15 @@ export default function App() {
         console.error("Failed to complete lesson:", err);
         lessonCompletionTriggeredRef.current = false;
         lessonCompletionSequenceActiveRef.current = false;
+        // Nothing to celebrate, so stop holding back the daily goal.
+        openPendingDailyGoalCelebration();
       }
     },
     [
       activeLesson,
       appLanguage,
       handleReturnToSkillTree,
+      openPendingDailyGoalCelebration,
       pathMode,
       patchUser,
       resolveNpub,
@@ -13121,7 +13200,8 @@ export default function App() {
   const [inviteReward, setInviteReward] = useState({ kind: "", isOpen: false });
   // The celebration whose next step waits until the reward is closed.
   const inviteRewardResumeRef = useRef(null);
-  const hasEnteredAppRef = useRef(false);
+  // The account the app last opened for.
+  const enteredAppNpubRef = useRef(null);
   const [inviteHoldExpired, setInviteHoldExpired] = useState(false);
   const pendingPlateCelebrationRef = useRef(null);
   const plateCelebrationFlushTimerRef = useRef(null);
@@ -13144,6 +13224,21 @@ export default function App() {
     timeUpOpen,
   };
 
+  // Celebrations show one at a time: true while one is on screen or on its way.
+  const isCelebrationBusy = useCallback(() => {
+    const modalStore = useModalStore.getState();
+    return Boolean(
+      lessonCompletionSequenceActiveRef.current ||
+      isTutorCompletionSequencePending() ||
+      pendingLessonCompletionRef.current ||
+      pendingTutorialBitcoinModalRef.current ||
+      modalStore.dailyGoalOpen ||
+      modalStore.timerModalOpen ||
+      Object.values(plateCelebrationBlockersRef.current).some(Boolean) ||
+      hasVisibleChakraModalSurface(),
+    );
+  }, [isTutorCompletionSequencePending]);
+
   const flushCompanionUnlockWhenQuiet = useCallback(() => {
     if (companionUnlockFlushTimerRef.current) {
       clearTimeout(companionUnlockFlushTimerRef.current);
@@ -13157,20 +13252,13 @@ export default function App() {
     );
     const chain = { sawModal: false, quietChecks: 0 };
 
-    const hasModalSurface = () => {
-      if (hasVisibleChakraModalSurface()) return true;
-
-      const modalStore = useModalStore.getState();
-      return Boolean(
-        modalStore.dailyGoalOpen ||
-        modalStore.timerModalOpen ||
-        isTutorCompletionSequencePending() ||
+    // Companion unlocks come last, behind anything still queued.
+    const hasModalSurface = () =>
+      isCelebrationBusy() ||
+      Boolean(
         pendingDailyGoalCelebrationRef.current ||
-        pendingLessonCompletionRef.current ||
-        pendingTutorialBitcoinModalRef.current ||
         pendingPlateCelebrationRef.current,
       );
-    };
 
     const showQueued = () => {
       // Final gate at show time: the queue may hold items that snuck in before
@@ -13185,6 +13273,8 @@ export default function App() {
         }
       }
       if (!nextUnlock) return;
+      // Set now, not on the next render, so no other modal opens in between.
+      plateCelebrationBlockersRef.current.companionUnlockModalOpen = true;
       setCompanionUnlockModal((prev) => prev || nextUnlock);
       // Persist once-per-account the moment it renders, so a refresh (even
       // mid-modal) never replays this unlock celebration.
@@ -13226,9 +13316,9 @@ export default function App() {
     );
   }, [
     companionUnlockModal,
+    isCelebrationBusy,
     markCompanionUnlockCelebrated,
     isCompanionUnlockCelebrated,
-    isTutorCompletionSequencePending,
   ]);
 
   useEffect(() => {
@@ -13258,28 +13348,14 @@ export default function App() {
       const queued = pendingPlateCelebrationRef.current;
       pendingPlateCelebrationRef.current = null;
       if (!queued) return;
+      // Set now, not on the next render, so no other modal opens in between.
+      plateCelebrationBlockersRef.current.plateCelebrationOpen = true;
       setPlateCelebration((prev) => prev || queued);
       // Celebratory sound, timed to the modal's appearance: dedicated Tone.js
       // synths — a cute "ta-da" for a single objective, a grand flourish when
       // the whole daily is cleared. Played by name (not via the shared mp3->
       // tone map) so each is unique to the quest flow.
       playSound(queued.type === "cleared" ? "questCleared" : "questComplete");
-    };
-
-    const hasBlockingModalSurface = () => {
-      const blockers = plateCelebrationBlockersRef.current || {};
-      const modalStore = useModalStore.getState?.() || {};
-      return Boolean(
-        lessonCompletionSequenceActiveRef.current ||
-        isTutorCompletionSequencePending() ||
-        pendingLessonCompletionRef.current ||
-        pendingDailyGoalCelebrationRef.current ||
-        pendingTutorialBitcoinModalRef.current ||
-        modalStore.dailyGoalOpen ||
-        modalStore.timerModalOpen ||
-        Object.values(blockers).some(Boolean) ||
-        hasVisibleChakraModalSurface(),
-      );
     };
 
     const tick = () => {
@@ -13289,7 +13365,7 @@ export default function App() {
         showQueued();
         return;
       }
-      if (hasBlockingModalSurface()) {
+      if (isCelebrationBusy()) {
         chain.sawModal = true;
         chain.quietChecks = 0;
         plateCelebrationFlushTimerRef.current = setTimeout(tick, 120);
@@ -13309,6 +13385,17 @@ export default function App() {
         plateCelebrationFlushTimerRef.current = setTimeout(tick, 250);
         return;
       }
+      // A held daily goal normally opens as the lesson's own modal closes. In a
+      // guided session there is no such modal, so open it here, ahead of this
+      // one. Waiting for it instead would leave both stuck.
+      if (pendingDailyGoalCelebrationRef.current) {
+        plateCelebrationBlockersRef.current.celebrateOpen = true;
+        openPendingDailyGoalCelebration();
+        chain.sawModal = true;
+        chain.quietChecks = 0;
+        plateCelebrationFlushTimerRef.current = setTimeout(tick, 120);
+        return;
+      }
       showQueued();
     };
 
@@ -13316,7 +13403,7 @@ export default function App() {
       tick,
       expectsModal ? 400 : 100,
     );
-  }, [isTutorCompletionSequencePending, playSound]);
+  }, [isCelebrationBusy, openPendingDailyGoalCelebration, playSound]);
 
   const requestPlateCelebration = useCallback(
     (celebration) => {
@@ -13944,20 +14031,24 @@ export default function App() {
   // A friend's gift is unlocked before the app first appears, so the welcome
   // comes ahead of the companion's intro. A slow connection never blocks entry.
   const isUnlockingInvite =
-    !hasEnteredAppRef.current &&
+    !enteredAppNpubRef.current &&
     !inviteHoldExpired &&
     !needsOnboarding &&
     invitePasses.isUnlockingInvite(passContext);
 
+  // The paywall only ever follows a real answer from this visit.
+  const isPaywallDue = needsSubscriptionPasscode && patreonStatusResolved;
   const isResolvingSubscription =
     !needsOnboarding &&
     (isUnlockingInvite ||
       shouldHoldForInitialPatreonStatus({
         isResolved: patreonStatusResolved,
-        isChecking: isCheckingPatreon,
+        needsSubscription: needsSubscriptionPasscode,
+        isSubscriptionRoute,
+        hasEntered: enteredAppNpubRef.current === activeNpub,
       }) ||
       // Only learners who would hit the paywall wait to hear about a free pass.
-      (needsSubscriptionPasscode && !invitePasses.resolved));
+      (isPaywallDue && !invitePasses.resolved));
   const bootLoadingStage = getBootLoadingStage({
     isLoadingApp,
     hasUser: Boolean(user),
@@ -13972,8 +14063,10 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [isUnlockingInvite]);
   useEffect(() => {
-    if (!isBootLoading && !needsOnboarding) hasEnteredAppRef.current = true;
-  }, [isBootLoading, needsOnboarding]);
+    if (!isBootLoading && !needsOnboarding) {
+      enteredAppNpubRef.current = activeNpub;
+    }
+  }, [activeNpub, isBootLoading, needsOnboarding]);
 
   // The welcome does not wait: it is the first thing a friend sees after setup.
   const isInviteWelcome = invitePasses.reward === "welcome";
@@ -14124,6 +14217,7 @@ export default function App() {
         patreonResult={patreonResult}
         patreonStatusError={patreonStatusError}
         onPatreonRefresh={handlePatreonRefresh}
+        onPatreonRetry={handlePatreonRetry}
         onPatreonCheckout={handlePatreonCheckout}
         isPatreonAwaiting={isPatreonAwaiting}
         isLegacyPasscodeMigration={requiresPatreonMigration}
@@ -14139,7 +14233,7 @@ export default function App() {
     );
   }
 
-  if (needsSubscriptionPasscode && !invitePasses.hasDueAction(passContext)) {
+  if (isPaywallDue && !invitePasses.hasDueAction(passContext)) {
     return <Navigate to="/subscribe" replace />;
   }
 
@@ -14236,6 +14330,7 @@ export default function App() {
           patreonStatusError={patreonStatusError}
           isPatreonBusy={isCheckingPatreon}
           onPatreonRefresh={handlePatreonRefresh}
+          onPatreonRetry={handlePatreonRetry}
           onPatreonReconnect={handlePatreonDrawerConnect}
           onPatreonDisconnect={handlePatreonDisconnect}
           onPatreonCheckout={handlePatreonDrawerCheckout}

@@ -243,6 +243,7 @@ export default function useInvitePasses(npub) {
   );
 
   // True while a friend's gift is being unlocked, so the app can open with it.
+  // Unlocking starts once Patreon has answered: members keep the code unused.
   const isUnlockingInvite = useCallback(
     (context) =>
       INVITE_PASSES_ENABLED &&
@@ -250,6 +251,7 @@ export default function useInvitePasses(npub) {
       context.onboardingDone &&
       Boolean(readPendingInviteCode()) &&
       (!resolved ||
+        !context.patreonResolved ||
         nextPassAction({
           ...context,
           status,

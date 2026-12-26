@@ -409,10 +409,10 @@ test("benchmark bypasses prepared transport, all cache work, and does not change
   const events = [];
   const player = await h.api.getTTSPlayer({
     ...options, disableCache: true, usePreparedConnection: false,
-    benchmarkEndpoint: "https://us-central1-nosabo-30dcb.cloudfunctions.net/exchangeRealtimeSDP",
+    benchmarkEndpoint: "https://nosabos-tts-proxy-staging.robotsbuildingeducation.workers.dev",
     onDiagnostic: (event) => events.push(event),
   });
-  assert.match(h.requests[1].url, /cloudfunctions.net/);
+  assert.match(h.requests[1].url, /nosabos-tts-proxy-staging/);
   assert.equal(events.find((event) => event.phase === "connection-selected").prepared, false);
   h.send(generated); h.send(drained); await h.advance(1000); await player.finalize;
   assert.equal(h.posts, 2);

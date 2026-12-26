@@ -7,13 +7,19 @@ import * as model from "./learningIntelligenceModel.js";
 import { applyUserGradedOutcome } from "./performanceEloModel.js";
 import * as pet from "./dailyGoalPet.js";
 import * as schema from "./userDataSchema.js";
+import { COURSE_PROGRESS_COLLECTION, COURSE_PROGRESS_SCHEMA_VERSION, normalizeCourseLevel, toCourseLevelKey } from "./courseProgress.js";
+import { LESSON_COUNTS, getLessonLevelFromId } from "./cefrProgress.js";
 
 // Exercise the real XP transaction with an isolated, serialized Firestore boundary.
 let records, localUser, focus, failWrite, loseAcknowledgement;
 let queue = Promise.resolve();
 const clone = (value) => structuredClone(value);
 const merge = (a, b) => {
-  for (const [key, value] of Object.entries(b)) a[key] = value && typeof value === "object" && !Array.isArray(value) ? merge(a[key] || {}, value) : clone(value);
+  for (const [key, value] of Object.entries(b)) {
+    if (value?.deleteField) delete a[key];
+    else if (value?.incrementBy) a[key] = (a[key] || 0) + value.incrementBy;
+    else a[key] = value && typeof value === "object" && !Array.isArray(value) ? merge(a[key] || {}, value) : clone(value);
+  }
   return a;
 };
 const setPath = (object, path, value) => {
@@ -28,10 +34,14 @@ const firestore = {
   runTransaction: (_db, fn) => {
     const task = queue.then(async () => {
       const draft = clone(records);
+      let hasWritten = false;
       await fn({
-        get: async (ref) => ({ exists: () => Boolean(draft[ref]), data: () => clone(draft[ref]) }),
-        set: (ref, data) => { draft[ref] = merge(draft[ref] || {}, data); },
-        update: (ref, data) => { for (const [path, value] of Object.entries(data)) setPath(draft[ref], path, value); },
+        get: async (ref) => {
+          assert.ok(!hasWritten, "Firestore needs every read before the first write");
+          return { exists: () => Boolean(draft[ref]), data: () => clone(draft[ref]) };
+        },
+        set: (ref, data) => { hasWritten = true; draft[ref] = merge(draft[ref] || {}, data); },
+        update: (ref, data) => { hasWritten = true; for (const [path, value] of Object.entries(data)) setPath(draft[ref], path, value); },
       });
       if (failWrite) throw new Error("Test write rejected");
       records = draft;
@@ -183,4 +193,115 @@ test("awardXp uses the 100 XP UI default when dailyGoalXp is missing, celebrates
   assert.deepEqual(records[`users/learner/xpHistory/${monthKey}`].goalDays, [todayKey]);
   assert.equal(localUser.dailyGoalXp, 100);
   assert.equal(localUser.dailyGoalPetHealth, 95);
+});
+
+// The real completeLesson, saving through the real awardXp above.
+const trackingSource = await readFile(new URL("./progressTracking.js", import.meta.url), "utf8");
+const declaration = (name) => {
+  const start = trackingSource.search(new RegExp(`(async )?function ${name}\\(`));
+  assert.ok(start >= 0, name);
+  return trackingSource.slice(start, trackingSource.indexOf("\n}\n", start) + 2);
+};
+const lessonDependencies = {
+  ...firestore, database: {}, awardXp, SKILL_STATUS: { COMPLETED: "completed" },
+  deleteField: () => ({ deleteField: true }), increment: (incrementBy) => ({ incrementBy }),
+  COURSE_PROGRESS_COLLECTION, COURSE_PROGRESS_SCHEMA_VERSION, LESSON_COUNTS,
+  getLessonLevelFromId, normalizeCourseLevel, toCourseLevelKey,
+};
+const completeLesson = Function(...Object.keys(lessonDependencies),
+  `${["getLessonCourseLevel", "getCourseSummaryCompletionPatch", "completeLesson"].map(declaration).join("\n")}\nreturn completeLesson;`,
+)(...Object.values(lessonDependencies));
+
+const LESSON = "users/learner/languageLessons/en_lesson-a1-1";
+const SUMMARY = "users/learner/courseProgress/en";
+function startedLesson() {
+  reset();
+  focus = null;
+  Object.assign(records["users/learner"].progress, { currentLesson: "lesson-a1-1", totalXp: 40 });
+  records["users/learner"].xp = 40;
+  records[LESSON] = { status: "in_progress", earnedXp: 25, lessonStartXp: 3, cefrLevel: "A1" };
+  localUser = clone(records["users/learner"]);
+}
+const finish = (options) => completeLesson("learner", "lesson-a1-1", 25, "en", "A1", options);
+async function withoutErrorLog(run) {
+  const original = console.error;
+  console.error = () => {};
+  try { return await run(); } finally { console.error = original; }
+}
+
+test("finishing a lesson saves its completion and its XP together", async () => {
+  startedLesson();
+  const seen = [];
+  const award = await finish({ receiptKey: "finish-1", onSaved: () => seen.push(localUser.xp) });
+
+  assert.equal(records[LESSON].status, "completed");
+  assert.equal(records[LESSON].lessonStartXp, undefined);
+  assert.equal(records[SUMMARY].skillTree.levels.a1.completed, 1);
+  const saved = records["users/learner"];
+  assert.equal(saved.xp, 65);
+  assert.equal(saved.progress.totalXp, 65);
+  assert.equal(saved.progress.currentLesson, null);
+  assert.equal(saved.progress.lessonDailyActivity.en[schema.getLocalCalendarDayKey(new Date())], 1);
+  assert.equal(award.languageXp, 25);
+  assert.equal(localUser.xp, 65);
+  assert.deepEqual(seen, [40], "The lesson is marked done before its XP reaches the screen");
+});
+
+test("a failed lesson save leaves nothing half done, and a retry completes it", async () => {
+  startedLesson();
+  let saves = 0;
+  const options = { receiptKey: "finish-1", onSaved: () => { saves += 1; } };
+  failWrite = true;
+  await withoutErrorLog(() => assert.rejects(finish(options), /rejected/));
+  assert.equal(records[LESSON].status, "in_progress");
+  assert.equal(records[SUMMARY], undefined);
+  assert.equal(records["users/learner"].xp, 40);
+  assert.equal(localUser.xp, 40);
+  assert.equal(saves, 0);
+
+  failWrite = false;
+  await finish(options);
+  assert.equal(records[LESSON].status, "completed");
+  assert.equal(records["users/learner"].xp, 65);
+  assert.equal(saves, 1);
+});
+
+test("retrying a lesson that did save, but whose answer was lost, never pays twice", async () => {
+  startedLesson();
+  let saves = 0;
+  const options = { receiptKey: "finish-1", onSaved: () => { saves += 1; } };
+  loseAcknowledgement = true;
+  await withoutErrorLog(() => assert.rejects(finish(options), /Connection lost/));
+  loseAcknowledgement = false;
+  assert.equal(localUser.xp, 40);
+  assert.equal((await finish(options)).duplicate, true);
+  assert.equal(localUser.xp, 65, "The screen catches up with what was saved");
+  assert.equal(localUser.progress.lessonDailyActivity.en[schema.getLocalCalendarDayKey(new Date())], 1);
+  assert.equal(saves, 1, "The screen still learns that the lesson is done");
+  assert.equal(records["users/learner"].xp, 65);
+  assert.equal(records[SUMMARY].skillTree.levels.a1.completed, 1);
+
+  // Playing a finished lesson again is a new finish: XP, but no second lesson.
+  await finish({ receiptKey: "finish-2" });
+  assert.equal(records["users/learner"].xp, 90);
+  assert.equal(records[SUMMARY].skillTree.levels.a1.completed, 1);
+});
+
+test("the daily goal is still announced only after the lesson is saved", async () => {
+  startedLesson();
+  records["users/learner"].dailyGoalXp = 20;
+  const events = [];
+  globalThis.window = { dispatchEvent: (event) => events.push([event.type, records[LESSON].status]) };
+  try { await finish({ receiptKey: "finish-1", onSaved: () => events.push(["saved"]) }); }
+  finally { delete globalThis.window; }
+  assert.deepEqual(events, [["saved"], ["xp:awarded", "completed"], ["daily:goalAchieved", "completed"]]);
+});
+
+test("completing a lesson works for accounts saved without a progress record", async () => {
+  startedLesson();
+  delete records["users/learner"].progress;
+  await finish({ receiptKey: "finish-1" });
+  assert.equal(records["users/learner"].progress.currentLesson, null);
+  assert.equal(records["users/learner"].progress.languageXp.en, 25);
+  assert.equal(records[LESSON].status, "completed");
 });

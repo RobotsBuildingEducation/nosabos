@@ -740,7 +740,6 @@ async function getRealtimePlayer({
     const endpoint = new URL(benchmarkEndpoint);
     const configured = REALTIME_URL ? new URL(REALTIME_URL) : null;
     const allowed = endpoint.origin === configured?.origin ||
-      endpoint.origin === "https://us-central1-nosabo-30dcb.cloudfunctions.net" ||
       endpoint.hostname === "nosabos-tts-proxy-staging.robotsbuildingeducation.workers.dev" ||
       endpoint.hostname === "nosabos-tts-proxy.robotsbuildingeducation.workers.dev" ||
       endpoint.hostname === "localhost" ||

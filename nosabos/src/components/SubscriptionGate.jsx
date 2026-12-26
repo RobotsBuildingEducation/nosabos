@@ -346,6 +346,7 @@ export default function SubscriptionGate({
   patreonResult = "",
   patreonStatusError = "",
   onPatreonRefresh,
+  onPatreonRetry,
   onPatreonCheckout,
   isPatreonAwaiting = false,
   isLegacyPasscodeMigration = false,
@@ -375,7 +376,9 @@ export default function SubscriptionGate({
         ? copy.patreonNotSubscribed
         : patreonStatusError === "unavailable" ||
               patreonResult === "unavailable"
-            ? copy.patreonUnavailable
+            ? isPatreonAvailable
+              ? flowCopy.unreachable
+              : copy.patreonUnavailable
             : patreonResult === "not_subscribed"
               ? copy.patreonNotSubscribed
               : [
@@ -386,6 +389,11 @@ export default function SubscriptionGate({
                   ].includes(patreonResult)
                 ? copy.patreonOauthError
                 : "";
+
+  const canRetryPatreon =
+    patreonStatusError === "unavailable" &&
+    isPatreonAvailable &&
+    typeof onPatreonRetry === "function";
 
   const pricingOptions = [
     {
@@ -483,6 +491,34 @@ export default function SubscriptionGate({
       </Button>
     );
 
+  const renderPatreonFeedback = () =>
+    patreonFeedback && (
+      <VStack spacing={3}>
+        <Text
+          role="alert"
+          color={isLightTheme ? "#9f2d36" : "red.200"}
+          fontSize={canRetryPatreon ? "sm" : "xs"}
+          textAlign="center"
+        >
+          {patreonFeedback}
+        </Text>
+        {canRetryPatreon && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            color={shellText}
+            borderColor={shellBorder}
+            onClick={onPatreonRetry}
+            isLoading={isPatreonChecking}
+            loadingText={copy.checkingPatreon}
+          >
+            {flowCopy.tryAgain}
+          </Button>
+        )}
+      </VStack>
+    );
+
   if (isLegacyPasscodeMigration) {
     return (
       <Box
@@ -555,16 +591,7 @@ export default function SubscriptionGate({
             </Box>
 
             {renderPatreonAction()}
-            {patreonFeedback && (
-              <Text
-                role="alert"
-                color={isLightTheme ? "#9f2d36" : "red.200"}
-                fontSize="xs"
-                textAlign="center"
-              >
-                {patreonFeedback}
-              </Text>
-            )}
+            {renderPatreonFeedback()}
           </VStack>
         </Box>
       </Box>
@@ -599,16 +626,7 @@ export default function SubscriptionGate({
           {isPatreonAwaiting ? (
             <>
               {renderPatreonAction()}
-              {patreonFeedback && (
-                <Text
-                  role="alert"
-                  color={isLightTheme ? "#9f2d36" : "red.200"}
-                  fontSize="xs"
-                  textAlign="center"
-                >
-                  {patreonFeedback}
-                </Text>
-              )}
+              {renderPatreonFeedback()}
             </>
           ) : (
             <>
@@ -645,6 +663,20 @@ export default function SubscriptionGate({
               )}
             </Box>
           </HStack>
+
+          {/* First thing a paying member needs when Patreon can't be reached. */}
+          {canRetryPatreon && (
+            <Box
+              bg={softPanelBg}
+              border="1px solid"
+              borderColor={shellBorder}
+              borderRadius="28px"
+              style={{ cornerShape: APP_SQUIRCLE_SHAPE }}
+              p={{ base: 4, md: 5 }}
+            >
+              {renderPatreonFeedback()}
+            </Box>
+          )}
 
           <Box
             bg={softPanelBg}
@@ -782,16 +814,9 @@ export default function SubscriptionGate({
 
           {inviteOptions}
 
-          {patreonFeedback && (
+          {patreonFeedback && !canRetryPatreon && (
             <Box pt={4} borderTop="1px solid" borderColor={shellBorder}>
-              <Text
-                role="alert"
-                color={isLightTheme ? "#9f2d36" : "red.200"}
-                fontSize="xs"
-                textAlign="center"
-              >
-                {patreonFeedback}
-              </Text>
+              {renderPatreonFeedback()}
             </Box>
           )}
             </>

@@ -357,6 +357,7 @@ export default function FocusTransitionOverlay({
             exit={reduceMotion ? { opacity: 0 } : { opacity: 0 }}
             transition={{ duration: reduceMotion ? 0.01 : 0.22, ease: "easeOut" }}
             role="dialog"
+            data-modal-surface=""
             aria-modal="true"
             aria-label={
               isCleared

@@ -174,6 +174,9 @@ export async function awardXp(
   const idempotencyKey = typeof options.idempotencyKey === "string"
     ? options.idempotencyKey.trim().slice(0, 180)
     : "";
+  // Another save that must land together with this XP, or not at all:
+  // { read(tx), write(tx, readResult), progressFields, onSaved() }.
+  const { alongside } = options;
   const ref = doc(database, "users", npub);
   const delta = Math.max(1, Math.round(amount));
   const now = new Date();
@@ -220,8 +223,9 @@ export async function awardXp(
     scoreFields = undefined;
     lessonTotals = undefined;
     previousLessonCredit = undefined;
-    const [snap, monthSnap, attemptSnap] = await Promise.all([
+    const [snap, monthSnap, attemptSnap, alongsideRead] = await Promise.all([
       tx.get(ref), tx.get(monthRef), attemptRef && tx.get(attemptRef),
+      alongside?.read(tx),
     ]);
     const data = snap.exists() ? snap.data() : {};
     duplicateAward = Boolean(attemptSnap?.exists() || (idempotencyKey && data?.xpAwardReceipts?.[idempotencyKey]));
@@ -439,8 +443,13 @@ export async function awardXp(
               ...(activityField
                 ? { [`progress.${activityField}.${langKey}`]: nextActivityMap }
                 : {}),
+              ...Object.fromEntries(
+                Object.entries(alongside?.progressFields || {}).map(
+                  ([field, value]) => [`progress.${field}`, value],
+                ),
+              ),
             }
-          : { progress: nextProgress }),
+          : { progress: { ...nextProgress, ...alongside?.progressFields } }),
         ...(goalPreparationXp !== null
           ? {
               [`learningIntelligence.${langKey}.dailyGoal.preparationXp`]:
@@ -454,7 +463,7 @@ export async function awardXp(
         {
           local_npub: npub,
           ...rootFields,
-          progress: nextProgress,
+          progress: { ...nextProgress, ...alongside?.progressFields },
           ...(scoreFields && { learningIntelligence: { [langKey]: scoreFields } }),
         },
         { merge: true },
@@ -483,7 +492,11 @@ export async function awardXp(
         { merge: true },
       );
     }
+    alongside?.write(tx, alongsideRead);
   });
+
+  // Before the XP reaches the screen, so whatever it triggers sees both.
+  alongside?.onSaved?.();
 
   if (duplicateAward && !attemptRef) {
     return { amount: 0, npub, source, targetLang, duplicate: true };

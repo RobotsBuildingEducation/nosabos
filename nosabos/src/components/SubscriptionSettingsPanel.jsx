@@ -37,6 +37,7 @@ export default function SubscriptionSettingsPanel({
   actionError = "",
   patreonResult = "",
   onRefresh,
+  onRetry,
   onReconnect,
   onDisconnect,
   onCheckout,
@@ -122,6 +123,7 @@ export default function SubscriptionSettingsPanel({
           patreonResult={patreonResult}
           patreonStatusError={actionError || (unavailable ? "unavailable" : "")}
           onPatreonRefresh={onRefresh}
+          onPatreonRetry={onRetry}
           onPatreonCheckout={onCheckout}
           isPatreonAwaiting={checkoutPending}
           inviteOptions={

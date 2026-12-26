@@ -16,7 +16,7 @@
   <p class="notice">Local workerd measurements do not measure Cloudflare's edge. Use a deployed staging Worker for that comparison. This page changes no app settings and deploys nothing. Each run requests a paid OpenAI narration.</p>
   <p>Both endpoints use the app's current player, identical text/model/voice, a new WebRTC connection, and no cache reads, recording, or re-encoding. Background connection preparation is disabled on this page. “New connection” does not mean the server or its HTTP connections are cold.</p>
   <label>A — Cloudflare / configured endpoint <input id="endpoint-a" /></label>
-  <label>B — Firebase comparison endpoint <input id="endpoint-b" value="https://us-central1-nosabo-30dcb.cloudfunctions.net/exchangeRealtimeSDP" /></label>
+  <label>B — Production Worker <input id="endpoint-b" value="https://nosabos-tts-proxy.robotsbuildingeducation.workers.dev" /></label>
   <label>Text (kept identical throughout a batch)<textarea id="text" rows="2">Esta es una prueba de velocidad. La última palabra es mariposa.</textarea></label>
   <label>Voice <select id="voice"><option>alloy</option><option>cedar</option><option>shimmer</option></select></label>
   <p id="configuration"></p>
