@@ -658,16 +658,22 @@ const hasEnglishCurriculumScaffolding = (value) =>
   ENGLISH_CURRICULUM_SCAFFOLDING.test(value) ||
   ENGLISH_CURRICULUM_CONNECTORS.test(value);
 
+const SUPPORT_GRAMMAR_TERM_PATTERNS = Object.entries(SUPPORT_GRAMMAR_TERMS).map(
+  ([englishTerm, translations]) => [
+    new RegExp(`\\b${englishTerm.replace(/\s+/g, "\\s+")}\\b`, "gi"),
+    translations,
+  ],
+);
+
 function localizeEmbeddedGrammarTerms(value, lang) {
   let localized = cleanText(value);
-  Object.entries(SUPPORT_GRAMMAR_TERMS).forEach(([englishTerm, translations]) => {
+  if (!localized) return localized;
+  for (let i = 0; i < SUPPORT_GRAMMAR_TERM_PATTERNS.length; i++) {
+    const [pattern, translations] = SUPPORT_GRAMMAR_TERM_PATTERNS[i];
     const replacement = translations[lang];
-    if (!replacement) return;
-    localized = localized.replace(
-      new RegExp(`\\b${englishTerm.replace(/\s+/g, "\\s+")}\\b`, "gi"),
-      replacement,
-    );
-  });
+    if (!replacement) continue;
+    localized = localized.replace(pattern, replacement);
+  }
   return localized;
 }
 
@@ -754,11 +760,18 @@ function buildObjectiveLabel(mode, objective, lesson) {
   const fallbackEs = getDisplayText(lesson?.description, "es") || fallbackEn;
   const showConcreteEverywhere =
     !!objectiveText && CONCRETE_LABEL_MODES.has(mode);
+  const targetDetail = showConcreteEverywhere
+    ? extractTargetLanguageDetail(objectiveText)
+    : "";
 
   const label = {
     en: objectiveText ? `${enPrefix}: ${objectiveText}` : fallbackEn,
     es: showConcreteEverywhere
-      ? `${esPrefix}: ${objectiveText}`
+      ? targetDetail
+        ? `${esPrefix}: ${targetDetail}`
+        : fallbackEs
+          ? `${esPrefix}: ${fallbackEs}`
+          : esPrefix
       : fallbackEs
         ? `${esPrefix}: ${fallbackEs}`
         : esPrefix,
@@ -768,7 +781,10 @@ function buildObjectiveLabel(mode, objective, lesson) {
     if (lang === "en" || lang === "es") return;
     const prefix = labels[mode] || labels.realtime;
     if (showConcreteEverywhere) {
-      const targetDetail = extractTargetLanguageDetail(objectiveText);
+      if (targetDetail) {
+        label[lang] = `${prefix}: ${targetDetail}`;
+        return;
+      }
       const localizedContext =
         lesson?.description && typeof lesson.description === "object"
           ? localizeEmbeddedGrammarTerms(lesson.description[lang], lang)
@@ -777,11 +793,9 @@ function buildObjectiveLabel(mode, objective, lesson) {
         localizedContext,
         fallbackEn,
       );
-      label[lang] = targetDetail
-        ? `${prefix}: ${targetDetail}`
-        : hasLocalizedContext
-          ? `${prefix}: ${localizedContext}`
-          : prefix;
+      label[lang] = hasLocalizedContext
+        ? `${prefix}: ${localizedContext}`
+        : prefix;
       return;
     }
     const localizedContext =
@@ -794,15 +808,6 @@ function buildObjectiveLabel(mode, objective, lesson) {
       label[lang] = prefix;
     }
   });
-
-  if (showConcreteEverywhere) {
-    const targetDetail = extractTargetLanguageDetail(objectiveText);
-    label.es = targetDetail
-      ? `${esPrefix}: ${targetDetail}`
-      : fallbackEs
-        ? `${esPrefix}: ${fallbackEs}`
-        : esPrefix;
-  }
 
   return label;
 }
@@ -1422,6 +1427,74 @@ export function buildCurriculumPromptContext(
  * sourceAgendaItemId, so their items pick up the same authored entries.
  * Mutates (and returns) the path, which is always a fresh clone per language.
  */
+/**
+ * Apply authored practice-language adaptations to a single lesson's agenda.
+ * Mutates items in-place (the caller owns the fresh agenda object).
+ */
+export function applyAuthoredTargetCurriculumToLessonAgenda(
+  agenda,
+  lessonId,
+  targetLang,
+  data,
+) {
+  const normalizedTarget = String(targetLang || "")
+    .trim()
+    .toLowerCase()
+    .split(/[-_]/)[0];
+  if (
+    !normalizedTarget ||
+    !data ||
+    typeof data !== "object" ||
+    !Array.isArray(agenda?.items)
+  ) {
+    return agenda;
+  }
+
+  agenda.items.forEach((item) => {
+    if (!item) return;
+    const lessonKey = item.sourceLessonId || lessonId || "";
+    const itemKey = item.sourceAgendaItemId || item.id || "";
+    const lessonEntries = data[lessonKey];
+    if (!lessonEntries) return;
+    let entry = lessonEntries[itemKey];
+    if (!entry && item.targetCurriculumAliases) {
+      const aliases = normalizeTextList(item.targetCurriculumAliases);
+      for (let i = 0; i < aliases.length; i++) {
+        if (lessonEntries[aliases[i]]) {
+          entry = lessonEntries[aliases[i]];
+          break;
+        }
+      }
+    }
+    if (!entry) return;
+    const concept = cleanText(entry.concept);
+    if (concept) {
+      item.targetConceptByLanguage = {
+        ...item.targetConceptByLanguage,
+        [normalizedTarget]: concept,
+      };
+    }
+    const examples = Array.isArray(entry.examples)
+      ? entry.examples.map(cleanText).filter(Boolean)
+      : [];
+    if (examples.length) {
+      item.targetExamplesByLanguage = {
+        ...item.targetExamplesByLanguage,
+        [normalizedTarget]: examples,
+      };
+    }
+    const forms = normalizeTextList(entry.forms);
+    if (forms.length) {
+      item.targetFormsByLanguage = {
+        ...item.targetFormsByLanguage,
+        [normalizedTarget]: forms,
+      };
+    }
+  });
+
+  return agenda;
+}
+
 export function applyAuthoredTargetCurriculum(pathByLevel, targetLang, data) {
   const normalizedTarget = String(targetLang || "")
     .trim()
@@ -1434,42 +1507,12 @@ export function applyAuthoredTargetCurriculum(pathByLevel, targetLang, data) {
   Object.values(pathByLevel || {}).forEach((units) => {
     (Array.isArray(units) ? units : []).forEach((unit) => {
       (unit?.lessons || []).forEach((lesson) => {
-        (lesson?.agenda?.items || []).forEach((item) => {
-          if (!item) return;
-          const lessonKey = item.sourceLessonId || lesson.id || "";
-          const itemKey = item.sourceAgendaItemId || item.id || "";
-          const curriculumKeys = [
-            itemKey,
-            ...normalizeTextList(item.targetCurriculumAliases),
-          ];
-          const entry = curriculumKeys
-            .map((key) => data[lessonKey]?.[key])
-            .find(Boolean);
-          if (!entry) return;
-          const concept = cleanText(entry.concept);
-          if (concept) {
-            item.targetConceptByLanguage = {
-              ...item.targetConceptByLanguage,
-              [normalizedTarget]: concept,
-            };
-          }
-          const examples = Array.isArray(entry.examples)
-            ? entry.examples.map(cleanText).filter(Boolean)
-            : [];
-          if (examples.length) {
-            item.targetExamplesByLanguage = {
-              ...item.targetExamplesByLanguage,
-              [normalizedTarget]: examples,
-            };
-          }
-          const forms = normalizeTextList(entry.forms);
-          if (forms.length) {
-            item.targetFormsByLanguage = {
-              ...item.targetFormsByLanguage,
-              [normalizedTarget]: forms,
-            };
-          }
-        });
+        applyAuthoredTargetCurriculumToLessonAgenda(
+          lesson?.agenda,
+          lesson?.id,
+          normalizedTarget,
+          data,
+        );
       });
     });
   });

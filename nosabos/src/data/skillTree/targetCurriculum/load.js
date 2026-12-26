@@ -12,7 +12,28 @@ const curriculumLoaders = {
   ru: () => import("./ru.js"),
 };
 
+// Bounded LRU cache (max 1 active target language) to prevent unbounded heap
+// growth when learners switch across many practice languages.
+const MAX_CURRICULUM_CACHE_ENTRIES = 1;
 const curriculumCache = new Map();
+
+export function getTargetCurriculumCacheStats() {
+  return {
+    size: curriculumCache.size,
+    maxEntries: MAX_CURRICULUM_CACHE_ENTRIES,
+  };
+}
+
+function setBoundedCurriculum(key, value) {
+  if (curriculumCache.has(key)) {
+    curriculumCache.delete(key);
+  }
+  while (curriculumCache.size >= MAX_CURRICULUM_CACHE_ENTRIES) {
+    const oldestKey = curriculumCache.keys().next().value;
+    curriculumCache.delete(oldestKey);
+  }
+  curriculumCache.set(key, value);
+}
 
 function mergeLessonOverrides(base, overrides = {}) {
   const merged = { ...(base || {}) };
@@ -27,7 +48,10 @@ export async function loadTargetCurriculum(targetLang) {
   const loader = curriculumLoaders[languageKey];
   if (!loader) return undefined;
   if (curriculumCache.has(languageKey)) {
-    return curriculumCache.get(languageKey);
+    const cached = curriculumCache.get(languageKey);
+    curriculumCache.delete(languageKey);
+    curriculumCache.set(languageKey, cached);
+    return cached;
   }
 
   const pending = Promise.all([
@@ -48,6 +72,6 @@ export async function loadTargetCurriculum(targetLang) {
       curriculumCache.delete(languageKey);
       throw error;
     });
-  curriculumCache.set(languageKey, pending);
+  setBoundedCurriculum(languageKey, pending);
   return pending;
 }

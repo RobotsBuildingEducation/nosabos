@@ -149,10 +149,18 @@ const byLevel = {
 export const READING_CURRICULUM = Object.fromEntries(Object.entries(byLevel).flatMap(([level, lessons]) =>
   lessons.map(([number, pool, document, objective]) => [`lesson-${level}-${number}`, { pool, document, objective }])));
 
-const subjectsFor = (pool) => (pools[pool] || []).map((name, index) => ({
-  id: `${pool}-${index + 1}`, name,
-  guidance: "Develop this subject using the lesson's required meanings and forms. Invent fresh concrete details within it; this is a scope, not a story template.",
-}));
+const SUBJECTS_BY_POOL = new Map();
+const subjectsFor = (pool) => {
+  let cached = SUBJECTS_BY_POOL.get(pool);
+  if (!cached) {
+    cached = (pools[pool] || []).map((name, index) => ({
+      id: `${pool}-${index + 1}`, name,
+      guidance: "Develop this subject using the lesson's required meanings and forms. Invent fresh concrete details within it; this is a scope, not a story template.",
+    }));
+    SUBJECTS_BY_POOL.set(pool, cached);
+  }
+  return cached;
+};
 
 export function withReadingCurriculum(lesson, { unit } = {}) {
   const reading = lesson?.content?.reading;
@@ -245,4 +253,43 @@ export function withStoryCurriculum(lesson, { unit } = {}) {
 
 export function withActivityCurriculum(lesson, context) {
   return withStoryCurriculum(withReadingCurriculum(lesson, context), context);
+}
+
+export function getReadingCurriculumObjective(lessonId) {
+  return READING_CURRICULUM[lessonId]?.objective || "";
+}
+
+export function getStoryCurriculumObjective(lessonId) {
+  return storyOverrides[lessonId]?.[1] || "";
+}
+
+export function applyActivityCurriculumToAgenda(lessonId, agenda) {
+  if (!agenda || !Array.isArray(agenda.items)) return agenda;
+  const readingObjective = READING_CURRICULUM[lessonId]?.objective || "";
+  const storyObjective = storyOverrides[lessonId]?.[1] || "";
+  if (!readingObjective && !storyObjective) return agenda;
+  return {
+    ...agenda,
+    items: agenda.items.map((item) => {
+      if (readingObjective && item.modes?.length === 1 && item.modes[0] === "reading") {
+        return {
+          ...item,
+          goal: readingObjective,
+          targetConcept: readingObjective,
+          activityBrief: readingObjective,
+          preserveCanonicalGoal: true,
+        };
+      }
+      if (storyObjective && item.modes?.length === 1 && item.modes[0] === "stories") {
+        return {
+          ...item,
+          goal: storyObjective,
+          targetConcept: storyObjective,
+          activityBrief: storyObjective,
+          preserveCanonicalGoal: true,
+        };
+      }
+      return item;
+    }),
+  };
 }

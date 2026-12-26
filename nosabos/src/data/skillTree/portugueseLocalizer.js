@@ -612,7 +612,7 @@ const getSafePortugueseCandidate = (
   return cleaned;
 };
 
-const shouldReplacePortugueseText = (englishText, portugueseText) => {
+export const shouldReplacePortugueseText = (englishText, portugueseText) => {
   if (typeof portugueseText !== "string") return true;
   const cleaned = compactWhitespace(portugueseText);
   if (!cleaned) return true;

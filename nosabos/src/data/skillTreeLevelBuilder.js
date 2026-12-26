@@ -1,41 +1,27 @@
-// Generated from skillTreeData.js by scripts/generateSplitSkillTreeModules.mjs.
-// Keep the transformation pipeline byte-for-byte aligned with the aggregate
-// curriculum while allowing the app to import one raw CEFR level at a time.
-import { withItalianSkillTreeText } from "./skillTree/italianLocalizer.js";
-import { withActivityCurriculum } from "./readingCurriculum.js";
-import { withFrenchSkillTreeText } from "./skillTree/frenchLocalizer.js";
+// Optimized single-pass split-level skill-tree builder.
+// Preserves byte-for-byte parity with the aggregate skillTreeData.js pipeline
+// (verified by src/data/skillTree/index.test.js) while avoiding redundant
+// deep clones, 9-language eager localizer walks, and eager agenda hydration.
 import {
-  translateSkillTreeTextToHindi,
-  withHindiSkillTreeText,
-} from "./skillTree/hindiLocalizer.js";
-import { withJapaneseSkillTreeText } from "./skillTree/japaneseLocalizer.js";
-import { withPortugueseSkillTreeText } from "./skillTree/portugueseLocalizer.js";
-import { withArabicSkillTreeText } from "./skillTree/arabicLocalizer.js";
-import { withChineseSkillTreeText } from "./skillTree/chineseLocalizer.js";
-import { withGermanSkillTreeText } from "./skillTree/germanLocalizer.js";
+  applyActivityCurriculumToAgenda,
+  getReadingCurriculumObjective,
+  getStoryCurriculumObjective,
+  withActivityCurriculum,
+} from "./readingCurriculum.js";
+import { translateSkillTreeTextToHindi } from "./skillTree/hindiLocalizer.js";
+import {
+  localizeRealtimeGoalObject,
+  localizeTextObject,
+  memoizeOwnProperty,
+} from "./skillTree/localizeNode.js";
 import { tagGameLessonContent } from "../components/RPGGame/content/buckets.js";
 import {
-  applyAuthoredTargetCurriculum,
+  applyAuthoredTargetCurriculumToLessonAgenda,
+  buildLessonAgenda,
   buildUnitCurriculumSnapshot,
+  isReviewLesson,
   withCanonicalLessonAgenda,
 } from "../utils/lessonCurriculum.js";
-import { withCurriculumRepairSupportText } from "./skillTree/curriculumRepairSupportText.js";
-
-
-const withLocalizedSkillTreeText = (skillTree) =>
-  withCurriculumRepairSupportText(withArabicSkillTreeText(
-    withChineseSkillTreeText(
-      withHindiSkillTreeText(
-        withJapaneseSkillTreeText(
-          withFrenchSkillTreeText(
-            withGermanSkillTreeText(
-              withItalianSkillTreeText(withPortugueseSkillTreeText(skillTree)),
-            ),
-          ),
-        ),
-      ),
-    ),
-  ));
 
 
 const LESSON_XP_RANGE = { min: 55, max: 80 };
@@ -232,7 +218,6 @@ function addSupplementalLessons(level, unit) {
       tutorPurpose: "integrated_scenario",
       modes: ["realtime", "reading", "stories"],
       content: {
-        realtime: generateIntegratedPracticeGoal(topic, unit, lessons),
         reading: {
           topic,
           prompt: `Interpret scaffolded prompts about ${topic} before responding live.`,
@@ -1195,131 +1180,501 @@ const INTEGRATED_PRACTICE_TEMPLATES = {
   ],
 };
 
-function ensureModeContent(mode, topic, lesson) {
-  const topicLabel =
-    typeof topic === "string" ? topic : String(topic || "topic");
-  const updatedContent = { ...(lesson.content || {}) };
-
-  if (mode === "vocabulary") {
-    updatedContent.vocabulary = updatedContent.vocabulary || {
-      topic: topicLabel,
-      prompt: `Learn and recycle ${topicLabel} vocabulary in context.`,
-    };
+function deriveRealtimeScenarioPreview(lesson, unit, rawUnitLessons) {
+  if (lesson.id?.includes("integrated-practice")) {
+    const topic = unit?.title?.en || unit?.description?.en || "unit theme";
+    const topicKey = topic.toLowerCase();
+    const unitTitle = unit?.title?.en || topic;
+    const topicSpecificGoals = INTEGRATED_PRACTICE_TEMPLATES[topicKey];
+    if (topicSpecificGoals && topicSpecificGoals.length > 0) {
+      return topicSpecificGoals[0].scenario;
+    }
+    const lessonTitles = [];
+    (rawUnitLessons || []).forEach((candidate) => {
+      if (
+        candidate.isFinalQuiz ||
+        candidate.id?.includes("integrated-practice")
+      ) {
+        return;
+      }
+      if (candidate.title?.en) lessonTitles.push(candidate.title.en);
+    });
+    const creativeGoals = generateCreativeGoalsForTopic(
+      topicKey,
+      unitTitle,
+      lessonTitles,
+    );
+    if (creativeGoals.length > 0) {
+      return creativeGoals[0].scenario;
+    }
+    return `Have a conversation about ${unitTitle}`;
   }
 
-  if (mode === "grammar") {
-    updatedContent.grammar = updatedContent.grammar || {
-      topic: topicLabel,
-      prompt: `Practice the concrete grammar objectives for ${topicLabel}.`,
-    };
+  if (lesson.content?.realtime?.scenario) {
+    return lesson.content.realtime.scenario;
   }
 
-  if (mode === "stories") {
-    updatedContent.stories = updatedContent.stories || {
-      topic: topicLabel,
-      prompt: `Follow a short story that highlights ${topicLabel} language.`,
-    };
-  }
+  const topicLabel = deriveLessonTopic(unit, lesson);
+  const topicKey = topicLabel.toLowerCase();
+  const template = REALTIME_GOAL_TEMPLATES[topicKey];
+  if (template) return template.scenario;
 
-  if (mode === "reading") {
-    updatedContent.reading = updatedContent.reading || {
-      topic: topicLabel,
-      prompt: `Interpret written prompts about ${topicLabel}.`,
-    };
+  const vocabFocus = lesson?.content?.vocabulary?.focusPoints || [];
+  const grammarFocus = lesson?.content?.grammar?.focusPoints || [];
+  const firstFocus = vocabFocus.find(Boolean) || grammarFocus.find(Boolean);
+  if (firstFocus) {
+    return `Practice using ${firstFocus} in conversation`;
   }
-
-  if (mode === "realtime") {
-    updatedContent.realtime =
-      updatedContent.realtime ||
-      generateActionableRealtimeGoal(topicLabel, lesson);
-  }
-
-  return updatedContent;
+  return `Have a conversation about ${topicLabel}`;
 }
 
-function normalizeLessonModes(unit, lesson) {
-  // Skip normalization for tutorial lessons - preserve their exact modes
-  if (lesson.isTutorial) {
-    return lesson;
-  }
+const CONTENT_LAZY_META = new WeakMap();
+const LESSON_LAZY_META = new WeakMap();
 
-  const topic = deriveLessonTopic(unit, lesson);
-  const isQuiz = lesson.isFinalQuiz;
-  const isSkillBuilder = lesson.id?.includes("skill-builder");
-  const isIntegratedPractice = lesson.id?.includes("integrated-practice");
+const REALTIME_DESCRIPTOR = {
+  enumerable: true,
+  configurable: true,
+  get() {
+    const meta = CONTENT_LAZY_META.get(this);
+    if (!meta) return undefined;
+    let baseGoal;
+    if (meta.isIntegratedPractice) {
+      const unitTopic =
+        meta.unit?.title?.en || meta.unit?.description?.en || "unit theme";
+      baseGoal = generateIntegratedPracticeGoal(
+        unitTopic,
+        meta.unit,
+        meta.rawUnitLessons,
+      );
+    } else if (meta.rawRealtime) {
+      baseGoal = meta.rawRealtime;
+    } else {
+      baseGoal = generateActionableRealtimeGoal(meta.topicLabel, {
+        ...meta.rawLesson,
+        content: this,
+      });
+    }
+    CONTENT_LAZY_META.delete(this);
+    return memoizeOwnProperty(
+      this,
+      "realtime",
+      localizeRealtimeGoalObject(baseGoal, meta.activeLanguage),
+    );
+  },
+};
 
-  let modes = (lesson.modes || []).filter((mode) => ALLOWED_MODULES.has(mode));
-  modes = Array.from(new Set(modes));
+const OBJECTIVES_DESCRIPTOR = {
+  enumerable: true,
+  configurable: true,
+  get() {
+    const meta = LESSON_LAZY_META.get(this);
+    if (!meta) return undefined;
+    return memoizeOwnProperty(
+      this,
+      "objectives",
+      buildLessonObjectives(meta.level, meta.unit, this),
+    );
+  },
+};
 
-  if (isQuiz) {
-    modes = ["grammar", "vocabulary"];
-  } else if (isSkillBuilder) {
-    modes = ["grammar", "vocabulary"];
-  } else if (isIntegratedPractice) {
-    modes = ["realtime", "reading", "stories"];
-  } else {
-    if (modes.length === 0) {
-      modes = Object.keys(lesson.content || {}).filter((mode) =>
-        ALLOWED_MODULES.has(mode),
+const COMMUNICATIVE_FOCUS_DESCRIPTOR = {
+  enumerable: true,
+  configurable: true,
+  get() {
+    const meta = LESSON_LAZY_META.get(this);
+    if (!meta) return undefined;
+    const topic = deriveLessonTopic(meta.unit, this);
+    const profile = CEFR_LEVEL_PROFILES[meta.level] || CEFR_LEVEL_PROFILES.A1;
+    return memoizeOwnProperty(this, "communicativeFocus", {
+      function: `${profile.interaction} on ${topic}`,
+      discourseSkills: profile.discourseSkills,
+      scenario: `${meta.unit.description?.en || meta.unit.title?.en}: ${
+        this.description?.en || this.title?.en || "lesson"
+      }`,
+    });
+  },
+};
+
+const ADVANCED_TASKS_DESCRIPTOR = {
+  enumerable: true,
+  configurable: true,
+  get() {
+    const meta = LESSON_LAZY_META.get(this);
+    if (!meta) return undefined;
+    const additions = ADVANCED_MODES[meta.level];
+    const topic = deriveLessonTopic(meta.unit, this);
+    const advancedTasks = additions.map((mode) => ({
+      mode,
+      topic,
+      prompt:
+        FUNCTIONAL_PROMPTS[mode]?.(topic, meta.level) ||
+        `Apply ${topic} in a ${mode} task for level ${meta.level}.`,
+    }));
+    return memoizeOwnProperty(this, "advancedTasks", [
+      ...(meta.rawLesson.advancedTasks || []),
+      ...advancedTasks,
+    ]);
+  },
+};
+
+const AGENDA_DESCRIPTOR = {
+  enumerable: true,
+  configurable: true,
+  get() {
+    const meta = LESSON_LAZY_META.get(this);
+    if (!meta) return undefined;
+
+    if (meta.isGameReview) {
+      const gameSnapshot = buildUnitCurriculumSnapshot({
+        ...meta.unit,
+        cefrLevel: meta.level,
+      });
+      const gameAgenda = {
+        version: 1,
+        items: gameSnapshot.agendaItems.map((item) => ({
+          ...item,
+          id: `review-${item.sourceLessonId}-${item.id}`,
+          sourceModes: item.modes,
+          modes: ["game"],
+          source: "unit-review",
+          sourceAgendaItemId: item.id,
+        })),
+      };
+      return memoizeOwnProperty(
+        this,
+        "agenda",
+        applyAuthoredTargetCurriculumToLessonAgenda(
+          gameAgenda,
+          this.id,
+          meta.targetLang,
+          meta.authoredCurriculum,
+        ),
       );
     }
 
-    if (modes.length > 5) {
-      modes = modes.slice(0, 5);
+    if (meta.isReviewSupplemental && meta.reviewSourceLessonIds.length > 0) {
+      const snapshot = buildUnitCurriculumSnapshot(
+        { ...meta.unit, cefrLevel: meta.level },
+        { beforeLessonId: this.id },
+      );
+      if (snapshot.agendaItems.length > 0) {
+        const reviewAgenda = {
+          version: 1,
+          items: snapshot.agendaItems.map((item) => ({
+            ...item,
+            id: `review-${item.sourceLessonId}-${item.id}`,
+            sourceModes: item.modes,
+            modes: [...this.modes],
+            source: "unit-review",
+            sourceAgendaItemId: item.id,
+          })),
+        };
+        return memoizeOwnProperty(
+          this,
+          "agenda",
+          applyAuthoredTargetCurriculumToLessonAgenda(
+            reviewAgenda,
+            this.id,
+            meta.targetLang,
+            meta.authoredCurriculum,
+          ),
+        );
+      }
+    }
+
+    let baseAgenda;
+    const baseContent =
+      meta.preOverrideReading || meta.preOverrideStories
+        ? {
+            ...this.content,
+            ...(meta.preOverrideReading
+              ? { reading: meta.preOverrideReading }
+              : {}),
+            ...(meta.preOverrideStories
+              ? { stories: meta.preOverrideStories }
+              : {}),
+          }
+        : this.content;
+
+    if (meta.rawLesson.agenda) {
+      const localizedRawAgenda = localizeAuthoredAgenda(
+        meta.rawLesson.agenda,
+        meta.activeLanguage,
+      );
+      baseAgenda = withCanonicalLessonAgenda(
+        {
+          id: this.id,
+          title: this.title,
+          description: this.description,
+          modes: this.modes,
+          content: baseContent,
+          agenda: localizedRawAgenda,
+        },
+        { unit: meta.unit },
+      ).agenda;
+    } else {
+      baseAgenda = buildLessonAgenda(
+        {
+          id: this.id,
+          title: this.title,
+          description: this.description,
+          modes: this.modes,
+          content: baseContent,
+        },
+        { unit: meta.unit },
+      );
+    }
+
+    const patched = applyActivityCurriculumToAgenda(this.id, baseAgenda);
+    return memoizeOwnProperty(
+      this,
+      "agenda",
+      applyAuthoredTargetCurriculumToLessonAgenda(
+        patched,
+        this.id,
+        meta.targetLang,
+        meta.authoredCurriculum,
+      ),
+    );
+  },
+};
+
+const CORE_LESSON_DESCRIPTORS = {
+  objectives: OBJECTIVES_DESCRIPTOR,
+  communicativeFocus: COMMUNICATIVE_FOCUS_DESCRIPTOR,
+  agenda: AGENDA_DESCRIPTOR,
+};
+
+const ADVANCED_LESSON_DESCRIPTORS = {
+  objectives: OBJECTIVES_DESCRIPTOR,
+  communicativeFocus: COMMUNICATIVE_FOCUS_DESCRIPTOR,
+  advancedTasks: ADVANCED_TASKS_DESCRIPTOR,
+  agenda: AGENDA_DESCRIPTOR,
+};
+
+function buildBaseLessonContent({
+  rawLesson,
+  modes,
+  topic,
+  activeLanguage,
+}) {
+  const rawContent = rawLesson.content || {};
+  const topicLabel =
+    typeof topic === "string" ? topic : String(topic || "topic");
+  const content = {};
+
+  // Copy raw content blocks, localizing tutorialDescription when present,
+  // and skipping `realtime` (attached lazily AFTER withActivityCurriculum so
+  // `{ ...lesson.content }` spreads never trigger it!).
+  const rawKeys = Object.keys(rawContent);
+  for (let i = 0; i < rawKeys.length; i++) {
+    const key = rawKeys[i];
+    if (key === "realtime") continue;
+    const block = rawContent[key];
+    if (
+      block &&
+      typeof block === "object" &&
+      block.tutorialDescription &&
+      typeof block.tutorialDescription === "object"
+    ) {
+      content[key] = {
+        ...block,
+        tutorialDescription: localizeTextObject(
+          block.tutorialDescription,
+          activeLanguage,
+        ),
+      };
+    } else {
+      content[key] = block;
     }
   }
 
-  let content = { ...(lesson.content || {}) };
-  modes.forEach((mode) => {
-    content = ensureModeContent(mode, topic, { ...lesson, content });
-  });
+  if (!rawLesson.isTutorial) {
+    for (let i = 0; i < modes.length; i++) {
+      const mode = modes[i];
+      if (mode === "vocabulary" && !content.vocabulary) {
+        content.vocabulary = {
+          topic: topicLabel,
+          prompt: `Learn and recycle ${topicLabel} vocabulary in context.`,
+        };
+      } else if (mode === "grammar" && !content.grammar) {
+        content.grammar = {
+          topic: topicLabel,
+          prompt: `Practice the concrete grammar objectives for ${topicLabel}.`,
+        };
+      } else if (mode === "stories" && !content.stories) {
+        content.stories = {
+          topic: topicLabel,
+          prompt: `Follow a short story that highlights ${topicLabel} language.`,
+        };
+      } else if (mode === "reading" && !content.reading) {
+        content.reading = {
+          topic: topicLabel,
+          prompt: `Interpret written prompts about ${topicLabel}.`,
+        };
+      }
+    }
+  }
 
-  return { ...lesson, modes, content };
+  return content;
 }
 
-function tagLessonWithFunction(level, unit, lesson) {
-  const topic = deriveLessonTopic(unit, lesson);
-  const profile = CEFR_LEVEL_PROFILES[level] || CEFR_LEVEL_PROFILES.A1;
+function attachLazyRealtimeContent({
+  lesson,
+  rawLesson,
+  modes,
+  topic,
+  unit,
+  rawUnitLessons,
+  activeLanguage,
+}) {
+  const rawContent = rawLesson.content || {};
+  const hasRealtime =
+    Object.prototype.hasOwnProperty.call(rawContent, "realtime") ||
+    (!rawLesson.isTutorial && modes.includes("realtime"));
+  if (!hasRealtime) return;
+
+  const topicLabel =
+    typeof topic === "string" ? topic : String(topic || "topic");
+  const isIntegratedPractice = Boolean(
+    rawLesson.id?.includes("integrated-practice"),
+  );
+  CONTENT_LAZY_META.set(lesson.content, {
+    isIntegratedPractice,
+    unit,
+    rawUnitLessons,
+    rawRealtime: rawContent.realtime,
+    topicLabel,
+    rawLesson,
+    activeLanguage,
+  });
+  Object.defineProperty(lesson.content, "realtime", REALTIME_DESCRIPTOR);
+}
+
+function buildNormalizedModes(rawLesson) {
+  if (rawLesson.isTutorial) {
+    return Array.isArray(rawLesson.modes) ? rawLesson.modes.slice() : [];
+  }
+
+  const isQuiz = rawLesson.isFinalQuiz;
+  const isSkillBuilder = rawLesson.id?.includes("skill-builder");
+  const isIntegratedPractice = rawLesson.id?.includes("integrated-practice");
+
+  if (isQuiz || isSkillBuilder) {
+    return ["grammar", "vocabulary"];
+  }
+  if (isIntegratedPractice) {
+    return ["realtime", "reading", "stories"];
+  }
+
+  let modes = (rawLesson.modes || []).filter((mode) =>
+    ALLOWED_MODULES.has(mode),
+  );
+  modes = Array.from(new Set(modes));
+
+  if (modes.length === 0) {
+    modes = Object.keys(rawLesson.content || {}).filter((mode) =>
+      ALLOWED_MODULES.has(mode),
+    );
+  }
+  if (modes.length > 5) {
+    modes = modes.slice(0, 5);
+  }
+  return modes;
+}
+
+function localizeAuthoredAgenda(rawAgenda, activeLanguage) {
+  if (!rawAgenda || !Array.isArray(rawAgenda.items)) return rawAgenda;
   return {
-    ...lesson,
-    objectives: buildLessonObjectives(level, unit, lesson),
-    communicativeFocus: {
-      function: `${profile.interaction} on ${topic}`,
-      discourseSkills: profile.discourseSkills,
-      scenario: `${unit.description?.en || unit.title?.en}: ${
-        lesson.description?.en || lesson.title?.en || "lesson"
-      }`,
-    },
+    ...rawAgenda,
+    items: rawAgenda.items.map((item) =>
+      item?.label && typeof item.label === "object"
+        ? { ...item, label: localizeTextObject(item.label, activeLanguage) }
+        : item,
+    ),
   };
 }
 
-function assignSubLevels(unitsByLevel) {
-  const cloned = JSON.parse(JSON.stringify(unitsByLevel));
+function attachLazyLessonMetadata({
+  lesson,
+  rawLesson,
+  level,
+  unit,
+  preOverrideReading,
+  preOverrideStories,
+  targetLang,
+  authoredCurriculum,
+  activeLanguage,
+  isReviewSupplemental,
+  reviewSourceLessonIds,
+}) {
+  LESSON_LAZY_META.set(lesson, {
+    rawLesson,
+    level,
+    unit,
+    preOverrideReading,
+    preOverrideStories,
+    targetLang,
+    authoredCurriculum,
+    activeLanguage,
+    isReviewSupplemental,
+    reviewSourceLessonIds,
+    isGameReview: false,
+  });
+  Object.defineProperties(
+    lesson,
+    ADVANCED_MODES[level]
+      ? ADVANCED_LESSON_DESCRIPTORS
+      : CORE_LESSON_DESCRIPTORS,
+  );
+}
 
-  Object.entries(cloned).forEach(([level, units]) => {
-    const subStages = SUB_LEVEL_SEGMENTS[level] || [level];
-    const chunkSize = Math.ceil(units.length / subStages.length);
+export function buildLearningPathLevel({
+  rawUnits = [],
+  level,
+  targetLang = "es",
+  authoredCurriculum,
+  appLanguage = "",
+} = {}) {
+  const activeLanguage = String(appLanguage || "")
+    .trim()
+    .toLowerCase();
+  const subStages = SUB_LEVEL_SEGMENTS[level] || [level];
+  const chunkSize = Math.ceil(rawUnits.length / subStages.length) || 1;
+  const profile = CEFR_LEVEL_PROFILES[level] || CEFR_LEVEL_PROFILES.A1;
+  const unitCommunicativeFunctions = [
+    `Functional focus: ${
+      CEFR_LEVEL_PROFILES[level]?.interaction || "interaction"
+    }.`,
+    `Discourse skills: ${(
+      CEFR_LEVEL_PROFILES[level]?.discourseSkills || []
+    ).join(", ")}.`,
+  ];
 
-    cloned[level] = units.map((unit, index) => {
-      const subLevelIndex = Math.min(
-        Math.floor(index / chunkSize),
-        subStages.length - 1,
-      );
-      const subLevel = subStages[subLevelIndex];
-      const isMilestone =
-        index === units.length - 1 || (index + 1) % chunkSize === 0;
+  return rawUnits.map((rawUnit, unitIndex) => {
+    const subLevelIndex = Math.min(
+      Math.floor(unitIndex / chunkSize),
+      subStages.length - 1,
+    );
+    const subLevel = subStages[subLevelIndex];
+    const isMilestone =
+      unitIndex === rawUnits.length - 1 || (unitIndex + 1) % chunkSize === 0;
+    const rawUnitLessons = rawUnit.lessons || [];
 
-      return {
-        ...unit,
-        subLevel,
-        milestone: isMilestone
-          ? {
+    const localizedUnit = {
+      ...rawUnit,
+      title: localizeTextObject(rawUnit.title, activeLanguage),
+      description: localizeTextObject(rawUnit.description, activeLanguage),
+      subLevel,
+      ...(isMilestone
+        ? {
+            milestone: {
               title: `${subLevel} milestone`,
               summary: `Checkpoint for ${subLevel} to verify readiness before advancing to the next sub-stage.`,
               checks: [
-                `Completed ${unit.title?.en || "unit"} quiz with ${
-                  unit.lessons?.find((lesson) => lesson.isFinalQuiz)?.quizConfig
-                    ?.passingScore || "target"
+                `Completed ${rawUnit.title?.en || "unit"} quiz with ${
+                  rawUnitLessons.find((lesson) => lesson.isFinalQuiz)
+                    ?.quizConfig?.passingScore || "target"
                 } passing score target.`,
                 `Can ${
                   CEFR_LEVEL_PROFILES[level]?.interaction ||
@@ -1329,163 +1684,170 @@ function assignSubLevels(unitsByLevel) {
                   CEFR_LEVEL_PROFILES[level]?.accuracy || "steady control"
                 } across ${subLevel} topics.`,
               ],
-            }
-          : undefined,
-      };
-    });
-  });
+            },
+          }
+        : {}),
+      communicativeFunctions: unitCommunicativeFunctions,
+    };
 
-  return cloned;
-}
+    const expandedRawLessons = addSupplementalLessons(level, localizedUnit);
+    const coreSourceLessonIdsBefore = [];
 
-function applyCEFRScaffolding(path) {
-  const stagedPath = assignSubLevels(path);
-
-  Object.entries(stagedPath).forEach(([level, units]) => {
-    stagedPath[level] = units.map((unit) => {
-      const expandedLessons = addSupplementalLessons(level, unit);
-      const enhancedLessons = expandedLessons.map((lesson) =>
-        normalizeLessonModes(
-          unit,
-          appendAdvancedModes(
-            level,
-            tagLessonWithFunction(level, unit, lesson),
-            unit,
-          ),
-        ),
+    const scheduledLessons = expandedRawLessons.map((rawLesson) => {
+      const isSkillBuilder = Boolean(rawLesson.id?.includes("skill-builder"));
+      const isIntegratedPractice = Boolean(
+        rawLesson.id?.includes("integrated-practice"),
       );
-      const agendaLessons = enhancedLessons.map((lesson) =>
-        withActivityCurriculum(withCanonicalLessonAgenda(lesson, { unit }), { unit }),
-      );
-      const agendaUnit = { ...unit, cefrLevel: level, lessons: agendaLessons };
-      const balancedLessons = agendaLessons.map((lesson) => {
-        if (
-          !lesson.id?.includes("skill-builder") &&
-          !lesson.id?.includes("integrated-practice")
-        ) {
-          return lesson;
-        }
+      const isReviewSupplemental = isSkillBuilder || isIntegratedPractice;
+      const reviewSourceLessonIds = isReviewSupplemental
+        ? coreSourceLessonIdsBefore.slice()
+        : [];
 
-        const snapshot = buildUnitCurriculumSnapshot(agendaUnit, {
-          beforeLessonId: lesson.id,
-        });
-        const reviewItems = snapshot.agendaItems.map((item) => ({
-          ...item,
-          id: `review-${item.sourceLessonId}-${item.id}`,
-          sourceModes: item.modes,
-          modes: [...lesson.modes],
-          source: "unit-review",
-          sourceAgendaItemId: item.id,
-        }));
-
-        return reviewItems.length
-          ? {
-              ...lesson,
-              agenda: { version: 1, items: reviewItems },
-              reviewSourceLessonIds: snapshot.sourceLessonIds,
-              reviewStrategy: lesson.id.includes("skill-builder")
-                ? {
-                    formats: ["pattern_recycling", "micro_drill"],
-                    maxItemsPerRound: 4,
-                  }
-                : {
-                    formats: ["guided_scenario", "skill_integration"],
-                    minimumSourceObjectives: 2,
-                  },
-            }
-          : lesson;
+      const modes = buildNormalizedModes(rawLesson);
+      const topic = deriveLessonTopic(localizedUnit, rawLesson);
+      const content = buildBaseLessonContent({
+        rawLesson,
+        modes,
+        topic,
+        activeLanguage,
       });
 
-      const scheduledLessons = applyLessonXPSchedule(balancedLessons);
+      const hasReadingOverride = Boolean(
+        getReadingCurriculumObjective(rawLesson.id) && content.reading,
+      );
+      const hasStoryOverride = Boolean(
+        getStoryCurriculumObjective(rawLesson.id) && content.stories,
+      );
+      const preOverrideReading = hasReadingOverride ? content.reading : null;
+      const preOverrideStories = hasStoryOverride ? content.stories : null;
 
-      // Append a Game Review lesson at the end of every non-tutorial unit
-      if (!unit.isTutorial) {
-        const unitTitle = unit.title?.en || "Unit";
-        const maxXp = Math.max(...scheduledLessons.map((l) => l.xpRequired || 0), 0);
-        const unitTopics = scheduledLessons
-          .filter((l) => !l.isGame)
-          .map((l) =>
-            l.content?.vocabulary?.topic || l.content?.grammar?.topic ||
-            l.content?.realtime?.scenario || l.content?.reading?.topic ||
-            l.title?.en || "",
-          )
-          .filter(Boolean);
-        const gameLesson = {
-          id: `${unit.id}-game`,
-          title: { en: "Game Review", es: "Repaso de Juego" },
-          description: {
-            en: `Review ${unitTitle} by playing an interactive game`,
-            es: `Repasa ${unit.title?.es || unitTitle} jugando un juego interactivo`,
-          },
-          xpRequired: maxXp + 30,
-          xpReward: 30,
-          isGame: true,
-          tutorPurpose: "rpg_game",
-          modes: ["game"],
-          content: {
-            game: {
-              topic: `${unitTitle} game review`, unitTitle, cefrLevel: level,
-              unitTopics,
-              ...tagGameLessonContent(unitTopics),
-            },
-          },
-        };
-        const gameSnapshot = buildUnitCurriculumSnapshot(
-          { ...unit, cefrLevel: level, lessons: scheduledLessons },
-        );
-        scheduledLessons.push({
-          ...gameLesson,
-          agenda: {
-            version: 1,
-            items: gameSnapshot.agendaItems.map((item) => ({
-              ...item,
-              id: `review-${item.sourceLessonId}-${item.id}`,
-              sourceModes: item.modes,
-              modes: ["game"],
-              source: "unit-review",
-              sourceAgendaItemId: item.id,
-            })),
-          },
-          reviewSourceLessonIds: gameSnapshot.sourceLessonIds,
-        });
+      // Strip any raw authored `agenda` before creating the lesson object so
+      // `withActivityCurriculum` does not eagerly process it; the lazy
+      // `agenda` getter handles both authored and derived agendas identically.
+      const { agenda: _rawAgenda, ...restRawLesson } = rawLesson;
+      let lesson = {
+        ...restRawLesson,
+        title: localizeTextObject(rawLesson.title, activeLanguage),
+        description: localizeTextObject(rawLesson.description, activeLanguage),
+        modes,
+        content,
+        xpReward: getLessonXpReward(rawLesson.id),
+      };
+
+      // Attach reading/story scopes & subjects once BEFORE defining lazy
+      // `content.realtime` and lazy `lesson.agenda` so `{ ...lesson.content }`
+      // spreads inside withActivityCurriculum never trigger them!
+      lesson = withActivityCurriculum(lesson, { unit: localizedUnit });
+
+      attachLazyRealtimeContent({
+        lesson,
+        rawLesson,
+        modes,
+        topic,
+        unit: localizedUnit,
+        rawUnitLessons,
+        activeLanguage,
+      });
+
+      if (isReviewSupplemental && reviewSourceLessonIds.length > 0) {
+        lesson.reviewSourceLessonIds = reviewSourceLessonIds;
+        lesson.reviewStrategy = isSkillBuilder
+          ? {
+              formats: ["pattern_recycling", "micro_drill"],
+              maxItemsPerRound: 4,
+            }
+          : {
+              formats: ["guided_scenario", "skill_integration"],
+              minimumSourceObjectives: 2,
+            };
       }
 
-      return {
-        ...unit,
-        communicativeFunctions: [
-          `Functional focus: ${
-            CEFR_LEVEL_PROFILES[level]?.interaction || "interaction"
-          }.`,
-          `Discourse skills: ${(
-            CEFR_LEVEL_PROFILES[level]?.discourseSkills || []
-          ).join(", ")}.`,
-        ],
-        lessons: scheduledLessons.map((lesson) => withActivityCurriculum(lesson, { unit })),
-      };
+      attachLazyLessonMetadata({
+        lesson,
+        rawLesson,
+        level,
+        unit: localizedUnit,
+        preOverrideReading,
+        preOverrideStories,
+        targetLang,
+        authoredCurriculum,
+        activeLanguage,
+        isReviewSupplemental,
+        reviewSourceLessonIds,
+      });
+
+      if (!isReviewLesson(lesson)) {
+        coreSourceLessonIdsBefore.push(lesson.id);
+      }
+
+      return lesson;
     });
+
+    // Append a Game Review lesson at the end of every non-tutorial unit
+    if (!localizedUnit.isTutorial) {
+      const unitTitle = rawUnit.title?.en || "Unit";
+      const maxXp = Math.max(
+        ...scheduledLessons.map((l) => l.xpRequired || 0),
+        0,
+      );
+      const unitTopics = scheduledLessons
+        .filter((l) => !l.isGame)
+        .map(
+          (l) =>
+            l.content?.vocabulary?.topic ||
+            l.content?.grammar?.topic ||
+            (Object.prototype.hasOwnProperty.call(l.content || {}, "realtime")
+              ? deriveRealtimeScenarioPreview(l, localizedUnit, rawUnitLessons)
+              : "") ||
+            l.content?.reading?.topic ||
+            l.title?.en ||
+            "",
+        )
+        .filter(Boolean);
+
+      const gameLesson = {
+        id: `${localizedUnit.id}-game`,
+        title: localizeTextObject(
+          { en: "Game Review", es: "Repaso de Juego" },
+          activeLanguage,
+        ),
+        description: localizeTextObject(
+          {
+            en: `Review ${unitTitle} by playing an interactive game`,
+            es: `Repasa ${rawUnit.title?.es || unitTitle} jugando un juego interactivo`,
+          },
+          activeLanguage,
+        ),
+        xpRequired: maxXp + 30,
+        xpReward: 30,
+        isGame: true,
+        tutorPurpose: "rpg_game",
+        modes: ["game"],
+        content: {
+          game: {
+            topic: `${unitTitle} game review`,
+            unitTitle,
+            cefrLevel: level,
+            unitTopics,
+            ...tagGameLessonContent(unitTopics),
+          },
+        },
+        reviewSourceLessonIds: coreSourceLessonIdsBefore.slice(),
+      };
+
+      LESSON_LAZY_META.set(gameLesson, {
+        level,
+        unit: localizedUnit,
+        targetLang,
+        authoredCurriculum,
+        isGameReview: true,
+      });
+      Object.defineProperty(gameLesson, "agenda", AGENDA_DESCRIPTOR);
+
+      scheduledLessons.push(gameLesson);
+    }
+
+    localizedUnit.lessons = scheduledLessons;
+    return localizedUnit;
   });
-
-  return stagedPath;
-}
-
-
-export function buildLearningPathLevel({
-  rawUnits = [],
-  level,
-  targetLang = "es",
-  authoredCurriculum,
-} = {}) {
-  const baseLearningPath = withLocalizedSkillTreeText({
-    [level]: rawUnits,
-  });
-  const alignedPath = withLocalizedSkillTreeText(
-    applyCEFRScaffolding(baseLearningPath),
-  );
-  const clonedPath = JSON.parse(JSON.stringify(alignedPath));
-  const targetPath = applyAuthoredTargetCurriculum(
-    clonedPath,
-    targetLang,
-    authoredCurriculum,
-  );
-  return targetPath?.[level] || [];
 }
