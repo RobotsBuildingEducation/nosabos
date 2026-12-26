@@ -1481,6 +1481,7 @@ function BackpackIcon({ size = 28 }) {
       mat.dispose();
       texture.dispose();
       renderer.dispose();
+      renderer.forceContextLoss?.();
     };
   }, []);
 
@@ -1607,6 +1608,7 @@ function QuestLogIcon({ size = 28 }) {
       mat.dispose();
       texture.dispose();
       renderer.dispose();
+      renderer.forceContextLoss?.();
     };
   }, []);
 
@@ -1701,6 +1703,7 @@ function MusicToggleIcon({ size = 28, isEnabled = true }) {
       mat.dispose();
       texture.dispose();
       renderer.dispose();
+      renderer.forceContextLoss?.();
     };
   }, [isEnabled]);
 
@@ -6586,15 +6589,56 @@ export default function RPGGame({
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("resize", handleResize);
-      renderer.dispose();
-      fallbackPlayerTexture.dispose();
+
+      // Traverse and dispose all map-owned geometries, materials, and textures
+      // (tracking seen instances so shared textures like windowLightTexture,
+      // contactShadowTexture, and moteTexture are each disposed exactly once).
+      const disposedGeometries = new Set();
+      const disposedMaterials = new Set();
+      const disposedTextures = new Set();
+      const disposeTexture = (tex) => {
+        if (!tex || disposedTextures.has(tex)) return;
+        disposedTextures.add(tex);
+        tex.dispose?.();
+      };
+      const disposeMaterial = (mat) => {
+        if (!mat || disposedMaterials.has(mat)) return;
+        disposedMaterials.add(mat);
+        disposeTexture(mat.map);
+        mat.dispose?.();
+      };
+      const disposeObject3D = (root) => {
+        if (!root) return;
+        root.traverse?.((obj) => {
+          if (obj.geometry && !disposedGeometries.has(obj.geometry)) {
+            disposedGeometries.add(obj.geometry);
+            obj.geometry.dispose?.();
+          }
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach(disposeMaterial);
+          } else if (obj.material) {
+            disposeMaterial(obj.material);
+          }
+        });
+      };
+
+      disposeObject3D(tileGroup);
+      disposeObject3D(decalGroup);
+      disposeObject3D(objectGroup);
+      disposeObject3D(spriteGroup);
+      disposeObject3D(ambientLightGroup);
+      disposeObject3D(ambientMoteGroup);
+      disposeObject3D(playerSprite);
+      npcSprites.forEach(disposeObject3D);
+      npcIndicators.forEach(disposeObject3D);
+
+      disposeTexture(fallbackPlayerTexture);
+      disposeTexture(windowLightTexture);
       npcSheetFramesRef.current.forEach((frameSet) => frameSet.dispose());
       npcSheetFramesRef.current.clear();
-      npcAnimators.forEach((anim) => anim?.texture?.dispose());
+      npcAnimators.forEach((anim) => disposeTexture(anim?.texture));
       gatherSpritesRef.current.forEach((item) => {
-        item.mesh?.geometry?.dispose();
-        item.mesh?.material?.map?.dispose();
-        item.mesh?.material?.dispose();
+        disposeObject3D(item.mesh);
         item.mesh = null;
       });
       if (
@@ -6603,26 +6647,25 @@ export default function RPGGame({
       ) {
         gatherSpritesRef.current = [];
       }
-      blockedTileHintRef.current?.geometry?.dispose?.();
-      blockedTileHintRef.current?.material?.map?.dispose?.();
-      blockedTileHintRef.current?.material?.dispose?.();
+      disposeObject3D(blockedTileHintRef.current);
       blockedTileHintRef.current = null;
       blockedTileHintUntilRef.current = 0;
-      ambientMotes.forEach((mote) => mote.mesh.material.dispose());
-      ambientLightGroup.children.forEach((pool) => {
-        pool.geometry?.dispose?.();
-        pool.material?.dispose?.();
-      });
-      groupedPropShadows.forEach((shadow) => {
-        shadow.geometry?.dispose?.();
-        shadow.material?.dispose?.();
-      });
-      moteGeometry.dispose();
-      moteTexture.dispose();
-      contactShadowTexture.dispose();
+      ambientMotes.forEach((mote) => disposeMaterial(mote.mesh?.material));
+      groupedPropShadows.forEach(disposeObject3D);
+      if (!disposedGeometries.has(moteGeometry)) {
+        disposedGeometries.add(moteGeometry);
+        moteGeometry.dispose();
+      }
+      disposeTexture(moteTexture);
+      disposeTexture(contactShadowTexture);
       pixelTarget.dispose();
-      blitGeometry.dispose();
-      blitMaterial.dispose();
+      if (!disposedGeometries.has(blitGeometry)) {
+        disposedGeometries.add(blitGeometry);
+        blitGeometry.dispose();
+      }
+      disposeMaterial(blitMaterial);
+      renderer.dispose();
+      renderer.forceContextLoss?.();
       if (
         canvasRef.current &&
         renderer.domElement.parentNode === canvasRef.current

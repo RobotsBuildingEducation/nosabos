@@ -101,6 +101,8 @@ import {
   primeTTSAudio,
   startTTSPlayback,
 } from "../utils/tts";
+import { idbGetClip, idbPutClip } from "../utils/audioCacheDb";
+import { archiveLayoutCache } from "../utils/archiveLayoutCache";
 import { buildVoicePersonaPolicy } from "../utils/voicePersonaPrompt";
 import {
   resolveConversationPersona,
@@ -238,7 +240,6 @@ const ARCHIVE_ANIMATION_BUFFER_MS = 180;
 const ARCHIVE_GLYPH_STREAM_SPREAD_MS = 180;
 const ARCHIVE_GLYPH_STREAM_JITTER_MS = 22;
 const ARCHIVE_INCOMING_HOLD_MS = 170;
-const archiveLayoutCache = new Map();
 let archiveMeasureContext = null;
 
 /* ---------------------------
@@ -1030,51 +1031,8 @@ function uiStateLabel(uiState, uiLang) {
 }
 
 /* ---------------------------
-   IndexedDB audio cache (per message)
+   IndexedDB audio cache (per message) — shared bounded LRU in utils/audioCacheDb.js
 --------------------------- */
-const IDB_DB = "RBE-AudioCache";
-const IDB_STORE = "clips";
-
-function openIDB() {
-  return new Promise((resolve, reject) => {
-    if (!("indexedDB" in window))
-      return reject(new Error("IndexedDB not supported"));
-    const req = indexedDB.open(IDB_DB, 1);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(IDB_STORE)) {
-        db.createObjectStore(IDB_STORE, { keyPath: "id" });
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error("IDB open failed"));
-  });
-}
-async function idbPutClip(id, blob, meta = {}) {
-  const db = await openIDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE, "readwrite");
-    tx.oncomplete = () => resolve(true);
-    tx.onerror = () => reject(tx.error || new Error("IDB put failed"));
-    tx.objectStore(IDB_STORE).put({
-      id,
-      blob,
-      createdAt: Date.now(),
-      bytes: blob?.size || 0,
-      ...meta,
-    });
-  });
-}
-async function idbGetClip(id) {
-  const db = await openIDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(IDB_STORE, "readonly");
-    tx.onerror = () => reject(tx.error || new Error("IDB get failed"));
-    const req = tx.objectStore(IDB_STORE).get(id);
-    req.onsuccess = () => resolve(req.result || null);
-    req.onerror = () => reject(req.error || new Error("IDB get failed"));
-  });
-}
 
 
 /* ---------------------------
@@ -1137,6 +1095,7 @@ export default function Conversations({
   const recTailRef = useRef(new Map());
   const replayRidSetRef = useRef(new Set());
   const replayAudioRef = useRef(null);
+  const replayAudioUrlRef = useRef("");
 
   // Idle gating
   const isIdleRef = useRef(true);
@@ -1882,6 +1841,10 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
         replayAudioRef.current.src = "";
         replayAudioRef.current = null;
       }
+      if (replayAudioUrlRef.current) {
+        URL.revokeObjectURL(replayAudioUrlRef.current);
+        replayAudioUrlRef.current = "";
+      }
     } catch {}
   }
 
@@ -1900,18 +1863,28 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
         return;
       }
       const url = URL.createObjectURL(cached.blob);
+      replayAudioUrlRef.current = url;
       const audio = new Audio(url);
       replayAudioRef.current = audio;
+      const revokeReplayUrl = () => {
+        if (replayAudioUrlRef.current === url) {
+          replayAudioUrlRef.current = "";
+        }
+        try {
+          URL.revokeObjectURL(url);
+        } catch {}
+      };
       audio.onended = () => {
-        URL.revokeObjectURL(url);
+        revokeReplayUrl();
         setReplayingId(null);
       };
       audio.onerror = () => {
-        URL.revokeObjectURL(url);
+        revokeReplayUrl();
         setReplayingId(null);
       };
       await audio.play();
     } catch {
+      stopReplayAudio();
       setReplayingId(null);
     }
   }

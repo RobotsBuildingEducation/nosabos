@@ -68,6 +68,7 @@ import {
   getTTSPlayer,
   primeTTSAudio,
   stopAllTTSPlayback,
+  stopTTSPlayback,
   TTS_LANG_TAG,
 } from "../utils/tts";
 import { extractCEFRLevel } from "../utils/cefrUtils";
@@ -1182,15 +1183,11 @@ function SpeakingStoryMode({
     };
     try {
       if (currentAudioRef.current) {
-        currentAudioRef.current.pause();
+        stopTTSPlayback(currentAudioRef.current);
         currentAudioRef.current = null;
       }
-      if (currentAudioUrlRef.current) {
-        try {
-          URL.revokeObjectURL(currentAudioUrlRef.current);
-        } catch {}
-        currentAudioUrlRef.current = null;
-      }
+      // Blob URL lifetime is owned by tts.js's LRU cache (never manually revoke shared cached URLs).
+      currentAudioUrlRef.current = null;
 
       setSynthesizing?.(true);
 
@@ -1859,12 +1856,8 @@ function SpeakingStoryMode({
         eventSourceRef.current = null;
       }
       if (audioRef.current) clearInterval(audioRef.current);
-      if (currentAudioUrlRef.current) {
-        try {
-          URL.revokeObjectURL(currentAudioUrlRef.current);
-        } catch {}
-        currentAudioUrlRef.current = null;
-      }
+      // stopAllAudio() already invoked player.cleanup() via stopAllTTSPlayback().
+      currentAudioUrlRef.current = null;
     };
     window.addEventListener("beforeunload", cleanup);
     return () => {

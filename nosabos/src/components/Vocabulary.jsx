@@ -2156,19 +2156,10 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
     matchWordAudioRef.current = null;
     questionTextRef.current = "";
 
-    if (questionAudioUrlRef.current) {
-      try {
-        URL.revokeObjectURL(questionAudioUrlRef.current);
-      } catch {}
-      questionAudioUrlRef.current = null;
-    }
-
-    if (speakAudioUrlRef.current) {
-      try {
-        URL.revokeObjectURL(speakAudioUrlRef.current);
-      } catch {}
-      speakAudioUrlRef.current = null;
-    }
+    // Shared cached TTS Blob URLs are owned and revoked by tts.js on LRU eviction;
+    // stopAllTTSPlayback() already invoked each active player's cleanup().
+    questionAudioUrlRef.current = null;
+    speakAudioUrlRef.current = null;
 
     setIsSpeakPlaying(false);
     setIsSpeakSynthesizing(false);

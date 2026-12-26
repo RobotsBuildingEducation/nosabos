@@ -1,6 +1,9 @@
 import { appCheckFetch } from "../firebaseResources/firebaseResources";
 import { prepareTTSCacheAudio } from "./ttsCacheAudio.js";
 import { createRealtimeTTSConnectionPool } from "./realtimeTTSConnection.js";
+import { DEFAULT_TTS_VOICE, SUPPORTED_TTS_VOICES, TTS_VOICE_OPTIONS, normalizeTTSVoice, getTTSVoiceOption } from "./ttsVoiceOptions.js";
+
+export { DEFAULT_TTS_VOICE, TTS_VOICE_OPTIONS, normalizeTTSVoice, getTTSVoiceOption };
 
 const REALTIME_MODEL =
   (import.meta.env?.VITE_REALTIME_MODEL || "gpt-realtime-2.1-mini") + "";
@@ -20,8 +23,6 @@ function getProxyBaseUrl() {
   }
   return import.meta.env?.VITE_REALTIME_URL || "";
 }
-
-export const DEFAULT_TTS_VOICE = "ash";
 
 const REALTIME_URL = getProxyBaseUrl()
   ? `${getProxyBaseUrl()}?model=${encodeURIComponent(REALTIME_MODEL)}`
@@ -81,34 +82,6 @@ const REALTIME_CACHE_MIME_TYPES = [
   "audio/mp4",
 ];
 
-// Voices supported by BOTH TTS API and Realtime API
-// Note: fable, onyx, nova are TTS-only and NOT supported by Realtime API
-const SUPPORTED_TTS_VOICES = new Set([
-  "alloy",
-  "echo",
-  "shimmer",
-  "coral",
-  "verse",
-  "ballad",
-  "ash",
-  "sage",
-  "marin",
-  "cedar",
-]);
-
-export const TTS_VOICE_OPTIONS = [
-  { value: "alloy", type: "boy", description: "Balanced and neutral" },
-  { value: "coral", type: "girl", description: "Bright and friendly" },
-  { value: "ash", type: "boy", description: "Calm and steady" },
-  { value: "shimmer", type: "girl", description: "Soft and upbeat" },
-  { value: "ballad", type: "boy", description: "Smooth and dramatic" },
-  { value: "sage", type: "girl", description: "Warm and composed" },
-  { value: "cedar", type: "boy", description: "Deep and grounded" },
-  { value: "marin", type: "girl", description: "Cheerful and warm" },
-  { value: "echo", type: "boy", description: "Crisp and energetic" },
-  { value: "verse", type: "boy", description: "Expressive and clear" },
-];
-
 // Array version for random selection
 const TTS_VOICES_ARRAY = Array.from(SUPPORTED_TTS_VOICES);
 const RANDOM_DEFAULT_TTS_VOICE_KEY = "nosabos:realtime-mini-default-voice";
@@ -166,11 +139,7 @@ export function getCharacterPersonality(characterId) {
 }
 
 function sanitizeVoice(voice) {
-  return SUPPORTED_TTS_VOICES.has(voice) ? voice : DEFAULT_TTS_VOICE;
-}
-
-export function normalizeTTSVoice(voice) {
-  return sanitizeVoice(voice);
+  return normalizeTTSVoice(voice);
 }
 
 function getRandomDefaultTTSVoice() {
@@ -195,14 +164,6 @@ export function getPreferredTTSVoice(...candidates) {
   return getRandomDefaultTTSVoice();
 }
 
-export function getTTSVoiceOption(voice) {
-  const normalized = sanitizeVoice(voice);
-  return (
-    TTS_VOICE_OPTIONS.find((option) => option.value === normalized) ||
-    TTS_VOICE_OPTIONS[0]
-  );
-}
-
 function preconnectRealtimeOrigin() {
   if (realtimePreconnectStarted || !REALTIME_URL) return;
   if (typeof document === "undefined") return;
@@ -220,8 +181,14 @@ function preconnectRealtimeOrigin() {
   }
 }
 
+let hasUsedRealtimeTTS = false;
+
 export function warmRealtimeTTS({ force = false } = {}) {
   if (!connectionWarmupEnabled) return Promise.resolve(false);
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return Promise.resolve(false);
+  }
+  hasUsedRealtimeTTS = true;
   preconnectRealtimeOrigin();
   if (!REALTIME_URL || typeof RTCPeerConnection === "undefined" || typeof MediaStream === "undefined" ||
       (typeof document !== "undefined" && document.hidden)) {
@@ -251,16 +218,6 @@ export function ensureTalkAudioSession() {
 
 export function activatePlaybackAudioSession() {
   ensureTalkAudioSession();
-}
-
-if (typeof window !== "undefined") {
-  const onUserInteraction = () => {
-    activatePlaybackAudioSession();
-    primeTTSAudio();
-  };
-  window.addEventListener("touchstart", onUserInteraction, { capture: true, passive: true });
-  window.addEventListener("touchend", onUserInteraction, { capture: true, passive: true });
-  window.addEventListener("click", onUserInteraction, { capture: true, passive: true });
 }
 
 function createUnlockedTTSAudio() {
@@ -318,10 +275,84 @@ function withTTSTimeout(promise, timeoutMs, message) {
 // CACHING LAYER
 // ============================================================================
 
-// In-memory cache for current session (instant access)
-const memoryCache = new Map();
+// Bounded LRU in-memory cache for current session (instant access without unbounded RAM / Blob URL leaks)
+const MEMORY_CACHE_MAX_ENTRIES = 30;
+const MEMORY_CACHE_MAX_BYTES = 8 * 1024 * 1024; // 8 MB
+const memoryCache = new Map(); // key -> { blob, bytes, url, activeRefs, evicted }
+let memoryCacheBytes = 0;
+const inFlightEdgeFetches = new Map();
 let realtimePreconnectStarted = false;
 let sharedWarmAudio = null;
+
+function safeRevokeObjectURL(url) {
+  if (!url || typeof URL === "undefined" || typeof URL.revokeObjectURL !== "function") {
+    return;
+  }
+  try {
+    URL.revokeObjectURL(url);
+  } catch {
+    // Ignore already-revoked or invalid URLs.
+  }
+}
+
+function releaseMemoryCacheEntry(entry) {
+  if (!entry) return;
+  entry.evicted = true;
+  if (entry.url && entry.activeRefs <= 0) {
+    safeRevokeObjectURL(entry.url);
+    entry.url = null;
+  }
+}
+
+function getMemoryCacheEntry(key) {
+  const entry = memoryCache.get(key);
+  if (!entry) return null;
+  // Promote to MRU
+  memoryCache.delete(key);
+  memoryCache.set(key, entry);
+  return entry;
+}
+
+function setMemoryCacheEntry(key, blob) {
+  if (!blob) return null;
+  const bytes = Number(blob?.size || 0);
+  const existing = memoryCache.get(key);
+  if (existing) {
+    if (existing.blob === blob) {
+      memoryCache.delete(key);
+      memoryCache.set(key, existing);
+      return existing;
+    }
+    memoryCache.delete(key);
+    memoryCacheBytes = Math.max(0, memoryCacheBytes - existing.bytes);
+    releaseMemoryCacheEntry(existing);
+  }
+
+  const entry = {
+    blob,
+    bytes,
+    url: null,
+    activeRefs: 0,
+    evicted: false,
+  };
+  memoryCache.set(key, entry);
+  memoryCacheBytes += bytes;
+
+  while (
+    memoryCache.size > MEMORY_CACHE_MAX_ENTRIES ||
+    (memoryCacheBytes > MEMORY_CACHE_MAX_BYTES && memoryCache.size > 1)
+  ) {
+    const oldest = memoryCache.entries().next().value;
+    if (!oldest) break;
+    const [oldKey, oldEntry] = oldest;
+    if (oldKey === key && memoryCache.size === 1) break;
+    memoryCache.delete(oldKey);
+    memoryCacheBytes = Math.max(0, memoryCacheBytes - oldEntry.bytes);
+    releaseMemoryCacheEntry(oldEntry);
+  }
+
+  return entry;
+}
 
 // IndexedDB configuration
 const DB_NAME = "tts-audio-cache";
@@ -522,19 +553,39 @@ function safeLogWarn(...args) {
   }
 }
 
-async function fetchFromEdgeCache(key, realtimeUrl, options = {}) {
-  const fetchFn = typeof fetch === "function" ? fetch : null;
-  if (!fetchFn) return null;
-  const url = getWorkerAudioUrl(realtimeUrl, key);
-  if (!url) return null;
-  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timeoutMs = options?.timeoutMs || 1500;
-  const timeout = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-  if (options?.signal) {
-    if (options.signal.aborted) return null;
-    options.signal.addEventListener("abort", () => controller?.abort(), { once: true });
+function getAdaptiveEdgeTimeoutMs(requestedTimeoutMs) {
+  let timeoutMs =
+    typeof requestedTimeoutMs === "number" && requestedTimeoutMs > 0
+      ? requestedTimeoutMs
+      : 2500;
+  if (typeof navigator !== "undefined" && navigator.connection) {
+    const conn = navigator.connection;
+    const effectiveType = String(conn.effectiveType || "").toLowerCase();
+    const rtt = Number(conn.rtt || 0);
+    if (effectiveType === "slow-2g" || effectiveType === "2g" || rtt >= 1000) {
+      timeoutMs = Math.max(timeoutMs, 5000);
+    } else if (effectiveType === "3g" || rtt >= 400) {
+      timeoutMs = Math.max(timeoutMs, 4000);
+    }
   }
-  try {
+  return timeoutMs;
+}
+
+function fetchFromEdgeCache(key, realtimeUrl, options = {}) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return Promise.resolve(null);
+  }
+  const fetchFn = typeof fetch === "function" ? fetch : null;
+  if (!fetchFn) return Promise.resolve(null);
+  const url = getWorkerAudioUrl(realtimeUrl, key);
+  if (!url) return Promise.resolve(null);
+  if (options?.signal?.aborted) return Promise.resolve(null);
+
+  let inFlight = inFlightEdgeFetches.get(url);
+  if (!inFlight) {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutMs = getAdaptiveEdgeTimeoutMs(options?.timeoutMs);
+    const timeout = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
     const fetchInit = {
       method: "GET",
       signal: controller?.signal,
@@ -542,21 +593,67 @@ async function fetchFromEdgeCache(key, realtimeUrl, options = {}) {
     if (options?.priority) {
       fetchInit.priority = options.priority;
     }
-    const response = await fetchFn(url, fetchInit);
-    if (!response || response.status !== 200) {
-      safeLogInfo(`[TTS Edge Cache] Miss (${response?.status || "network"}) for: ${key}`);
-      return null;
-    }
-    const blob = await response.blob();
-    if (!blob || blob.size === 0) return null;
-    safeLogInfo(`[TTS Edge Cache] 🎯 HIT! (${blob.size}B, source=${response.headers?.get?.("X-TTS-Cache") || "EDGE"}) for: ${key}`);
-    return blob;
-  } catch (err) {
-    safeLogWarn("[TTS Edge Cache] Probe error:", err);
-    return null;
-  } finally {
-    if (timeout) clearTimeout(timeout);
+    const promise = (async () => {
+      try {
+        const response = await fetchFn(url, fetchInit);
+        if (!response || response.status !== 200) {
+          safeLogInfo(`[TTS Edge Cache] Miss (${response?.status || "network"}) for: ${key}`);
+          return null;
+        }
+        const blob = await response.blob();
+        if (!blob || blob.size === 0) return null;
+        safeLogInfo(`[TTS Edge Cache] 🎯 HIT! (${blob.size}B, source=${response.headers?.get?.("X-TTS-Cache") || "EDGE"}) for: ${key}`);
+        return blob;
+      } catch (err) {
+        safeLogWarn("[TTS Edge Cache] Probe error:", err);
+        return null;
+      } finally {
+        if (timeout) clearTimeout(timeout);
+        if (inFlightEdgeFetches.get(url)?.promise === promise) {
+          inFlightEdgeFetches.delete(url);
+        }
+      }
+    })();
+    inFlight = { promise, controller, waiters: 0 };
+    inFlightEdgeFetches.set(url, inFlight);
   }
+
+  inFlight.waiters += 1;
+  if (!options?.signal) {
+    return inFlight.promise.finally(() => {
+      inFlight.waiters = Math.max(0, inFlight.waiters - 1);
+    });
+  }
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      inFlight.waiters = Math.max(0, inFlight.waiters - 1);
+      if (inFlight.waiters === 0) {
+        inFlight.controller?.abort();
+      }
+      resolve(null);
+    };
+    options.signal.addEventListener("abort", onAbort, { once: true });
+    inFlight.promise.then(
+      (blob) => {
+        if (settled) return;
+        settled = true;
+        options.signal.removeEventListener("abort", onAbort);
+        inFlight.waiters = Math.max(0, inFlight.waiters - 1);
+        resolve(blob);
+      },
+      () => {
+        if (settled) return;
+        settled = true;
+        options.signal.removeEventListener("abort", onAbort);
+        inFlight.waiters = Math.max(0, inFlight.waiters - 1);
+        resolve(null);
+      },
+    );
+  });
 }
 
 async function uploadToEdgeCache(key, blob, realtimeUrl) {
@@ -770,26 +867,34 @@ async function getRealtimePlayer({
   );
 
   if (!disableCache) {
-    let cachedBlob =
-      memoryCache.get(cacheKey) || (await getFromIndexedDB(cacheKey));
-    if (cachedBlob) {
+    let cachedEntry = getMemoryCacheEntry(cacheKey);
+    if (!cachedEntry) {
+      const fromIdb = await getFromIndexedDB(cacheKey);
+      if (fromIdb) {
+        cachedEntry = setMemoryCacheEntry(cacheKey, fromIdb);
+      }
+    }
+    if (cachedEntry) {
       safeLogInfo(`[TTS Cache] ⚡ Served from local browser cache (IndexedDB 0ms): ${cacheKey}`);
       mark("cache-hit", { source: "local" });
-      memoryCache.set(cacheKey, cachedBlob);
-      return createAudioFromBlob(cachedBlob, await pendingAudio);
+      return createAudioFromBlob(cachedEntry.blob, await pendingAudio, cachedEntry);
     }
 
-    cachedBlob = await fetchFromEdgeCache(cacheKey, realtimeUrl);
-    if (cachedBlob) {
+    const edgeBlob = await fetchFromEdgeCache(cacheKey, realtimeUrl);
+    if (edgeBlob) {
       mark("cache-hit", { source: "edge" });
-      memoryCache.set(cacheKey, cachedBlob);
-      saveToIndexedDB(cacheKey, cachedBlob, {
-        audioPreparationVersion: CACHE_AUDIO_PREPARATION_VERSION,
-      }).catch(() => {});
-      return createAudioFromBlob(cachedBlob, await pendingAudio);
+      const shouldPersist = !memoryCache.has(cacheKey);
+      const entry = setMemoryCacheEntry(cacheKey, edgeBlob);
+      if (shouldPersist) {
+        saveToIndexedDB(cacheKey, edgeBlob, {
+          audioPreparationVersion: CACHE_AUDIO_PREPARATION_VERSION,
+        }).catch(() => {});
+      }
+      return createAudioFromBlob(entry.blob, await pendingAudio, entry);
     }
   }
 
+  hasUsedRealtimeTTS = true;
   mark("cache-miss");
   const warmedConnection = usePreparedConnection && connectionWarmupEnabled && realtimeUrl === REALTIME_URL
     ? await realtimeConnections.take() : null;
@@ -1384,7 +1489,7 @@ export async function isCached(
   if (memoryCache.has(key)) return true;
   const cached = await getFromIndexedDB(key);
   if (cached) {
-    memoryCache.set(key, cached);
+    setMemoryCacheEntry(key, cached);
     return true;
   }
   return false;
@@ -1396,9 +1501,8 @@ export async function isCached(
  * GUARANTEES:
  * - NEVER contacts OpenAI or opens WebRTC connections (zero token cost).
  * - Only downloads audio that already exists in Cloudflare R2 / Edge.
- * - Respects navigator.connection.saveData (skips if Data Saver is active).
- * - Runs during idle browser time (requestIdleCallback) with priority: 'low'.
- * - Staggers fetches to avoid cellular packet congestion.
+ * - Respects navigator.connection.saveData and navigator.onLine (skips if Data Saver or offline).
+ * - Runs during idle browser time (requestIdleCallback) with priority: 'low' and bounded concurrency.
  * - Supports AbortController cancellation on component unmount.
  */
 export function prefetchTTSAudio(
@@ -1408,35 +1512,47 @@ export function prefetchTTSAudio(
     voice = DEFAULT_TTS_VOICE,
     personality = "",
     realtimeUrl = "",
-    intervalMs = 120,
+    intervalMs = 0,
+    concurrency = 4,
   } = {},
 ) {
   if (!items) {
     return () => {};
   }
-  if (typeof navigator !== "undefined" && navigator?.connection?.saveData) {
+  if (
+    typeof navigator !== "undefined" &&
+    (navigator.onLine === false || navigator?.connection?.saveData)
+  ) {
     return () => {};
   }
 
   const rawList = Array.isArray(items) ? items : [items];
-  const queue = rawList
-    .map((item) => {
-      if (typeof item === "string") {
-        return {
-          text: item.trim(),
-          langTag,
-          voice,
-          personality,
-        };
-      }
-      return {
-        text: (item?.text || "").trim(),
-        langTag: item?.langTag || langTag,
-        voice: item?.voice || voice,
-        personality: item?.personality || personality,
-      };
-    })
-    .filter((item) => item.text);
+  const seenKeys = new Set();
+  const queue = [];
+  for (const item of rawList) {
+    const normalized =
+      typeof item === "string"
+        ? { text: item.trim(), langTag, voice, personality }
+        : {
+            text: (item?.text || "").trim(),
+            langTag: item?.langTag || langTag,
+            voice: item?.voice || voice,
+            personality: item?.personality || personality,
+          };
+    if (!normalized.text) continue;
+    const sanitizedVoice = getPreferredTTSVoice(normalized.voice);
+    const targetLangTag = normalized.langTag || TTS_LANG_TAG.es;
+    const cacheKey = getCacheKey(
+      normalized.text,
+      targetLangTag,
+      REALTIME_CACHE_FORMAT,
+      sanitizedVoice,
+      normalized.personality,
+    );
+    if (seenKeys.has(cacheKey)) continue;
+    seenKeys.add(cacheKey);
+    queue.push({ ...normalized, cacheKey });
+  }
 
   if (queue.length === 0) return () => {};
 
@@ -1448,76 +1564,81 @@ export function prefetchTTSAudio(
       : (cb) => setTimeout(cb, 10);
 
   let handle = null;
-  let timerId = null;
+  const activeTimers = new Set();
 
-  handle = schedule(async (deadline) => {
-    for (const item of queue) {
-      if (controller.signal.aborted) break;
-
-      const sanitizedVoice = getPreferredTTSVoice(item.voice);
-      const targetLangTag = item.langTag || TTS_LANG_TAG.es;
-      const cacheKey = getCacheKey(
-        item.text,
-        targetLangTag,
-        REALTIME_CACHE_FORMAT,
-        sanitizedVoice,
-        item.personality,
-      );
-
-      // 1. Skip if already in memory cache
-      if (memoryCache.has(cacheKey)) continue;
-
-      // 2. Skip if already in IndexedDB
-      try {
-        const locallyCached = await getFromIndexedDB(cacheKey);
-        if (locallyCached) {
-          memoryCache.set(cacheKey, locallyCached);
-          continue;
+  handle = schedule(async () => {
+    let nextIndex = 0;
+    const workerCount = Math.min(Math.max(1, Number(concurrency) || 4), queue.length);
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (nextIndex < queue.length) {
+        if (
+          controller.signal.aborted ||
+          (typeof navigator !== "undefined" && navigator.onLine === false)
+        ) {
+          break;
         }
-      } catch {
-        // Continue to edge check on IndexedDB error
-      }
+        const item = queue[nextIndex];
+        nextIndex += 1;
+        const { cacheKey } = item;
 
-      // 3. Yield to main thread if deadline expired
-      if (
-        deadline &&
-        typeof deadline.timeRemaining === "function" &&
-        deadline.timeRemaining() <= 0
-      ) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
+        // 1. Skip if already in memory cache
+        if (memoryCache.has(cacheKey)) continue;
 
-      if (controller.signal.aborted) break;
-
-      // 4. Fetch from Cloudflare edge cache (NEVER calls OpenAI on GET)
-      try {
-        const blob = await fetchFromEdgeCache(cacheKey, realtimeUrl, {
-          signal: controller.signal,
-          priority: "low",
-          timeoutMs: 2500,
-        });
-        if (blob && blob.size > 0) {
-          memoryCache.set(cacheKey, blob);
-          saveToIndexedDB(cacheKey, blob, {
-            audioPreparationVersion: CACHE_AUDIO_PREPARATION_VERSION,
-          }).catch(() => {});
+        // 2. Skip if already in IndexedDB
+        try {
+          const locallyCached = await getFromIndexedDB(cacheKey);
+          if (locallyCached) {
+            setMemoryCacheEntry(cacheKey, locallyCached);
+            continue;
+          }
+        } catch {
+          // Continue to edge check on IndexedDB error
         }
-      } catch {
-        // Prefetch failures are silent and non-blocking
-      }
 
-      // 5. Stagger requests
-      if (intervalMs > 0 && !controller.signal.aborted) {
-        await new Promise((resolve) => {
-          timerId = setTimeout(resolve, intervalMs);
-        });
+        if (
+          controller.signal.aborted ||
+          (typeof navigator !== "undefined" && navigator.onLine === false)
+        ) {
+          break;
+        }
+
+        // 3. Fetch from Cloudflare edge cache (NEVER calls OpenAI on GET)
+        try {
+          const blob = await fetchFromEdgeCache(cacheKey, realtimeUrl, {
+            signal: controller.signal,
+            priority: "low",
+          });
+          if (blob && blob.size > 0) {
+            setMemoryCacheEntry(cacheKey, blob);
+            saveToIndexedDB(cacheKey, blob, {
+              audioPreparationVersion: CACHE_AUDIO_PREPARATION_VERSION,
+            }).catch(() => {});
+          }
+        } catch {
+          // Prefetch failures are silent and non-blocking
+        }
+
+        // 4. Optional pacing if caller explicitly requests intervalMs > 0
+        if (intervalMs > 0 && !controller.signal.aborted) {
+          await new Promise((resolve) => {
+            const id = setTimeout(() => {
+              activeTimers.delete(id);
+              resolve();
+            }, intervalMs);
+            activeTimers.add(id);
+          });
+        }
       }
-    }
+    });
+    await Promise.all(workers);
   });
 
   return () => {
     controller.abort();
-    if (timerId) clearTimeout(timerId);
+    for (const id of activeTimers) {
+      clearTimeout(id);
+    }
+    activeTimers.clear();
     if (
       typeof window !== "undefined" &&
       typeof window.cancelIdleCallback === "function" &&
@@ -1555,15 +1676,15 @@ export async function playCachedTTS({
     personality,
   );
 
-  let cachedBlob = memoryCache.get(cacheKey);
-  if (!cachedBlob) {
-    cachedBlob = await getFromIndexedDB(cacheKey);
-    if (cachedBlob) memoryCache.set(cacheKey, cachedBlob);
+  let cachedEntry = getMemoryCacheEntry(cacheKey);
+  if (!cachedEntry) {
+    const fromIdb = await getFromIndexedDB(cacheKey);
+    if (fromIdb) cachedEntry = setMemoryCacheEntry(cacheKey, fromIdb);
   }
 
-  if (cachedBlob) {
+  if (cachedEntry) {
     try {
-      const player = createAudioFromBlob(cachedBlob, warmAudio);
+      const player = createAudioFromBlob(cachedEntry.blob, warmAudio, cachedEntry);
       const playPromise = player.audio.play();
       if (playPromise && typeof playPromise.catch === "function") {
         playPromise.catch((err) => {
@@ -1584,8 +1705,12 @@ export async function playCachedTTS({
  * Clear all TTS caches (useful for debugging or user-initiated clear)
  */
 export async function clearTTSCache() {
-  // Clear memory cache
+  // Revoke any unreferenced Blob URLs and clear memory cache
+  for (const entry of memoryCache.values()) {
+    releaseMemoryCacheEntry(entry);
+  }
   memoryCache.clear();
+  memoryCacheBytes = 0;
 
   // Clear IndexedDB
   try {
@@ -1600,40 +1725,34 @@ export async function clearTTSCache() {
   }
 }
 
-// Run cleanup on module load (async, non-blocking)
+// Run cleanup on module load (async, non-blocking).
+// Never speculatively construct RTCPeerConnection on cold boot or generic clicks:
+// realtime connections are warmed only once TTS is explicitly used.
 if (typeof window !== "undefined") {
-  setTimeout(() => {
+  const cleanupTimer = setTimeout(() => {
     cleanupExpiredCache();
   }, 5000);
 
-  const warmRealtimeWhenIdle = () => {
-    void warmRealtimeTTS();
-  };
-  let idleCallback = null;
-  let idleTimer = null;
-  if (typeof window.requestIdleCallback === "function") {
-    idleCallback = window.requestIdleCallback(warmRealtimeWhenIdle, { timeout: 1000 });
-  } else {
-    idleTimer = setTimeout(warmRealtimeWhenIdle, 250);
-  }
-
-  const primeFromGesture = () => {
-    void warmRealtimeTTS();
+  const onUserInteraction = () => {
+    activatePlaybackAudioSession();
     void primeTTSAudio();
   };
-  window.addEventListener("pointerdown", primeFromGesture, {
+  window.addEventListener("touchstart", onUserInteraction, {
     capture: true,
     passive: true,
   });
-  window.addEventListener("touchstart", primeFromGesture, {
+  window.addEventListener("touchend", onUserInteraction, {
     capture: true,
     passive: true,
   });
-  window.addEventListener("click", primeFromGesture, { capture: true, passive: true });
+  window.addEventListener("click", onUserInteraction, {
+    capture: true,
+    passive: true,
+  });
   const releasePreparedConnection = () => realtimeConnections.clear();
   const handleVisibility = () => {
     if (document.hidden) releasePreparedConnection();
-    else void warmRealtimeTTS();
+    else if (hasUsedRealtimeTTS) void warmRealtimeTTS();
   };
   window.addEventListener("pagehide", releasePreparedConnection);
   if (typeof document !== "undefined") {
@@ -1642,11 +1761,10 @@ if (typeof window !== "undefined") {
   if (import.meta.hot) {
     import.meta.hot.dispose(() => {
       releasePreparedConnection();
-      clearTimeout(idleTimer);
-      if (idleCallback !== null) window.cancelIdleCallback?.(idleCallback);
-      window.removeEventListener("pointerdown", primeFromGesture, true);
-      window.removeEventListener("touchstart", primeFromGesture, true);
-      window.removeEventListener("click", primeFromGesture, true);
+      clearTimeout(cleanupTimer);
+      window.removeEventListener("touchstart", onUserInteraction, true);
+      window.removeEventListener("touchend", onUserInteraction, true);
+      window.removeEventListener("click", onUserInteraction, true);
       window.removeEventListener("pagehide", releasePreparedConnection);
       if (typeof document !== "undefined") {
         document.removeEventListener("visibilitychange", handleVisibility);
@@ -1655,25 +1773,13 @@ if (typeof window !== "undefined") {
   }
 }
 
-const blobUrlCache = new WeakMap();
-
-function getOrCreateBlobUrl(blob) {
-  if (!blob) return "";
-  let url = blobUrlCache.get(blob);
-  if (!url) {
-    url = URL.createObjectURL(blob);
-    blobUrlCache.set(blob, url);
-  }
-  return url;
-}
-
 async function addToCache(cacheKey, blob, realtimeUrl = "") {
   const prepared = await prepareTTSCacheAudio(blob);
   if (!prepared.blob || prepared.isSilent) {
     safeLogWarn(`[TTS Cache] ⚠️ Discarded silent or unverified recording for ${cacheKey}`);
     return;
   }
-  memoryCache.set(cacheKey, prepared.blob);
+  setMemoryCacheEntry(cacheKey, prepared.blob);
   await saveToIndexedDB(cacheKey, prepared.blob, {
     audioPreparationVersion: prepared.prepared ? CACHE_AUDIO_PREPARATION_VERSION : 0,
   });
@@ -1682,9 +1788,21 @@ async function addToCache(cacheKey, blob, realtimeUrl = "") {
   }
 }
 
-function createAudioFromBlob(blob, warmAudio = null) {
+function createAudioFromBlob(blob, warmAudio = null, cacheEntry = null) {
   activatePlaybackAudioSession();
-  const audioUrl = getOrCreateBlobUrl(blob);
+  let audioUrl = "";
+  let ownsStandaloneUrl = false;
+  if (cacheEntry) {
+    if (!cacheEntry.url) {
+      cacheEntry.url = URL.createObjectURL(cacheEntry.blob);
+    }
+    cacheEntry.activeRefs += 1;
+    audioUrl = cacheEntry.url;
+  } else {
+    audioUrl = URL.createObjectURL(blob);
+    ownsStandaloneUrl = true;
+  }
+
   const audio = warmAudio || new Audio();
   try {
     audio.pause?.();
@@ -1714,6 +1832,16 @@ function createAudioFromBlob(blob, warmAudio = null) {
     unregisterActiveTTSPlayer(audio, cleanup);
     audio.removeEventListener("ended", cleanup);
     audio.removeEventListener("error", cleanup);
+    if (cacheEntry) {
+      cacheEntry.activeRefs = Math.max(0, cacheEntry.activeRefs - 1);
+      if (cacheEntry.evicted && cacheEntry.activeRefs === 0 && cacheEntry.url) {
+        safeRevokeObjectURL(cacheEntry.url);
+        cacheEntry.url = null;
+      }
+    } else if (ownsStandaloneUrl && audioUrl) {
+      safeRevokeObjectURL(audioUrl);
+      ownsStandaloneUrl = false;
+    }
     resolveFinalize?.();
     resolveCompletion?.(event?.type === "ended"
       ? { status: "ended" }
