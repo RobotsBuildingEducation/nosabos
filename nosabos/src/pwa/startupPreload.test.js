@@ -17,7 +17,7 @@ test("resolveStartupPreloadKey maps public and authenticated routes", () => {
   assert.equal(resolveStartupPreloadKey("/proficiency", true), null);
 });
 
-test("buildStartupPreloadMap excludes shell chunks and non-JS assets", () => {
+test("buildStartupPreloadMap limits preloads to critical entry chunks and excludes shell/transitive chunks", () => {
   const bundle = {
     "assets/main.js": {
       type: "chunk",
@@ -35,36 +35,67 @@ test("buildStartupPreloadMap excludes shell chunks and non-JS assets", () => {
       type: "chunk",
       fileName: "assets/landing.js",
       facadeModuleId: "/repo/src/components/LandingPage.jsx",
-      imports: ["assets/shared.js"],
+      imports: ["assets/shared.js", "assets/landing-secondary.js"],
       viteMetadata: { importedCss: ["assets/landing.css"] },
+    },
+    "assets/landing-secondary.js": {
+      type: "chunk",
+      fileName: "assets/landing-secondary.js",
+      imports: [],
     },
     "assets/app.js": {
       type: "chunk",
       fileName: "assets/app.js",
       facadeModuleId: "/repo/src/App.jsx",
-      imports: ["assets/app-core.js", "assets/shared.js"],
+      imports: [
+        "assets/firebaseResources.js",
+        "assets/translation.js",
+        "assets/app-secondary.js",
+        "assets/shared.js",
+      ],
     },
-    "assets/app-core.js": {
+    "assets/firebaseResources.js": {
       type: "chunk",
-      fileName: "assets/app-core.js",
+      fileName: "assets/firebaseResources.js",
+      facadeModuleId: "/repo/src/firebaseResources/firebaseResources.js",
+      imports: [],
+    },
+    "assets/translation.js": {
+      type: "chunk",
+      fileName: "assets/translation.js",
+      facadeModuleId: "/repo/src/utils/translation.jsx",
+      imports: [],
+    },
+    "assets/app-secondary.js": {
+      type: "chunk",
+      fileName: "assets/app-secondary.js",
       imports: [],
     },
     "assets/links.js": {
       type: "chunk",
       fileName: "assets/links.js",
       facadeModuleId: "/repo/src/components/LinksPage.jsx",
+      imports: ["assets/links-secondary.js"],
+    },
+    "assets/links-secondary.js": {
+      type: "chunk",
+      fileName: "assets/links-secondary.js",
       imports: [],
     },
   };
 
   assert.deepEqual(buildStartupPreloadMap(bundle, "/"), {
     landing: ["/assets/landing.js"],
-    app: ["/assets/app.js", "/assets/app-core.js"],
+    app: [
+      "/assets/app.js",
+      "/assets/firebaseResources.js",
+      "/assets/translation.js",
+    ],
     links: ["/assets/links.js"],
   });
 });
 
-test("buildStartupPreloadScript injects route-specific modulepreloads and language direction", () => {
+test("buildStartupPreloadScript injects low-priority route-specific modulepreloads and language direction", () => {
   const appended = [];
   const existingLink = { getAttribute: () => "/assets/app.js" };
   const documentElement = { lang: "en", dir: "ltr" };
@@ -85,7 +116,7 @@ test("buildStartupPreloadScript injects route-specific modulepreloads and langua
 
   const script = buildStartupPreloadScript({
     landing: ["/assets/landing.js"],
-    app: ["/assets/app.js", "/assets/app-core.js"],
+    app: ["/assets/app.js", "/assets/firebaseResources.js"],
     links: ["/assets/links.js"],
   });
 
@@ -94,7 +125,12 @@ test("buildStartupPreloadScript injects route-specific modulepreloads and langua
   assert.equal(documentElement.lang, "ar");
   assert.equal(documentElement.dir, "rtl");
   assert.deepEqual(appended, [
-    { tag: "link", rel: "modulepreload", href: "/assets/app-core.js" },
+    {
+      tag: "link",
+      rel: "modulepreload",
+      href: "/assets/firebaseResources.js",
+      fetchPriority: "low",
+    },
   ]);
 });
 
@@ -104,7 +140,7 @@ test("buildStartupPreloadMap adds non-English UI locale chunks for the app", () 
       type: "chunk",
       fileName: "assets/main.js",
       facadeModuleId: "/repo/src/main.jsx",
-      imports: [],
+      imports: ["assets/chakra.js"],
     },
     "assets/app.js": {
       type: "chunk",
@@ -136,7 +172,7 @@ test("buildStartupPreloadMap adds non-English UI locale chunks for the app", () 
 
   assert.deepEqual(buildStartupPreloadMap(bundle, "/").locales, {
     es: ["/assets/es-abc.js"],
-    ar: ["/assets/ar-def.js", "/assets/ar-static.js"],
+    ar: ["/assets/ar-def.js"],
   });
 });
 
@@ -185,4 +221,57 @@ test("buildStartupPreloadScript preloads only the signed-in learner's UI locale"
   assert.deepEqual(run({ appLanguage: "es", authenticated: false }), [
     "/assets/landing.js",
   ]);
+});
+
+test("buildStartupPreloadScript skips head modulepreload on constrained or high-latency connections while still setting lang/dir", () => {
+  const runConstrained = ({ connection, responseStart = 0 }) => {
+    const appended = [];
+    const documentElement = { lang: "en", dir: "ltr" };
+    const sandbox = {
+      location: { pathname: "/" },
+      navigator: { languages: ["en-US"], connection },
+      performance: {
+        getEntriesByType: () => [{ responseStart }],
+      },
+      localStorage: {
+        getItem: (key) =>
+          key === "local_nsec" ? "nsec1test" : key === "appLanguage" ? "ar" : null,
+      },
+      document: {
+        documentElement,
+        head: {
+          querySelectorAll: () => [],
+          appendChild: (node) => appended.push(node.href),
+        },
+        createElement: () => ({}),
+      },
+    };
+    const script = buildStartupPreloadScript({
+      app: ["/assets/app.js"],
+      locales: { ar: ["/assets/ar-abc.js"] },
+    });
+    vm.runInNewContext(script, sandbox);
+    return { appended, lang: documentElement.lang, dir: documentElement.dir };
+  };
+
+  assert.deepEqual(runConstrained({ connection: { saveData: true } }), {
+    appended: [],
+    lang: "ar",
+    dir: "rtl",
+  });
+  assert.deepEqual(runConstrained({ connection: { effectiveType: "3g" } }), {
+    appended: [],
+    lang: "ar",
+    dir: "rtl",
+  });
+  assert.deepEqual(runConstrained({ connection: { effectiveType: "4g" }, responseStart: 420 }), {
+    appended: [],
+    lang: "ar",
+    dir: "rtl",
+  });
+  assert.deepEqual(runConstrained({ connection: { effectiveType: "4g" }, responseStart: 45 }), {
+    appended: ["/assets/app.js", "/assets/ar-abc.js"],
+    lang: "ar",
+    dir: "rtl",
+  });
 });

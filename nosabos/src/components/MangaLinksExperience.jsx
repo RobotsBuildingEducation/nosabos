@@ -1728,6 +1728,10 @@ function MangaStories({
   );
 }
 
+const MANGA_FONTS_LINK_ID = "piyali-manga-links-fonts";
+const MANGA_FONTS_HREF =
+  "https://fonts.googleapis.com/css2?family=Comic+Neue:ital,wght@0,700;1,700&family=Gaegu:wght@700&family=Patrick+Hand&display=swap";
+
 const MangaLinksExperience = React.memo(function MangaLinksExperience({
   heroCopy,
   translations,
@@ -1751,6 +1755,16 @@ const MangaLinksExperience = React.memo(function MangaLinksExperience({
   language,
 }) {
   const [heroSettled, setHeroSettled] = useState(false);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (document.getElementById(MANGA_FONTS_LINK_ID)) return;
+    const link = document.createElement("link");
+    link.id = MANGA_FONTS_LINK_ID;
+    link.rel = "stylesheet";
+    link.href = MANGA_FONTS_HREF;
+    document.head.appendChild(link);
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setHeroSettled(true), 1850);

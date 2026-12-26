@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import process from "node:process";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
@@ -9,8 +10,9 @@ import {
   buildStartupPreloadMap,
   buildStartupPreloadScript,
 } from "./src/pwa/startupPreload.js";
+import { buildLoadingProgressPlans } from "./src/pwa/loadingProgressPlan.js";
 
-function startupPreloadPlugin() {
+function startupPreloadPlugin(shellAssetFiles) {
   let base = "/";
   return {
     name: "startup-preload",
@@ -20,14 +22,24 @@ function startupPreloadPlugin() {
     transformIndexHtml: {
       order: "post",
       handler(html, context) {
+        if (context.bundle) {
+          shellAssetFiles.clear();
+          const plans = buildLoadingProgressPlans(context.bundle, "");
+          for (const file of plans.shell || []) {
+            shellAssetFiles.add(file.replace(/^\/+/, ""));
+          }
+        }
         const preloadMap = context.bundle
           ? buildStartupPreloadMap(context.bundle, base)
           : null;
-        const script = buildStartupPreloadScript(preloadMap);
-        return html.replace(
-          "<!-- startup-preload -->",
-          `<script>${script}</script>`,
-        );
+        const scriptTag = `<script>${buildStartupPreloadScript(preloadMap)}</script>`;
+        // Always inject AFTER Vite's entry module script & stylesheet so head
+        // preloads never block or starve the critical app shell on Slow 3G.
+        const cleaned = html.replace(/\s*<!-- startup-preload -->\s*/g, "\n");
+        if (cleaned.includes("</head>")) {
+          return cleaned.replace("</head>", `  ${scriptTag}\n</head>`);
+        }
+        return `${cleaned}${scriptTag}`;
       },
     },
   };
@@ -106,6 +118,22 @@ export default defineConfig(({ mode, command }) => {
       ? `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`
       : "development");
   const builtAt = new Date().toISOString();
+  const shellAssetFiles = new Set();
+
+  const resolveShellAssetFiles = () => {
+    if (shellAssetFiles.size > 0) return shellAssetFiles;
+    const distHtmlPath = path.resolve(process.cwd(), "dist/index.html");
+    const fallback = new Set();
+    if (fs.existsSync(distHtmlPath)) {
+      const distHtml = fs.readFileSync(distHtmlPath, "utf8");
+      for (const match of distHtml.matchAll(
+        /(?:src|href)=["']\/?(assets\/[^"']+\.(?:js|css))["']/g,
+      )) {
+        fallback.add(match[1]);
+      }
+    }
+    return fallback;
+  };
 
   return {
     define: {
@@ -207,69 +235,37 @@ export default defineConfig(({ mode, command }) => {
     plugins: [
       react(),
       voiceRouteLogPlugin(),
-      startupPreloadPlugin(),
+      startupPreloadPlugin(shellAssetFiles),
       pwaVersionMetadataPlugin({ buildId, builtAt }),
       VitePWA({
+        // AppUpdateCoordinator (src/pwa/appUpdateCoordinator.js) already
+        // registers /sw.js via workbox-window. Disabling injectRegister removes
+        // the redundant parser-blocking <script src="/registerSW.js"> from <head>.
+        injectRegister: null,
         workbox: {
           maximumFileSizeToCacheInBytes: 5000000,
           // OAuth, API navigations, and version metadata must always reach
           // Firebase Hosting / network directly rather than the index.html fallback.
           navigateFallbackDenylist: [/^\/api(?:\/|$)/, /^\/version\.json$/],
-          globIgnores: [
-            "**/*.map",
-            "**/version.json",
-            "**/stats.html",
-            "**/*Alphabet-*.js",
-            "**/*Localizer-*.js",
-            "**/legacyScenario-*.js",
-            "**/CitizenshipGuide-*.js",
-            "**/OrbingPlayground-*.js",
-            "**/NahuatlVillage-*",
-            "**/SquirclePlayground-*.js",
-            "**/ProficiencyTest-*.js",
-            "**/ProficiencyTestModal-*.js",
-            "**/piyaliAchievementBackfill-*.js",
-            "**/AchievementCelebrationModal-*.js",
-            "**/AchievementFeedback-*.js",
-            "**/three.module-*.js",
-            "**/VoiceOrb3D-*.js",
-            "**/tutorAtmosphereScene-*.js",
-            "**/GameRouter-*.js",
-            "**/LoadingMiniGame-*.js",
-            "**/SoundManager-*.js",
-            "**/SkillTree-*.js",
-            "**/skillTreeLevelBuilder-*.js",
-            "**/FlashcardSkillTree-*.js",
-            "**/Tutor-*.js",
-            "**/Conversations-*.js",
-            "**/AlphabetBootcamp-*.js",
-            "**/Vocabulary-*.js",
-            "**/GrammarBook-*.js",
-            "**/History-*.js",
-            "**/RealTimeTest-*.js",
-            "**/Stories-*.js",
-            "**/StoryComprehension-*.js",
-            "**/DelightQuestionLab-*.js",
-            "**/FeedbackRail-*.js",
-            "**/IdentityDrawer-*.js",
-            "**/TeamsDrawer-*.js",
-            "**/NotesDrawer-*.js",
-            "**/HelpChatFab-*.js",
-            "**/Onboarding-*.js",
-            "**/DailyGoalModal-*.js",
-            "**/DailyGoalPetPanel-*.js",
-            "**/cashuMintClient-*.js",
-            "**/alignmentOverrides-*.js",
-            "**/repairOverrides-*.js",
-            "**/+(en|es|pt|it|fr|de|ja|hi|ar|zh|ru|nl|el|pl|ga|nah|yua)-*.js",
-            "**/+(en|es|pt|it|fr|de|ja|hi|ar|zh|ru|nl|el|pl|ga|nah|yua).coverage-*.js",
-            "**/pre-a1-*.js",
-            "**/a1-*.js",
-            "**/a2-*.js",
-            "**/b1-*.js",
-            "**/b2-*.js",
-            "**/c1-*.js",
-            "**/c2-*.js",
+          // Precache ONLY the minimal app shell (HTML, favicon, entry JS/CSS;
+          // VitePWA automatically adds manifest.webmanifest). Route and feature
+          // chunks are cached on demand by `piyali-lazy-assets` below.
+          globPatterns: [
+            "index.html",
+            "favicon.png",
+            "assets/*.{js,css}",
+          ],
+          globIgnores: ["**/*.map", "**/version.json", "**/stats.html"],
+          manifestTransforms: [
+            (manifestEntries) => {
+              const allowedShellAssets = resolveShellAssetFiles();
+              const manifest = manifestEntries.filter((entry) => {
+                const normalized = entry.url.replace(/^\/+/, "");
+                if (!normalized.startsWith("assets/")) return true;
+                return allowedShellAssets.has(normalized);
+              });
+              return { manifest, warnings: [] };
+            },
           ],
           runtimeCaching: [
             {

@@ -1,6 +1,7 @@
-/* Huitzilin's handwriting: Caveat, warm pen-on-paper handwriting that stays
-   open and legible for unfamiliar Nahuatl words. Loaded only with the village. */
-@import url("https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&display=swap");
+/* Huitzilin's handwriting: Caveat (with Patrick Hand fallback), warm pen-on-paper
+   handwriting that stays open and legible for unfamiliar Nahuatl words. Loaded
+   only with the village. */
+@import url("https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&family=Patrick+Hand&display=swap");
 
 .nahuatl-village {
   --village-hud-top: max(14px, env(safe-area-inset-top) + 8px);
