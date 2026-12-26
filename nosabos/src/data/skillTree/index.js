@@ -46,7 +46,34 @@ const levelLoaders = {
   C2: () => import("./baseLevels/c2.js"),
 };
 
+// Bounded LRU cache (max 7 level entries = 1 full CEFR curriculum) so
+// switching across multiple target languages cannot retain unbounded heap
+// while keeping all 7 CEFR levels of the active language hot in RAM.
+const MAX_LEARNING_PATH_CACHE_ENTRIES = 7;
 const learningPathCache = new Map();
+
+export function getLearningPathCacheStats() {
+  return {
+    size: learningPathCache.size,
+    maxEntries: MAX_LEARNING_PATH_CACHE_ENTRIES,
+  };
+}
+
+function touchCacheEntry(key, value) {
+  learningPathCache.delete(key);
+  learningPathCache.set(key, value);
+}
+
+function setBoundedCacheEntry(key, value) {
+  if (learningPathCache.has(key)) {
+    learningPathCache.delete(key);
+  }
+  while (learningPathCache.size >= MAX_LEARNING_PATH_CACHE_ENTRIES) {
+    const oldestKey = learningPathCache.keys().next().value;
+    learningPathCache.delete(oldestKey);
+  }
+  learningPathCache.set(key, value);
+}
 
 function normalizeTargetLang(targetLang) {
   const languageKey = String(targetLang || DEFAULT_TARGET_LANG).toLowerCase();
@@ -58,15 +85,17 @@ function normalizeTargetLang(targetLang) {
 /**
  * Load the learning path for a specific target language and level.
  * Raw units and authored practice-language curriculum are separate dynamic
- * chunks. The transformed result is cached by language + level.
+ * chunks. The transformed result is cached in a bounded LRU by language + level.
  */
-export async function loadLearningPath(targetLang, level) {
+export async function loadLearningPath(targetLang, level, { appLanguage = "" } = {}) {
   const loader = levelLoaders[level];
   if (!loader) return [];
   const languageKey = normalizeTargetLang(targetLang);
   const cacheKey = `${languageKey}:${level}`;
   if (learningPathCache.has(cacheKey)) {
-    const cached = await learningPathCache.get(cacheKey);
+    const entry = learningPathCache.get(cacheKey);
+    touchCacheEntry(cacheKey, entry);
+    const cached = await entry;
     return cached.slice();
   }
 
@@ -81,6 +110,7 @@ export async function loadLearningPath(targetLang, level) {
         level,
         targetLang: languageKey,
         authoredCurriculum,
+        appLanguage,
       }),
     )
     .catch((error) => {
@@ -88,7 +118,7 @@ export async function loadLearningPath(targetLang, level) {
       throw error;
     });
 
-  learningPathCache.set(cacheKey, pending);
+  setBoundedCacheEntry(cacheKey, pending);
   const units = await pending;
   return units.slice();
 }

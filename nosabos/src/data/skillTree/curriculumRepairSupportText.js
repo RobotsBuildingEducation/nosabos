@@ -26,6 +26,11 @@ const TEXT = {
 
 const normalize = (value) => String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
 
+export function getCurriculumRepairSupportText(englishText) {
+  if (typeof englishText !== "string") return null;
+  return TEXT[normalize(englishText)] || null;
+}
+
 export function withCurriculumRepairSupportText(skillTree) {
   const visit = (node) => {
     if (!node || typeof node !== "object") return;

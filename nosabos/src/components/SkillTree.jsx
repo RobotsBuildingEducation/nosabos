@@ -2978,10 +2978,16 @@ export default function SkillTree({
     voiceUnitRef.current = "";
   }, [effectiveActiveLevel, pathMode, targetLang]);
   const voiceUnits = useMemo(() => {
-    const labels = (value) => [
-      getUIDisplayText(value), getDisplayText(value, supportLang),
-      ...(typeof value === "object" && value ? Object.values(value) : []),
-    ].filter((text) => typeof text === "string" && text);
+    const labels = (value) => {
+      if (!value) return [];
+      if (typeof value === "string") return [value];
+      return [
+        getUIDisplayText(value),
+        getDisplayText(value, supportLang),
+        value.en,
+        value.es,
+      ].filter((text) => typeof text === "string" && text);
+    };
     const isTestUnlocked = isMasterUnlockActive();
     return visibleUnits.map((unit, unitIndex) => ({
       id: unit.id,
