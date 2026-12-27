@@ -61,11 +61,11 @@ import { extractCEFRLevel, getCEFRPromptHint } from "../utils/cefrUtils";
 import { getUserProficiencyLevel } from "../utils/cefrProgress";
 import {
   LOW_LATENCY_TTS_FORMAT,
-  getPreferredTTSVoice,
   getTTSPlayer,
   stopAllTTSPlayback,
   TTS_LANG_TAG,
 } from "../utils/tts";
+import useSpeechReady from "../hooks/useSpeechReady";
 import { getResponsesUrl } from "../utils/proxyEndpoints";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useHandsFreeVoiceStore, {
@@ -460,7 +460,6 @@ function useSharedProgress(preparation = null) {
     targetLang: "es",
     supportLang: initialSupportLang,
     showTranslations: true,
-    voice: getPreferredTTSVoice(),
     ...(preparation ? { ...preparation.user?.progress, targetLang: preparation.targetLang, supportLang: preparation.supportLang } : {}),
   }));
   const [isLoading, setIsLoading] = useState(!preparation);
@@ -487,7 +486,6 @@ function useSharedProgress(preparation = null) {
           : normalizeSupportLanguage(p.supportLang, supportFallback),
       showTranslations:
         typeof p.showTranslations === "boolean" ? p.showTranslations : true,
-      voice: getPreferredTTSVoice(),
     });
     setIsLoading(false);
   }, [hasStoreProgress, user?.progress, user?.appLanguage]);
@@ -523,7 +521,6 @@ function useSharedProgress(preparation = null) {
             : normalizeSupportLanguage(p.supportLang, supportFallback),
         showTranslations:
           typeof p.showTranslations === "boolean" ? p.showTranslations : true,
-        voice: getPreferredTTSVoice(),
       });
       setIsLoading(false);
     });
@@ -938,6 +935,7 @@ export default function History({
   onSkip = null,
   lessonEarnedXp = 0,
 }) {
+  useSpeechReady();
   const uiLang = useMemo(
     () => resolveHistoryUiLanguage(userLanguage),
     [userLanguage],
@@ -1741,7 +1739,6 @@ export default function History({
       const player = await getTTSPlayer({
         text,
         langTag: langTag || TTS_LANG_TAG.es,
-        voice: getPreferredTTSVoice(),
         responseFormat: LOW_LATENCY_TTS_FORMAT,
       });
 

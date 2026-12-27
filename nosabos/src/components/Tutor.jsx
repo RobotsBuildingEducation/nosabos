@@ -165,7 +165,6 @@ import {
 import {
   DEFAULT_TTS_VOICE,
   TTS_LANG_TAG,
-  getPreferredTTSVoice,
   getTTSPlayer,
 } from "../utils/tts";
 import { createGeminiLiveRealtimeBridge } from "../utils/geminiLiveBridge";
@@ -5870,7 +5869,6 @@ export default function Tutor({
         "es";
       const player = await getTTSPlayer({
         text,
-        voice: getPreferredTTSVoice(voiceRef.current),
         langTag: TTS_LANG_TAG[langCode] || TTS_LANG_TAG.es,
       });
 

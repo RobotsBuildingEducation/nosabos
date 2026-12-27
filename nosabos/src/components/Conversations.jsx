@@ -96,7 +96,7 @@ import {
 import {
   DEFAULT_TTS_VOICE,
   TTS_LANG_TAG,
-  getPreferredTTSVoice,
+  normalizeTTSVoice,
   getTTSPlayer,
   primeTTSAudio,
   startTTSPlayback,
@@ -2711,7 +2711,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
   function applyLanguagePolicyNow() {
     if (!dcRef.current || dcRef.current.readyState !== "open") return;
 
-    const voiceName = getPreferredTTSVoice(voiceRef.current);
+    const voiceName = normalizeTTSVoice(voiceRef.current);
     const instructions = buildLanguageInstructions();
 
     try {
@@ -3402,7 +3402,6 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
     try {
       const player = await getTTSPlayer({
         text,
-        voice: getPreferredTTSVoice(voiceRef.current),
         langTag: TTS_LANG_TAG[targetLangRef.current] || TTS_LANG_TAG.es,
       });
       if (requestId !== starterTtsRequestRef.current) {

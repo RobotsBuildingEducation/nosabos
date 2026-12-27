@@ -222,3 +222,88 @@ test("resuming realtime audio restores playing even if play() stays pending", as
   await queue.resume(); assert.equal(states.at(-1), "playing");
   player.audio.onended(); await pending;
 });
+
+// The next line, loaded while the current one plays.
+const spokenPlayer = () => {
+  const player = { cleaned: false, plays: 0 };
+  player.completion = new Promise((resolve) => { player.end = (status = "ended") => resolve({ status, error: status === "error" ? new Error("dropped") : null }); });
+  player.ready = new Promise((resolve, reject) => { player.load = resolve; player.fail = reject; });
+  player.audio = { play: async () => { player.plays++; }, pause() {} };
+  player.cleanup = () => { player.cleaned = true; player.end("cancelled"); };
+  return player;
+};
+function aheadQueue() {
+  const requested = []; const loaded = []; const players = {}; const errors = [];
+  const make = (list) => async (turn) => { list.push(turn.target); const player = spokenPlayer(); (players[turn.target] ||= []).push(player); return player; };
+  const queue = createStoryAudio({ getPlayer: make(requested), preloadPlayer: make(loaded), onState() {}, onError: (error) => errors.push(error) });
+  return { queue, requested, loaded, players, errors };
+}
+const lines = (...targets) => targets.map((target) => ({ speaker: target.startsWith("you") ? "You" : "Host", target }));
+
+test("the next line loads once the current one plays, one ahead, and isn't requested again", async () => {
+  const h = aheadQueue(); let complete = false;
+  const pending = h.queue.play(lines("a", "b", "c"), () => { complete = true; });
+  await tick();
+  assert.deepEqual(h.loaded, [], "The first line has the network to itself");
+  h.players.a[0].load(); await tick();
+  assert.deepEqual(h.loaded, ["b"]);
+  h.players.b[0].load(); await tick();
+  assert.equal(h.players.b[0].plays, 0);
+  h.players.a[0].end(); await tick();
+  assert.equal(h.players.b[0].plays, 1);
+  assert.deepEqual(h.loaded, ["b", "c"]);
+  h.players.b[0].end(); await tick();
+  assert.equal(h.players.c[0].plays, 0, "It waits for a line that is still loading");
+  h.players.c[0].load(); await tick();
+  assert.equal(h.players.c[0].plays, 1);
+  h.players.c[0].end(); await pending;
+  assert.equal(complete, true);
+  assert.deepEqual(h.requested, ["a"]);
+});
+
+test("the line after a learner's turn loads while they speak", async () => {
+  const h = aheadQueue();
+  const pending = h.queue.play(lines("you 1", "a", "you 2", "b"), () => {}, { requiresSpeech: (turn) => turn.speaker === "You" });
+  await tick();
+  assert.deepEqual(h.loaded, ["a"]);
+  h.players.a[0].load();
+  h.queue.completeSpeech(); await tick();
+  assert.equal(h.players.a[0].plays, 1);
+  assert.deepEqual(h.loaded, ["a", "b"]);
+  h.players.b[0].load();
+  h.players.a[0].end(); await tick();
+  assert.equal(h.players.b[0].plays, 0);
+  h.queue.completeSpeech(); await tick();
+  h.players.b[0].end(); await pending;
+  assert.deepEqual([h.requested, h.loaded, h.errors], [[], ["a", "b"], []]);
+});
+
+test("a line that failed to load ahead is requested normally", async () => {
+  for (const breakIt of [(player) => player.fail(new Error("busy")), (player) => { player.load(); player.end("error"); }]) {
+    const h = aheadQueue();
+    const pending = h.queue.play(lines("a", "b"));
+    await tick(); h.players.a[0].load(); await tick();
+    breakIt(h.players.b[0]); await tick();
+    h.players.a[0].end(); await tick();
+    assert.deepEqual(h.requested, ["a", "b"]);
+    h.players.b[1].load(); await tick();
+    h.players.b[1].end(); await pending;
+    assert.deepEqual(h.errors, []);
+  }
+});
+
+test("stopping drops the line loading ahead and requests nothing more", async () => {
+  const h = aheadQueue();
+  void h.queue.play(lines("a", "b"));
+  await tick(); h.players.a[0].load(); await tick();
+  h.queue.stop(); await tick();
+  assert.equal(h.players.b[0].cleaned, true);
+  // Also when the queue was already waiting for it.
+  void h.queue.play(lines("a", "b"));
+  await tick(); h.players.a[1].load(); await tick();
+  h.players.a[1].end(); await tick();
+  h.queue.stop();
+  h.players.b[1].fail(new Error("late")); await tick();
+  assert.deepEqual(h.requested, ["a", "a"]);
+  assert.deepEqual(h.errors, []);
+});

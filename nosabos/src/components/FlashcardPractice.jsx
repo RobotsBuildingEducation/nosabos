@@ -37,11 +37,11 @@ import {
 import { MdOutlineSupportAgent } from "react-icons/md";
 import {
   LOW_LATENCY_TTS_FORMAT,
-  getPreferredTTSVoice,
   getTTSPlayer,
   stopTTSPlayback,
   TTS_LANG_TAG,
 } from "../utils/tts";
+import useSpeechReady from "../hooks/useSpeechReady";
 import { CEFR_COLORS, getConceptText } from "../data/flashcards/common";
 import { useSpeechPractice } from "../hooks/useSpeechPractice";
 import { callResponses, DEFAULT_RESPONSES_MODEL } from "../utils/llm";
@@ -283,6 +283,7 @@ export default function FlashcardPractice({
   dailyReviewed = 0,
   dailyTarget = 0,
 }) {
+  useSpeechReady(isOpen);
   const [textAnswer, setTextAnswer] = useState("");
   const [showResult, setShowResult] = useState(false);
   const [isCorrect, setIsCorrect] = useState(false);
@@ -1155,7 +1156,6 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
       const player = await getTTSPlayer({
         text: phrase,
         langTag: TTS_LANG_TAG[targetLang] || TTS_LANG_TAG.es,
-        voice: getPreferredTTSVoice(),
         responseFormat: LOW_LATENCY_TTS_FORMAT,
       });
 

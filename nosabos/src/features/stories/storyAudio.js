@@ -1,5 +1,7 @@
 // One cancellable queue owns all audio for an episode, including excerpt replays.
-export function createStoryAudio({ getPlayer, onState, onError, onPlayer = () => {}, setupTimeoutMs = 30000, playbackTimeoutMs = 90000 }) {
+// With preloadPlayer (a getPlayer whose player stays silent until played), the
+// next spoken line loads while the current one plays: one line ahead, no more.
+export function createStoryAudio({ getPlayer, preloadPlayer = null, onState, onError, onPlayer = () => {}, setupTimeoutMs = 30000, playbackTimeoutMs = 90000 }) {
   let version = 0;
   let player = null;
   let cancelWait = null;
@@ -7,14 +9,46 @@ export function createStoryAudio({ getPlayer, onState, onError, onPlayer = () =>
   let resetPlaybackTimeout = null;
   let paused = false;
   let finishSpeech = null;
+  let upcoming = null; // { turn, player: Promise, broken }
 
   const dispose = (value) => {
     value.ready?.catch?.(() => {});
     value.audio.pause();
     value.cleanup?.();
   };
+  const loadAhead = (turn) => {
+    if (!preloadPlayer || !turn || upcoming) return;
+    const next = { turn, broken: false, player: Promise.resolve().then(() => preloadPlayer(turn)) };
+    upcoming = next;
+    next.player.then((value) => {
+      const broke = () => { next.broken = true; };
+      value.ready?.catch?.(broke);
+      value.completion?.then(({ status }) => { if (status !== "ended") broke(); }, broke);
+    }, () => { next.broken = true; });
+  };
+  const dropUpcoming = () => {
+    const next = upcoming;
+    upcoming = null;
+    if (!next) return;
+    next.player.then(dispose, () => {});
+  };
+  // The line loaded ahead if it's this one and still good, else a new player.
+  const playerFor = async (turn, token) => {
+    const next = upcoming;
+    if (next?.turn !== turn) { dropUpcoming(); return getPlayer(turn); }
+    upcoming = null;
+    try {
+      const value = await next.player;
+      await value.ready;
+      if (!next.broken) return value;
+      dispose(value);
+    } catch { /* Loading ahead is only a head start. */ }
+    if (token !== version) throw new Error("Radio audio was stopped");
+    return getPlayer(turn);
+  };
   const stop = () => {
     version++;
+    dropUpcoming();
     paused = false;
     cancelWait?.();
     cancelWait = null;
@@ -89,9 +123,11 @@ export function createStoryAudio({ getPlayer, onState, onError, onPlayer = () =>
       };
 
       try {
-        for (const turn of turns) {
+        for (const [index, turn] of turns.entries()) {
           if (token !== version) return;
+          const loadNextLine = () => loadAhead(turns.slice(index + 1).find((next) => !requiresSpeech(next)));
           if (requiresSpeech(turn)) {
+            loadNextLine();
             const spoken = new Promise((resolve) => { finishSpeech = resolve; });
             onState("awaiting_speech", turn.speaker, turn);
             // Learner turns replace TTS entirely and have no playback timeout.
@@ -101,7 +137,7 @@ export function createStoryAudio({ getPlayer, onState, onError, onPlayer = () =>
             continue;
           }
           onState("loading", turn.speaker, turn);
-          const pendingPlayer = Promise.resolve(getPlayer(turn)).then((value) => {
+          const pendingPlayer = playerFor(turn, token).then((value) => {
             if (token !== version) dispose(value);
             return value;
           });
@@ -164,6 +200,7 @@ export function createStoryAudio({ getPlayer, onState, onError, onPlayer = () =>
             if (token !== version) return;
             if (["value", "paused"].includes(outcome.status)) {
               if (!paused) onState("playing", turn.speaker, turn);
+              loadNextLine();
               outcome = await wait(null, "playback", completion);
             }
           }

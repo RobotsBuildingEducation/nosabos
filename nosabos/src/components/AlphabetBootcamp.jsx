@@ -72,7 +72,8 @@ import {
   RiStarFill,
   RiRefreshLine,
 } from "react-icons/ri";
-import { getPreferredTTSVoice, getTTSPlayer, TTS_LANG_TAG } from "../utils/tts";
+import { getTTSPlayer, TTS_LANG_TAG } from "../utils/tts";
+import useSpeechReady from "../hooks/useSpeechReady";
 import { watchPhonicsPlaybackCompletion } from "../utils/phonicsPlayback";
 import { useSpeechPractice } from "../hooks/useSpeechPractice";
 import { callResponses, DEFAULT_RESPONSES_MODEL } from "../utils/llm";
@@ -1254,7 +1255,6 @@ function LetterCard({
       const player = await getTTSPlayer({
         text: practiceWord,
         langTag: TTS_LANG_TAG[targetLang] || TTS_LANG_TAG.es,
-        voice: getPreferredTTSVoice(),
       });
 
       if (requestId !== wordPlaybackRequestRef.current) {
@@ -2007,6 +2007,7 @@ export default function AlphabetBootcamp({
   onFocusedPracticeUnavailable,
   pauseMs = 2000,
 }) {
+  useSpeechReady();
   const uiLang = normalizeSupportLanguage(appLanguage, DEFAULT_SUPPORT_LANGUAGE);
   const isLightTheme = useThemeStore((s) => s.themeMode) === "light";
   const playSound = useSoundSettings((s) => s.playSound);
@@ -2270,7 +2271,6 @@ export default function AlphabetBootcamp({
         const player = await getTTSPlayer({
           text,
           langTag: TTS_LANG_TAG[targetLang] || TTS_LANG_TAG.es,
-          voice: getPreferredTTSVoice(),
         });
 
         if (requestId !== playbackRequestRef.current) {

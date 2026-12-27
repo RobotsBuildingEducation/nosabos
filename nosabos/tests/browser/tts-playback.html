@@ -1,187 +1,124 @@
 <!doctype html>
 <html lang="en">
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>TTS playback verification</title>
   <style>
     body { font: 16px system-ui; max-width: 800px; margin: 40px auto; padding: 16px; }
-    button { padding: 12px 20px; margin-right: 8px; }
+    button { padding: 12px 20px; margin: 0 8px 8px 0; }
     textarea { box-sizing: border-box; width: 100%; margin: 12px 0; padding: 8px; }
+    select { padding: 8px; margin-right: 12px; }
     pre { white-space: pre-wrap; }
   </style>
   <h1>TTS playback verification</h1>
-  <p id="endpoint"></p>
-  <p id="warmup">Preparing the next WebRTC connection…</p>
-  <p>Uses the configured Realtime endpoint and the app's real player, recorder, and IndexedDB cache. Use a new phrase to measure fresh generation, then replay. Background preparation may open a spare connection; cached replay must not request another narration. Listen for the complete ending. First decoded audio is measured before speaker latency.</p>
-  <p><a href="./tts-cache.html">Inspect existing recordings without changing them</a>. Use a different phrase below to test fresh generation without clearing your app's cache.</p>
+  <p>Uses the app's real player, Gemini Live and the saved recordings. Listen for the first and last words, and for anything that isn't in the text. A new phrase speaks on one connection, which closes when the line is written; a replay opens none. After the first phrase, one more waits for the next for up to 90 seconds. Every finished take is saved to the shared Cloudflare cache unless "Don't use recordings" is on.</p>
+  <p><a href="./tts-cache.html">Inspect existing recordings without changing them</a>.</p>
+  <label>Voice <select id="voice"><option value="">Tutor voice</option></select></label>
+  <label>Language <select id="language"></select></label>
+  <label><input id="fresh" type="checkbox" /> Don't use recordings</label>
   <label>Text to narrate<textarea id="text" rows="4">Esta es una prueba de lectura completa. Primero escuchamos el principio de la frase. Después seguimos con la segunda parte, sin cortar la grabación antes de tiempo. Para confirmar que llegamos hasta el final, la última palabra es mariposa.</textarea></label>
   <button id="play">Play narration</button>
+  <button id="pause" disabled>Pause</button>
   <button id="stop" disabled>Stop</button>
   <button id="clear">Clear ALL TTS recordings on this origin</button>
+  <p id="connections" aria-live="polite"></p>
   <pre id="result" aria-live="polite">Ready</pre>
   <script type="module">
-    import { getTTSPlayer, createWarmTTSAudio, stopTTSPlayback, isCached, clearTTSCache, warmRealtimeTTS } from "/src/utils/tts.js";
-    document.querySelector("#endpoint").textContent = `Endpoint: ${import.meta.env.VITE_REALTIME_URL || "not configured"}`;
-    const result = document.querySelector("#result");
-    const play = document.querySelector("#play");
-    const stop = document.querySelector("#stop");
-    const clear = document.querySelector("#clear");
-    clear.onclick = async () => { await clearTTSCache(); result.textContent = "Cache cleared. Next play will generate fresh audio."; };
-    let player;
-    let connections = 0;
-    let narrations = 0;
-    let startedAt = 0;
-    let cancelled = false;
-    const peers = [];
-    const log = (message) => {
-      result.textContent += `\n${((performance.now() - startedAt) / 1000).toFixed(2)}s ${message}`;
+    import { getTTSPlayer, createWarmTTSAudio, stopTTSPlayback, clearTTSCache, openSpeechScreen, getCharacterPersonality, TTS_LANG_TAG } from "/src/utils/tts.js";
+    import { RPG_STORY_CHARACTERS } from "/src/features/stories/storyCharacters.js";
+
+    const $ = (id) => document.querySelector(`#${id}`);
+    for (const { id, name, voice } of RPG_STORY_CHARACTERS) $("voice").add(new Option(`${name} (${voice})`, id));
+    for (const [lang, tag] of Object.entries(TTS_LANG_TAG)) $("language").add(new Option(`${lang} (${tag})`, tag, lang === "es", lang === "es"));
+
+    // Anything the page connects to: Gemini speaks over WebSockets, OpenAI over WebRTC.
+    const sockets = { opened: 0, open: 0 };
+    let peers = 0;
+    const showConnections = () => {
+      $("connections").textContent = `Gemini connections: ${sockets.open} open now, ${sockets.opened} in total. OpenAI connections: ${peers}.`;
     };
-    const NativePeer = window.RTCPeerConnection;
-    const logReceiverStats = async (peer, label) => {
-      if (!peer) return;
-      try {
-        const stats = await peer.getStats();
-        stats.forEach(report => {
-          if (report.type !== "inbound-rtp" || report.kind !== "audio") return;
-          const count = report.jitterBufferEmittedCount;
-          log(`${label}: ${JSON.stringify({
-            averageJitterBufferMs: count ? Math.round(report.jitterBufferDelay * 1000 / count) : null,
-            averageTargetMs: count ? Math.round(report.jitterBufferTargetDelay * 1000 / count) : null,
-            packetsReceived: report.packetsReceived, packetsLost: report.packetsLost,
-            concealedSamples: report.concealedSamples, totalSamplesReceived: report.totalSamplesReceived,
-          })}`);
-        });
-      } catch { /* Diagnostic only. */ }
-    };
-    window.RTCPeerConnection = class extends NativePeer {
-      constructor(...args) { super(...args); connections++; peers.push(this); }
-      createDataChannel(...args) {
-        const channel = super.createDataChannel(...args);
-        channel.addEventListener("open", () => { if (play.disabled) log("Realtime data channel opened (active or next prepared connection)"); });
-        const send = channel.send.bind(channel);
-        channel.send = (data) => {
-          if (JSON.parse(data).type === "response.create") { narrations++; log("Narration requested"); }
-          send(data);
-        };
-        channel.addEventListener("message", ({ data }) => {
-          const msg = JSON.parse(data);
-          if (["response.done", "response.output_audio.done", "output_audio_buffer.started", "output_audio_buffer.stopped", "error"].includes(msg.type)) {
-            log(`${msg.type}${msg.response?.status ? ` (${msg.response.status})` : ""}${msg.error?.message ? `: ${msg.error.message}` : ""}`);
-          }
-          if (msg.type === "response.output_audio_transcript.done") log(`Transcript: ${msg.transcript}`);
-          if (msg.type === "output_audio_buffer.started") void logReceiverStats(this, "Receiver at server start");
-        });
-        return channel;
+    const NativeSocket = window.WebSocket;
+    window.WebSocket = class extends NativeSocket {
+      constructor(url, ...args) {
+        super(url, ...args);
+        if (!String(url).includes("googleapis.com")) return;
+        sockets.opened++; sockets.open++;
+        this.addEventListener("close", () => { sockets.open--; showConnections(); });
+        showConnections();
       }
     };
-    warmRealtimeTTS().then((ready) => {
-      document.querySelector("#warmup").textContent = ready
-        ? "Prepared connection ready. An uncached phrase can now skip SDP and WebRTC setup."
-        : "No prepared connection; playback will connect on demand.";
-    });
-    stop.onclick = () => { cancelled = true; stopTTSPlayback(player?.audio); };
-    play.onclick = async () => {
-      const text = document.querySelector("#text").value;
-      startedAt = performance.now();
-      result.textContent = "Starting";
-      cancelled = false;
-      play.disabled = true;
-      clear.disabled = true;
-      let settled = false;
-      let playbackError = false;
-      let context;
-      let monitor;
-      let source;
-      let analyser;
-      let silentOutput;
+    const NativePeer = window.RTCPeerConnection;
+    window.RTCPeerConnection = class extends NativePeer {
+      constructor(...args) { super(...args); peers++; showConnections(); }
+    };
+    showConnections();
+    openSpeechScreen();
+
+    let player;
+    let startedAt = 0;
+    const log = (message) => {
+      $("result").textContent += `\n${((performance.now() - startedAt) / 1000).toFixed(2)}s ${message}`;
+    };
+    const describe = async (url) => {
+      const bytes = await (await fetch(url)).arrayBuffer();
+      const size = bytes.byteLength; // decodeAudioData detaches its input.
+      const context = new AudioContext();
       try {
-        const warmAudioPromise = createWarmTTSAudio();
-        context = new AudioContext();
-        await context.resume();
-        const warmAudio = await warmAudioPromise;
+        const decoded = await context.decodeAudioData(bytes);
+        const samples = decoded.getChannelData(0);
+        const firstSound = samples.findIndex((value) => Math.abs(value) >= 0.001);
+        log(`Recording: ${decoded.duration.toFixed(2)} s, ${size} bytes, ${(firstSound / decoded.sampleRate).toFixed(3)} s of silence first`);
+      } finally { await context.close(); }
+    };
+
+    $("clear").onclick = async () => { await clearTTSCache(); $("result").textContent = "Recordings on this device cleared. Cloudflare's copies remain."; };
+    $("stop").onclick = () => stopTTSPlayback(player?.audio);
+    $("pause").onclick = () => {
+      if (player.audio.paused) void player.audio.play().catch(() => {});
+      else player.audio.pause();
+      $("pause").textContent = player.audio.paused ? "Resume" : "Pause";
+      log(player.audio.paused ? "Paused" : "Resumed");
+    };
+    $("play").onclick = async () => {
+      const characterId = $("voice").value;
+      const request = {
+        text: $("text").value,
+        langTag: $("language").value,
+        voice: RPG_STORY_CHARACTERS.find(({ id }) => id === characterId)?.voice,
+        personality: characterId ? getCharacterPersonality(characterId) : undefined,
+        disableCache: $("fresh").checked,
+      };
+      startedAt = performance.now();
+      $("result").textContent = "Starting";
+      $("play").disabled = $("clear").disabled = true;
+      try {
+        const warmAudio = await createWarmTTSAudio();
         player = await getTTSPlayer({
-          text, langTag: "es-MX", voice: "alloy", warmAudio,
-          onDiagnostic: ({ phase, prepared, stream, stage, message }) => {
-            if (["app-check-start", "app-check-ready", "http-start", "http-headers", "sdp-answer"].includes(phase)) log(phase);
-            if (phase === "playback-error") log(`Failure during ${stage}: ${message}`);
-            if (phase === "connection-selected") log(`Prepared connection: ${prepared ? "yes" : "no"}`);
-            if (phase === "cache-hit") log("Cache hit; no generation needed");
-            if (!stream || source || context.state !== "running") return;
-            source = context.createMediaStreamSource(stream);
-            analyser = context.createAnalyser();
-            analyser.fftSize = 1024;
-            silentOutput = context.createGain();
-            silentOutput.gain.value = 0;
-            source.connect(analyser).connect(silentOutput).connect(context.destination);
-            const samples = new Float32Array(analyser.fftSize);
-            monitor = setInterval(() => {
-              analyser.getFloatTimeDomainData(samples);
-              if (samples.some(value => Math.abs(value) >= 0.001)) {
-                log("First decoded live audio samples (before speaker latency)");
-                const peer = peers.find(candidate => candidate.getReceivers().some(receiver => stream.getTracks().includes(receiver.track)));
-                void logReceiverStats(peer, "Receiver at first decoded audio");
-                clearInterval(monitor);
-              }
-            }, 20);
-          },
+          ...request, warmAudio,
+          onDiagnostic: ({ phase, stream: _stream, ...details }) => log(`${phase} ${Object.keys(details).length ? JSON.stringify(details) : ""}`),
         });
-        log(player.audioUrl ? "Source: local replay" : "Source: live Realtime");
-        log(`Connections this page (including background preparation): ${connections}`);
-        log(`Narrations requested: ${narrations}`);
-        player.audio.addEventListener("error", () => { playbackError = true; log("Playback error"); });
         await player.ready;
-        stop.disabled = false;
-        // Some browsers leave play() pending for WebRTC streams even while RTP
-        // audio is playing. Follow the real player's completion contract.
-        Promise.resolve(player.audio.play()).catch((error) => {
-          if (settled || error.name === "AbortError") return;
-          playbackError = true;
-          log(`Playback error: ${error.message}`);
-          player.cleanup();
-        });
-        if (player.playbackStarted) {
-          player.playbackStarted.then((started) => { if (started) log("Server audio output started (not a speaker measurement)"); });
-        }
-        const completion = await player.completion;
-        settled = true;
+        $("stop").disabled = $("pause").disabled = false;
+        void player.audio.play().catch((error) => { if (error.name !== "AbortError") log(`Playback error: ${error.message}`); });
+        void player.playbackStarted?.then((started) => { if (started) log("First sound"); });
+        const { status, error } = await player.completion;
         await player.finalize;
-        if (completion.status === "error") throw completion.error || new Error("Playback failed");
-        log(cancelled ? "Cancelled" : playbackError ? "Failed" : "Playback finished");
-        if (!playbackError && !cancelled) {
-          // The second request must be a local blob, without another session.
-          if (!(await isCached(text, "es-MX", { voice: "alloy" }))) {
-            throw new Error("Completed recording was not cached");
-          }
-          const replay = await getTTSPlayer({ text, langTag: "es-MX", voice: "alloy" });
-          if (!replay.audioUrl) {
-            replay.cleanup();
-            throw new Error("Completed recording was not cached");
-          }
-          replay.cleanup();
-          const bytes = await (await fetch(replay.audioUrl)).arrayBuffer();
-          const byteLength = bytes.byteLength; // decodeAudioData detaches its input.
-          const context = new AudioContext();
-          try {
-            const decoded = await context.decodeAudioData(bytes);
-            log(`Saved recording: ${decoded.duration.toFixed(2)} seconds, ${byteLength} bytes`);
-            const channels = Array.from({ length: decoded.numberOfChannels }, (_, channel) => decoded.getChannelData(channel));
-            let firstSound = decoded.length;
-            for (let frame = 0; frame < decoded.length; frame++) {
-              if (channels.some((channel) => Math.abs(channel[frame]) >= 0.001)) { firstSound = frame; break; }
-            }
-            log(`Saved leading silence: ${(firstSound / decoded.sampleRate).toFixed(3)} seconds`);
-            log(`Narrations after cache check: ${narrations}`);
-          } finally { await context.close(); }
-        }
+        log(`Playback ${status}${error ? `: ${error.message}` : ""}`);
+        if (status !== "ended" || request.disableCache) return;
+        const before = sockets.opened;
+        const replay = await getTTSPlayer(request);
+        const { audioUrl } = replay;
+        replay.cleanup();
+        if (!audioUrl) throw new Error("The finished line was not saved");
+        await describe(audioUrl);
+        log(`Replay opened ${sockets.opened - before} connections`);
       } catch (error) {
         log(`Error: ${error.message}`);
         player?.cleanup();
       } finally {
-        clearInterval(monitor);
-        source?.disconnect(); analyser?.disconnect(); silentOutput?.disconnect();
-        await context?.close();
-        play.disabled = false;
-        clear.disabled = false;
-        stop.disabled = true;
+        $("play").disabled = $("clear").disabled = false;
+        $("stop").disabled = $("pause").disabled = true;
+        $("pause").textContent = "Pause";
       }
     };
   </script>

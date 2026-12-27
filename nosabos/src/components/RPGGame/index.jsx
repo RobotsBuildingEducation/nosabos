@@ -74,8 +74,8 @@ import {
   TTS_LANG_TAG,
   getCharacterVoice,
   getCharacterPersonality,
-  getPreferredTTSVoice,
 } from "../../utils/tts";
+import useSpeechReady from "../../hooks/useSpeechReady";
 import { callResponses } from "../../utils/llm";
 import { getAssetUrl } from "../../utils/proxyEndpoints";
 import {
@@ -3014,6 +3014,7 @@ export default function RPGGame({
   targetLang: targetLangProp = null,
   supportLang: supportLangProp = null,
 }) {
+  useSpeechReady();
   const canvasRef = useRef(null);
   const navigate = useNavigate();
   const user = useUserStore((state) => state.user);
@@ -4951,7 +4952,7 @@ export default function RPGGame({
       const cleanText = extractSpokenDialogue(text);
       if (!cleanText) return;
       // In Voice-Only Mode, Gemini Live acts out NPC lines cleanly so
-      // auto-played NPC OpenAI TTS never collides with the live tutor voice.
+      // auto-played NPC speech never collides with the live tutor voice.
       if (!explicitManual && useHandsFreeVoiceStore.getState().active) {
         return;
       }
@@ -4963,7 +4964,7 @@ export default function RPGGame({
           text: cleanText,
           voice: characterId
             ? getCharacterVoice(characterId)
-            : getPreferredTTSVoice(user?.progress?.voice),
+            : undefined, // the learner's tutor voice
           personality: characterId
             ? getCharacterPersonality(characterId)
             : undefined,
@@ -4977,7 +4978,7 @@ export default function RPGGame({
         // non-blocking
       }
     },
-    [stopNPCSpeech, targetLang, user?.progress?.voice],
+    [stopNPCSpeech, targetLang],
   );
 
   const handleSelectScenario = useCallback(

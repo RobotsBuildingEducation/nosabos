@@ -1,7 +1,16 @@
 import { appCheckFetch } from "../firebaseResources/firebaseResources";
-import { prepareTTSCacheAudio } from "./ttsCacheAudio.js";
-import { createRealtimeTTSConnectionPool } from "./realtimeTTSConnection.js";
+import useUserStore from "../hooks/useUserStore.js";
+import { connectGeminiLiveNarration, getActiveGeminiLiveModel, OUTPUT_SAMPLE_RATE, prepareGeminiLivePass } from "./geminiLiveBridge.js";
+import { CHARACTER_VOICES, getGeminiLiveVoiceForModel, resolveGeminiTTSVoice } from "./geminiLiveVoices.js";
+import { prepareTTSCacheAudio, prepareTTSRecording } from "./ttsCacheAudio.js";
+import { createPcmPlayer } from "./ttsPcmPlayer.js";
+import { createSpareConnection } from "./ttsSpareConnection.js";
 
+// Speech comes from Gemini Live. VITE_TTS_PROVIDER=openai goes back to OpenAI
+// Realtime (one voice, since the cast's voices are Gemini's) until Gemini
+// speech is verified on every device. After that, delete this switch and
+// getOpenAIPlayer; the ?tutorRealtime=openai voice preview is its other user.
+const TTS_PROVIDER = import.meta.env?.VITE_TTS_PROVIDER === "openai" ? "openai" : "gemini";
 const REALTIME_MODEL =
   (import.meta.env?.VITE_REALTIME_MODEL || "gpt-realtime-2.1-mini") + "";
 const PROXIED_HOSTNAMES = new Set([
@@ -21,31 +30,13 @@ function getProxyBaseUrl() {
   return import.meta.env?.VITE_REALTIME_URL || "";
 }
 
+// OpenAI voices, for live OpenAI calls and the OpenAI player. Gemini speech
+// treats these names as "no voice chosen".
 export const DEFAULT_TTS_VOICE = "ash";
 
 const REALTIME_URL = getProxyBaseUrl()
   ? `${getProxyBaseUrl()}?model=${encodeURIComponent(REALTIME_MODEL)}`
   : "";
-const realtimeConnections = createRealtimeTTSConnectionPool({
-  url: REALTIME_URL,
-  model: REALTIME_MODEL,
-  defaultVoice: DEFAULT_TTS_VOICE,
-  exchange: appCheckFetch,
-  createPeer: () => new RTCPeerConnection(),
-  createStream: () => new MediaStream(),
-  createAudio: () => new Audio(),
-  setTimer: (fn, delay) => setTimeout(fn, delay),
-  clearTimer: (timer) => clearTimeout(timer),
-  now: () => Date.now(),
-});
-let connectionWarmupEnabled = true;
-
-// The latency harness disables speculative work before measuring fresh sessions.
-// This affects only this page, and never changes the configured app endpoint.
-export function setTTSConnectionWarmupEnabled(enabled) {
-  connectionWarmupEnabled = Boolean(enabled);
-  if (!connectionWarmupEnabled) realtimeConnections.clear();
-}
 
 export const TTS_LANG_TAG = {
   ar: "ar-EG",
@@ -70,8 +61,10 @@ export const TTS_LANG_TAG = {
 // Default to opus for size efficiency; allow callers to request lower-latency formats
 export const DEFAULT_TTS_FORMAT = "opus";
 export const LOW_LATENCY_TTS_FORMAT = "wav";
-// Only recordings made after successful generation AND WebRTC playout drain
-// are reusable. Older versions may contain truncated audio; never promote them.
+// Only recordings made after successful generation AND complete playout are
+// reusable. Older versions may contain truncated audio; never promote them.
+// Bump the Gemini one whenever the narration instructions change.
+const GEMINI_CACHE_FORMAT = "gemini-live-v1";
 const REALTIME_CACHE_FORMAT = "realtime-v7";
 const CACHE_AUDIO_PREPARATION_VERSION = 1;
 const REALTIME_CACHE_MIME_TYPES = [
@@ -111,9 +104,6 @@ export const TTS_VOICE_OPTIONS = [
 
 // Array version for random selection
 const TTS_VOICES_ARRAY = Array.from(SUPPORTED_TTS_VOICES);
-const RANDOM_DEFAULT_TTS_VOICE_KEY = "nosabos:realtime-mini-default-voice";
-let randomDefaultTTSVoice = null;
-
 /**
  * Returns a randomly selected voice from the available TTS voices.
  * Use this only when a truly fresh random voice is needed.
@@ -123,39 +113,11 @@ export function getRandomVoice() {
   return TTS_VOICES_ARRAY[index];
 }
 
-// Character-specific voice and personality mappings
-export const CHARACTER_VOICES = {
-  frog: {
-    voice: "ash",
-    personality:
-      "an ancient male toad sage, wise and measured with a deep gravelly tone",
-  },
-  cat: {
-    voice: "sage",
-    personality:
-      "a sarcastic female cat humanoid, dry wit and playful disdain in every word",
-  },
-  hamster: {
-    voice: "echo",
-    personality:
-      "the narrator of the app, a relaxed but confident male voice guiding the experience",
-  },
-  "purple-girl": {
-    voice: "marin",
-    personality: "a joyful woman with a Japanese accent, warm and enthusiastic",
-  },
-  yachiru: {
-    voice: "shimmer",
-    personality:
-      "an adorable, bubbly companion with childlike energy, excitable, warm, and playful",
-  },
-};
-
 /**
- * Returns the voice ID for a given character type, falling back to alloy.
+ * A character's own voice. "" (the learner's tutor voice) for anyone else.
  */
 export function getCharacterVoice(characterId) {
-  return CHARACTER_VOICES[characterId]?.voice || DEFAULT_TTS_VOICE;
+  return CHARACTER_VOICES[characterId]?.voice || "";
 }
 
 /**
@@ -169,30 +131,11 @@ function sanitizeVoice(voice) {
   return SUPPORTED_TTS_VOICES.has(voice) ? voice : DEFAULT_TTS_VOICE;
 }
 
+// The voice to ask OpenAI Realtime for. Live OpenAI calls (Chat,
+// Conversations, Help Chat, placement test) must use this: a Gemini voice
+// name makes OpenAI reject the session. Speech buttons don't need it.
 export function normalizeTTSVoice(voice) {
   return sanitizeVoice(voice);
-}
-
-function getRandomDefaultTTSVoice() {
-  if (randomDefaultTTSVoice) return randomDefaultTTSVoice;
-
-  try {
-    if (typeof window !== "undefined") {
-      window.localStorage?.removeItem(RANDOM_DEFAULT_TTS_VOICE_KEY);
-    }
-  } catch {
-    // Local storage may be blocked; fall back to in-memory default.
-  }
-
-  randomDefaultTTSVoice = DEFAULT_TTS_VOICE;
-  return randomDefaultTTSVoice;
-}
-
-export function getPreferredTTSVoice(...candidates) {
-  for (const voice of candidates) {
-    if (SUPPORTED_TTS_VOICES.has(voice)) return voice;
-  }
-  return getRandomDefaultTTSVoice();
 }
 
 export function getTTSVoiceOption(voice) {
@@ -203,31 +146,41 @@ export function getTTSVoiceOption(voice) {
   );
 }
 
-function preconnectRealtimeOrigin() {
-  if (realtimePreconnectStarted || !REALTIME_URL) return;
-  if (typeof document === "undefined") return;
+// Kept for older callers. Speech screens get ready through openSpeechScreen().
+export function warmRealtimeTTS() {
+  return Promise.resolve(false);
+}
+export function setTTSConnectionWarmupEnabled() {}
 
-  try {
-    const origin = new URL(REALTIME_URL).origin;
-    const link = document.createElement("link");
-    link.rel = "preconnect";
-    link.href = origin;
-    link.crossOrigin = "anonymous";
-    document.head?.appendChild(link);
-    realtimePreconnectStarted = true;
-  } catch {
-    // Ignore malformed local env URLs.
-  }
+// On screens with speech buttons, the next line gets a head start: an access
+// pass from the moment the screen opens and, once the learner has played a line,
+// a connection waiting in that line's voice. Both are renewed after each line
+// and on taps, never on a timer, so a screen left alone goes quiet.
+let speechScreens = 0;
+let spareScreens = 0; // Those that keep a connection waiting.
+let lastLineSetup = null;
+const spareConnection = createSpareConnection({ connect: connectGeminiLiveNarration });
+
+function getReadyToSpeak() {
+  if (!speechScreens || TTS_PROVIDER !== "gemini") return;
+  if (typeof document !== "undefined" && document.hidden) return;
+  if (spareScreens && lastLineSetup) spareConnection.open(lastLineSetup);
+  else prepareGeminiLivePass();
 }
 
-export function warmRealtimeTTS({ force = false } = {}) {
-  if (!connectionWarmupEnabled) return Promise.resolve(false);
-  preconnectRealtimeOrigin();
-  if (!REALTIME_URL || typeof RTCPeerConnection === "undefined" || typeof MediaStream === "undefined" ||
-      (typeof document !== "undefined" && document.hidden)) {
-    return Promise.resolve(false);
-  }
-  return realtimeConnections.warm({ force });
+// Returns the function to call when the screen closes. Components use the
+// useSpeechReady hook.
+export function openSpeechScreen({ keepConnection = true } = {}) {
+  speechScreens++;
+  if (keepConnection) spareScreens++;
+  getReadyToSpeak();
+  let open = true;
+  return () => {
+    if (!open) return;
+    open = false;
+    speechScreens--;
+    if (keepConnection && !--spareScreens) spareConnection.close();
+  };
 }
 
 // A real 50ms silent PCM clip. An empty WAV can leave play() pending on iOS.
@@ -253,14 +206,33 @@ export function activatePlaybackAudioSession() {
   ensureTalkAudioSession();
 }
 
-if (typeof window !== "undefined") {
-  const onUserInteraction = () => {
-    activatePlaybackAudioSession();
-    primeTTSAudio();
-  };
-  window.addEventListener("touchstart", onUserInteraction, { capture: true, passive: true });
-  window.addEventListener("touchend", onUserInteraction, { capture: true, passive: true });
-  window.addEventListener("click", onUserInteraction, { capture: true, passive: true });
+// Live speech plays through one shared Web Audio context. Browsers only let it
+// start from a tap, so every tap starts it, and it sleeps again when nothing
+// has spoken for a while.
+const AUDIO_CONTEXT_IDLE_MS = 15000;
+let ttsAudioContext = null;
+let liveStreams = 0;
+let audioContextSleepTimer = null;
+
+function wakeTTSAudioContext() {
+  if (typeof window === "undefined") return null;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!ttsAudioContext || ttsAudioContext.state === "closed") ttsAudioContext = new Ctx();
+  // Safari also reports "interrupted" (a phone call), not just "suspended".
+  if (ttsAudioContext.state !== "running") {
+    void ttsAudioContext.resume().catch(() => {});
+  }
+  letTTSAudioContextSleep();
+  return ttsAudioContext;
+}
+
+function letTTSAudioContextSleep() {
+  clearTimeout(audioContextSleepTimer);
+  if (liveStreams) return;
+  audioContextSleepTimer = setTimeout(() => {
+    void ttsAudioContext?.suspend().catch(() => {});
+  }, AUDIO_CONTEXT_IDLE_MS);
 }
 
 function createUnlockedTTSAudio() {
@@ -286,6 +258,7 @@ export async function createWarmTTSAudio() {
 }
 
 export function primeTTSAudio() {
+  try { wakeTTSAudioContext(); } catch { /* Best effort: playing reports it. */ }
   if (!sharedWarmAudio) {
     sharedWarmAudio = createUnlockedTTSAudio();
   } else {
@@ -320,7 +293,6 @@ function withTTSTimeout(promise, timeoutMs, message) {
 
 // In-memory cache for current session (instant access)
 const memoryCache = new Map();
-let realtimePreconnectStarted = false;
 let sharedWarmAudio = null;
 
 // IndexedDB configuration
@@ -335,23 +307,60 @@ let dbPromise = null;
 /**
  * Generate a cache key from the exact playback inputs.
  */
-function getCacheKey(
-  text,
-  langTag,
-  responseFormat = DEFAULT_TTS_FORMAT,
-  voice = DEFAULT_TTS_VOICE,
-  personality = "",
-) {
+function getCacheKey(text, langTag, responseFormat, voice, personality = "") {
   const normalizedText = (text || "").trim().replace(/\s+/g, " ");
   const normalizedPersonality = (personality || "").trim().replace(/\s+/g, " ");
   return [
     "v2",
     responseFormat,
     langTag,
-    sanitizeVoice(voice),
+    voice,
     normalizedPersonality,
     normalizedText,
   ].join("::");
+}
+
+// The model is part of the key: a line recorded by a fallback model, in its
+// stand-in voice, must never answer for the voice the learner chose.
+function getGeminiCacheKey({ text, langTag, personality, model, voice }) {
+  return getCacheKey(text, langTag, `${GEMINI_CACHE_FORMAT}::${model}`, voice, personality);
+}
+
+// Voices for a line: the cast member or Gemini voice asked for, else the
+// learner's tutor voice for the line's language.
+function resolveGeminiVoices(voice, langTag) {
+  const progress = useUserStore.getState().user?.progress;
+  // Nahuatl and Yucatec Maya borrow Spanish's tag but have no voice of their
+  // own, so learners practicing them hear the same backup voice as in Tutor.
+  const practicing = progress?.targetLang;
+  const targetLang = TTS_LANG_TAG[practicing] === langTag ? practicing : langTag;
+  return resolveGeminiTTSVoice({ voice, targetLang, progress });
+}
+
+// The saved clip a line would play right now.
+function resolveCacheKey({ text, langTag, voice, personality, provider = TTS_PROVIDER }) {
+  if (provider === "openai") {
+    return getCacheKey(text, langTag, REALTIME_CACHE_FORMAT, sanitizeVoice(voice), personality);
+  }
+  const voices = resolveGeminiVoices(voice, langTag);
+  const model = getActiveGeminiLiveModel();
+  return getGeminiCacheKey({
+    text,
+    langTag,
+    personality,
+    model,
+    voice: getGeminiLiveVoiceForModel(voices.voice, model, voices.classicVoice),
+  });
+}
+
+// The name a clip is stored under on Cloudflare, which refuses names over 512
+// characters. Long story lines pass that, so Gemini clips use a fingerprint.
+async function getEdgeCacheKey(cacheKey) {
+  if (!cacheKey.includes(`::${GEMINI_CACHE_FORMAT}::`)) return cacheKey;
+  if (!globalThis.crypto?.subtle) return "";
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(cacheKey));
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `gemini-tts-v1-${hex}`;
 }
 
 /**
@@ -424,7 +433,7 @@ async function readFromIndexedDB(key) {
         }
 
         // v6 contains complete recordings, but older entries include connection
-        // silence. Repair those once without opening a new OpenAI session.
+        // silence. Repair those once without generating them again.
         if (result.audioPreparationVersion !== CACHE_AUDIO_PREPARATION_VERSION) {
           const prepared = await prepareTTSCacheAudio(result.blob);
           if (prepared.isSilent) {
@@ -522,10 +531,13 @@ function safeLogWarn(...args) {
   }
 }
 
+// The Worker's own limit (MAX_AUDIO_BYTES): about 43 seconds of speech.
+const MAX_EDGE_AUDIO_BYTES = 2 * 1024 * 1024;
+
 async function fetchFromEdgeCache(key, realtimeUrl, options = {}) {
   const fetchFn = typeof fetch === "function" ? fetch : null;
   if (!fetchFn) return null;
-  const url = getWorkerAudioUrl(realtimeUrl, key);
+  const url = getWorkerAudioUrl(realtimeUrl, await getEdgeCacheKey(key));
   if (!url) return null;
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
   const timeoutMs = options?.timeoutMs || 1500;
@@ -560,8 +572,8 @@ async function fetchFromEdgeCache(key, realtimeUrl, options = {}) {
 }
 
 async function uploadToEdgeCache(key, blob, realtimeUrl) {
-  if (!blob || blob.size === 0) return;
-  const url = getWorkerAudioUrl(realtimeUrl, key);
+  if (!blob || blob.size === 0 || blob.size > MAX_EDGE_AUDIO_BYTES) return;
+  const url = getWorkerAudioUrl(realtimeUrl, await getEdgeCacheKey(key));
   if (!url) return;
   try {
     const contentType = blob.type || "audio/wav";
@@ -666,44 +678,29 @@ export function stopAllTTSPlayback() {
   }
 }
 
-/**
- * Fetch TTS audio with multi-layer caching:
- * 1. Check in-memory cache (instant)
- * 2. Check IndexedDB cache (fast)
- * 3. Fetch from API (slow, but cached for future)
- *
- * @param {Object} options
- * @param {string} options.text - Text to synthesize
- * @param {string} options.langTag - Language tag (e.g., "es-ES")
- * @param {string} options.voice - Optional specific voice (defaults to saved preference)
- * @returns {Promise<Blob>} Audio blob
- */
 export async function fetchTTSBlob() {
   throw new Error("Legacy REST TTS is disabled in favor of realtime playback");
 }
 
-export async function getTTSPlayer({
-  text,
-  voice,
-  personality,
-  langTag,
-  warmAudio,
-  disableCache = false,
-  usePreparedConnection = true,
-  onDiagnostic,
-  benchmarkEndpoint,
-} = {}) {
-  return getRealtimePlayer({
-    text,
-    voice,
-    personality,
-    langTag,
-    warmAudio,
-    disableCache,
-    usePreparedConnection,
-    onDiagnostic,
-    benchmarkEndpoint,
-  });
+/**
+ * A player for one line of speech: the saved clip when there is one (this
+ * session, this device, then Cloudflare), else a live narration that is saved
+ * once it has played through.
+ *
+ * @param {Object} options
+ * @param {string} options.text - Text to read aloud
+ * @param {string} options.langTag - Language tag (e.g., "es-MX")
+ * @param {string} options.voice - A Gemini voice (e.g. getCharacterVoice()).
+ *   Without one the learner's tutor voice for the language speaks.
+ * @param {string} options.personality - How a character reads the line
+ * @param {boolean} options.preload - Load the line without a sound; it speaks
+ *   when the caller plays player.audio.
+ * @param {"gemini"|"openai"} options.provider
+ */
+export async function getTTSPlayer({ provider = TTS_PROVIDER, ...options } = {}) {
+  if (provider !== "openai") return getGeminiPlayer(options);
+  if (options.preload) throw new Error("OpenAI speech starts as soon as it connects");
+  return getOpenAIPlayer(options);
 }
 
 export async function startTTSPlayback(player) {
@@ -723,14 +720,347 @@ export async function startTTSPlayback(player) {
   }
 }
 
-async function getRealtimePlayer({
+// The recording of a line saved on this device.
+async function findLocalClip(cacheKey, mark) {
+  const blob = memoryCache.get(cacheKey) || (await getFromIndexedDB(cacheKey));
+  if (!blob) return null;
+  safeLogInfo(`[TTS Cache] ⚡ Served from local browser cache (IndexedDB 0ms): ${cacheKey}`);
+  mark("cache-hit", { source: "local" });
+  memoryCache.set(cacheKey, blob);
+  return blob;
+}
+
+// The recording another learner's device saved on Cloudflare.
+async function findSharedClip(cacheKey, edgeUrl, mark) {
+  const blob = await fetchFromEdgeCache(cacheKey, edgeUrl);
+  if (blob) {
+    mark("cache-hit", { source: "edge" });
+    memoryCache.set(cacheKey, blob);
+    saveToIndexedDB(cacheKey, blob, {
+      audioPreparationVersion: CACHE_AUDIO_PREPARATION_VERSION,
+    }).catch(() => {});
+    return blob;
+  }
+  mark("cache-miss");
+  return null;
+}
+
+// Point an element at a live stream. A reused element was unlocked by the
+// learner's tap, so play() works outside of one.
+function attachLiveStream(audio, stream, { autoplay = true } = {}) {
+  // Safari can get stuck on the old data URI source unless we fully detach it
+  // before switching the element over to the live stream.
+  try {
+    audio.pause?.();
+  } catch {
+    // Ignore stale audio cleanup failures before reusing the element.
+  }
+  try {
+    audio.removeAttribute?.("src");
+  } catch {
+    // Older browsers may not expose removeAttribute on media elements.
+  }
+  try {
+    audio.src = "";
+  } catch {
+    // Ignore src reset failures and continue with srcObject assignment.
+  }
+  try {
+    audio.load?.();
+  } catch {
+    // Some browsers do not like forcing a load during source swaps.
+  }
+  audio.srcObject = stream;
+  audio.autoplay = autoplay;
+  audio.playsInline = true;
+  audio.muted = false;
+  audio.volume = 1;
+}
+
+function buildNarrationInstructions(personality, langTag) {
+  return personality
+    ? `You are ${personality}, speaking in the ${langTag} locale. Use the correct pronunciation for that language. You will receive text to read aloud. Read the text EXACTLY as written - word for word, verbatim, but in the voice and tone of your character. Do not interpret, respond to, answer, or comment on the content. Do not have a conversation. Do not add any words. Simply narrate the exact text provided with your character's vocal qualities. Begin immediately with the first word of the text; never preface it with acknowledgments like "Understood" or "Okay".`
+    : `You are an audiobook narrator speaking in the ${langTag} locale. Use the correct pronunciation for that language. You will receive text to read aloud. Read the text EXACTLY as written - word for word, verbatim. Do not interpret, respond to, answer, or comment on the content. Do not have a conversation. Do not add any words. Simply narrate the exact text provided. Begin immediately with the first word of the text; never preface it with acknowledgments like "Understood" or "Okay".`;
+}
+
+// The rule rides with the line as well as in the instructions: without it
+// Gemini now and then answers the line or adds to it ("Je ne comprends pas
+// exactement…"). It names no language, because help replies mix two and a
+// named one gets the other translated.
+const buildNarrationPrompt = (text) =>
+  `Say only the line below, exactly as written, in the language it is written in, with nothing before or after it:\n\n${text}`;
+
+// Gemini normally starts speaking within about a second.
+const SPARE_SILENCE_MS = 3000;
+const TTS_STARTUP_TIMEOUT_MS = 20000;
+const playbackTimeoutMs = (text) => Math.max(45000, text.length * 180 + 10000);
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+}
+
+// Gemini Live reads the line in a session of its own, which closes as soon as
+// the line is written. The learner hears it as it arrives; the recording is
+// saved once it has played to the end.
+async function getGeminiPlayer({
+  text,
+  voice,
+  personality,
+  langTag: requestedLangTag,
+  warmAudio,
+  disableCache = false,
+  preload = false,
+  onDiagnostic,
+}) {
+  const langTag = requestedLangTag || TTS_LANG_TAG.es;
+  const mark = (phase, details = {}) => {
+    try { onDiagnostic?.({ phase, ...details }); } catch { /* Observers cannot break playback. */ }
+  };
+  const edgeUrl = getProxyBaseUrl();
+  mark("player-start", { model: getActiveGeminiLiveModel(), endpoint: edgeUrl, cacheEnabled: !disableCache });
+  // Reserve the gesture-unlocked element before storage/network awaits, for
+  // both cached playback and a fresh stream.
+  if (warmAudio === sharedWarmAudio) sharedWarmAudio = null;
+  const pendingAudio = warmAudio ? Promise.resolve(warmAudio) : consumeSharedWarmAudio();
+
+  const setup = {
+    ...resolveGeminiVoices(voice, langTag),
+    systemInstruction: buildNarrationInstructions(personality, langTag),
+  };
+  if (spareScreens) lastLineSetup = setup;
+  const cacheKey = disableCache
+    ? null
+    : resolveCacheKey({ text, langTag, voice, personality, provider: "gemini" });
+  const local = cacheKey && (await findLocalClip(cacheKey, mark));
+  if (local) return createAudioFromBlob(local, await pendingAudio);
+
+  const context = wakeTTSAudioContext();
+  if (!context) throw new Error("Web Audio is not supported in this browser.");
+  // Without a connection waiting, connect while Cloudflare is asked for a
+  // recording, so a new line doesn't wait for both. Nothing is said if there is
+  // one, and the connection waits for the next line.
+  let line = spareConnection.take(setup);
+  let wasWaiting = Boolean(line);
+  line ||= spareConnection.start(setup);
+  if (cacheKey) {
+    const shared = await findSharedClip(cacheKey, edgeUrl, mark).catch(() => null);
+    if (shared) {
+      if (spareScreens) spareConnection.keep(line);
+      else line.controller.abort();
+      return createAudioFromBlob(shared, await pendingAudio);
+    }
+  } else {
+    mark("cache-miss");
+  }
+
+  const audio = (await pendingAudio) || new Audio();
+  const output = context.createMediaStreamDestination();
+  attachLiveStream(audio, output.stream, { autoplay: !preload });
+  const speech = createPcmPlayer({ context, destination: output, sampleRate: OUTPUT_SAMPLE_RATE });
+  liveStreams++;
+  clearTimeout(audioContextSleepTimer);
+
+  const ready = deferred();
+  const playbackStarted = deferred();
+  const responseComplete = deferred();
+  const completion = deferred();
+  const finalize = deferred();
+  // Setup can fail before the caller receives the player and awaits ready.
+  void ready.promise.catch(() => {});
+  let narration = null;
+  let heardSpeech = false;
+  let started = false;
+  let narrated = false;
+  let settled = false;
+  let startupTimer = null;
+  let playbackTimer = null;
+
+  const saveRecording = async () => {
+    const recording = prepareTTSRecording(speech.recording(), OUTPUT_SAMPLE_RATE, text);
+    if (!recording) {
+      safeLogWarn("[TTS Cache] ⚠️ Not saved, silent or longer than its text:", text);
+      return;
+    }
+    await storeClip(
+      getGeminiCacheKey({ text, langTag, personality, model: narration.model, voice: narration.voice }),
+      recording,
+      edgeUrl,
+    );
+  };
+
+  // status: "ended" (played through), "cancelled" or "error".
+  const settle = (status, error = null) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(startupTimer);
+    clearTimeout(playbackTimer);
+    line.controller.abort();
+    speech.stop();
+    liveStreams--;
+    letTTSAudioContextSleep();
+    unregisterActiveTTSPlayer(audio, cleanup);
+    for (const type of ["play", "pause"]) audio.removeEventListener(type, followElement);
+    audio.removeEventListener("error", onElementError);
+    output.stream.getTracks().forEach((track) => track.stop());
+    if (error) mark("playback-error", { message: error.message });
+    ready.reject(error || new Error("TTS playback cancelled"));
+    playbackStarted.resolve(false);
+    completion.resolve({ status, error });
+    responseComplete.resolve();
+    void (async () => {
+      // Tell the screen after this call returns, and before the saving.
+      await null;
+      try {
+        if (status === "error") audio.dispatchEvent(new Event("error"));
+        if ((status === "ended" || audio.onended) && !audio.ended) {
+          audio.dispatchEvent(new Event("ended"));
+        }
+      } catch { /* Best-effort media notification. */ }
+      // Paid for once narrated, so kept even if the learner didn't hear it out.
+      if (narrated && !disableCache) {
+        await withTTSTimeout(saveRecording(), 2000, "TTS recording save timed out").catch(() => {});
+      }
+      finalize.resolve();
+    })();
+  };
+  const fail = (error) => settle("error", error);
+  const cleanup = () => settle("cancelled");
+  const onElementError = () => fail(new Error("TTS audio playback failed"));
+  const watchPlayback = () => {
+    clearTimeout(playbackTimer);
+    playbackTimer = setTimeout(
+      () => fail(new Error("TTS playback timed out")),
+      playbackTimeoutMs(text),
+    );
+  };
+  // A paused element drops whatever a live stream plays into it, so the
+  // speech itself pauses and picks up where it stopped. A paused line may wait
+  // as long as the learner likes.
+  const followElement = () => {
+    if (audio.paused) {
+      speech.pause();
+      clearTimeout(playbackTimer);
+    } else {
+      speech.resume();
+      watchPlayback();
+      if (heardSpeech) start();
+    }
+  };
+  for (const type of ["play", "pause"]) audio.addEventListener(type, followElement);
+  audio.addEventListener("error", onElementError);
+  registerActiveTTSPlayer(audio, cleanup);
+  audio._ttsCleanup = cleanup;
+  if (preload) {
+    // Collect the speech without a sound until the caller plays the element.
+    speech.pause();
+  } else {
+    try { void audio.play()?.catch(() => {}); } catch { /* The caller's play() reports it. */ }
+    watchPlayback();
+  }
+
+  startupTimer = setTimeout(
+    () => fail(new Error("TTS startup timed out. Please try again.")),
+    TTS_STARTUP_TIMEOUT_MS,
+  );
+
+  function start() {
+    if (settled || context.state !== "running") return;
+    clearTimeout(startupTimer);
+    ready.resolve();
+    if (started || (preload && audio.paused)) return;
+    started = true;
+    mark("audio-started", { stream: output.stream });
+    playbackStarted.resolve(true);
+  }
+  const onAudio = (samples) => {
+    if (settled) return;
+    speech.push(samples);
+    if (heardSpeech) return;
+    heardSpeech = true;
+    // Scheduled speech waits for the context. It can still be held back here
+    // when nothing was tapped yet.
+    if (context.state === "running") start();
+    else void context.resume().then(start, () => {});
+  };
+
+  // A timeout or cancel must settle this call even if the connection attempt
+  // underneath ignores it.
+  const stopped = completion.promise.then(({ error }) => {
+    throw error || new Error("TTS playback cancelled");
+  });
+  void stopped.catch(() => {});
+  const connected = async () => {
+    narration = await Promise.race([line.connecting, stopped]);
+    mark("connected", { model: narration.model, voice: narration.voice, wasWaiting });
+  };
+  const startOver = () => {
+    wasWaiting = false;
+    line.controller.abort();
+    line = spareConnection.start(setup);
+    return connected();
+  };
+  try {
+    await connected().catch((error) => {
+      if (!wasWaiting || settled) throw error;
+      return startOver();
+    });
+  } catch (error) {
+    fail(error);
+    await finalize.promise;
+    throw error;
+  }
+  if (speechScreens) prepareGeminiLivePass();
+
+  const speak = async () => {
+    const spoken = narration.speak({ text: buildNarrationPrompt(text), onAudio });
+    if (!wasWaiting) return spoken;
+    // A connection can die while it waits without the page noticing, such as
+    // when the phone changes networks. Unless it speaks up, use a new one.
+    let silenceTimer;
+    const silence = new Promise((resolve) => { silenceTimer = setTimeout(resolve, SPARE_SILENCE_MS); });
+    await Promise.race([spoken, silence]).catch(() => {});
+    clearTimeout(silenceTimer);
+    if (heardSpeech || settled) return spoken;
+    await startOver();
+    return speak();
+  };
+  speak().then(async ({ complete }) => {
+    if (settled) return;
+    if (!complete || !heardSpeech) throw new Error("The narration was cut short");
+    mark("generation-done");
+    narrated = true;
+    getReadyToSpeak();
+    speech.end();
+    await speech.drained;
+    settle("ended");
+  }).catch(fail);
+
+  return {
+    audio,
+    audioUrl: null,
+    ready: ready.promise,
+    playbackStarted: playbackStarted.promise,
+    completion: completion.promise,
+    responseComplete: responseComplete.promise,
+    finalize: finalize.promise,
+    done: finalize.promise,
+    cleanup,
+  };
+}
+
+async function getOpenAIPlayer({
   text,
   voice,
   personality,
   langTag,
   warmAudio,
-  disableCache,
-  usePreparedConnection,
+  disableCache = false,
   onDiagnostic,
   benchmarkEndpoint,
 }) {
@@ -758,78 +1088,23 @@ async function getRealtimePlayer({
   if (warmAudio === sharedWarmAudio) sharedWarmAudio = null;
   const pendingAudio = warmAudio ? Promise.resolve(warmAudio) : consumeSharedWarmAudio();
 
-  const sanitizedVoice = getPreferredTTSVoice(voice);
+  const sanitizedVoice = sanitizeVoice(voice);
   const targetLangTag = langTag || TTS_LANG_TAG.es;
-  const cacheKey = getCacheKey(
-    text,
-    targetLangTag,
-    REALTIME_CACHE_FORMAT,
-    sanitizedVoice,
-    personality,
-  );
+  const cacheKey = resolveCacheKey({ text, langTag: targetLangTag, voice, personality, provider: "openai" });
 
-  if (!disableCache) {
-    let cachedBlob =
-      memoryCache.get(cacheKey) || (await getFromIndexedDB(cacheKey));
-    if (cachedBlob) {
-      safeLogInfo(`[TTS Cache] ⚡ Served from local browser cache (IndexedDB 0ms): ${cacheKey}`);
-      mark("cache-hit", { source: "local" });
-      memoryCache.set(cacheKey, cachedBlob);
-      return createAudioFromBlob(cachedBlob, await pendingAudio);
-    }
-
-    cachedBlob = await fetchFromEdgeCache(cacheKey, realtimeUrl);
-    if (cachedBlob) {
-      mark("cache-hit", { source: "edge" });
-      memoryCache.set(cacheKey, cachedBlob);
-      saveToIndexedDB(cacheKey, cachedBlob, {
-        audioPreparationVersion: CACHE_AUDIO_PREPARATION_VERSION,
-      }).catch(() => {});
-      return createAudioFromBlob(cachedBlob, await pendingAudio);
-    }
+  if (disableCache) {
+    mark("cache-miss");
+  } else {
+    const saved = (await findLocalClip(cacheKey, mark)) || (await findSharedClip(cacheKey, realtimeUrl, mark));
+    if (saved) return createAudioFromBlob(saved, await pendingAudio);
   }
 
-  mark("cache-miss");
-  const warmedConnection = usePreparedConnection && connectionWarmupEnabled && realtimeUrl === REALTIME_URL
-    ? await realtimeConnections.take() : null;
-  mark("connection-selected", { prepared: Boolean(warmedConnection) });
-  const remoteStream = warmedConnection?.stream || new MediaStream();
-  // Reuse a pre-warmed Audio element if provided (already unlocked by user
-  // gesture on mobile) so that play() works outside a gesture context.
+  const remoteStream = new MediaStream();
   const audio = (await pendingAudio) || new Audio();
-  // Safari can get stuck on the old data URI source unless we fully detach it
-  // before switching the element over to the live WebRTC stream.
-  try {
-    audio.pause?.();
-  } catch {
-    // Ignore stale audio cleanup failures before reusing the element.
-  }
-  try {
-    audio.removeAttribute?.("src");
-  } catch {
-    // Older browsers may not expose removeAttribute on media elements.
-  }
-  try {
-    audio.src = "";
-  } catch {
-    // Ignore src reset failures and continue with srcObject assignment.
-  }
-  try {
-    audio.load?.();
-  } catch {
-    // Some browsers do not like forcing a load during source swaps.
-  }
-  audio.srcObject = remoteStream;
-  audio.autoplay = true;
-  audio.playsInline = true;
-  audio.muted = false;
-  audio.volume = 1;
-  // The prepared stream was consumed silently while idle. Hand it off only
-  // after the real playback element is attached, preserving its live position.
-  warmedConnection?.releaseWarmAudio();
+  attachLiveStream(audio, remoteStream);
 
-  const pc = warmedConnection?.pc || new RTCPeerConnection();
-  if (!warmedConnection) pc.addTransceiver("audio", { direction: "recvonly" });
+  const pc = new RTCPeerConnection();
+  pc.addTransceiver("audio", { direction: "recvonly" });
 
   let responseSucceeded = false;
   let playbackError = null;
@@ -1026,24 +1301,17 @@ async function getRealtimePlayer({
         failPlayback(new Error("RTC connection failed"));
       }
     };
-    if (remoteStream.getAudioTracks().length) {
-      startRealtimeCacheRecording();
-      mark("remote-track", { stream: remoteStream });
-      try { void audio.play()?.catch(() => {}); } catch { /* Best effort. */ }
-      resolve();
-    }
   });
   // Setup can fail before the caller receives the player and awaits ready.
   void ready.catch(() => {});
 
-  const dc = warmedConnection?.dc || pc.createDataChannel("oai-events");
+  const dc = pc.createDataChannel("oai-events");
 
   // Track when we're intentionally ending to prevent spurious error events
   let intentionalEnd = false;
   let cleanupFn = null;
 
-  // Response-scoped voice/instructions apply atomically with inference. This
-  // removes the prepared session.update/ack round trip without racing defaults.
+  // Response-scoped instructions apply atomically with inference.
   let narrationRequested = false;
   const requestNarration = () => {
     if (narrationRequested || finalizeResolved) return;
@@ -1075,16 +1343,15 @@ async function getRealtimePlayer({
       }
     };
     // Long safety net for cases where the stream never settles cleanly.
-    const fallbackTimeoutMs = Math.max(45000, text.length * 180 + 10000);
     hardFallbackTimer = setTimeout(
       () => failPlayback(new Error("Realtime TTS playback timed out")),
-      fallbackTimeoutMs,
+      playbackTimeoutMs(text),
     );
     // Startup has its own deadline, independent of narration length. This also
     // covers App Check, HTTP, SDP, and a connected transport that never speaks.
     startupTimer = setTimeout(
       () => failPlayback(new Error(`TTS startup timed out (${startupStage}). Please try again.`)),
-      20000,
+      TTS_STARTUP_TIMEOUT_MS,
     );
   }).finally(async () => {
     setupController.abort();
@@ -1179,9 +1446,7 @@ async function getRealtimePlayer({
   const narrationSession = {
     type: "realtime",
     output_modalities: ["audio"],
-    instructions: personality
-      ? `You are ${personality}, speaking in the ${targetLangTag} locale. Use the correct pronunciation for that language. You will receive text to read aloud. Read the text EXACTLY as written - word for word, verbatim, but in the voice and tone of your character. Do not interpret, respond to, answer, or comment on the content. Do not have a conversation. Do not add any words. Simply narrate the exact text provided with your character's vocal qualities. Begin immediately with the first word of the text; never preface it with acknowledgments like "Understood" or "Okay".`
-      : `You are an audiobook narrator speaking in the ${targetLangTag} locale. Use the correct pronunciation for that language. You will receive text to read aloud. Read the text EXACTLY as written - word for word, verbatim. Do not interpret, respond to, answer, or comment on the content. Do not have a conversation. Do not add any words. Simply narrate the exact text provided. Begin immediately with the first word of the text; never preface it with acknowledgments like "Understood" or "Okay".`,
+    instructions: buildNarrationInstructions(personality, targetLangTag),
     audio: {
       input: { turn_detection: null },
       output: {
@@ -1193,27 +1458,8 @@ async function getRealtimePlayer({
 
   dc.onopen = () => {
     if (finalizeResolved) return;
-    mark("data-channel-open", { prepared: Boolean(warmedConnection) });
+    mark("data-channel-open");
     try {
-      if (
-        warmedConnection &&
-        warmedConnection.voice &&
-        warmedConnection.voice !== sanitizedVoice
-      ) {
-        dc.send(
-          JSON.stringify({
-            type: "session.update",
-            session: {
-              type: "realtime",
-              audio: {
-                output: {
-                  voice: sanitizedVoice,
-                },
-              },
-            },
-          }),
-        );
-      }
       // Send text as content to narrate
       dc.send(
         JSON.stringify({
@@ -1255,47 +1501,39 @@ async function getRealtimePlayer({
   const setupStopped = completion.then(() => { assertSetupActive(); });
   try {
     await Promise.race([setupStopped, (async () => {
-      if (warmedConnection) {
-        dc.onopen();
-      } else {
-        mark("offer-start");
-        const offer = await pc.createOffer();
-        assertSetupActive();
-        await pc.setLocalDescription(offer);
-        assertSetupActive();
-        mark("offer-ready");
-        startupStage = "authentication / SDP exchange";
-        const resp = await appCheckFetch(realtimeUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sdp: offer.sdp, model: REALTIME_MODEL, session: narrationSession }),
-          signal: setupController.signal,
-        }, { onTiming: (event) => { startupStage = event.phase; mark(event.phase, event); } });
-        assertSetupActive();
-        const answer = await resp.text();
-        assertSetupActive();
-        mark("sdp-answer", {
-          status: resp.status,
-          serverTiming: resp.headers?.get("Server-Timing"),
-          runtime: resp.headers?.get("X-TTS-Runtime"),
-          appCheck: resp.headers?.get("X-TTS-AppCheck"),
-          colo: resp.headers?.get("X-TTS-Colo"),
-        });
-        if (!resp.ok) throw new Error(`SDP exchange failed: ${resp.status}`);
-        startupStage = "connecting audio";
-        await pc.setRemoteDescription({ type: "answer", sdp: answer });
-        assertSetupActive();
-      }
+      mark("offer-start");
+      const offer = await pc.createOffer();
+      assertSetupActive();
+      await pc.setLocalDescription(offer);
+      assertSetupActive();
+      mark("offer-ready");
+      startupStage = "authentication / SDP exchange";
+      const resp = await appCheckFetch(realtimeUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sdp: offer.sdp, model: REALTIME_MODEL, session: narrationSession }),
+        signal: setupController.signal,
+      }, { onTiming: (event) => { startupStage = event.phase; mark(event.phase, event); } });
+      assertSetupActive();
+      const answer = await resp.text();
+      assertSetupActive();
+      mark("sdp-answer", {
+        status: resp.status,
+        serverTiming: resp.headers?.get("Server-Timing"),
+        runtime: resp.headers?.get("X-TTS-Runtime"),
+        appCheck: resp.headers?.get("X-TTS-AppCheck"),
+        colo: resp.headers?.get("X-TTS-Colo"),
+      });
+      if (!resp.ok) throw new Error(`SDP exchange failed: ${resp.status}`);
+      startupStage = "connecting audio";
+      await pc.setRemoteDescription({ type: "answer", sdp: answer });
+      assertSetupActive();
     })()]);
   } catch (error) {
     failPlayback(error);
     await finalize;
     throw error;
   }
-
-  // Prepare the next unused connection while this narration plays. Each player
-  // still owns and closes its own connection, so voices/history never leak.
-  if (usePreparedConnection && typeof window !== "undefined") void warmRealtimeTTS();
 
   return {
     audio,
@@ -1373,13 +1611,7 @@ export async function isCached(
   langTag = TTS_LANG_TAG.es,
   { voice, personality } = {},
 ) {
-  const key = getCacheKey(
-    text,
-    langTag,
-    REALTIME_CACHE_FORMAT,
-    getPreferredTTSVoice(voice),
-    personality,
-  );
+  const key = resolveCacheKey({ text, langTag, voice, personality });
   if (memoryCache.has(key)) return true;
   const cached = await getFromIndexedDB(key);
   if (cached) {
@@ -1393,7 +1625,7 @@ export async function isCached(
  * Safely and non-blockingly prefetch TTS audio from Cloudflare Edge Cache / R2 into local cache.
  *
  * GUARANTEES:
- * - NEVER contacts OpenAI or opens WebRTC connections (zero token cost).
+ * - NEVER generates speech or opens a Live session (zero token cost).
  * - Only downloads audio that already exists in Cloudflare R2 / Edge.
  * - Respects navigator.connection.saveData (skips if Data Saver is active).
  * - Runs during idle browser time (requestIdleCallback) with priority: 'low'.
@@ -1404,7 +1636,7 @@ export function prefetchTTSAudio(
   items,
   {
     langTag = TTS_LANG_TAG.es,
-    voice = DEFAULT_TTS_VOICE,
+    voice = "",
     personality = "",
     realtimeUrl = "",
     intervalMs = 120,
@@ -1453,15 +1685,7 @@ export function prefetchTTSAudio(
     for (const item of queue) {
       if (controller.signal.aborted) break;
 
-      const sanitizedVoice = getPreferredTTSVoice(item.voice);
-      const targetLangTag = item.langTag || TTS_LANG_TAG.es;
-      const cacheKey = getCacheKey(
-        item.text,
-        targetLangTag,
-        REALTIME_CACHE_FORMAT,
-        sanitizedVoice,
-        item.personality,
-      );
+      const cacheKey = resolveCacheKey(item);
 
       // 1. Skip if already in memory cache
       if (memoryCache.has(cacheKey)) continue;
@@ -1488,7 +1712,7 @@ export function prefetchTTSAudio(
 
       if (controller.signal.aborted) break;
 
-      // 4. Fetch from Cloudflare edge cache (NEVER calls OpenAI on GET)
+      // 4. Fetch from Cloudflare edge cache (a GET never generates speech)
       try {
         const blob = await fetchFromEdgeCache(cacheKey, realtimeUrl, {
           signal: controller.signal,
@@ -1534,25 +1758,17 @@ export function prefetchTTSAudio(
  * (e.g. word tile drop or click).
  *
  * Checks memory cache (0ms) and IndexedDB (<5ms).
- * NEVER triggers WebRTC connection or OpenAI API calls.
+ * NEVER generates speech or opens a Live session.
  */
 export async function playCachedTTS({
   text,
   langTag = TTS_LANG_TAG.es,
-  voice = DEFAULT_TTS_VOICE,
+  voice = "",
   personality = "",
   warmAudio = null,
 } = {}) {
   if (!text || typeof text !== "string") return { played: false, player: null };
-  const sanitizedVoice = getPreferredTTSVoice(voice);
-  const targetLangTag = langTag || TTS_LANG_TAG.es;
-  const cacheKey = getCacheKey(
-    text,
-    targetLangTag,
-    REALTIME_CACHE_FORMAT,
-    sanitizedVoice,
-    personality,
-  );
+  const cacheKey = resolveCacheKey({ text, langTag, voice, personality });
 
   let cachedBlob = memoryCache.get(cacheKey);
   if (!cachedBlob) {
@@ -1605,51 +1821,25 @@ if (typeof window !== "undefined") {
     cleanupExpiredCache();
   }, 5000);
 
-  const warmRealtimeWhenIdle = () => {
-    void warmRealtimeTTS();
-  };
-  let idleCallback = null;
-  let idleTimer = null;
-  if (typeof window.requestIdleCallback === "function") {
-    idleCallback = window.requestIdleCallback(warmRealtimeWhenIdle, { timeout: 1000 });
-  } else {
-    idleTimer = setTimeout(warmRealtimeWhenIdle, 250);
-  }
-
   const primeFromGesture = () => {
-    void warmRealtimeTTS();
+    ensureTalkAudioSession();
     void primeTTSAudio();
+    getReadyToSpeak();
   };
-  window.addEventListener("pointerdown", primeFromGesture, {
-    capture: true,
-    passive: true,
-  });
-  window.addEventListener("touchstart", primeFromGesture, {
-    capture: true,
-    passive: true,
-  });
-  window.addEventListener("click", primeFromGesture, { capture: true, passive: true });
-  const releasePreparedConnection = () => realtimeConnections.clear();
-  const handleVisibility = () => {
-    if (document.hidden) releasePreparedConnection();
-    else void warmRealtimeTTS();
-  };
-  window.addEventListener("pagehide", releasePreparedConnection);
-  if (typeof document !== "undefined") {
-    document.addEventListener("visibilitychange", handleVisibility);
-  }
+  const gestures = ["pointerdown", "touchstart", "touchend", "click"];
+  gestures.forEach((type) =>
+    window.addEventListener(type, primeFromGesture, { capture: true, passive: true }),
+  );
+  // Phones drop connections in the background without telling the page.
+  const closeWhenHidden = () => { if (document.hidden) spareConnection.close(); };
+  document.addEventListener("visibilitychange", closeWhenHidden);
   if (import.meta.hot) {
     import.meta.hot.dispose(() => {
-      releasePreparedConnection();
-      clearTimeout(idleTimer);
-      if (idleCallback !== null) window.cancelIdleCallback?.(idleCallback);
-      window.removeEventListener("pointerdown", primeFromGesture, true);
-      window.removeEventListener("touchstart", primeFromGesture, true);
-      window.removeEventListener("click", primeFromGesture, true);
-      window.removeEventListener("pagehide", releasePreparedConnection);
-      if (typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", handleVisibility);
-      }
+      document.removeEventListener("visibilitychange", closeWhenHidden);
+      spareConnection.close();
+      gestures.forEach((type) => window.removeEventListener(type, primeFromGesture, true));
+      clearTimeout(audioContextSleepTimer);
+      void ttsAudioContext?.close().catch(() => {});
     });
   }
 }
@@ -1669,19 +1859,24 @@ function getOrCreateBlobUrl(blob) {
   return url;
 }
 
+async function storeClip(cacheKey, blob, edgeUrl = "", audioPreparationVersion = CACHE_AUDIO_PREPARATION_VERSION) {
+  memoryCache.set(cacheKey, blob);
+  await saveToIndexedDB(cacheKey, blob, { audioPreparationVersion });
+  if (edgeUrl) uploadToEdgeCache(cacheKey, blob, edgeUrl).catch(() => {});
+}
+
 async function addToCache(cacheKey, blob, realtimeUrl = "") {
   const prepared = await prepareTTSCacheAudio(blob);
   if (!prepared.blob || prepared.isSilent) {
     safeLogWarn(`[TTS Cache] ⚠️ Discarded silent or unverified recording for ${cacheKey}`);
     return;
   }
-  memoryCache.set(cacheKey, prepared.blob);
-  await saveToIndexedDB(cacheKey, prepared.blob, {
-    audioPreparationVersion: prepared.prepared ? CACHE_AUDIO_PREPARATION_VERSION : 0,
-  });
-  if (realtimeUrl) {
-    uploadToEdgeCache(cacheKey, prepared.blob, realtimeUrl).catch(() => {});
-  }
+  await storeClip(
+    cacheKey,
+    prepared.blob,
+    realtimeUrl,
+    prepared.prepared ? CACHE_AUDIO_PREPARATION_VERSION : 0,
+  );
 }
 
 function createAudioFromBlob(blob, warmAudio = null) {

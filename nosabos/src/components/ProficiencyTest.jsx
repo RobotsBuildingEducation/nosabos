@@ -82,7 +82,7 @@ import {
   SOFT_STOP_BUTTON_GLOW,
   SOFT_STOP_BUTTON_HOVER_BG,
 } from "../utils/softStopButton";
-import { getPreferredTTSVoice, TTS_LANG_TAG } from "../utils/tts";
+import { normalizeTTSVoice, TTS_LANG_TAG } from "../utils/tts";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
 import { detectNativeVoiceEscapeIntent } from "../utils/handsFreeVoice";
@@ -1152,7 +1152,7 @@ export default function ProficiencyTest() {
     DEFAULT_SUPPORT_LANGUAGE,
   );
   const voicePersona = "";
-  const selectedVoice = useMemo(() => getPreferredTTSVoice(), []);
+  const selectedVoice = useMemo(() => normalizeTTSVoice(), []);
   const pauseMs = user?.progress?.pauseMs || 800;
 
   // The standalone /proficiency route only preloads the boot language; load

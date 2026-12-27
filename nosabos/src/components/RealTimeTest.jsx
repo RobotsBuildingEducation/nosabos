@@ -102,7 +102,7 @@ import {
 import {
   DEFAULT_TTS_VOICE,
   TTS_LANG_TAG,
-  getPreferredTTSVoice,
+  normalizeTTSVoice,
   getTTSPlayer,
   primeTTSAudio,
   startTTSPlayback,
@@ -816,7 +816,7 @@ export default function RealTimeTest({
   const [level, setLevel] = useState("beginner");
   const [supportLang, setSupportLang] = useState(initialSupportLanguage);
   const [voice, setVoice] = useState(() =>
-    getPreferredTTSVoice(REALTIME_PRACTICE_VOICE),
+    normalizeTTSVoice(REALTIME_PRACTICE_VOICE),
   );
   const [targetLang, setTargetLang] = useState(initialTargetLanguage);
   const [showTranslations, setShowTranslations] = useState(true);
@@ -1068,7 +1068,6 @@ export default function RealTimeTest({
     try {
       const player = await getTTSPlayer({
         text,
-        voice: getPreferredTTSVoice(voiceRef.current),
         langTag: TTS_LANG_TAG[targetLangRef.current] || TTS_LANG_TAG.es,
       });
       if (requestId !== starterTtsRequestRef.current) {
@@ -1854,7 +1853,7 @@ export default function RealTimeTest({
         const sessionPrefs = applyLanguagePropOverrides(savedPrefs || {});
         primeRefsFromPrefs(sessionPrefs);
 
-        const voiceName = getPreferredTTSVoice(voiceRef.current);
+        const voiceName = normalizeTTSVoice(voiceRef.current);
         voiceRef.current = voiceName;
         setVoice(voiceName);
         const instructions = buildLanguageInstructions(sessionPrefs);
@@ -3349,7 +3348,7 @@ Return ONLY JSON:
     }
     guardrailItemIdsRef.current = [];
 
-    const voiceName = getPreferredTTSVoice(voiceRef.current);
+    const voiceName = normalizeTTSVoice(voiceRef.current);
     const instructions = buildLanguageInstructionsFromRefs();
 
     try {
@@ -3385,7 +3384,7 @@ Return ONLY JSON:
     if (!dcRef.current || dcRef.current.readyState !== "open") return;
     safeCancelActiveResponse();
     await waitUntilIdle();
-    const voiceName = getPreferredTTSVoice(voiceRef.current);
+    const voiceName = normalizeTTSVoice(voiceRef.current);
     try {
       dcRef.current.send(
         JSON.stringify({
@@ -3446,7 +3445,7 @@ Return ONLY JSON:
 
   function sendSessionUpdate() {
     if (!dcRef.current || dcRef.current.readyState !== "open") return;
-    const voiceName = getPreferredTTSVoice(voiceRef.current);
+    const voiceName = normalizeTTSVoice(voiceRef.current);
     const instructions = buildLanguageInstructionsFromRefs();
     try {
       dcRef.current.send(
@@ -3508,7 +3507,7 @@ Return ONLY JSON:
           if (!chunks.length) return;
           const blob = new Blob(chunks, { type: mimeType });
           await idbPutClip(mid, blob, {
-            voice: getPreferredTTSVoice(voiceRef.current),
+            voice: normalizeTTSVoice(voiceRef.current),
             mimeType,
           });
           audioCacheIndexRef.current.add(mid);

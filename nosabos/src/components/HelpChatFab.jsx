@@ -52,7 +52,8 @@ import {
 } from "react-icons/fa";
 import { MdOutlineSupportAgent } from "react-icons/md";
 import VoiceWaveIcon from "./VoiceWaveIcon";
-import { TTS_LANG_TAG, getPreferredTTSVoice, getTTSPlayer, startTTSPlayback } from "../utils/tts";
+import { TTS_LANG_TAG, normalizeTTSVoice, getTTSPlayer, startTTSPlayback } from "../utils/tts";
+import useSpeechReady from "../hooks/useSpeechReady";
 
 const SAVED_CHATS_KEY = "nosabos_helpchat_saved_chats";
 const MORPHEME_MODE_KEY = "nosabos_helpchat_morpheme_mode";
@@ -336,6 +337,7 @@ const HelpChatFab = forwardRef(
     const disclosure = useDisclosure();
     const isControlled = typeof controlledIsOpen === "boolean";
     const isOpen = isControlled ? controlledIsOpen : disclosure.isOpen;
+    useSpeechReady(isOpen);
     const onOpen = controlledOnOpen || disclosure.onOpen;
     const onClose = controlledOnClose || disclosure.onClose;
     const chatSwipeDismiss = useBottomDrawerSwipeDismiss({
@@ -352,7 +354,7 @@ const HelpChatFab = forwardRef(
     );
 
     const ui = translations[uiLang] || translations.en;
-    const selectedVoice = useMemo(() => getPreferredTTSVoice(), []);
+    const selectedVoice = useMemo(() => normalizeTTSVoice(), []);
     const helpUi = useMemo(
       () => ({
         noMessagesTitle: supportCopy(
@@ -1415,7 +1417,6 @@ const HelpChatFab = forwardRef(
             TTS_LANG_TAG[progress?.targetLang] || TTS_LANG_TAG.es || "en-US";
           const player = await getTTSPlayer({
             text: message.text,
-            voice: selectedVoice,
             langTag,
           });
 
@@ -1443,7 +1444,7 @@ const HelpChatFab = forwardRef(
           clearLoading();
         }
       },
-      [progress?.targetLang, replayingId, selectedVoice, stopTtsPlayback],
+      [progress?.targetLang, replayingId, stopTtsPlayback],
     );
 
     // -- Realtime voice chat functions -------------------------------------------

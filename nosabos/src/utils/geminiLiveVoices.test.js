@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  CHARACTER_VOICES,
   DEFAULT_GEMINI_LIVE_VOICE,
   GEMINI_LIVE_VOICE_OPTIONS,
   PRACTICE_LANGUAGE_VOICES,
@@ -9,10 +10,12 @@ import {
   getGeminiLiveVoiceChoices,
   getGeminiLiveVoiceForModel,
   getGeminiLiveVoiceOption,
+  getStoryVoicePool,
   normalizeClassicGeminiLiveVoice,
   normalizeGeminiLiveVoice,
   normalizePracticeLanguageVoices,
   resolveGeminiLiveSessionVoices,
+  resolveGeminiTTSVoice,
   resolvePracticeLanguageVoice,
 } from "./geminiLiveVoices.js";
 
@@ -173,4 +176,41 @@ test("the voice list follows the model sessions are on", () => {
   );
   assert.equal(getGeminiLiveVoiceChoices("es", "gemini-3.1-flash-live-preview"), GEMINI_LIVE_VOICE_OPTIONS);
   assert.equal(getGeminiLiveVoiceChoices("nah", "gemini-4-live"), GEMINI_LIVE_VOICE_OPTIONS);
+});
+
+test("every cast voice is known, with a stand-in of its own gender", () => {
+  const genders = { hamster: "boy", frog: "boy", "purple-girl": "girl", cat: "girl", yachiru: "girl" };
+  for (const [characterId, { voice, classicVoice }] of Object.entries(CHARACTER_VOICES)) {
+    assert.equal(normalizeGeminiLiveVoice(voice), voice);
+    assert.equal(getGeminiLiveVoiceOption(classicVoice).type, genders[characterId], characterId);
+    // By id or by voice, whoever the learner's tutor is.
+    const progress = { tutorVoice: "Vindemiatrix", tutorVoiceByLang: { es: "es-419-advisor-4" } };
+    assert.deepEqual(resolveGeminiTTSVoice({ characterId, targetLang: "es", progress }), { voice, classicVoice });
+    assert.deepEqual(resolveGeminiTTSVoice({ voice, targetLang: "fr", progress }), { voice, classicVoice });
+  }
+});
+
+test("a spoken line without a Gemini voice of its own uses the tutor voice", () => {
+  const progress = { tutorVoice: "Charon", tutorVoiceByLang: { es: "es-419-commercial-1" } };
+  const tutor = { voice: "es-419-commercial-1", classicVoice: "Charon" };
+  for (const voice of ["", undefined, "ash", "marin", "nobody"]) {
+    assert.deepEqual(resolveGeminiTTSVoice({ voice, targetLang: "es", progress }), tutor);
+  }
+  // Same library voice as Sheilfer's, but here it's the learner's own pick.
+  assert.deepEqual(resolveGeminiTTSVoice({ voice: tutor.voice, targetLang: "es", progress }), tutor);
+  assert.deepEqual(resolveGeminiTTSVoice({ voice: "zephyr", targetLang: "es", progress }), { voice: "Zephyr", classicVoice: "Zephyr" });
+  assert.deepEqual(resolveGeminiTTSVoice({ targetLang: "ar", progress }), { voice: "Charon", classicVoice: "Charon" });
+  assert.deepEqual(resolveGeminiTTSVoice(), { voice: DEFAULT_GEMINI_LIVE_VOICE, classicVoice: DEFAULT_GEMINI_LIVE_VOICE });
+});
+
+test("made-up story characters draw from native voices first, then classic ones of their gender", () => {
+  assert.deepEqual(getStoryVoicePool("female", "es").slice(0, 2), ["es-419-advisor-4", "Vindemiatrix"]);
+  assert.equal(getStoryVoicePool("male", "es")[0], "es-419-commercial-1");
+  for (const gender of ["male", "female"]) {
+    for (const lang of ["es", "ar", "nah", ""]) {
+      const pool = getStoryVoicePool(gender, lang);
+      assert.ok(pool.length >= 2);
+      assert.equal(new Set(pool).size, pool.length);
+    }
+  }
 });

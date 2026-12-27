@@ -480,13 +480,15 @@ test("audio cache rejects unsupported MIME types, empty bodies, and oversized pa
   }), env);
   assert.equal(emptyBody.status, 400);
 
-  // Oversized (>512KB)
-  const hugeBody = await worker.fetch(new Request("https://worker.test/audio/test-key", {
+  // Size limits: 2 MB for narration, 512 KB for village dialogue
+  const putBytes = (key, size) => worker.fetch(new Request(`https://worker.test/audio/${key}`, {
     method: "PUT",
     headers: { "Content-Type": "audio/wav", "X-Firebase-AppCheck": "valid" },
-    body: new Uint8Array(512 * 1024 + 1),
+    body: new Uint8Array(size),
   }), env);
-  assert.equal(hugeBody.status, 413);
+  assert.equal((await putBytes("test-key", 2 * 1024 * 1024)).status, 201);
+  assert.equal((await putBytes("test-key", 2 * 1024 * 1024 + 1)).status, 413);
+  assert.equal((await putBytes(`nahuatl-dialogue-v1-${"a".repeat(64)}`, 512 * 1024 + 1)).status, 413);
 
   // Silent WAV payload rejection
   const silentWav = new Uint8Array(44 + 200);

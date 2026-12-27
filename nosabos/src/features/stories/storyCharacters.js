@@ -1,4 +1,10 @@
-export const DEFAULT_STORY_VOICE = "ash";
+import {
+  CHARACTER_VOICES,
+  resolveGeminiTTSVoice,
+} from "../../utils/geminiLiveVoices.js";
+
+// Sheilfer narrates.
+export const DEFAULT_STORY_VOICE = CHARACTER_VOICES.hamster.voice;
 
 export const RPG_CHARACTER_PORTRAIT_POOLS = {
   hamster: ["33", "26", "25", "22"],
@@ -14,9 +20,7 @@ export const RPG_STORY_CHARACTERS = [
     id: "hamster",
     name: "Sheilfer",
     role: "radio host / narrator",
-    voice: "echo",
-    personality:
-      "the narrator of the app, a relaxed but confident male voice guiding the experience",
+    ...CHARACTER_VOICES.hamster,
     portraitIndex: "33",
     portraitPool: ["33", "26", "25", "22"],
   },
@@ -24,9 +28,7 @@ export const RPG_STORY_CHARACTERS = [
     id: "frog",
     name: "Jiraiya",
     role: "wise elder / toad sage",
-    voice: "ash",
-    personality:
-      "an ancient male toad sage, wise and measured with a deep gravelly tone",
+    ...CHARACTER_VOICES.frog,
     portraitIndex: "29",
     portraitPool: ["29", "32", "36"],
   },
@@ -34,9 +36,7 @@ export const RPG_STORY_CHARACTERS = [
     id: "purple-girl",
     name: "Yoruichi",
     role: "spirited martial artist / cheerful adventurer",
-    voice: "marin",
-    personality:
-      "a joyful woman with a Japanese accent, warm and enthusiastic",
+    ...CHARACTER_VOICES["purple-girl"],
     portraitIndex: "31",
     portraitPool: ["31", "39", "34"],
   },
@@ -44,9 +44,7 @@ export const RPG_STORY_CHARACTERS = [
     id: "cat",
     name: "Neko",
     role: "witty companion / playful feline",
-    voice: "sage",
-    personality:
-      "a sarcastic female cat humanoid, dry wit and playful disdain in every word",
+    ...CHARACTER_VOICES.cat,
     portraitIndex: "40",
     portraitPool: ["40", "38", "37", "28", "24"],
   },
@@ -54,9 +52,7 @@ export const RPG_STORY_CHARACTERS = [
     id: "yachiru",
     name: "Yachiru",
     role: "cheerful companion / energetic friend",
-    voice: "shimmer",
-    personality:
-      "an adorable, bubbly companion with childlike energy, excitable, warm, and playful",
+    ...CHARACTER_VOICES.yachiru,
     portraitIndex: "18",
     portraitPool: ["18", "20", "21", "23", "27", "30", "35"],
   },
@@ -158,9 +154,22 @@ export function getUserProfilePicture(user = null) {
   return null;
 }
 
-export function getStoryCharacterVoice(name, user = null) {
+// The learner or a member of the cast, as opposed to a made-up character.
+export function isStoryCastMember(name, user = null) {
+  if (isUserCharacter(name, user)) return true;
+  const norm = String(name || "").trim().toLowerCase();
+  return RPG_STORY_CHARACTERS.some(
+    (c) => c.name.toLowerCase() === norm || c.id.toLowerCase() === norm,
+  );
+}
+
+// "You" speaks with the learner's tutor voice for the language of the story.
+export function getStoryCharacterVoice(name, user = null, targetLang = "") {
   if (isUserCharacter(name, user)) {
-    return user?.progress?.voice || DEFAULT_STORY_VOICE;
+    return resolveGeminiTTSVoice({
+      targetLang: targetLang || user?.progress?.targetLang,
+      progress: user?.progress,
+    }).voice;
   }
   const char = getStoryCharacter(name, user);
   return char?.voice || DEFAULT_STORY_VOICE;

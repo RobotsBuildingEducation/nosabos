@@ -31,7 +31,8 @@ import { RiDeleteBinLine, RiVolumeUpLine, RiStopLine } from "react-icons/ri";
 import useNotesStore from "../hooks/useNotesStore";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound } from "../constants/sounds";
-import { getPreferredTTSVoice, getTTSPlayer, TTS_LANG_TAG } from "../utils/tts";
+import { getTTSPlayer, TTS_LANG_TAG } from "../utils/tts";
+import useSpeechReady from "../hooks/useSpeechReady";
 import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
 import BottomDrawerDragHandle from "./BottomDrawerDragHandle";
 import useBottomDrawerSwipeDismiss from "../hooks/useBottomDrawerSwipeDismiss";
@@ -176,6 +177,7 @@ export default function NotesDrawer({
   npub,
   journeyResource,
 }) {
+  useSpeechReady(isOpen);
   const { notes, removeNote, clearNotesForLanguage } = useNotesStore();
   const playSound = useSoundSettings((s) => s.playSound);
   const [playingNoteId, setPlayingNoteId] = useState(null);
@@ -470,7 +472,6 @@ export default function NotesDrawer({
       const ttsLang = note.targetLang || targetLang || "es";
       const player = await getTTSPlayer({
         text: note.example,
-        voice: getPreferredTTSVoice(),
         langTag: TTS_LANG_TAG[ttsLang] || ttsLang,
       });
 

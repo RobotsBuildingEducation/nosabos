@@ -295,7 +295,7 @@ function prepareStart(env, surface, { provider = 'gemini', fail = false } = {}) 
     buildRealtimeAudioSession: value => value, selectedVoice: 'marin', targetLanguageCode: 'es',
     scheduleAutoStop: noop, handleRealtimeEvent: () => { env.calls.push('event'); },
     handleRealtimeEventRef: ref(() => { env.calls.push('event'); }),
-    applyLanguagePolicyNow: noop, getPreferredTTSVoice: value => value,
+    applyLanguagePolicyNow: noop, normalizeTTSVoice: value => value,
     applyLanguagePropOverrides: value => value, primeRefsFromPrefs: noop,
     voiceRef: ref('marin'), targetLangRef: ref('es'), setVoice: noop,
     startFreshTutorConversationSession: () => resetCalls.push(['fresh tutor']),

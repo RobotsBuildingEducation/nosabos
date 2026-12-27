@@ -72,11 +72,11 @@ import RepeatWhatYouHear from "./RepeatWhatYouHear";
 import {
   LOW_LATENCY_TTS_FORMAT,
   TTS_LANG_TAG,
-  getPreferredTTSVoice,
   createWarmTTSAudio,
   getTTSPlayer,
   stopAllTTSPlayback,
 } from "../utils/tts";
+import useSpeechReady from "../hooks/useSpeechReady";
 import { extractCEFRLevel, getCEFRPromptHint } from "../utils/cefrUtils";
 import { shuffle } from "./quiz/utils";
 import useNotesStore from "../hooks/useNotesStore";
@@ -5000,7 +5000,6 @@ Return JSON ONLY:
       const player = await getTTSPlayer({
         text,
         langTag: TTS_LANG_TAG[targetLang] || TTS_LANG_TAG.es,
-        voice: getPreferredTTSVoice(),
         responseFormat: LOW_LATENCY_TTS_FORMAT,
         warmAudio,
       });
@@ -5073,7 +5072,6 @@ Return JSON ONLY:
         const player = await getTTSPlayer({
           text: ttsText,
           langTag: TTS_LANG_TAG[lang] || TTS_LANG_TAG.es,
-          voice: getPreferredTTSVoice(),
           responseFormat: LOW_LATENCY_TTS_FORMAT,
           warmAudio,
         });
@@ -5158,7 +5156,6 @@ Return JSON ONLY:
         const player = await getTTSPlayer({
           text: ttsText,
           langTag: TTS_LANG_TAG[targetLang] || TTS_LANG_TAG.es,
-          voice: getPreferredTTSVoice(),
           responseFormat: LOW_LATENCY_TTS_FORMAT,
           warmAudio,
         });
@@ -7011,6 +7008,7 @@ Return JSON ONLY:
 }
 
 export default function GrammarBook(props) {
+  useSpeechReady();
   return <GrammarBookLegacy {...props} />;
 }
 

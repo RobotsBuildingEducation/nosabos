@@ -1,7 +1,7 @@
-import { getTTSPlayer, createWarmTTSAudio, setTTSConnectionWarmupEnabled } from "/src/utils/tts.js";
+// Compares Worker endpoints for the OpenAI Realtime player. Delete with VITE_TTS_PROVIDER.
+import { getTTSPlayer, createWarmTTSAudio } from "/src/utils/tts.js";
 
 if (!import.meta.env.DEV) throw new Error("This comparison page is development-only");
-setTTSConnectionWarmupEnabled(false);
 
 const $ = (id) => document.getElementById(id);
 $("endpoint-a").value = import.meta.env.VITE_REALTIME_URL || "";
@@ -96,7 +96,7 @@ async function runTrial(label, endpoint, text, voice) {
     log("audio-unlocked", { contextState: context.state, outputLatency: context.outputLatency ?? null });
     activePlayer = await getTTSPlayer({
       text, voice, langTag: "es-MX", warmAudio, disableCache: true,
-      usePreparedConnection: false, benchmarkEndpoint: endpoint,
+      provider: "openai", benchmarkEndpoint: endpoint,
       onDiagnostic: ({ phase, stream, ...details }) => {
         log(phase, details);
         if (stream) observeStream(stream);

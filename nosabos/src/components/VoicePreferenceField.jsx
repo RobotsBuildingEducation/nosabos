@@ -24,7 +24,6 @@ import {
   stopTTSPlayback,
   TTS_LANG_TAG,
   TTS_VOICE_OPTIONS,
-  warmRealtimeTTS,
 } from "../utils/tts";
 import { createGeminiLiveVoicePreviewPlayer } from "../utils/geminiLiveBridge";
 import {
@@ -484,9 +483,6 @@ export default function VoicePreferenceField({
 
   useEffect(() => {
     mountedRef.current = true;
-    if (previewProvider === "openai-realtime") {
-      void warmRealtimeTTS();
-    }
     return () => {
       mountedRef.current = false;
       if (personaSavedTimerRef.current) {
@@ -495,7 +491,7 @@ export default function VoicePreferenceField({
       }
       stopPreview();
     };
-  }, [previewProvider, stopPreview]);
+  }, [stopPreview]);
 
   const playVoicePreview = useCallback(async (voiceValue, personaValue) => {
     const requestId = previewRequestIdRef.current + 1;
@@ -531,6 +527,7 @@ export default function VoicePreferenceField({
               language: TTS_LANG_TAG[previewLanguage] || previewLanguage,
             })
           : await getTTSPlayer({
+              provider: "openai",
               text: previewText,
               voice: previewVoice,
               personality: previewPersona,
@@ -608,7 +605,6 @@ export default function VoicePreferenceField({
       const nextPersona = String(personaDraftRef.current || "").slice(0, 240);
       onSelectSound?.();
       if (previewProvider === "openai-realtime") {
-        void warmRealtimeTTS();
         void primeTTSAudio();
       }
       onVoiceChange?.(nextVoice, nextPersona);
@@ -620,7 +616,6 @@ export default function VoicePreferenceField({
   const handleVoiceMenuOpen = useCallback(() => {
     onSelectSound?.();
     if (previewProvider === "openai-realtime") {
-      void warmRealtimeTTS();
       void primeTTSAudio();
     }
   }, [onSelectSound, previewProvider]);

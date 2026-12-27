@@ -11,7 +11,10 @@ const MAX_BODY_BYTES = 64 * 1024;
 const UPSTREAM_TIMEOUT_MS = 30_000;
 const RESPONSES_UPSTREAM_TIMEOUT_MS = 90_000;
 const ALLOW_HEADERS = "Content-Type, Authorization, X-Firebase-AppCheck";
-const MAX_AUDIO_BYTES = 512 * 1024;
+// About 43 seconds of the 24 kHz WAV clips the app saves. Village lines are
+// short and keep their own, smaller limit.
+const MAX_AUDIO_BYTES = 2 * 1024 * 1024;
+const MAX_VILLAGE_AUDIO_BYTES = 512 * 1024;
 const ALLOWED_AUDIO_TYPES = new Set([
   "audio/wav",
   "audio/x-wav",
@@ -400,7 +403,7 @@ export function createWorker({
           if (arrayBuffer.byteLength === 0) {
             return json(400, { error: "Empty audio payload." });
           }
-          if (arrayBuffer.byteLength > MAX_AUDIO_BYTES) {
+          if (arrayBuffer.byteLength > (isVillageDialogue ? MAX_VILLAGE_AUDIO_BYTES : MAX_AUDIO_BYTES)) {
             return json(413, { error: "Audio payload exceeds size limit." });
           }
           if (isVillageDialogue && !isVillageDialogueWav(arrayBuffer)) {
