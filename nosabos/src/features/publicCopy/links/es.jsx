@@ -1,6 +1,6 @@
 // Public links-page copy: es.
 export const copy = {
-  "roadmapCashTitle": "Roadmap.Cash (gratis)",
+  "roadmapCashTitle": "Roadmap.Cash",
   "roadmapCashDescription": "Una herramienta pequeña y gratuita de planificación financiera personal. En fase temprana de desarrollo.",
   "roadmapCashModalTitle": "Roadmap.Cash",
   "roadmapCashModalDescription": "Usarás tu clave secreta para acceder a tu cuenta desde el menú. Si entraste a través de redes sociales, solo tendrás que hacerlo una vez.",
@@ -108,7 +108,7 @@ export const copy = {
   "noSabosDescription": "Tu tutor personal de idiomas. Tan divertido como Duolingo, pero mejor para aprender.",
   "rbeTitle": "Robots Building Education",
   "rbeDescription": "Tu tutor personal de programación. Aprende rápidamente los fundamentos de la ingeniería de software para que puedas usar agentes de programación y construir tus ideas.",
-  "citizenshipTitle": "Planificador de doble ciudadanía (gratis)",
+  "citizenshipTitle": "Planificador de doble ciudadanía",
   "citizenshipDescription": "Encuentra tu ruta hacia la doble ciudadanía mexicana, guarda tu avance y organiza los documentos que necesitas.",
   "patreonTitle": "Patreon",
   "patreonDescription": "Suscríbete para desbloquear el acceso completo a las apps y contenido adicional sobre ingeniería de software, negocios, finanzas y otras novedades.",
@@ -192,7 +192,6 @@ export const hero = {
   "nahuaStoryVerb": "JUEGA",
   "nahuaStoryKicker": "Juego de historias en náhuatl",
   "nahuaStoryDescription": "Aprende sobre el idioma náhuatl jugando un juego de historias en una pequeña aldea mágica.",
-  "nahuaStoryFree": "Gratis",
   "nahuaStoryPlay": "Jugar",
   "chapterVerbs": ["APRENDE", "CONSTRUYE", "PLANEA", "INVIERTE"],
   "productLabel": "PRODUCTO",

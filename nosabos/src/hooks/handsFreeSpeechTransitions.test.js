@@ -6,6 +6,12 @@ import { Buffer } from "node:buffer";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { saveKeyCopy } from "../components/saveKeyCopy.js";
+import {
+  buildSaveKeyVoiceConfig,
+  saveKeyCloseResult,
+  saveKeyCopyResult,
+} from "../utils/saveKeyVoice.js";
 
 globalThis.location = new URL("http://localhost");
 
@@ -637,5 +643,127 @@ test("finishing a story relays its result before hosting the next activity", asy
   assert.equal(res.relay, "Story complete: 2 of 2 checkpoints right, +6 XP.");
 
   store.unregisterAdapter("lesson-vocabulary");
+  await store.stopSession();
+});
+
+const saveKeyText = saveKeyCopy("en");
+function saveKeyWindow(store, state = {}, handlers = {}) {
+  store.registerAdapter({
+    ...buildSaveKeyVoiceConfig({ t: saveKeyText, ...state }),
+    handlers,
+  });
+}
+const homeScreen = (ready) => ({
+  id: "daily-plate-home",
+  courseKind: "home",
+  priority: 10,
+  itemKey: "home:ready",
+  ready,
+  hostingStyle: "Today's Focus.",
+  snapshot: { nextCourse: "learn" },
+  allowedTools: ["start_daily_focus"],
+  handlers: {},
+});
+const hostedScreens = (bridge) =>
+  prompts(bridge).map((m) => m.response.metadata?.adapterId).filter(Boolean);
+const say = (bridge, name, args = {}) =>
+  emit(bridge, { type: "tool.call", functionCalls: [{ id: name, name, args }] });
+
+test("coming home to the save-your-key window hosts the window, then home, once each", async () => {
+  const bridge = await startSession();
+  const store = useHandsFreeVoiceStore.getState();
+  store.registerAdapter(mapAdapter());
+  await wait(160);
+
+  store.registerGlobalHandlers({
+    navigateApp: async () => {
+      store.unregisterAdapter("skill-tree-map");
+      // Home holds the voice until the window that is about to open is up.
+      store.registerAdapter(homeScreen(false));
+      setTimeout(() => saveKeyWindow(store, {}, {
+        nextItem: async () => {
+          store.unregisterAdapter("save-key");
+          store.registerAdapter(homeScreen(true));
+          return saveKeyCloseResult({ t: saveKeyText, isCopied: false });
+        },
+      }), 1000);
+      return { ok: true, destination: "home" };
+    },
+  });
+
+  await say(bridge, "navigate_app", { destination: "home" });
+  const opened = bridge.toolResponses.at(-1)[0].response;
+  assert.equal(opened.destinationReady, true);
+  assert.match(opened.nextScreenPrompt, /Mode: save-key/);
+
+  await say(bridge, "next_item");
+  const closed = bridge.toolResponses.at(-1)[0].response;
+  assert.match(closed.nextScreenPrompt, /Mode: daily-plate-home/);
+  assert.equal(closed.relay, "Your key is also in your account settings.");
+  await wait(160);
+  assert.deepEqual(hostedScreens(bridge), ["skill-tree-map"], "nothing is said twice");
+
+  store.unregisterAdapter("daily-plate-home");
+  await store.stopSession();
+});
+
+test("a spoken copy is confirmed once, a tapped copy is noticed at once", async () => {
+  const bridge = await startSession();
+  const store = useHandsFreeVoiceStore.getState();
+  const copyWith = (copied) => ({
+    bookmarkNote: async () => {
+      saveKeyWindow(store, { isCopied: copied, needsTap: !copied }, copyWith(copied));
+      return saveKeyCopyResult({ t: saveKeyText, copied });
+    },
+  });
+  saveKeyWindow(store, {}, copyWith(true));
+  await wait(160);
+  await say(bridge, "bookmark_current_item");
+  assert.equal(bridge.toolResponses.at(-1)[0].response.keyCopied, true);
+  await emit(bridge, { type: "response.created" });
+  await emit(bridge, { type: "response.done" });
+  await wait(160);
+  assert.deepEqual(hostedScreens(bridge), ["save-key"]);
+
+  // A phone that only copies on a tap: the voice asks, the learner taps.
+  saveKeyWindow(store, {}, copyWith(false));
+  await say(bridge, "bookmark_current_item");
+  assert.match(bridge.toolResponses.at(-1)[0].response.instruction, /tap the "Copy secret key" button/);
+  await emit(bridge, { type: "response.created" });
+  store.noteHandAction("Copy secret key");
+  assert.equal(cancels(bridge).length, 1);
+  saveKeyWindow(store, { isCopied: true, copyTaps: 1 });
+  await wait(160);
+  const last = prompts(bridge).at(-1).response.instructions;
+  assert.match(last, /user_tapped/);
+  assert.match(last, /just copied their key/);
+
+  store.unregisterAdapter("save-key");
+  await store.stopSession();
+});
+
+test("moving on from the save-your-key window goes straight to the next task", async () => {
+  const bridge = await startSession();
+  const store = useHandsFreeVoiceStore.getState();
+  store.registerAdapter(homeScreen(true));
+  saveKeyWindow(store, { isCopied: true, nextLabel: "Lessons" }, {
+    advanceCourse: async () => {
+      setTimeout(() => {
+        store.unregisterAdapter("save-key");
+        lessonAdapter(store, { result: "unanswered" });
+      }, 300);
+      return saveKeyCloseResult({ t: saveKeyText, isCopied: true });
+    },
+  });
+  await wait(160);
+  assert.match(prompts(bridge).at(-1).response.instructions, /go on to Lessons\. When they are, call advance_to_next_course/);
+
+  await say(bridge, "advance_to_next_course");
+  const res = bridge.toolResponses.at(-1)[0].response;
+  assert.match(res.nextScreenPrompt, /Mode: lesson-vocabulary/);
+  assert.equal(res.relay, undefined);
+
+  store.unregisterAdapter("lesson-vocabulary");
+  store.unregisterAdapter("daily-plate-home");
   await store.stopSession();
 });

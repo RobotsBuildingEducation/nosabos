@@ -11,7 +11,7 @@ import {
   normalizeSupportLanguage,
 } from "../constants/languages";
 
-import { drawGridPetFrame, GRID_PET_SPRITE } from "./RPGGame/gridPetSprites";
+import { drawLessonPet, LESSON_PET_CELL } from "./RPGGame/lessonPets";
 import {
   bakeLoaderRoom,
   getLoaderIndicatorCanvas,
@@ -20,10 +20,11 @@ import {
 } from "./loaderWorldArt";
 
 // ─── Constants ──────────────────────────────────────────────────────────────
-const TILE = 16;
-const SCALE = 3;
-const T = TILE * SCALE;
+const T = 48; // drawing units per tile, whatever the screen's resolution
 const MOVE_COOLDOWN = 130;
+// A hair slower than the steps, so holding a direction glides without pauses.
+const GLIDE_MS = 140;
+const PET_CLOCK_MS = 130;
 
 // ─── Tile types ─────────────────────────────────────────────────────────────
 const GRASS = 0;
@@ -1127,7 +1128,7 @@ function generateWorld(seed) {
 
 // ─── World art (shared with the RPG game) ────────────────────────────────────
 // Tile codes → semantic kinds for loaderWorldArt, which bakes each room with
-// the game's own pixel painters. Collision still uses the codes above.
+// the game's own painters. Collision still uses the codes above.
 const KIND_BY_TILE = {
   [GRASS]: "grass",
   [PATH]: "path",
@@ -1152,6 +1153,8 @@ const KIND_BY_TILE = {
   [PLANT_POT]: "plant",
 };
 
+// Rooms are painted the first time they are entered, behind the door's fade,
+// so the loader itself appears without waiting for rooms nobody visits.
 function bakeWorldArt(world) {
   const art = {};
   Object.entries(world.rooms).forEach(([key, room], index) => {
@@ -1161,11 +1164,17 @@ function bakeWorldArt(world) {
         tile === DOOR ? (indoor ? "exit" : "door") : KIND_BY_TILE[tile] || (indoor ? "floor" : "grass"),
       ),
     );
-    art[key] = bakeLoaderRoom({
-      kinds,
-      indoor,
-      theme: room.theme,
-      seed: (world.seed + index * 7919) % 2147483647,
+    let baked = null;
+    Object.defineProperty(art, key, {
+      get() {
+        baked ??= bakeLoaderRoom({
+          kinds,
+          indoor,
+          theme: room.theme,
+          seed: (world.seed + index * 7919) % 2147483647,
+        });
+        return baked;
+      },
     });
   });
   return art;
@@ -1182,88 +1191,89 @@ function drawPropSprite(ctx, prop) {
   );
 }
 
-function drawWaterShimmer(ctx, cells, frame) {
-  ctx.fillStyle = "rgba(255, 255, 255, 0.3)";
+// The drawing helpers below take a steady `beat`: sixty per second on every
+// screen, however fast it refreshes.
+function drawWaterShimmer(ctx, cells, beat) {
+  ctx.lineCap = "round";
+  ctx.lineWidth = 2;
   cells.forEach(({ x, y }) => {
-    const a = ((Math.floor(frame / 9) + x * 5 + y * 3) % 12) * 3;
-    const b = ((Math.floor(frame / 11) + x * 3 + y * 7 + 6) % 13) * 3;
-    ctx.fillRect(x * T + a, y * T + 12, 9, 3);
-    ctx.fillRect(x * T + b, y * T + 30, 6, 3);
-  });
-}
-
-// Flames inside the fireplace sprite's firebox (sprite px x 5..10, y 9..15).
-function drawFireplaceFlames(ctx, fireplaces, frame) {
-  const sw = T / 16;
-  const sh = T / 16;
-  fireplaces.forEach(({ x, y, visual }) => {
-    const left = (x + 0.5 - visual.width / 2) * T;
-    const top = (y + 1 - visual.yOffset - visual.height / 2) * T;
-    const p = (sx, sy, color) => {
-      ctx.fillStyle = color;
-      ctx.fillRect(left + sx * sw, top + sy * sh, Math.ceil(sw), Math.ceil(sh));
-    };
-    const t = Math.floor(frame / 6) % 4;
-    const heights = [[3, 5, 4, 2], [4, 3, 5, 3], [2, 4, 3, 5], [5, 3, 4, 3]][t];
-    heights.forEach((hgt, i) => {
-      const fx = 6 + i;
-      for (let k = 0; k < hgt; k++) {
-        const fy = 14 - k;
-        p(fx, fy, k >= hgt - 1 ? "#ffe27a" : k > 1 ? "#ffb43a" : "#ff7a1a");
-      }
+    [
+      [14, 9, 0],
+      [32, 7, 2.6],
+    ].forEach(([rowY, reach, offset]) => {
+      const phase = beat * 0.02 + x * 1.7 + y * 2.3 + offset;
+      const cx = x * T + T / 2 + Math.sin(phase) * 9;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.28 + Math.sin(phase * 1.6) * 0.18})`;
+      ctx.beginPath();
+      ctx.moveTo(cx - reach, y * T + rowY);
+      ctx.quadraticCurveTo(cx - reach / 2, y * T + rowY - 3, cx, y * T + rowY);
+      ctx.quadraticCurveTo(cx + reach / 2, y * T + rowY + 3, cx + reach, y * T + rowY);
+      ctx.stroke();
     });
-    p(5, 14, "#ff7a1a");
-    p(10, 14, "#ff7a1a");
   });
 }
 
-function drawExitGlow(ctx, exits, frame) {
+// A warm glow that breathes over the fire painted into the fireplace.
+function drawFireGlow(ctx, fireplaces, beat) {
+  fireplaces.forEach(({ x, y }) => {
+    const flicker = 1 + Math.sin(beat * 0.17) * 0.06 + Math.sin(beat * 0.41) * 0.04;
+    const cx = (x + 0.5) * T;
+    const cy = (y + 0.72) * T;
+    [
+      [20, 0.12],
+      [11, 0.2],
+    ].forEach(([radius, alpha]) => {
+      ctx.fillStyle = `rgba(255, 196, 84, ${alpha})`;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius * flicker, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  });
+}
+
+function drawExitGlow(ctx, exits, beat) {
   exits.forEach(({ x, y }) => {
     const cx = x * T + T / 2;
     const by = y * T + T;
-    const ga = 0.25 + Math.sin(frame * 0.06) * 0.15;
-    ctx.fillStyle = `rgba(120, 210, 255, ${ga})`;
-    ctx.fillRect(cx - 15, by - 6, 30, 3);
-    const bob = Math.round(Math.sin(frame * 0.08) * 1.5) * 3;
-    ctx.fillStyle = `rgba(255, 255, 255, ${0.65 + Math.sin(frame * 0.08) * 0.25})`;
-    // pixel arrow pointing down (the way out)
-    ctx.fillRect(cx - 3, by - 33 + bob, 6, 12);
-    ctx.fillRect(cx - 9, by - 21 + bob, 18, 3);
-    ctx.fillRect(cx - 6, by - 18 + bob, 12, 3);
-    ctx.fillRect(cx - 3, by - 15 + bob, 6, 3);
+    ctx.fillStyle = `rgba(120, 210, 255, ${0.28 + Math.sin(beat * 0.06) * 0.14})`;
+    ctx.beginPath();
+    ctx.ellipse(cx, by - 6, 17, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Arrow pointing down: the way out.
+    const top = by - 36 + Math.sin(beat * 0.08) * 3;
+    ctx.lineCap = ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx, top);
+    ctx.lineTo(cx, top + 17);
+    ctx.moveTo(cx - 7, top + 10);
+    ctx.lineTo(cx, top + 17);
+    ctx.lineTo(cx + 7, top + 10);
+    ctx.lineWidth = 9;
+    ctx.strokeStyle = "rgba(51, 32, 60, 0.75)";
+    ctx.stroke();
+    ctx.lineWidth = 4.5;
+    ctx.strokeStyle = "#fffaf0";
+    ctx.stroke();
   });
 }
 
-// The companion uses the game's world-grid pet art: a 24×24-texel cell drawn
-// at the loader's 3 screen px per texel, feet on its tile.
-let petCell = null;
-function drawLoaderPet(ctx, petType, tileX, tileY, dir, frame) {
-  if (!petCell) {
-    petCell = document.createElement("canvas");
-    petCell.width = GRID_PET_SPRITE.width;
-    petCell.height = GRID_PET_SPRITE.height;
-  }
-  const pctx = petCell.getContext("2d", { willReadFrequently: true });
-  pctx.imageSmoothingEnabled = false;
-  pctx.clearRect(0, 0, petCell.width, petCell.height);
-  drawGridPetFrame(pctx, petType, dir, frame);
-  const k = T / 16;
-  ctx.drawImage(
-    petCell,
-    tileX * T + T / 2 - (GRID_PET_SPRITE.width / 2) * k,
-    (tileY + 1) * T - (GRID_PET_SPRITE.footY + 2) * k,
-    GRID_PET_SPRITE.width * k,
-    GRID_PET_SPRITE.height * k,
-  );
+// The companion is painted straight onto the scene, feet on its tile, with
+// the same moves as in the game.
+function drawLoaderPet(ctx, petType, tileX, tileY, dir, pose) {
+  ctx.save();
+  ctx.translate(tileX * T + T / 2, (tileY + 1) * T);
+  ctx.scale(T / 16, T / 16);
+  ctx.translate(-LESSON_PET_CELL.width / 2, -LESSON_PET_CELL.footY - 2);
+  drawLessonPet(ctx, petType, dir, pose);
+  ctx.restore();
 }
 
-function drawInteractHint(ctx, tileX, tileY, frame) {
+function drawInteractHint(ctx, tileX, tileY, beat) {
   const size = (12 / 16) * T;
-  const bounce = Math.round(Math.sin(frame * 0.08) * 1.5) * 3;
   ctx.drawImage(
     getLoaderIndicatorCanvas(),
     tileX * T + T / 2 - size / 2,
-    tileY * T - size * 0.95 + bounce,
+    tileY * T - size * 0.95 + Math.sin(beat * 0.08) * 3,
     size,
     size,
   );
@@ -1306,8 +1316,6 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
     px: world.rooms.outdoor.startX,
     py: world.rooms.outdoor.startY,
     dir: "down",
-    frame: 0,
-    walkFrame: 0,
     lastMove: 0,
     keysDown: new Set(),
     touchStart: null,
@@ -1316,7 +1324,6 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
     transitioning: false,
     transitionProgress: 0,
     transitionTarget: null,
-    moving: false,
   });
 
   const [message, setMessage] = useState(null);
@@ -1430,7 +1437,7 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
       if (SOLID_TILES.has(targetTile) || INTERACT_TILES.has(targetTile)) {
         return false;
       }
-      s.px = nx; s.py = ny; s.lastMove = now; s.walkFrame++; s.moving = true;
+      s.px = nx; s.py = ny; s.lastMove = now;
       playGameSound("rpgStep");
       return true;
     },
@@ -1590,20 +1597,26 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingQuality = "high";
 
     let animId;
-    const loop = () => {
+    let lastTime = 0;
+    // Where the companion is drawn, gliding after its logical tile.
+    const walker = { room: "", x: 0, y: 0, step: 0, moving: 0 };
+    const loop = (time) => {
       const s = stateRef.current;
-      s.frame++;
+      const delta = Math.min(100, Math.max(0, time - (lastTime || time)));
+      lastTime = time;
+      const beat = time * 0.06;
 
       const container = containerRef.current;
       if (!container) { animId = requestAnimationFrame(loop); return; }
       const cRect = container.getBoundingClientRect();
-      const cw = Math.round(cRect.width); const ch = Math.round(cRect.height);
+      const ratio = Math.min(2, window.devicePixelRatio || 1);
+      const cw = Math.round(cRect.width * ratio); const ch = Math.round(cRect.height * ratio);
       if (cw === 0 || ch === 0) { animId = requestAnimationFrame(loop); return; }
       if (canvas.width !== cw || canvas.height !== ch) {
-        canvas.width = cw; canvas.height = ch; ctx.imageSmoothingEnabled = false;
+        canvas.width = cw; canvas.height = ch; ctx.imageSmoothingQuality = "high";
       }
 
       if (s.transitioning) {
@@ -1624,7 +1637,7 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
         if (s.transitionProgress >= 1) { s.transitioning = false; s.transitionProgress = 0; }
       }
 
-      const keys = s.keysDown; s.moving = false;
+      const keys = s.keysDown;
       if (keys.has("arrowup") || keys.has("w")) tryMove("up");
       else if (keys.has("arrowdown") || keys.has("s")) tryMove("down");
       else if (keys.has("arrowleft") || keys.has("a")) tryMove("left");
@@ -1636,12 +1649,25 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
       const topRows = art.topRows;
       const mapPixelW = mapW * T; const mapPixelH = (mapH + topRows) * T;
 
-      // Whole screen pixels per art texel (16 texels per tile = T/3 units),
-      // so the loader stays as crisp and chunky as the game.
-      const texelPx = Math.max(1, Math.ceil(Math.max(cw / mapPixelW, ch / mapPixelH) * (T / 16)));
-      const scaleVal = texelPx / (T / 16);
-      const playerCenterX = (s.px + 0.5) * T * scaleVal;
-      const playerCenterY = (s.py + topRows + 0.5) * T * scaleVal;
+      if (walker.room !== s.currentRoom) {
+        walker.room = s.currentRoom; walker.x = s.px; walker.y = s.py;
+      }
+      const gapX = s.px - walker.x; const gapY = s.py - walker.y;
+      const gap = Math.hypot(gapX, gapY);
+      const glide = Math.min(gap, (delta / GLIDE_MS) * Math.max(1, gap));
+      if (gap > 0) {
+        walker.x += (gapX / gap) * glide; walker.y += (gapY / gap) * glide;
+      }
+      walker.step += glide * Math.PI;
+      walker.moving = glide > 0
+        ? Math.min(1, walker.moving + delta / 110)
+        : Math.max(0, walker.moving - delta / 110);
+
+      // A tile is a whole number of screen pixels, so the floor stays sharp.
+      const tilePixels = Math.ceil(Math.max(cw / mapW, ch / (mapH + topRows)));
+      const scaleVal = tilePixels / T;
+      const playerCenterX = (walker.x + 0.5) * T * scaleVal;
+      const playerCenterY = (walker.y + topRows + 0.5) * T * scaleVal;
       const scaledMapW = mapPixelW * scaleVal; const scaledMapH = mapPixelH * scaleVal;
       const camX = Math.round(Math.min(0, Math.max(cw - scaledMapW, cw / 2 - playerCenterX)));
       const camY = Math.round(Math.min(0, Math.max(ch - scaledMapH, ch / 2 - playerCenterY)));
@@ -1653,8 +1679,8 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
       ctx.save(); ctx.translate(camX, camY); ctx.scale(scaleVal, scaleVal);
       ctx.drawImage(art.floor, 0, 0, mapPixelW, mapPixelH);
       ctx.translate(0, topRows * T);
-      drawWaterShimmer(ctx, art.water, s.frame);
-      drawExitGlow(ctx, art.exits, s.frame);
+      drawWaterShimmer(ctx, art.water, beat);
+      drawExitGlow(ctx, art.exits, beat);
 
       // Props and the companion share one depth order (by map row).
       const drawables = art.props.map((prop) => ({
@@ -1662,27 +1688,22 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
         draw: () => drawPropSprite(ctx, prop),
       }));
       const pt = petTypeRef.current;
-      const ambientPet =
-        pt === "ghost" || pt === "robot" || pt === "slime" || pt === "axolotl";
-      // Ambient pets tick at ~130ms like the game; walkers hold their stride
-      // pose between steps instead of flashing it for a single frame.
-      const charFrame = ambientPet
-        ? Math.floor(s.frame / 8)
-        : Date.now() - s.lastMove < MOVE_COOLDOWN + 40
-          ? s.walkFrame % 6
-          : 0;
       drawables.push({
-        row: s.py + 0.5,
-        draw: () => drawLoaderPet(ctx, pt, s.px, s.py, s.dir, charFrame),
+        row: walker.y + 0.5,
+        draw: () => drawLoaderPet(ctx, pt, walker.x, walker.y, s.dir, {
+          clock: time / PET_CLOCK_MS,
+          step: walker.step,
+          moving: walker.moving,
+        }),
       });
       drawables.sort((a, b) => a.row - b.row).forEach((d) => d.draw());
-      drawFireplaceFlames(ctx, art.fireplaces, s.frame);
+      drawFireGlow(ctx, art.fireplaces, beat);
 
       const fdx = { left: -1, right: 1, up: 0, down: 0 }[s.dir];
       const fdy = { left: 0, right: 0, up: -1, down: 1 }[s.dir];
       const fx = s.px + fdx; const fy = s.py + fdy;
       if (fx >= 0 && fx < mapW && fy >= 0 && fy < mapH && INTERACT_TILES.has(room.map[fy][fx])) {
-        drawInteractHint(ctx, fx, fy, s.frame);
+        drawInteractHint(ctx, fx, fy, beat);
       }
       ctx.restore();
 
@@ -1718,7 +1739,7 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
       <canvas
         ref={canvasRef}
         onClick={handleCanvasClick}
-        style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", imageRendering: "pixelated" }}
+        style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%" }}
         tabIndex={0}
       />
 

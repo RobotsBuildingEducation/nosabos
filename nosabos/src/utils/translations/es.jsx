@@ -477,7 +477,7 @@ const dict = {
               color: "#63b3ed",
               fontWeight: "bold",
             }}
-            href="https://subscribe.piyali.app/"
+            href="https://subscribe.piyali.app/membership"
             target="_blank"
           >
             Ver plataforma de suscripción

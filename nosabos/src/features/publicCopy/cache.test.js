@@ -45,7 +45,7 @@ test("every public landing locale has complete page, demo, atlas and companion c
   for (const locale of ["en", "es", "it", "pt", "de", "hi", "zh", "ar", "fr", "ja"]) {
     const words = await import(`./landing/${locale}.js`);
     for (const key of ["copy", "refresh", "capabilities", "ethos", "atlas", "tutor", "companionNames"]) assert.ok(words[key], `${locale}:${key}`);
-    for (const key of ["hero_title", "cta_start", "placeholder_name", "signin_title"]) assert.ok(words.copy[key], `${locale}:${key}`);
+    for (const key of ["hero_title", "cta_start", "cta_create", "cta_signin", "placeholder_name", "signin_title"]) assert.ok(words.copy[key], `${locale}:${key}`);
     assert.equal(words.ethos.principles.length, 3);
     assert.ok(words.atlas.meanings.hello);
     for (const pet of ["dog", "ghost", "alien", "slime", "robot", "axolotl"]) assert.ok(words.companionNames[pet], `${locale}:${pet}`);

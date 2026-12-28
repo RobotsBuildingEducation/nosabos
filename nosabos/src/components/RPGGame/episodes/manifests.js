@@ -53,6 +53,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "☕",
     map: {
       blueprint: "market",
+      place: "cafe",
       layout: "room",
       width: 18,
       height: 13,
@@ -86,6 +87,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "📦",
     map: {
       blueprint: "home",
+      place: "livingRoom",
       layout: "room",
       width: 18,
       height: 13,
@@ -119,6 +121,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "🛎️",
     map: {
       blueprint: "civic",
+      place: "hotel",
       layout: "hall",
       width: 19,
       height: 14,
@@ -152,6 +155,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "🚉",
     map: {
       blueprint: "transit",
+      place: "station",
       layout: "hall",
       width: 20,
       height: 14,
@@ -185,6 +189,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "🩺",
     map: {
       blueprint: "lab",
+      place: "clinic",
       layout: "room",
       width: 18,
       height: 13,
@@ -284,6 +289,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "🔮",
     map: {
       blueprint: "festival",
+      place: "fortune",
       layout: "room",
       width: 17,
       height: 12,
@@ -317,6 +323,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "📰",
     map: {
       blueprint: "library",
+      place: "newsroom",
       layout: "room",
       width: 18,
       height: 13,
@@ -350,6 +357,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "🗣️",
     map: {
       blueprint: "library",
+      place: "tertulia",
       layout: "room",
       width: 17,
       height: 12,
@@ -383,6 +391,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "🎭",
     map: {
       blueprint: "festival",
+      place: "theatre",
       layout: "hall",
       width: 19,
       height: 14,

@@ -285,7 +285,10 @@ export default function FocusTransitionOverlay({
           allowedTools: ["advance_to_next_course", "pause_or_end_voice_mode"],
           handlers: {
             advanceCourse: async () => {
-              await Promise.resolve(onContinue?.());
+              // The save-your-key window can come first: the voice stays for it.
+              if (await onContinue?.()) {
+                return { ok: true, message: "One more window comes first." };
+              }
               if (isCleared) {
                 setTimeout(() => {
                   void useHandsFreeVoiceStore.getState().stopSession();

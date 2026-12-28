@@ -67,17 +67,17 @@ test("expiry follows the server clock, not a wrong device clock", () => {
 });
 
 test("nothing is collected before onboarding or before access is known", () => {
-  const context = { status: fromServer(), hasCompletedFocusTask: true };
+  const context = { status: fromServer(), hasCompletedFocus: true };
   assert.equal(nextPassAction({ ...context, patreonResolved: true }), null);
   assert.equal(nextPassAction({ ...context, onboardingDone: true }), null);
   assert.equal(
-    nextPassAction({ ...ready, status: emptyPassStatus(), hasCompletedFocusTask: true }),
+    nextPassAction({ ...ready, status: emptyPassStatus(), hasCompletedFocus: true }),
     null,
   );
 });
 
-test("the first focus task claims the starter pass once", () => {
-  const context = { ...ready, hasCompletedFocusTask: true };
+test("the first full focus claims the starter pass once", () => {
+  const context = { ...ready, hasCompletedFocus: true };
   assert.equal(nextPassAction({ ...ready, status: fromServer() }), null);
   assert.equal(
     nextPassAction({ ...context, status: fromServer() }),
@@ -89,21 +89,21 @@ test("the first focus task claims the starter pass once", () => {
   );
 });
 
-test("a friend's gift is redeemed first and activated by the first task", () => {
+test("a friend's gift is redeemed first and activated by the first full focus", () => {
   const pendingCode = "PIY-7K9D-2M4X";
   assert.equal(
     nextPassAction({
       ...ready,
       status: fromServer(),
       pendingCode,
-      hasCompletedFocusTask: true,
+      hasCompletedFocus: true,
     }),
     "redeem",
   );
   const redeemed = fromServer({ inviteRedeemed: true, activationPending: true });
   assert.equal(nextPassAction({ ...ready, status: redeemed }), null);
   assert.equal(
-    nextPassAction({ ...ready, status: redeemed, hasCompletedFocusTask: true }),
+    nextPassAction({ ...ready, status: redeemed, hasCompletedFocus: true }),
     "activate",
   );
 });
@@ -117,14 +117,14 @@ test("subscribers get one gift, never spend a code, and still reward a friend", 
   );
   for (const had of [{ savedDays: 15 }, { starterClaimed: true }, { inviteRedeemed: true }]) {
     assert.equal(
-      nextPassAction({ ...member, hasCompletedFocusTask: true, status: fromServer(had) }),
+      nextPassAction({ ...member, hasCompletedFocus: true, status: fromServer(had) }),
       null,
     );
   }
   assert.equal(
     nextPassAction({
       ...member,
-      hasCompletedFocusTask: true,
+      hasCompletedFocus: true,
       status: fromServer({ inviteRedeemed: true, activationPending: true }),
     }),
     "activate",
@@ -133,7 +133,7 @@ test("subscribers get one gift, never spend a code, and still reward a friend", 
 
 test("saved days start once the subscription has ended", () => {
   const saving = fromServer({ savedDays: 30 });
-  const past = { ...ready, hasCompletedFocusTask: true };
+  const past = { ...ready, hasCompletedFocus: true };
   assert.equal(nextPassAction({ ...past, status: saving }), "claim-starter");
   assert.equal(
     nextPassAction({ ...past, status: saving, patreonResolved: false }),
@@ -144,7 +144,7 @@ test("saved days start once the subscription has ended", () => {
   assert.equal(canRedeemInvite(saving), false);
 });
 
-test("an older account collects without a new task, but a friend's bonus needs one", () => {
+test("an older account collects right away, but a friend's bonus needs a finished focus", () => {
   const returning = { ...ready, hasEarnedStarter: true };
   assert.equal(
     nextPassAction({ ...returning, status: fromServer() }),

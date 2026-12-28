@@ -69,6 +69,7 @@ import {
 
 import { syncDocumentLanguage } from "../utils/documentLanguage";
 import { rememberSecretKeySignIn } from "../utils/authSession";
+import { recallLinksAccount } from "../features/publicStartup/linksAccount.js";
 import { isNsecSecretKeyLike } from "../utils/nostrKeyDetection";
 import { INVITE_PASSES_ENABLED } from "../utils/invitePassConfig";
 import useSignupInviteCode from "../hooks/useSignupInviteCode";
@@ -944,7 +945,7 @@ const SignInView = ({ copy, onBack, onSignIn, onExtension, hasExtension }) => {
 
 const LandingPage = ({ onAuthenticated }) => {
   const { generateNostrKeys, auth, authWithExtension, isNip07Available, identityRuntime } =
-    usePublicIdentity();
+    usePublicIdentity({ recallAccount: recallLinksAccount });
   const playSound = useSoundSettings((s) => s.playSound);
   const warmupAudio = useSoundSettings((s) => s.warmupAudio);
   const preloadAudio = useSoundSettings((s) => s.preloadAudio);
@@ -1076,12 +1077,10 @@ const LandingPage = ({ onAuthenticated }) => {
     playSound(submitActionSound);
     setIsCreating(true);
     try {
-      const did = await generateNostrKeys(displayName.trim());
+      // The account /links prepared, or a new one, which generateNostrKeys marks
+      // as a new registration itself.
+      await generateNostrKeys(displayName.trim());
       localStorage.setItem("displayName", displayName.trim());
-      try {
-        const npub = did?.npub || localStorage.getItem("local_npub") || "";
-        if (npub) sessionStorage.setItem("new_registration_npub", npub);
-      } catch {}
       onAuthenticated?.();
     } catch (e) {
       console.error(e);
@@ -1095,12 +1094,10 @@ const LandingPage = ({ onAuthenticated }) => {
     playSound(submitActionSound);
     setIsCreating(true);
     try {
-      const did = await generateNostrKeys("");
-      localStorage.setItem("displayName", "");
-      try {
-        const npub = did?.npub || localStorage.getItem("local_npub") || "";
-        if (npub) sessionStorage.setItem("new_registration_npub", npub);
-      } catch {}
+      // Someone who picked a name on /links keeps it.
+      if (!recallLinksAccount() && !localStorage.getItem("local_nsec"))
+        localStorage.setItem("displayName", "");
+      await generateNostrKeys("");
       onAuthenticated?.();
     } catch (e) {
       console.error(e);
@@ -1108,6 +1105,13 @@ const LandingPage = ({ onAuthenticated }) => {
       setIsCreating(false);
     }
   }, [isCreating, generateNostrKeys, onAuthenticated, playSound]);
+
+  // The name is optional: onboarding asks for one too.
+  const handleCreateAccount = displayName.trim()
+    ? handleCreate
+    : handleInstantCreate;
+  const isCreateDisabled =
+    displayName.trim().length === 1 || hasSecretKeyInDisplayName;
 
   // Friends with an invite code need somewhere to enter it. Until invites are
   // on, the header still creates the account in one click.
@@ -1346,11 +1350,11 @@ const LandingPage = ({ onAuthenticated }) => {
             onClose={() => setIsSignupOpen(false)}
             lang={lang}
             title={copy.cta_final_title}
-            createLabel={copy.cta_start}
+            createLabel={copy.cta_create}
             name={displayName}
             onNameChange={setDisplayName}
             secretKeyWarning={secretKeyWarning}
-            onCreate={displayName.trim() ? handleCreate : handleInstantCreate}
+            onCreate={handleCreateAccount}
             isCreating={isCreating}
             inviteCode={inviteCode}
           />
@@ -1443,17 +1447,15 @@ const LandingPage = ({ onAuthenticated }) => {
             />
             {secretKeyWarning}
             <Button
-              onClick={handleCreate}
+              onClick={handleCreateAccount}
               loading={isCreating}
-              disabled={
-                displayName.trim().length < 2 || hasSecretKeyInDisplayName
-              }
+              disabled={isCreateDisabled}
               fullWidth
               size="lg"
               variant="primary"
               color="white"
             >
-              {copy.cta_start} →
+              {copy.cta_create} →
             </Button>
             <Button variant="secondary" onClick={openSignInView} fullWidth>
               {copy.cta_signin}
@@ -1482,15 +1484,13 @@ const LandingPage = ({ onAuthenticated }) => {
         />
         {secretKeyWarning}
         <Button
-          onClick={handleCreate}
+          onClick={handleCreateAccount}
           loading={isCreating}
-          disabled={
-            displayName.trim().length < 2 || hasSecretKeyInDisplayName
-          }
+          disabled={isCreateDisabled}
           fullWidth
           size="lg"
         >
-          {copy.cta_start} →
+          {copy.cta_create} →
         </Button>
         <Button variant="secondary" onClick={openSignInView} fullWidth>
           {copy.cta_signin}

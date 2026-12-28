@@ -1,6 +1,6 @@
 // Public links-page copy: pt.
 export const copy = {
-  "roadmapCashTitle": "Roadmap.Cash (grátis)",
+  "roadmapCashTitle": "Roadmap.Cash",
   "roadmapCashDescription": "Uma ferramenta gratuita de planejamento financeiro pessoal. Basta inserir os dados que quiser e vamos gerar visualizações, planos e orientações para ajudar você a avançar nas suas metas.",
   "roadmapCashModalTitle": "Roadmap.Cash",
   "roadmapCashModalDescription": "Você vai usar sua chave secreta para trocar de conta no menu. Se entrou pelas redes sociais, só precisa fazer isso uma vez.",
@@ -24,7 +24,7 @@ export const copy = {
   "noSabosDescription": "Seu tutor pessoal de idiomas. Tão divertido quanto o Duolingo, mas melhor para aprender.",
   "rbeTitle": "Robots Building Education",
   "rbeDescription": "Seu tutor pessoal de programação. Aprenda rapidamente os fundamentos da engenharia de software para usar agentes de programação e construir suas ideias.",
-  "citizenshipTitle": "Planejador de dupla cidadania (grátis)",
+  "citizenshipTitle": "Planejador de dupla cidadania",
   "citizenshipDescription": "Encontre seu caminho para a dupla cidadania mexicana, salve seu progresso e organize os documentos necessários.",
   "patreonTitle": "Patreon",
   "patreonDescription": "Assine para desbloquear o acesso completo aos apps e conteúdo adicional sobre engenharia de software, negócios, finanças e outras atualizações.",
@@ -193,7 +193,6 @@ export const hero = {
   "nahuaStoryVerb": "JOGUE",
   "nahuaStoryKicker": "Jogo de histórias em náuatle",
   "nahuaStoryDescription": "Aprenda sobre a língua náuatle jogando um jogo de histórias em uma pequena aldeia mágica.",
-  "nahuaStoryFree": "Grátis",
   "nahuaStoryPlay": "Jogar",
   "chapterVerbs": ["APRENDA", "CONSTRUA", "PLANEJE", "INVISTA"],
   "productLabel": "PRODUTO",

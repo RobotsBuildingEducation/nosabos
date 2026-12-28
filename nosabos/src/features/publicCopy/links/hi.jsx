@@ -1,6 +1,6 @@
 // Public links-page copy: hi.
 export const copy = {
-  "roadmapCashTitle": "Roadmap.Cash (मुफ़्त)",
+  "roadmapCashTitle": "Roadmap.Cash",
   "roadmapCashDescription": "एक मुफ्त व्यक्तिगत वित्तीय योजना टूल। अपना डेटा दर्ज करें और हम आपकी प्रगति के लिए विज़ुअल इनसाइट्स, योजनाएं और मार्गदर्शन बनाएंगे।",
   "roadmapCashModalTitle": "Roadmap.Cash",
   "roadmapCashModalDescription": "मेनू में खाते बदलने के लिए आप अपनी सीक्रेट कुंजी का उपयोग करेंगे। यदि आप सोशल मीडिया से आए हैं, तो यह केवल एक बार करना होगा।",
@@ -24,7 +24,7 @@ export const copy = {
   "noSabosDescription": "आपका व्यक्तिगत भाषा शिक्षक। Duolingo जितना मज़ेदार, लेकिन सीखने के लिए बेहतर।",
   "rbeTitle": "Robots Building Education",
   "rbeDescription": "आपका व्यक्तिगत कोडिंग शिक्षक। सॉफ़्टवेयर इंजीनियरिंग की बुनियाद जल्दी सीखें ताकि कोडिंग एजेंट्स की मदद से अपने विचार बना सकें।",
-  "citizenshipTitle": "दोहरी नागरिकता प्लानर (मुफ़्त)",
+  "citizenshipTitle": "दोहरी नागरिकता प्लानर",
   "citizenshipDescription": "मेक्सिको की दोहरी नागरिकता का अपना मार्ग खोजें, प्रगति सेव करें और जरूरी दस्तावेज़ व्यवस्थित करें।",
   "patreonTitle": "Patreon",
   "patreonDescription": "ऐप्स का पूरा एक्सेस पाने और सॉफ़्टवेयर इंजीनियरिंग, व्यवसाय, वित्त और अन्य अपडेट्स पर अतिरिक्त सामग्री अनलॉक करने के लिए सब्सक्राइब करें।",
@@ -189,7 +189,6 @@ export const hero = {
   "nahuaStoryVerb": "खेलें",
   "nahuaStoryKicker": "नाहुआत्ल कहानी गेम",
   "nahuaStoryDescription": "एक जादुई छोटे से गाँव में कहानी गेम खेलते हुए नाहुआत्ल भाषा के बारे में जानें।",
-  "nahuaStoryFree": "मुफ़्त",
   "nahuaStoryPlay": "खेलें",
   "chapterVerbs": ["सीखें", "बनाएँ", "योजना बनाएँ", "निवेश करें"],
   "productLabel": "उत्पाद",

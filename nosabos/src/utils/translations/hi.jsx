@@ -29,14 +29,14 @@ const dict = {
           <Button
             onMouseDown={() => {
               window.open(
-                "https://subscribe.piyali.app/",
+                "https://subscribe.piyali.app/membership",
                 "_blank",
               );
             }}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 window.open(
-                  "https://subscribe.piyali.app/",
+                  "https://subscribe.piyali.app/membership",
                   "_blank",
                 );
               }

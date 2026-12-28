@@ -1,6 +1,6 @@
 // Public links-page copy: zh.
 export const copy = {
-  "roadmapCashTitle": "Roadmap.Cash（免费）",
+  "roadmapCashTitle": "Roadmap.Cash",
   "roadmapCashDescription": "一款免费的个人财务规划工具。输入你想记录的数据，我们会生成可视化洞察、计划和指导，帮助你推进并实现财务目标。",
   "roadmapCashModalTitle": "Roadmap.Cash",
   "roadmapCashModalDescription": "你会用私密密钥在菜单中切换账户。如果你是从社交媒体进入，只需要做一次。",
@@ -24,7 +24,7 @@ export const copy = {
   "noSabosDescription": "你的私人语言导师。像多邻国一样有趣，但学习效果更好。",
   "rbeTitle": "Robots Building Education",
   "rbeDescription": "你的个人编程导师。快速学习软件工程基础，以便使用编程智能体构建自己的想法。",
-  "citizenshipTitle": "双重国籍规划（免费）",
+  "citizenshipTitle": "双重国籍规划",
   "citizenshipDescription": "找到你的墨西哥双重国籍路径，保存进度，并整理所需文件。",
   "patreonTitle": "Patreon",
   "patreonDescription": "订阅以解锁应用的完整访问权限，并获取有关软件工程、商业、金融和其他更新的附加内容。",
@@ -171,7 +171,6 @@ export const hero = {
   "nahuaStoryVerb": "游玩",
   "nahuaStoryKicker": "纳瓦特尔语故事游戏",
   "nahuaStoryDescription": "在神奇的小村庄里游玩故事游戏，了解纳瓦特尔语。",
-  "nahuaStoryFree": "免费",
   "nahuaStoryPlay": "开始游戏",
   "chapterVerbs": ["学习", "构建", "规划", "投资"],
   "productLabel": "产品",

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createDeferredService } from "./deferredService.js";
 import { createPublicIdentityActions } from "./identityActions.js";
 import { afterPublicPaint } from "./afterPublicPaint.js";
-import { recallLinksAccount, signOutForApp } from "./linksAccount.js";
+import { isSetUpInApp, recallLinksAccount, signOutForApp } from "./linksAccount.js";
 
 const storage = (initial = {}) => {
   const values = new Map(Object.entries(initial));
@@ -158,4 +158,14 @@ test("browser-extension accounts and signed-out browsers are left alone", () => 
   assert.equal(extension.getItem("local_npub"), "npub1me");
   assert.equal(signOutForApp(removable({})), false);
   assert.equal(recallLinksAccount(removable({ "links:account": "{broken" })), null);
+});
+
+test("only an account that finished setting up in the app opens signed in from /links", () => {
+  const fresh = removable({ local_nsec: "nsec1secret", local_npub: "npub1me" });
+  assert.equal(isSetUpInApp(fresh), false);
+  assert.equal(isSetUpInApp(removable({ "onboardingCompleted:npub1me": "true" })), false);
+  fresh.setItem("onboardingCompleted:npub1other", "true");
+  assert.equal(isSetUpInApp(fresh), false);
+  fresh.setItem("onboardingCompleted:npub1me", '{"completed":true,"completedAt":null}');
+  assert.equal(isSetUpInApp(fresh), true);
 });

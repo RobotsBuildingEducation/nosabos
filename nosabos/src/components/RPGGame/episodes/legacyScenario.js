@@ -544,6 +544,7 @@ export function buildLegacyEpisodeScenario({
 
   const map = {
     id: mapId,
+    artSeed: seed,
     name: manifest.copy?.name || getEpisodeName(manifest, supportLang),
     tileSize: 32,
     mapWidth: world.mapWidth,

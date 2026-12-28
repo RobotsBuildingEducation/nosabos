@@ -74,6 +74,7 @@ function motion(frame, mood) {
   return {
     wave,
     high: wave && frame % 4 < 2,
+    swing: [0, 1, 2, 1][frame % 4],
     open: talk && frame % 4 < 2,
     blink: !talk && !walk && !wave && (frame % 29 === 17 || frame % 67 === 38),
     look: mood === "idle" ? (idle >= 10 && idle < 14 ? -1 : idle >= 24 && idle < 28 ? 1 : 0) : 0,
@@ -121,7 +122,7 @@ function drawYoruichiFace(stamp, m, side) {
   eyes(stamp, m, y, side ? [7] : [8, 13]);
   if (side) {
     stamp(8, y + 3, ["cc"]);
-    stamp(6, y + 3, m.open || m.wave ? ["mm", "r."] : ["m"]);
+    stamp(6, y + 3, m.open || m.wave ? ["mm", ".r"] : ["m"]);
   } else {
     stamp(8, y + 3, ["cc....cc"]);
     const smile = ["...k", "mmm."];
@@ -281,13 +282,63 @@ function drawBoots(stamp, m, side, back, closeStance) {
   }
 }
 
+// The shoulder stays put while the forearm rocks through three poses. In side
+// view the arm stays short: the hand never reaches past column 4 and keeps a
+// gap from the face.
+// Each pose lists Yachiru's bare forearm, then Yoruichi's long sleeve.
+const wavingArms = {
+  side: [
+    [4, -2, [
+      "ss", "sss", "sst", ".tu...LLp", "..sstwLppq", "...ttwfppq", ".......qq",
+    ], [
+      "ss", "sss", "sst", ".fL...LLp", "..LppLppq", "...qpppqq", "......qq",
+    ]],
+    [4, -1, [
+      "ss", "sss", "sst...LLp", ".tustwLppq", "...ttwfppq", ".......qq",
+    ], [
+      "ss", "sss", "sst...LLp", ".fLppLppq", "..qqpppqq", "......qq",
+    ]],
+    [4, 0, [
+      ".ss", "sss...LLp", "ssttswLppq", ".tuttwfppq", ".......qq",
+    ], [
+      ".ss", "sss...LLp", "sstLppLppq", ".tfqqpppqq", "......qq",
+    ]],
+  ],
+  // The dark edge separates the palm from the hair it passes in front of.
+  front: [
+    [16, -4, [
+      "..kss", "kskss", "kssst", ".ktu", "Lpkst", "ppwst", ".pwtu",
+    ], [
+      ".kss", ".ksss", "kssst", ".ksst", "LpkfL", "ppLpq", ".pppq", "..qq",
+    ]],
+    [16, -4, [
+      "...kss", ".kskss", ".kssst", "..ktu", "Lpkst", "ppwst", ".pwtu",
+    ], [
+      "..kss", "..ksss", ".kssst", "..ksst", "LpkfL", "ppLpq", ".pppq", "..qq",
+    ]],
+    [16, -3, [
+      "....kss", "..kskss", "..kssst", "Lpk.tu", "ppwst", ".pwtu",
+    ], [
+      "...kss", "..kssss", "...ssst", "LpkfLt", "ppLpq", ".pppq", "..qq",
+    ]],
+  ],
+};
+
+function drawWavingArm(stamp, y, side, swing, blue) {
+  const [x, lift, bare, sleeved] = wavingArms[side ? "side" : "front"][swing];
+  stamp(x, y + lift, blue ? bare : sleeved);
+}
+
 function drawHuman(stamp, dir, m, blue) {
   const side = dir === "left";
   const back = dir === "up";
   const y = 17 + m.bob;
+  // Lean back a little from a side-view wave to make room for the hand.
+  const lean = Number(side && m.wave);
+  const headStamp = (x, top, rows) => stamp(x + 2 * lean, top, rows);
   drawBoots(stamp, m, side, back, blue);
   if (side) {
-    stamp(9, y, [
+    stamp(9 + lean, y, [
       "..tt", ".Lpqq", "Lppppq", "Lpppqq", ".ppqq", ".gOOF", ".Lppqq",
       blue ? "Lpqpqqv" : "llpnnq", blue ? "Lpqppqpv" : "llnnnq", blue ? "wlwlwlnn" : ".lnnn",
     ]);
@@ -317,27 +368,13 @@ function drawHuman(stamp, dir, m, blue) {
       : ["p", "pq", "pq", ".qq", ".fL", "st", "tu"]);
   }
   if (blue) {
-    drawBuns(stamp, m, dir);
-    if (!back) drawYachiruFace(stamp, m, side);
+    drawBuns(headStamp, m, dir);
+    if (!back) drawYachiruFace(headStamp, m, side);
   } else {
-    drawHeadphones(stamp, m, dir);
-    if (!back) drawYoruichiFace(stamp, m, side);
+    drawHeadphones(headStamp, m, dir);
+    if (!back) drawYoruichiFace(headStamp, m, side);
   }
-  if (m.wave) {
-    const x = side ? 1 : 16;
-    if (blue) {
-      // Short sleeve, bent elbow and a straight forearm under the waving hand.
-      stamp(x, y, side
-        ? [".st", ".st", ".st.....LLp", ".sttttwfLpq", "..uuuuffpq"]
-        : ["...st", "...st", "Lpfst", "pqrst", ".ftu"]);
-    } else {
-      stamp(x, y, side
-        ? [".fL", ".Lp", "..Lp", "...Lpp", ".....Lpp", ".......Lpp", ".........pq"]
-        : ["...Lf", "...pq", "..Lpq", ".Lpq", "Lpq"]);
-    }
-    const handX = side ? x : x + 2 + Number(m.high);
-    stamp(handX, y - 4 + Number(!m.high), [".s", "ss", "st", ".tu"]);
-  }
+  if (m.wave) drawWavingArm(stamp, y, side, m.swing, blue);
 }
 
 const hamster = {

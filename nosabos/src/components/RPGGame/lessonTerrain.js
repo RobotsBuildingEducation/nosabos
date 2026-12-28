@@ -1,3 +1,6 @@
+import { surfacePattern, directLight } from "./ink/floor";
+import { placeRug } from "./ink/interiors";
+import { kit } from "./ink/studio";
 import { brush, surface } from "./celArt.js";
 import { isPropFootprint, mulberry32 } from "./pixelArtCanvas.js";
 
@@ -121,6 +124,38 @@ function floorPattern(b, def, rng, w, h) {
   }
 }
 
+// Repeat on the fabric, not the map grid. The low contrast center keeps
+// dropped items readable, with the brighter colors reserved for the hem.
+function wovenFloor(b, edge, w, h) {
+  const { ctx, line, paint } = b;
+  const flower = new Path2D("M0 -10 L3 -3 L10 0 L3 3 L0 10 L-3 3 L-10 0 L-3 -3Z");
+  const knot = new Path2D("M0 -14 L14 0 L0 14 L-14 0Z M-7 -7 H7 V7 H-7Z");
+  for (let y = 0; y < h + 20; y += 32) {
+    for (let x = (y % 64 ? 32 : 0); x < w + 20; x += 64) {
+      ctx.save();
+      ctx.translate(x, y);
+      paint(flower, "#ffe3a632", null);
+      line(knot, "#ffe9b333", 1);
+      ctx.restore();
+    }
+  }
+  for (let y = 0; y < h; y += 2) line(`M0 ${y}h${w}`, "#ffedb409", 0.8);
+  line(edge, "#441b3799", 22);
+  line(edge, "#ffde8d", 19);
+  line(edge, "#70364b", 16);
+  ctx.save();
+  ctx.setLineDash([2, 5]);
+  line(edge, "#ffdb74", 8);
+  ctx.restore();
+  line(edge, "#ffeda3", 4);
+  line(edge, "#773039", 1.8);
+}
+
+const rugs = {
+  market: "#247776", library: "#9c3943", festival: "#593761",
+  lab: "#43859b", civic: "#307583", transit: "#315070", home: "#ac4141",
+};
+
 // Lay connected regions onto a single surface. Collision-only footprints
 // inherit the surrounding rug/path without cutting holes under furniture.
 export function createGroundLayerCanvas({
@@ -129,11 +164,19 @@ export function createGroundLayerCanvas({
   mapWidth,
   mapHeight,
   seed,
+  style,
+  windows = [],
+  theme,
+  outside,
 }) {
   const w = mapWidth * unit,
     h = mapHeight * unit;
-  const ctx = surface(w, h, Math.min(1.5, 3072 / Math.max(w, h)));
+  const base=style && surfacePattern(w,h,style,seed,tiles[0].detail);
+  const lane=style && outside && tiles[0].detail==="grass" && surfacePattern(w,h,style,seed+1,tiles[1]?.detail,true);
+  const ctx = surface(w, h, Math.min(2.5, 3072 / Math.max(w, h)));
   const b = brush(ctx);
+  // Rug motifs need a few more tools than the plain brush.
+  const cloth = style?.place && kit(ctx, seed);
   const rng = mulberry32(seed);
   const index = (x, y) =>
     x < 0 || y < 0 || x >= mapWidth || y >= mapHeight ? -1 : y * mapWidth + x;
@@ -141,7 +184,8 @@ export function createGroundLayerCanvas({
   const terrain = Array.from(mapData, (id, i) => {
     const def = tiles[id];
     if (!def || def.void) return -1;
-    if (isPropFootprint(def)) {
+    // Accent tiles are woven into the underlying runner when surrounded by it.
+    if (isPropFootprint(def) || (base && def.name === "decor" && !outside)) {
       const x = i % mapWidth,
         y = Math.floor(i / mapWidth);
       const nearby = [
@@ -206,19 +250,40 @@ export function createGroundLayerCanvas({
   b.clip(floor, () => {
     ctx.fillStyle = tint(tiles[0], tiles[0].detail === "grass" ? 0.17 : 0.13);
     ctx.fillRect(0, 0, w, h);
-    floorPattern(b, tiles[0], rng, w, h);
+    if (base) {
+      ctx.drawImage(base, 0, 0, w, h);
+    } else floorPattern(b, tiles[0], rng, w, h);
     regions.forEach(({ path, edge }, id) => {
       const def = tiles[id];
-      const rug = fabric.has(def.detail);
+      const rug = fabric.has(def.detail) || (!outside && base && id === 1);
+      const pavers = outside && !def.liquid && id === 1;
       b.line(edge, "#482b392e", rug ? 5 : 8);
-      b.paint(path, def.liquid ? "#58bdcc" : tint(def, 0.1), null);
+      const fill = def.liquid ? "#309eae" : rug && rugs[theme] ? rugs[theme] : tint(def, 0.1);
+      b.paint(path, fill, null);
       b.clip(path, () => {
-        floorPattern(b, def, rng, w, h);
+        if (rug && style?.place) {
+          placeRug(cloth, path, edge, w, h, style.place.rug);
+          return;
+        }
         if (rug) {
-          b.line(edge, "#ffe8ac", 10);
-          b.line(edge, tint(def, -0.2), 6);
-          b.line(edge, "#ffe8ac", 2);
-        } else if (def.liquid) {
+          wovenFloor(b, edge, w, h);
+          return;
+        }
+        if (pavers && lane) {
+          ctx.drawImage(lane, 0, 0, w, h);
+          b.line(edge, "#75373566", 5);
+          b.line(edge, "#ffebb0", 2.2);
+          return;
+        }
+        if (pavers && base) {
+          ctx.drawImage(base, 0, 0, w, h);
+          b.paint(path, "#46436b60", null);
+          b.line(edge, "#64304088", 8);
+          b.line(edge, "#ffd58c", 4);
+          return;
+        }
+        floorPattern(b, def, rng, w, h);
+        if (def.liquid) {
           b.line(edge, "#abecd9", 16);
           b.line(edge, "#fff1bd", 6);
         } else b.line(edge, "#fff0ce58", 4);
@@ -229,7 +294,7 @@ export function createGroundLayerCanvas({
       const x = i % mapWidth,
         y = Math.floor(i / mapWidth);
       const def = at(x, y);
-      if (def.detail === "flower")
+      if (def.detail === "flower" && !base)
         flowers(b, rng, x * unit + 24, y * unit + 24);
       if (def.solid && !isPropFootprint(def) && !def.liquid) {
         if (def.sprite)
@@ -240,6 +305,26 @@ export function createGroundLayerCanvas({
         }
       }
     });
+    if (base) {
+      directLight(ctx,w,h,style,seed,windows);
+      // Edge shade belongs to the room, not the camera. Keep it still as
+      // the player walks through shafts of light.
+      const shade = ctx.createRadialGradient(w * 0.47, h * 0.42, h * 0.23, w / 2, h / 2, w * 0.62);
+      shade.addColorStop(0, "#32235200");
+      shade.addColorStop(0.65, outside ? "#24466713" : "#34173329");
+      shade.addColorStop(1, outside ? "#102c519e" : "#250f30ba");
+      ctx.fillStyle = shade;
+      ctx.fillRect(0, 0, w, h);
+      if (!outside) {
+        const border = ctx.createLinearGradient(0, unit, 0, unit * 2.75);
+        border.addColorStop(0, "#2a142caa");
+        border.addColorStop(0.25, "#37153748");
+        border.addColorStop(1, "#38163500");
+        ctx.fillStyle = border;
+        ctx.fillRect(0, 0, w, unit * 3);
+      }
+      return;
+    }
     const sun = ctx.createLinearGradient(0, 0, w * 0.6, h);
     sun.addColorStop(0, "#fff4bb38");
     sun.addColorStop(0.55, "#fff8c905");
@@ -251,7 +336,7 @@ export function createGroundLayerCanvas({
 }
 
 export function createGroundDecalCanvas(kind, seed) {
-  const ctx = surface(48, 48, 1.5);
+  const ctx = surface(48, 48, 2.5);
   const b = brush(ctx);
   const rng = mulberry32(seed);
   if (kind === "flower_patch") flowers(b, rng, 24, 24);
@@ -285,40 +370,59 @@ export function createGroundDecalCanvas(kind, seed) {
 }
 
 export function createTileCanvas(def, x, y, seed, edges) {
-  const ctx = surface(48, 48, 2);
+  const ctx = surface(48, 48, 3);
   const { box, cel, oval, line } = brush(ctx, "#54363f", 1.5);
   if (def.detail === "grass" || def.detail === "flower") {
-    const rng = mulberry32(seed + x * 113 + y * 51);
-    box(-2, 3, 52, 44, 10, "#285d4a", "#244943");
-    box(-2, 1, 52, 34, 9, "#559a54", null);
-    for (let i = 0; i < 26; i++) {
-      const u = rng() * 48,
-        v = rng() * 31 + 4;
-      cel(u, v, 5, 4, v < 19 ? "#92c660" : "#5da75d", "#41824d", null);
-      if (i % 7 === 0) oval(u - 2, v - 1, 2, 1, "#dfed86", null);
-    }
+    // A run of hedge is one long bush: only its lowest tile shows a front.
+    const top = edges.linkedUp ? -8 : -1;
+    const face = edges.linkedDown ? 58 : 34;
+    const left = edges.linkedLeft ? -14 : -1;
+    const wide = (edges.linkedRight ? 62 : 49) - left;
+    box(left, top + 2, wide, edges.linkedDown ? 60 : 46 - top, 10, "#285d4a", "#244943");
+    box(left, top, wide, face, 9, "#559a54", null);
+    // Leaves of the tiles next door reach over the seam, always in the same
+    // order, so both sides paint the same leaf.
+    const leaves = (dx, dy) => {
+      const rng = mulberry32(seed + (x + dx) * 113 + (y + dy) * 51);
+      const more = dy < 0 || (dy === 0 && edges.linkedDown);
+      const above = dy > 0 || edges.linkedUp;
+      for (let i = 0; i < (more ? 36 : 26); i++) {
+        const u = dx * 48 + rng() * 48;
+        const v = dy * 48 + rng() * (more ? 46 : 31) + (above ? 1 : 4);
+        const light = rng() * 31 + 4 < 19;
+        if (u < -6 || u > 54 || v < -6 || v > 54) continue;
+        cel(u, v, 5, 4, light ? "#92c660" : "#5da75d", "#41824d", null);
+        if (i % 7 === 0) oval(u - 2, v - 1, 2, 1, "#dfed86", null);
+      }
+    };
+    if (edges.linkedUp) leaves(0, -1);
+    if (edges.linkedLeft) leaves(-1, 0);
+    leaves(0, 0);
+    if (edges.linkedRight) leaves(1, 0);
+    if (edges.linkedDown) leaves(0, 1);
   } else if (def.detail === "wall") {
-    const trim = tint(def, -0.44);
-    box(-1, -1, 50, 50, 0, trim, null);
+    // A lit rail across the back, and the dark cut ends of wooden walls
+    // along the perimeter. Long grain runs in the direction of the wall.
+    const [lo, mid, hi] = edges.frame ?? ["#482137", "#90452d", "#f6bc63"];
     if (edges.faceDown) {
-      box(-1, 0, 50, 44, 0, tint(def, -0.12), null);
-      box(2, 7, 44, 32, 2, tint(def), trim);
-      box(5, 10, 38, 26, 1, null, "#fffee767");
-      box(-1, 0, 50, 5, 0, tint(def, 0.28), trim);
-      line("M0 43 H48", "#fff1cf", 1.5);
+      box(-1, -1, 50, 50, 0, lo, null);
+      box(0, 4, 48, 37, 0, mid, null);
+      box(4, 9, 40, 27, 1, lo, "#1d1433", 1.4);
+      box(6, 11, 38, 25, 1, mid, null);
+      line("M0 4 H48 M7 12 H42", hi, 2);
+      line("M0 42 H48", "#1d1433", 1.4);
     } else {
-      const l = edges.linkedLeft ? -5 : 4,
-        r = edges.linkedRight ? 53 : 44;
-      box(
-        l,
-        edges.linkedUp ? -5 : 4,
-        r - l,
-        edges.linkedDown ? 56 : 45,
-        3,
-        tint(def, -0.27),
-        null,
-      );
-      if (!edges.linkedLeft) line("M5 0 V48", "#ffecca77", 2);
+      if (edges.linkedLeft && edges.linkedRight) {
+        ctx.translate(48, 0);
+        ctx.rotate(Math.PI / 2);
+      }
+      // Looking down on the wall: capped edges with a sunk middle.
+      box(-1, -1, 50, 50, 0, lo, null);
+      box(0, -1, 8, 50, 0, mid, null);
+      box(40, -1, 8, 50, 0, mid, null);
+      line("M1.4 0 V48 M41.4 0 V48", hi, 1.6);
+      line("M8.6 0 V48 M39.4 0 V48", "#1d1433", 1.5);
+      line("M13 0 V48", "#1d143340", 7);
     }
   } else {
     box(1, 3, 46, 44, 5, tint(def, -0.38));
@@ -329,7 +433,7 @@ export function createTileCanvas(def, x, y, seed, edges) {
 }
 
 export function createWallUpperCanvas(def, x, seed, feature) {
-  const ctx = surface(48, 48, 2);
+  const ctx = surface(48, 48, 3);
   const { box, oval, paint, line } = brush(ctx, "#62404a", 1.6);
   box(0, 0, 48, 48, 0, tint(def, 0.15), null);
   for (let i = 4; i < 48; i += 8) box(i, 0, 2, 48, 0, "#ffffff30", null);
@@ -375,23 +479,79 @@ export function createWindowLightCanvas() {
 }
 
 export function createNPCIndicatorCanvas() {
-  const ctx = surface(48, 48, 2);
-  const { paint, box, oval } = brush(ctx);
-  paint(
-    "M22 39 L14 45 L14 38 Q4 35 4 21 C4 -4 44 -4 44 21 Q44 39 22 39Z",
-    "#fffdf5",
-  );
-  box(21, 9, 6, 15, 3, "#e07a25", null);
-  oval(24, 29, 3.2, 3.2, "#e07a25", null);
+  const ctx = surface(48, 48, 3);
+  const { paint, line, oval } = brush(ctx, "#21182c", 2.5);
+  const balloon = "M6 20 C6 -3 42 -3 42 20 Q42 34 29 36 L24 44 L19 36 Q6 34 6 20Z";
+  ctx.translate(0, 1.8);
+  paint(balloon, "#21182c");
+  ctx.translate(0, -1.8);
+  paint(balloon, "#ff563d");
+  paint("M19 8 H29 L27 23 H21Z", "#fffced", null);
+  oval(24, 29, 3.5, 3.5, "#fffced", null);
+  line("M10 18 Q10 14 14 10", "#ffb541", 2);
+  paint("M38 1 L40 6 L46 8 L40 10 L38 16 L36 10 L31 8 L36 6Z", "#ffdc49", "#21182c", 1.7);
+  return ctx.canvas;
+}
+
+// Woods seen from above: broad leafy crowns in quiet, close greens without
+// outlines, so the map in front stays the place to look at.
+function crown(ctx, rng, x, y, r) {
+  const lobes = 8 + Math.floor(rng() * 3);
+  const start = rng() * Math.PI;
+  const shades = rng() > 0.5 ? ["#33695a", "#3f7a60"] : ["#2f6355", "#39725c"];
+  const leafy = (dx, dy, size, color) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < lobes; i++) {
+      const a = start + (i * Math.PI * 2) / lobes;
+      const lx = x + dx + Math.cos(a) * size * 0.62;
+      const ly = y + dy + Math.sin(a) * size * 0.54;
+      ctx.moveTo(lx + size * 0.42, ly);
+      ctx.arc(lx, ly, size * 0.42, 0, Math.PI * 2);
+    }
+    ctx.moveTo(x + dx + size * 0.7, y + dy);
+    ctx.ellipse(x + dx, y + dy, size * 0.7, size * 0.6, 0, 0, Math.PI * 2);
+    ctx.fill("nonzero");
+  };
+  leafy(0, r * 0.16, r * 1.04, "#214c46");
+  leafy(0, 0, r, shades[0]);
+  leafy(-r * 0.1, -r * 0.16, r * 0.66, shades[1]);
+  leafy(-r * 0.18, -r * 0.3, r * 0.28, "#4b8767");
+}
+
+// Repeats in both directions: every crown is drawn again on the far side.
+export const FOREST_TILES = 6;
+export function createForestCanvas(seed) {
+  const size = FOREST_TILES * unit;
+  const ctx = surface(size, size, 2);
+  const rng = mulberry32(seed);
+  ctx.fillStyle = "#214c46";
+  ctx.fillRect(0, 0, size, size);
+  const crowns = [];
+  for (let row = 0; row < 7; row++)
+    for (let i = 0; i < 5; i++) {
+      const x = (i + (row % 2) / 2 + rng() * 0.3) * (size / 5);
+      const y = (row + rng() * 0.4) * (size / 7);
+      const look = Math.floor(rng() * 1e9);
+      const r = 33 + rng() * 9;
+      for (const dx of [-size, 0, size])
+        for (const dy of [-size, 0, size]) crowns.push([x + dx, y + dy, r, look]);
+    }
+  crowns.sort((a, b) => a[1] - b[1]);
+  for (const [x, y, r, look] of crowns)
+    if (x > -60 && x < size + 60 && y > -60 && y < size + 60)
+      crown(ctx, mulberry32(look), x, y, r);
   return ctx.canvas;
 }
 
 // The camera follows the player all the way to the border. Continue the
-// scenery behind the village without adding cells to the playable map.
+// scenery behind the village without adding cells to the playable map. The
+// lowest tile is only treetops, which hang over the woods below.
+export const HORIZON_TILES = 7;
 export function createHorizonCanvas(widthTiles, seed) {
   const w = widthTiles * unit;
-  const h = 6 * unit;
-  const b = brush(surface(w, h, Math.min(1, 3072 / w)));
+  const h = (HORIZON_TILES - 1) * unit;
+  const b = brush(surface(w, h + unit, Math.min(1, 3072 / w)));
   const { ctx, oval, paint } = b;
   const rng = mulberry32(seed);
   const sky = ctx.createLinearGradient(0, 0, 0, h);
@@ -429,5 +589,8 @@ export function createHorizonCanvas(widthTiles, seed) {
   trees.addColorStop(1, "#315752");
   ctx.fillStyle = trees;
   ctx.fillRect(0, 206, w, h - 206);
+  for (let row = 0; row < 2; row++)
+    for (let x = row * 27 - 20; x < w + 40; x += 50 + rng() * 9)
+      crown(ctx, rng, x, h - 38 + row * 34, 33 + rng() * 8);
   return ctx.canvas;
 }

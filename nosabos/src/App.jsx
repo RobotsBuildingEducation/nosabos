@@ -52,6 +52,7 @@ import React, {
   lazy,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -289,6 +290,9 @@ import {
   startPlateSession,
   writeQuestPlate,
 } from "./utils/dailyPlate";
+import { isSaveKeyDue, startsSaveKeyPrompt } from "./utils/saveKeyPrompt";
+import { SAVE_KEY_PRIORITY } from "./utils/saveKeyVoice";
+import { storedSecretKey } from "./components/useGuestPassSharing";
 import { needsIntroTutorial } from "./utils/introTutorial";
 import {
   buildEphemeralRepairLesson,
@@ -314,7 +318,11 @@ import {
   migrateUserToSchemaV2,
   USER_SCHEMA_VERSION,
 } from "./utils/userDataSchema";
-import { FREE_XP_LIMIT, hasEarnedStarterBefore } from "./utils/starterPassHistory";
+import {
+  FREE_XP_LIMIT,
+  hasCompletedFocus,
+  hasEarnedStarter,
+} from "./utils/starterPassHistory";
 import {
   startLesson,
   completeLesson,
@@ -520,6 +528,8 @@ const PaperPencilModal = lazy(() => import("./components/PaperPencilModal"));
 const GettingStartedModal = lazy(
   () => import("./components/GettingStartedModal"),
 );
+const loadSaveKeyModal = () => import("./components/SaveKeyModal");
+const SaveKeyModal = lazy(loadSaveKeyModal);
 const InviteRewardModal = lazy(() => import("./components/InviteRewardModal"));
 const InviteWelcomeCard = lazy(() => import("./components/InviteWelcomeCard"));
 const BitcoinSupportModal = lazy(
@@ -3430,7 +3440,7 @@ const PATREON_KEY_STATUS_ENDPOINT = "/api/patreon/key-status";
 const PATREON_REPLACE_LINK_ENDPOINT = "/api/patreon/replace-link";
 const PATREON_CANCEL_REPLACEMENT_ENDPOINT = "/api/patreon/cancel-replacement";
 const PATREON_DISCONNECT_ENDPOINT = "/api/patreon/disconnect";
-const PATREON_CHECKOUT_URL = "https://subscribe.piyali.app/";
+const PATREON_CHECKOUT_URL = "https://subscribe.piyali.app/membership";
 
 export default function App() {
   const toast = useToast();
@@ -7810,6 +7820,11 @@ export default function App() {
       setShowCompletionModal(true);
       pendingLessonCompletionRef.current = null;
     }
+
+    // The save-your-key window waited for this one, so that it comes last.
+    const openWaitingSaveKey = openSaveKeyAfterGoalRef.current;
+    openSaveKeyAfterGoalRef.current = null;
+    openWaitingSaveKey?.();
   };
 
   useEffect(() => {
@@ -8287,6 +8302,26 @@ export default function App() {
     }
   }, [resolveNpub, patchUser]);
 
+  // The save-your-key window: when it became due and when it was shown.
+  const updateSaveKeyPrompt = useCallback(
+    async (changes) => {
+      const current = useUserStore.getState()?.user?.saveKeyPrompt;
+      patchUser?.({ saveKeyPrompt: { ...current, ...changes } });
+      const id = resolveNpub();
+      if (!id) return;
+      try {
+        await setDoc(
+          doc(database, "users", id),
+          { saveKeyPrompt: changes, updatedAt: new Date().toISOString() },
+          { merge: true },
+        );
+      } catch (e) {
+        console.warn("Failed to persist save key prompt:", e);
+      }
+    },
+    [resolveNpub, patchUser],
+  );
+
   // 3. Proficiency modal: mark as shown and persist to Firestore.
   const markProficiencyModalShown = useCallback(async () => {
     patchUser?.({ proficiencyModalShown: true });
@@ -8669,6 +8704,7 @@ export default function App() {
       patch.gettingStartedModalShown = data.gettingStartedModalShown;
     if (typeof data?.proficiencyModalShown === "boolean")
       patch.proficiencyModalShown = data.proficiencyModalShown;
+    if (data?.saveKeyPrompt) patch.saveKeyPrompt = data.saveKeyPrompt;
     if (typeof data?.proficiencyPlacement === "string")
       patch.proficiencyPlacement = data.proficiencyPlacement;
     if (
@@ -10501,19 +10537,15 @@ export default function App() {
   );
 
   // Guest Passes: redeem a friend's invite once setup is done, and collect the
-  // reward for the first Today's Focus task, a subscriber's gift, or what an
+  // reward for the first full Today's Focus, a subscriber's gift, or what an
   // older account already earned. All of it is read from saved progress, so a
   // dropped connection only delays it.
-  const hasCompletedFocusTask = plateSnapshot.courses.some(
-    (course) => course.done,
-  );
-  const hasEarnedStarter =
-    hasCompletedFocusTask ||
-    hasEarnedStarterBefore({
-      progress: user?.progress,
-      xp: subscriptionXp,
-      todayKey: plateSnapshot.dayKey,
-    });
+  const focusCompleted = hasCompletedFocus({ user, plate: plateSnapshot });
+  const starterEarned = hasEarnedStarter({
+    user,
+    plate: plateSnapshot,
+    xp: subscriptionXp,
+  });
   const passContext = useMemo(
     () => ({
       onboardingDone:
@@ -10521,16 +10553,16 @@ export default function App() {
         (user?.local_npub || user?.npub || user?.id) === activeNpub,
       patreonResolved: patreonStatusResolved,
       patreonVerified: patreonSubscriptionVerified,
-      hasCompletedFocusTask,
-      hasEarnedStarter,
+      hasCompletedFocus: focusCompleted,
+      hasEarnedStarter: starterEarned,
     }),
     [
       activeNpub,
-      hasCompletedFocusTask,
-      hasEarnedStarter,
+      focusCompleted,
       onboardingDone,
       patreonStatusResolved,
       patreonSubscriptionVerified,
+      starterEarned,
       user?.id,
       user?.local_npub,
       user?.npub,
@@ -11261,6 +11293,27 @@ export default function App() {
       useHandsFreeVoiceStore.getState().clearVoicePanelChoice(pathMode);
   }, [viewMode, pathMode]);
 
+  const isVoiceOverlayOpen = () => {
+    const modals = useModalStore.getState();
+    return Boolean(
+      teamsOpen ||
+        notesOpen ||
+        settingsOpen ||
+        modals.tutorLessonsOpen ||
+        modals.conversationSettingsOpen ||
+        helpChatDisclosure.isOpen ||
+        modals.dailyGoalOpen ||
+        modals.timerModalOpen,
+    );
+  };
+
+  // "Close this": a panel first, and the save-your-key window once it's on top.
+  const closeTopForVoice = async () => {
+    const isPanel = isVoiceOverlayOpen();
+    closeAllVoiceOverlays();
+    if (!isPanel) await handleSaveKeyContinue();
+  };
+
   const closeAllVoiceOverlays = () => {
     if (typeof window !== "undefined") {
       window.dispatchEvent(
@@ -11341,6 +11394,10 @@ export default function App() {
         useModalStore.getState().closeFlashcardPractice?.();
         setRepairModalOpen(false);
         setPlateCelebration(null);
+        leaveSaveKey();
+      } else if (destination === "menu" || destination === "modes") {
+        // The menu would open behind it.
+        leaveSaveKey();
       }
       switch (destination) {
         case "next_task": {
@@ -11732,7 +11789,7 @@ export default function App() {
             message: "Opened the Modes menu.",
           };
         case "close_overlays":
-          closeAllVoiceOverlays();
+          await closeTopForVoice();
           return {
             ok: true,
             destination: "close_overlays",
@@ -11746,16 +11803,7 @@ export default function App() {
           navigate("/citizenship");
           return { ok: true, destination: "citizenship" };
         case "back":
-          if (
-            teamsOpen ||
-            notesOpen ||
-            settingsOpen ||
-            useModalStore.getState().tutorLessonsOpen ||
-            useModalStore.getState().conversationSettingsOpen ||
-            helpChatDisclosure.isOpen ||
-            useModalStore.getState().dailyGoalOpen ||
-            useModalStore.getState().timerModalOpen
-          ) {
+          if (isVoiceOverlayOpen()) {
             closeAllVoiceOverlays();
             return {
               ok: true,
@@ -12628,7 +12676,7 @@ export default function App() {
           };
         }
         case "close_overlays": {
-          closeAllVoiceOverlays();
+          await closeTopForVoice();
           return {
             ok: true,
             action: "close_overlays",
@@ -13203,6 +13251,11 @@ export default function App() {
   // The account the app last opened for.
   const enteredAppNpubRef = useRef(null);
   const [inviteHoldExpired, setInviteHoldExpired] = useState(false);
+  // Save your key: asked once, after the first finished task. nextCourse is
+  // where Today's Focus goes when it closes.
+  const [saveKey, setSaveKey] = useState({ isOpen: false, nextCourse: null });
+  const saveKeyResumeRef = useRef(null);
+  const openSaveKeyAfterGoalRef = useRef(null);
   const pendingPlateCelebrationRef = useRef(null);
   const plateCelebrationFlushTimerRef = useRef(null);
   const plateClearedCelebratedKeyRef = useRef("");
@@ -13218,6 +13271,7 @@ export default function App() {
     plateCelebrationOpen: Boolean(plateCelebration),
     proficiencyTestOpen,
     repairModalOpen,
+    saveKeyOpen: saveKey.isOpen,
     showCompletionModal,
     showProficiencyCompletionModal,
     showTutorialBitcoinModal,
@@ -13511,8 +13565,9 @@ export default function App() {
   // Quietly pre-warm the upcoming lesson's learning-path units AND first
   // question while the transition overlay is visible so advancing to Lessons
   // (by tap or voice) opens straight into the ready exercise with no pause.
+  const upcomingPlateCourse = plateCelebration?.next || saveKey.nextCourse;
   useEffect(() => {
-    if (plateCelebration?.next !== "learn") {
+    if (upcomingPlateCourse !== "learn") {
       const existing = platePreloadedLessonRef.current;
       if (existing?.session && !existing.session.started) {
         existing.session.dispose();
@@ -13608,7 +13663,7 @@ export default function App() {
       cancelled = true;
     };
   }, [
-    plateCelebration?.next,
+    upcomingPlateCourse,
     skillTreeInitialUnits.units,
     skillTreeInitialUnitsKey,
     resolvedTargetLang,
@@ -13670,11 +13725,43 @@ export default function App() {
     playSound("questCleared");
   };
 
+  const openSaveKey = (celebration = null) => {
+    // Set now, not on the next render, so no other modal opens in between.
+    plateCelebrationBlockersRef.current.saveKeyOpen = true;
+    saveKeyResumeRef.current = celebration;
+    setSaveKey({ isOpen: true, nextCourse: celebration?.next || null });
+    void updateSaveKeyPrompt({ shownAt: new Date().toISOString() });
+  };
+
+  // Last in the queue: a companion unlock makes it wait for a quiet moment at
+  // Today's Focus.
+  const canAskToSaveKey = () =>
+    isSaveKeyDue(useUserStore.getState()?.user) &&
+    Boolean(storedSecretKey()) &&
+    !companionUnlockQueueRef.current.length;
+
+  // Asking the voice for another screen leaves this window and its next step.
+  const leaveSaveKey = () => {
+    if (!saveKey.isOpen) return;
+    saveKeyResumeRef.current = null;
+    setSaveKey({ isOpen: false, nextCourse: null });
+  };
+
+  const handleSaveKeyContinue = async () => {
+    if (!saveKey.isOpen || isLaunchingPlateCourse) return;
+    const celebration = saveKeyResumeRef.current;
+    saveKeyResumeRef.current = null;
+    const close = () => setSaveKey({ isOpen: false, nextCourse: null });
+    if (celebration) await finishPlateCelebration(celebration, close);
+    else close();
+  };
+
+  // Resolves to true when another window opens before the learner moves on.
   const handlePlateCelebrationContinue = async ({ skipReward = false } = {}) => {
     const celebration = plateCelebration;
-    if (!celebration || isLaunchingPlateCourse) return;
+    if (!celebration || isLaunchingPlateCourse) return false;
 
-    // The first task also earns Guest Passes: show them before moving on. In
+    // The first full set also earns Guest Passes: show them before moving on. In
     // voice mode they wait for a quiet moment at Today's Focus instead.
     if (
       !skipReward &&
@@ -13685,10 +13772,23 @@ export default function App() {
     ) {
       openInviteReward(celebration);
       setPlateCelebration(null);
-      return;
+      return true;
+    }
+
+    if (!skipReward && canAskToSaveKey()) {
+      if (pendingDailyGoalCelebrationRef.current) {
+        // Closing this one opens the daily goal, and closing that opens the key.
+        openSaveKeyAfterGoalRef.current = () => openSaveKey(celebration);
+        setSaveKey({ isOpen: false, nextCourse: celebration.next || null });
+      } else {
+        openSaveKey(celebration);
+      }
+      setPlateCelebration(null);
+      return true;
     }
 
     await finishPlateCelebration(celebration, () => setPlateCelebration(null));
+    return false;
   };
 
   const handleInviteRewardContinue = async () => {
@@ -13698,6 +13798,11 @@ export default function App() {
     invitePasses.dismissReward();
     const close = () =>
       setInviteReward((current) => ({ ...current, isOpen: false }));
+    if (celebration && canAskToSaveKey()) {
+      openSaveKey(celebration);
+      close();
+      return;
+    }
     if (celebration) await finishPlateCelebration(celebration, close);
     else close();
   };
@@ -13719,13 +13824,20 @@ export default function App() {
 
   // A reward that missed its celebration (slow connection, voice mode, reload)
   // is shown at Today's Focus once nothing else is on screen.
+  const canOpenAtTodaysFocus = () =>
+    !isLaunchingPlateCourse &&
+    !useHandsFreeVoiceStore.getState().active &&
+    canPresentQuietModal();
   const inviteRewardGateRef = useRef({});
   inviteRewardGateRef.current = {
-    canOpen: () =>
-      !isLaunchingPlateCourse &&
-      !useHandsFreeVoiceStore.getState().active &&
-      canPresentQuietModal(),
+    canOpen: canOpenAtTodaysFocus,
     open: openInviteReward,
+  };
+  // So is the save-your-key window, which the voice can also run.
+  const saveKeyGateRef = useRef({});
+  saveKeyGateRef.current = {
+    canOpen: () => !isLaunchingPlateCourse && canPresentQuietModal(),
+    open: openSaveKey,
   };
 
   // Keep the quest celebration and the daily-goal celebration sequential.
@@ -13737,9 +13849,10 @@ export default function App() {
   // quest modal closes (button or backdrop, via handlePlateCelebrationContinue
   // -> setPlateCelebration(null)). If the goal modal opened first instead, the
   // flush's modal poll already waits behind it, so either order stays clean.
-  // The Guest Pass reward that can follow it holds the goal celebration too.
+  // The Guest Pass reward and the save-your-key window that can follow it hold
+  // the goal celebration too.
   const holdsDailyGoalCelebration =
-    Boolean(plateCelebration) || inviteReward.isOpen;
+    Boolean(plateCelebration) || inviteReward.isOpen || saveKey.isOpen;
   useEffect(() => {
     if (!holdsDailyGoalCelebration) return undefined;
     deferDailyGoalCelebrationRef.current = true;
@@ -13749,6 +13862,21 @@ export default function App() {
       openPendingDailyGoalCelebration();
     };
   }, [holdsDailyGoalCelebration, openPendingDailyGoalCelebration]);
+
+  // The first finished task, on Today's Focus or not, makes the save-your-key
+  // window due.
+  useEffect(() => {
+    if (isLoadingApp || !activeNpub || !storedSecretKey()) return;
+    if (!startsSaveKeyPrompt(user, plateSnapshot.dayKey)) return;
+    void updateSaveKeyPrompt({ dueAt: new Date().toISOString() });
+    void loadSaveKeyModal().catch(() => {});
+  }, [
+    activeNpub,
+    isLoadingApp,
+    plateSnapshot.dayKey,
+    updateSaveKeyPrompt,
+    user,
+  ]);
 
   // Celebrate when a quest course completes.
   //  • In a guided session: full flow — celebrate each course, advance via the
@@ -14068,6 +14196,20 @@ export default function App() {
     }
   }, [activeNpub, isBootLoading, needsOnboarding]);
 
+  // The page behind the onboarding drawer can end up slightly scrolled (phone
+  // keyboard, address bar). The first screen after it always starts at the top.
+  const leavingOnboardingRef = useRef(false);
+  useLayoutEffect(() => {
+    if (isBootLoading) return;
+    if (needsOnboarding) {
+      leavingOnboardingRef.current = true;
+      return;
+    }
+    if (!leavingOnboardingRef.current) return;
+    leavingOnboardingRef.current = false;
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [isBootLoading, needsOnboarding]);
+
   // The welcome does not wait: it is the first thing a friend sees after setup.
   const isInviteWelcome = invitePasses.reward === "welcome";
   const isInviteRewardWaiting =
@@ -14094,6 +14236,42 @@ export default function App() {
     check();
     return () => clearInterval(timer);
   }, [isInviteRewardWaiting, isInviteWelcome]);
+
+  const isSaveKeyWaiting =
+    isSaveKeyDue(user) &&
+    !invitePasses.reward &&
+    !saveKey.isOpen &&
+    !isBootLoading &&
+    viewMode === "skillTree" &&
+    pathMode === "plate";
+  useEffect(() => {
+    if (!isSaveKeyWaiting || !storedSecretKey()) return undefined;
+    let quietSince = 0;
+    const timer = setInterval(() => {
+      if (document.hidden || !saveKeyGateRef.current.canOpen()) {
+        quietSince = 0;
+        return;
+      }
+      if (!quietSince) quietSince = Date.now();
+      if (Date.now() - quietSince < 800) return;
+      clearInterval(timer);
+      saveKeyGateRef.current.open();
+    }, 200);
+    return () => clearInterval(timer);
+  }, [isSaveKeyWaiting]);
+  // The voice lets this window go first instead of describing Today's Focus and
+  // being interrupted by it. If it can't open soon, the voice stops waiting.
+  const [saveKeyHoldExpired, setSaveKeyHoldExpired] = useState(false);
+  useEffect(() => {
+    if (!isSaveKeyWaiting) return undefined;
+    const timer = setTimeout(() => setSaveKeyHoldExpired(true), 3000);
+    return () => {
+      clearTimeout(timer);
+      setSaveKeyHoldExpired(false);
+    };
+  }, [isSaveKeyWaiting]);
+  const isVoiceHeldForSaveKey =
+    saveKey.isOpen || (isSaveKeyWaiting && !saveKeyHoldExpired);
 
   useEffect(() => {
     if (hasCompletedInitialSkillTreeBoot) return;
@@ -14535,6 +14713,7 @@ export default function App() {
               sessionActive={plateSessionActive || storedPlateSessionActive}
               isStartingPractice={isLaunchingPlateCourse}
               onStartPractice={handleStartDailyPractice}
+              isVoiceHeld={isVoiceHeldForSaveKey}
               onResetPlate={handleResetQuestPlate}
               questKinds={questKinds}
               onCompanionContinue={handleCompanionContinue}
@@ -15783,6 +15962,14 @@ export default function App() {
         </FeatureErrorBoundary>
       )}
 
+      <SaveKeyModalGate
+        isOpen={saveKey.isOpen}
+        onClose={handleSaveKeyContinue}
+        isContinuing={isLaunchingPlateCourse}
+        nextCourse={saveKey.nextCourse}
+        lang={appLanguage}
+      />
+
       {/* Proficiency Level Completion Celebration Modal */}
       <Modal
         isOpen={showProficiencyCompletionModal}
@@ -16108,6 +16295,26 @@ function GettingStartedModalSharedBackdropWrapper({
           useSharedBackdrop={isOpen || appChainOpen}
           {...props}
         />
+      </Suspense>
+    </FeatureErrorBoundary>
+  );
+}
+
+function SaveKeyModalGate({ isOpen, ...props }) {
+  // Until the window has loaded, the voice waits instead of describing what is
+  // behind it.
+  useHandsFreeVoiceAdapter(
+    isOpen
+      ? { id: "save-key-loading", priority: SAVE_KEY_PRIORITY - 1, ready: false }
+      : null,
+  );
+  const hasEverOpened = useRef(false);
+  if (isOpen) hasEverOpened.current = true;
+  if (!hasEverOpened.current) return null;
+  return (
+    <FeatureErrorBoundary>
+      <Suspense fallback={null}>
+        <SaveKeyModal isOpen={isOpen} {...props} />
       </Suspense>
     </FeatureErrorBoundary>
   );

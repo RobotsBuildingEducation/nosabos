@@ -10,6 +10,8 @@ The goal is to create a low-friction, high-trust sharing loop tied to a user's f
 
 ## Part 1: Conversation Record, Insights, and Agreements
 
+> **Changed 2026-12-27 (user decision):** on Piyali the reward is earned with a **whole Daily Focus set**, not one task, for the learner's own 15 days + 3 codes and for the bonus of whoever invited them. It is a more committed action, a better conversion signal, and the first set introduces the app's features. Older mentions of a "1st Daily Focus task" below are the original discussion. Accounts made before 2026-12-27 13:00 UTC keep the one-task rule, and reaching 300 XP still earns it. Rule: `src/utils/starterPassHistory.js`.
+
 ### Initial Goal
 Find a natural way to encourage learners to share Piyali:
 - Completing the first task in **Daily Focus** awards free access plus one or more single-use invite codes to share with friends.
@@ -87,11 +89,11 @@ Find a natural way to encourage learners to share Piyali:
 #### Originating User (Person A — regular link)
 1. **During onboarding:** Sees the **Reward Hint Modal** previewing the starter pass + 3 Guest Passes waiting after their first Daily Focus / RBE tutorial.
 2. **Finishes onboarding:** Uses the normal free buffer (`300 XP` on Piyali). No pass yet.
-3. **Completes 1st Daily Focus task / RBE tutorial → UNLOCK #1 for A:**
+3. **Completes a whole Daily Focus set / RBE tutorial → UNLOCK #1 for A:**
    - Immediately gets their **starter pass** (e.g. `7–14 days` free across Piyali + RBE).
    - Immediately gets **3 single-use Guest Passes** to share.
 4. **Sends Pass #1 to Friend B:** Nothing unlocks for A yet while B is browsing/onboarding.
-5. **Friend B completes their 1st Daily Focus task / RBE tutorial → UNLOCK #2 for A:**
+5. **Friend B completes a whole Daily Focus set / RBE tutorial → UNLOCK #2 for A:**
    - A automatically gets their **referral bonus** (`+14` or `+30 days`) added onto `max(now, currentExpiration)` (unlocks A even if A's starter pass already expired and A was on `/subscribe`).
    - Pass #1 flips from `Claimed` → `Credited`. Repeats for Passes #2 and #3 up to the lifetime cap.
 
@@ -101,7 +103,7 @@ Find a natural way to encourage learners to share Piyali:
 3. **Finishes onboarding** *(or submits code on `/subscribe`)* **→ UNLOCK #1 for B (Instant Gift):**
    - Code burns atomically in Firestore (`status: "redeemed"`).
    - B **immediately** receives their friend pass (replaces the smaller starter pass; no double-stacking).
-4. **Completes 1st Daily Focus task / RBE tutorial → TWO unlocks fire at once:**
+4. **Completes a whole Daily Focus set / RBE tutorial → TWO unlocks fire at once:**
    - **UNLOCK #2 for A:** Person A receives their referral bonus days.
    - **UNLOCK #2 for B:** Person B unlocks their **own 3 Guest Passes** to invite others.
 
@@ -112,18 +114,18 @@ Find a natural way to encourage learners to share Piyali:
 | Parameter | Recommended Default | Notes |
 | --- | --- | --- |
 | Onboarding priming | Hint modal for **both** regular and invited users | Early signal to incentivize finishing first Daily Focus / RBE tutorial |
-| Starter win trigger (Piyali / RBE) | Complete 1st Daily Focus task / RBE tutorial | Immediate reward for originating users |
+| Starter win trigger (Piyali / RBE) | Complete a whole Daily Focus set (or reach 300 XP) / RBE tutorial | Immediate reward for originating users |
 | Starter win duration | `7 days` (tunable to `14 days`) | Independent of whether friends join |
 | Guest Passes minted per user | `3` single-use codes | Minted once per `npub` lifetime (`PIY-` on Piyali, `RBE-` on RBE) |
-| Invited friend unlock timing | **Instant gift** upon finishing onboarding | Replaces the 7-day starter win; friend's own 3 passes unlock after 1st task/tutorial |
+| Invited friend unlock timing | **Instant gift** upon finishing onboarding | Replaces the 7-day starter win; friend's own 3 passes unlock after a whole set/tutorial |
 | Invited friend pass duration | `30 days` (tunable to `14 days`) | Feels like a VIP gift from a friend |
 | Inviter reward per activated friend | `+30 days` (tunable to `14 days`) | Added to `max(now, currentFreeAccessUntil)` when friend completes activation milestone |
 | Lifetime earned referral cap | `3` friend bonuses max | Hard ceiling per `npub` |
-| Friend activation milestone | Complete 1st Daily Focus task/plate (or RBE tutorial) | Unlocks inviter's bonus + friend's own 3 Guest Passes |
+| Friend activation milestone | Complete a whole Daily Focus set (or RBE tutorial) | Unlocks inviter's bonus + friend's own 3 Guest Passes |
 | Guest Pass eligibility | New accounts (`!starterClaimed && !inviteRedeemed`) | Blocks alt-to-main stacking completely |
 | Unused invite code TTL | `60 days` | Prevents stale codes lingering indefinitely |
 | Patreon subscriber gift (built 2026-12-23) | `3` Guest Passes now + `15 days` saved | Worded as a subscriber gift, not an incentive. Saved days start when the subscription ends; each friend's bonus is added to them |
-| Accounts from before Guest Passes (built 2026-12-23) | Same starter reward on next open | Piyali: 300+ XP, or any focus task or lesson finished on an earlier day. RBE: past the tutorial. Members get the subscriber gift instead |
+| Accounts from before Guest Passes (built 2026-12-23) | Same starter reward on next open | Piyali: 300+ XP, or any focus task or lesson (accounts made before 2026-12-27). RBE: past the tutorial. Members get the subscriber gift instead |
 
 ---
 
@@ -436,5 +438,5 @@ Once Piyali's implementation is tested and deployed on `nosabo-30dcb`, bringing 
 
 1. **Starter pass length:** `7 days` (recommended) or `14 days`?
 2. **Invited friend pass length & inviter bonus length:** e.g. `14 days` or `30 days`?
-3. **Friend activation milestone to credit the inviter + unlock friend's 3 passes:** Complete **1st Daily Focus task** (fastest gratification, matches starter trigger) vs. **1st full Daily Focus plate** (stronger anti-self-farming signal)?
+3. **(Settled 2026-12-27: the full set.) Friend activation milestone to credit the inviter + unlock friend's 3 passes:** Complete **1st Daily Focus task** (fastest gratification, matches starter trigger) vs. **1st full Daily Focus plate** (stronger anti-self-farming signal)?
 4. **Same-browser self-referral behavior on `/redeem`:** Block the friend's redemption outright if `deviceHash` matches the issuer, or allow redemption and only block the inviter's bonus credit? (Recommended: block only the inviter's credit—so two family members sharing one device can still try the app, while self-farming earns zero bonus.)

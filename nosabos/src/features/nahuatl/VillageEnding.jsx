@@ -32,7 +32,7 @@ export default function VillageEnding({ words, copy, locale, onReview, onClose }
         <VillageApps copy={copy} translations={translations}>
           <VillageAppLink href="https://piyali.app/citizenship" icon={<BookUser aria-hidden="true" />}
             title={translations.citizenshipTitle} description={translations.citizenshipDescription} />
-          <VillageAppLink href="https://subscribe.piyali.app/" icon={<FaPatreon size={24} aria-hidden="true" />}
+          <VillageAppLink href="https://subscribe.piyali.app/membership" icon={<FaPatreon size={24} aria-hidden="true" />}
             title={words.subscribe} description={words.subscription} />
         </VillageApps>
       </div>

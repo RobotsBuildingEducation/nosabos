@@ -17,13 +17,14 @@ export function storedSecretKey() {
 export function useCopyText(t) {
   const toast = useToast();
   return useCallback(
-    async (text, message, duration = 2200) => {
+    async (text, message, duration = 2200, { quietFailure = false } = {}) => {
       let copied = true;
       try {
         await navigator.clipboard.writeText(text);
       } catch {
         copied = false;
       }
+      if (!copied && quietFailure) return false;
       toast({
         title: t(copied ? message : "copyFailed"),
         status: copied ? "success" : "error",

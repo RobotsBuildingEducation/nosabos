@@ -7,10 +7,10 @@ export const INVITE_PASSES_COPY = {
   en: {
     invitedFriendTitle: "+{bonusDays} for the person who invited you",
     invitedFriendBody:
-      "A thank-you for inviting you. They get it once you complete a daily focus task.",
+      "A thank-you for inviting you. They get it once you finish every task in a daily focus.",
     invitedPassesTitle: "+{guestPasses} guest passes",
     invitedPassesBody:
-      "Get them after completing your daily focus task. Each friend or family member gets {inviteDays} free, and you get +{bonusDays} when they complete a daily focus task too.",
+      "Get them after finishing every task in a daily focus. Each friend or family member gets {inviteDays} free, and you get +{bonusDays} when they finish one too.",
     bothAppsTitle: "Works on 2 apps",
     bothAppsBody:
       "Your free days also work on Robots Building Education, our app for learning to code. Just log in using the same secret key.",
@@ -19,14 +19,14 @@ export const INVITE_PASSES_COPY = {
     thanksLabel: "Thanks!",
     setupFreeTitle: "Your first {count} days are free",
     setupFreeBody:
-      "Unlock them with your first daily focus task, or right away with an invite code.",
+      "Unlock them by finishing every task in a daily focus, or right away with an invite code.",
     setupGiftBody:
       "A gift from the person who invited you. Your days start as soon as you finish setup.",
     rewardStarterTitle: "{starterDays} of full access unlocked!",
     welcomeTitle: "{inviteDays} of full access unlocked!",
     rewardActivatedTitle: "{guestPasses} Guest Passes unlocked!",
     rewardBody:
-      "Give friends or family {inviteDays} free. When they complete a daily focus task, you get {bonusDays} more.",
+      "Give friends or family {inviteDays} free. When they finish every task in a daily focus, you get {bonusDays} more.",
     subscriberTitle: "A gift for being a subscriber!",
     subscriberBody:
       "Thank you for your support! Each pass gives a friend or family member {inviteDays} of full access.",
@@ -35,7 +35,7 @@ export const INVITE_PASSES_COPY = {
     savedTitle: "{days} saved for you",
     savedWhen: "They start if your subscription ever ends.",
     savedMore:
-      "You get {bonusDays} more for each friend or family member who completes a daily focus task.",
+      "You get {bonusDays} more for each friend or family member who finishes every task in a daily focus.",
     passesNote: "Your passes are saved in Settings, under Subscription.",
     sharePass: "Share a Guest Pass",
     continueLabel: "Continue",
@@ -78,7 +78,7 @@ export const INVITE_PASSES_COPY = {
     errorNetwork: "We couldn’t check that code. Try again in a moment.",
     redeemedTitle: "Your free pass is unlocked!",
     redeemedBody:
-      "You have {inviteDays} of full access. Complete a daily focus task to reward the person who invited you and get {guestPasses} Guest Passes.",
+      "You have {inviteDays} of full access. Finish every task in a daily focus to reward the person who invited you and get {guestPasses} Guest Passes.",
     passActive: "Free pass active",
     daysLeft: "{days} left",
     passUntil: "Full access until {date}.",
@@ -86,15 +86,15 @@ export const INVITE_PASSES_COPY = {
       "It also works on Robots Building Education with the same secret key.",
     paywallPassesTitle: "Guest Passes left: {count}",
     paywallPassesBody:
-      "Invite friends or family. When they complete a daily focus task, you get {bonusDays} more.",
+      "Invite friends or family. When they finish every task in a daily focus, you get {bonusDays} more.",
   },
   es: {
     invitedFriendTitle: "+{bonusDays} para quien te invitó",
     invitedFriendBody:
-      "Un agradecimiento por invitarte. Los recibe cuando completes una tarea del Enfoque de hoy.",
+      "Un agradecimiento por invitarte. Los recibe cuando completes todas las tareas del Enfoque de hoy.",
     invitedPassesTitle: "+{guestPasses} pases de invitado",
     invitedPassesBody:
-      "Los recibes al completar tu tarea del Enfoque de hoy. Cada amigo o familiar recibe {inviteDays} gratis y tú recibes +{bonusDays} cuando también complete una tarea del Enfoque de hoy.",
+      "Los recibes al completar todas las tareas del Enfoque de hoy. Cada amigo o familiar recibe {inviteDays} gratis y tú recibes +{bonusDays} cuando también las complete.",
     bothAppsTitle: "Funciona en 2 apps",
     bothAppsBody:
       "Tus días gratis también sirven en Robots Building Education, nuestra app para aprender a programar. Solo inicia sesión con la misma clave secreta.",
@@ -103,14 +103,14 @@ export const INVITE_PASSES_COPY = {
     thanksLabel: "¡Gracias!",
     setupFreeTitle: "Tus primeros {count} días son gratis",
     setupFreeBody:
-      "Desbloquéalos con tu primera tarea del Enfoque de hoy, o al instante con un código de invitación.",
+      "Desbloquéalos al completar todas las tareas del Enfoque de hoy, o al instante con un código de invitación.",
     setupGiftBody:
       "Un regalo de quien te invitó. Tus días empiezan en cuanto termines la configuración.",
     rewardStarterTitle: "¡Desbloqueaste {starterDays} de acceso completo!",
     welcomeTitle: "¡Desbloqueaste {inviteDays} de acceso completo!",
     rewardActivatedTitle: "¡Desbloqueaste {guestPasses} pases de invitado!",
     rewardBody:
-      "Regálale a un amigo o familiar {inviteDays} gratis. Cuando complete una tarea del Enfoque de hoy, tú recibes {bonusDays} más.",
+      "Regálale a un amigo o familiar {inviteDays} gratis. Cuando complete todas las tareas del Enfoque de hoy, tú recibes {bonusDays} más.",
     subscriberTitle: "¡Un regalo por tu suscripción!",
     subscriberBody:
       "¡Gracias por tu apoyo! Cada pase le da a un amigo o familiar {inviteDays} de acceso completo.",
@@ -119,7 +119,7 @@ export const INVITE_PASSES_COPY = {
     savedTitle: "Guardamos {days} para ti",
     savedWhen: "Empiezan si algún día termina tu suscripción.",
     savedMore:
-      "Recibes {bonusDays} más por cada amigo o familiar que complete una tarea del Enfoque de hoy.",
+      "Recibes {bonusDays} más por cada amigo o familiar que complete todas las tareas del Enfoque de hoy.",
     passesNote: "Tus pases se guardan en Configuración, en Suscripción.",
     sharePass: "Compartir un pase",
     continueLabel: "Continuar",
@@ -163,7 +163,7 @@ export const INVITE_PASSES_COPY = {
     errorNetwork: "No pudimos verificar el código. Inténtalo en un momento.",
     redeemedTitle: "¡Tu pase gratis está activo!",
     redeemedBody:
-      "Tienes {inviteDays} de acceso completo. Completa una tarea del Enfoque de hoy para premiar a quien te invitó y recibir {guestPasses} pases de invitado.",
+      "Tienes {inviteDays} de acceso completo. Completa todas las tareas del Enfoque de hoy para premiar a quien te invitó y recibir {guestPasses} pases de invitado.",
     passActive: "Pase gratis activo",
     daysLeft: "Tiempo restante: {days}",
     passUntil: "Acceso completo hasta el {date}.",
@@ -171,15 +171,15 @@ export const INVITE_PASSES_COPY = {
       "También funciona en Robots Building Education con la misma clave secreta.",
     paywallPassesTitle: "Pases de invitado disponibles: {count}",
     paywallPassesBody:
-      "Invita a un amigo o familiar. Cuando complete una tarea del Enfoque de hoy, recibes {bonusDays} más.",
+      "Invita a un amigo o familiar. Cuando complete todas las tareas del Enfoque de hoy, recibes {bonusDays} más.",
   },
   pt: {
     invitedFriendTitle: "+{bonusDays} para quem convidou você",
     invitedFriendBody:
-      "Um agradecimento por convidar você. A pessoa recebe quando você concluir uma tarefa do Foco de hoje.",
+      "Um agradecimento por convidar você. A pessoa recebe quando você concluir todas as tarefas do Foco de hoje.",
     invitedPassesTitle: "+{guestPasses} passes de convidado",
     invitedPassesBody:
-      "Você os recebe ao concluir sua tarefa do Foco de hoje. Cada amigo ou familiar ganha {inviteDays} grátis, e você ganha +{bonusDays} quando ele também concluir uma tarefa do Foco de hoje.",
+      "Você os recebe ao concluir todas as tarefas do Foco de hoje. Cada amigo ou familiar ganha {inviteDays} grátis, e você ganha +{bonusDays} quando ele também concluir todas.",
     bothAppsTitle: "Funciona em 2 apps",
     bothAppsBody:
       "Seus dias grátis também valem no Robots Building Education, nosso app para aprender a programar. Basta entrar com a mesma chave secreta.",
@@ -188,14 +188,14 @@ export const INVITE_PASSES_COPY = {
     thanksLabel: "Valeu!",
     setupFreeTitle: "Seus primeiros {count} dias são grátis",
     setupFreeBody:
-      "Desbloqueie com sua primeira tarefa do Foco de hoje ou na hora com um código de convite.",
+      "Desbloqueie ao concluir todas as tarefas do Foco de hoje ou na hora com um código de convite.",
     setupGiftBody:
       "Um presente de quem convidou você. Os dias começam assim que você terminar a configuração.",
     rewardStarterTitle: "Você desbloqueou {starterDays} de acesso completo!",
     welcomeTitle: "Você desbloqueou {inviteDays} de acesso completo!",
     rewardActivatedTitle: "Você desbloqueou {guestPasses} passes de convidado!",
     rewardBody:
-      "Dê {inviteDays} grátis a um amigo ou familiar. Quando ele concluir uma tarefa do Foco de hoje, você ganha mais {bonusDays}.",
+      "Dê {inviteDays} grátis a um amigo ou familiar. Quando ele concluir todas as tarefas do Foco de hoje, você ganha mais {bonusDays}.",
     subscriberTitle: "Um presente por ser assinante!",
     subscriberBody:
       "Agradecemos o seu apoio! Cada passe dá a um amigo ou familiar {inviteDays} de acesso completo.",
@@ -204,7 +204,7 @@ export const INVITE_PASSES_COPY = {
     savedTitle: "Guardamos {days} para você",
     savedWhen: "Eles começam se um dia sua assinatura terminar.",
     savedMore:
-      "Você ganha mais {bonusDays} por cada amigo ou familiar que concluir uma tarefa do Foco de hoje.",
+      "Você ganha mais {bonusDays} por cada amigo ou familiar que concluir todas as tarefas do Foco de hoje.",
     passesNote: "Seus passes ficam salvos em Configurações, em Assinatura.",
     sharePass: "Compartilhar um passe",
     continueLabel: "Continuar",
@@ -247,7 +247,7 @@ export const INVITE_PASSES_COPY = {
     errorNetwork: "Não foi possível verificar o código. Tente daqui a pouco.",
     redeemedTitle: "Seu passe grátis está ativo!",
     redeemedBody:
-      "Você tem {inviteDays} de acesso completo. Conclua uma tarefa do Foco de hoje para recompensar quem convidou você e ganhar {guestPasses} passes de convidado.",
+      "Você tem {inviteDays} de acesso completo. Conclua todas as tarefas do Foco de hoje para recompensar quem convidou você e ganhar {guestPasses} passes de convidado.",
     passActive: "Passe grátis ativo",
     daysLeft: "Tempo restante: {days}",
     passUntil: "Acesso completo até {date}.",
@@ -255,15 +255,15 @@ export const INVITE_PASSES_COPY = {
       "Também funciona no Robots Building Education com a mesma chave secreta.",
     paywallPassesTitle: "Passes de convidado disponíveis: {count}",
     paywallPassesBody:
-      "Convide um amigo ou familiar. Quando ele concluir uma tarefa do Foco de hoje, você ganha mais {bonusDays}.",
+      "Convide um amigo ou familiar. Quando ele concluir todas as tarefas do Foco de hoje, você ganha mais {bonusDays}.",
   },
   it: {
     invitedFriendTitle: "+{bonusDays} per chi ti ha invitato",
     invitedFriendBody:
-      "Un grazie per l’invito. Li riceve quando completi un’attività di Focus di oggi.",
+      "Un grazie per l’invito. Li riceve quando completi tutte le attività di Focus di oggi.",
     invitedPassesTitle: "+{guestPasses} pass ospite",
     invitedPassesBody:
-      "Li ricevi dopo aver completato la tua attività di Focus di oggi. Ogni amico o familiare riceve {inviteDays} gratis e tu ricevi +{bonusDays} quando anche lui completa un’attività di Focus di oggi.",
+      "Li ricevi dopo aver completato tutte le attività di Focus di oggi. Ogni amico o familiare riceve {inviteDays} gratis e tu ricevi +{bonusDays} quando anche lui le completa tutte.",
     bothAppsTitle: "Vale per 2 app",
     bothAppsBody:
       "I tuoi giorni gratis valgono anche su Robots Building Education, la nostra app per imparare a programmare. Basta accedere con la stessa chiave segreta.",
@@ -272,14 +272,14 @@ export const INVITE_PASSES_COPY = {
     thanksLabel: "Grazie!",
     setupFreeTitle: "I tuoi primi {count} giorni sono gratis",
     setupFreeBody:
-      "Sbloccali con la tua prima attività di Focus di oggi, o subito con un codice d’invito.",
+      "Sbloccali completando tutte le attività di Focus di oggi, o subito con un codice d’invito.",
     setupGiftBody:
       "Un regalo di chi ti ha invitato. I tuoi giorni iniziano appena finisci la configurazione.",
     rewardStarterTitle: "Hai sbloccato {starterDays} di accesso completo!",
     welcomeTitle: "Hai sbloccato {inviteDays} di accesso completo!",
     rewardActivatedTitle: "Hai sbloccato {guestPasses} pass ospite!",
     rewardBody:
-      "Regala a un amico o familiare {inviteDays} gratis. Quando completa un’attività di Focus di oggi, ricevi altri {bonusDays}.",
+      "Regala a un amico o familiare {inviteDays} gratis. Quando completa tutte le attività di Focus di oggi, ricevi altri {bonusDays}.",
     subscriberTitle: "Un regalo per il tuo abbonamento!",
     subscriberBody:
       "Grazie per il tuo sostegno! Ogni pass dà a un amico o familiare {inviteDays} di accesso completo.",
@@ -288,7 +288,7 @@ export const INVITE_PASSES_COPY = {
     savedTitle: "{days} messi da parte per te",
     savedWhen: "Iniziano se un giorno il tuo abbonamento finisce.",
     savedMore:
-      "Ricevi altri {bonusDays} per ogni amico o familiare che completa un’attività di Focus di oggi.",
+      "Ricevi altri {bonusDays} per ogni amico o familiare che completa tutte le attività di Focus di oggi.",
     passesNote: "I tuoi pass sono salvati in Impostazioni, sotto Abbonamento.",
     sharePass: "Condividi un pass ospite",
     continueLabel: "Continua",
@@ -333,7 +333,7 @@ export const INVITE_PASSES_COPY = {
       "Non è stato possibile verificare il codice. Riprova tra poco.",
     redeemedTitle: "Il tuo pass gratuito è attivo!",
     redeemedBody:
-      "Hai {inviteDays} di accesso completo. Completa un’attività di Focus di oggi per premiare chi ti ha invitato e ricevere {guestPasses} pass ospite.",
+      "Hai {inviteDays} di accesso completo. Completa tutte le attività di Focus di oggi per premiare chi ti ha invitato e ricevere {guestPasses} pass ospite.",
     passActive: "Pass gratuito attivo",
     daysLeft: "Tempo rimasto: {days}",
     passUntil: "Accesso completo fino al {date}.",
@@ -341,15 +341,15 @@ export const INVITE_PASSES_COPY = {
       "Funziona anche su Robots Building Education con la stessa chiave segreta.",
     paywallPassesTitle: "Pass ospite disponibili: {count}",
     paywallPassesBody:
-      "Invita un amico o familiare. Quando completa un’attività di Focus di oggi, ricevi altri {bonusDays}.",
+      "Invita un amico o familiare. Quando completa tutte le attività di Focus di oggi, ricevi altri {bonusDays}.",
   },
   fr: {
     invitedFriendTitle: "+{bonusDays} pour la personne qui t’invite",
     invitedFriendBody:
-      "Un merci pour son invitation. Elle les reçoit quand tu termines une tâche du Focus du jour.",
+      "Un merci pour son invitation. Elle les reçoit quand tu termines toutes les tâches du Focus du jour.",
     invitedPassesTitle: "+{guestPasses} pass invité",
     invitedPassesBody:
-      "Tu les reçois après avoir terminé ta tâche du Focus du jour. Chaque ami ou proche reçoit {inviteDays} gratuits, et tu reçois +{bonusDays} quand il termine aussi une tâche du Focus du jour.",
+      "Tu les reçois après avoir terminé toutes les tâches du Focus du jour. Chaque ami ou proche reçoit {inviteDays} gratuits, et tu reçois +{bonusDays} quand il les termine toutes aussi.",
     bothAppsTitle: "Valable sur 2 applis",
     bothAppsBody:
       "Tes jours gratuits fonctionnent aussi sur Robots Building Education, notre appli pour apprendre à coder. Connecte-toi simplement avec la même clé secrète.",
@@ -358,14 +358,14 @@ export const INVITE_PASSES_COPY = {
     thanksLabel: "Merci !",
     setupFreeTitle: "Tes {count} premiers jours sont gratuits",
     setupFreeBody:
-      "Débloque-les avec ta première tâche du Focus du jour, ou tout de suite avec un code d’invitation.",
+      "Débloque-les en terminant toutes les tâches du Focus du jour, ou tout de suite avec un code d’invitation.",
     setupGiftBody:
       "Un cadeau de la personne qui t’invite. Tes jours commencent dès que tu termines la configuration.",
     rewardStarterTitle: "Tu as débloqué {starterDays} d’accès complet !",
     welcomeTitle: "Tu as débloqué {inviteDays} d’accès complet !",
     rewardActivatedTitle: "Tu as débloqué {guestPasses} pass invité !",
     rewardBody:
-      "Offre {inviteDays} gratuits à tes amis ou à ta famille. Quand ils terminent une tâche du Focus du jour, tu reçois {bonusDays} de plus.",
+      "Offre {inviteDays} gratuits à tes amis ou à ta famille. Quand ils terminent toutes les tâches du Focus du jour, tu reçois {bonusDays} de plus.",
     subscriberTitle: "Un cadeau pour ton abonnement !",
     subscriberBody:
       "Merci pour ton soutien ! Chaque pass offre à un ami ou à un proche {inviteDays} d’accès complet.",
@@ -374,7 +374,7 @@ export const INVITE_PASSES_COPY = {
     savedTitle: "{days} gardés pour toi",
     savedWhen: "Ils commencent si ton abonnement prend fin un jour.",
     savedMore:
-      "Tu reçois {bonusDays} de plus pour chaque ami ou proche qui termine une tâche du Focus du jour.",
+      "Tu reçois {bonusDays} de plus pour chaque ami ou proche qui termine toutes les tâches du Focus du jour.",
     passesNote: "Tes pass sont enregistrés dans Paramètres, sous Abonnement.",
     sharePass: "Partager un pass invité",
     continueLabel: "Continuer",
@@ -417,7 +417,7 @@ export const INVITE_PASSES_COPY = {
     errorNetwork: "Impossible de vérifier ce code. Réessaie dans un instant.",
     redeemedTitle: "Ton pass gratuit est activé !",
     redeemedBody:
-      "Tu as {inviteDays} d’accès complet. Termine une tâche du Focus du jour pour récompenser la personne qui t’invite et recevoir {guestPasses} pass invité.",
+      "Tu as {inviteDays} d’accès complet. Termine toutes les tâches du Focus du jour pour récompenser la personne qui t’invite et recevoir {guestPasses} pass invité.",
     passActive: "Pass gratuit actif",
     daysLeft: "Temps restant : {days}",
     passUntil: "Accès complet jusqu’au {date}.",
@@ -425,15 +425,15 @@ export const INVITE_PASSES_COPY = {
       "Il fonctionne aussi sur Robots Building Education avec la même clé secrète.",
     paywallPassesTitle: "Pass invité disponibles : {count}",
     paywallPassesBody:
-      "Invite tes amis ou ta famille. Quand ils terminent une tâche du Focus du jour, tu reçois {bonusDays} de plus.",
+      "Invite tes amis ou ta famille. Quand ils terminent toutes les tâches du Focus du jour, tu reçois {bonusDays} de plus.",
   },
   de: {
     invitedFriendTitle: "+{bonusDays} für die Person, die dich eingeladen hat",
     invitedFriendBody:
-      "Als Dank für die Einladung, sobald du eine Aufgabe unter „Heutiger Fokus“ schaffst.",
+      "Als Dank für die Einladung, sobald du alle Aufgaben unter „Heutiger Fokus“ schaffst.",
     invitedPassesTitle: "+{guestPasses} Gästepässe",
     invitedPassesBody:
-      "Du bekommst sie, wenn du deine Aufgabe unter „Heutiger Fokus“ schaffst. Freunde oder Familie bekommen je {inviteDays} gratis, und du bekommst +{bonusDays}, wenn sie auch eine Aufgabe unter „Heutiger Fokus“ schaffen.",
+      "Du bekommst sie, wenn du alle Aufgaben unter „Heutiger Fokus“ schaffst. Freunde oder Familie bekommen je {inviteDays} gratis, und du bekommst +{bonusDays}, wenn sie auch alle schaffen.",
     bothAppsTitle: "Gilt für 2 Apps",
     bothAppsBody:
       "Deine Gratistage gelten auch bei Robots Building Education, unserer App zum Programmierenlernen. Melde dich einfach mit demselben geheimen Schlüssel an.",
@@ -442,14 +442,14 @@ export const INVITE_PASSES_COPY = {
     thanksLabel: "Danke!",
     setupFreeTitle: "Deine ersten {count} Tage sind gratis",
     setupFreeBody:
-      "Schalte sie mit deiner ersten Aufgabe unter „Heutiger Fokus“ frei, oder sofort mit einem Einladungscode.",
+      "Schalte sie frei, indem du alle Aufgaben unter „Heutiger Fokus“ schaffst, oder sofort mit einem Einladungscode.",
     setupGiftBody:
       "Ein Geschenk von der Person, die dich eingeladen hat. Deine Tage starten, sobald du mit der Einrichtung fertig bist.",
     rewardStarterTitle: "{starterDays} voller Zugang freigeschaltet!",
     welcomeTitle: "{inviteDays} voller Zugang freigeschaltet!",
     rewardActivatedTitle: "{guestPasses} Gästepässe freigeschaltet!",
     rewardBody:
-      "Schenke Freunden oder Familie {inviteDays} gratis. Wenn sie eine Aufgabe unter „Heutiger Fokus“ schaffen, bekommst du {bonusDays} dazu.",
+      "Schenke Freunden oder Familie {inviteDays} gratis. Wenn sie alle Aufgaben unter „Heutiger Fokus“ schaffen, bekommst du {bonusDays} dazu.",
     subscriberTitle: "Ein Geschenk für dein Abo!",
     subscriberBody:
       "Danke für deine Unterstützung! Jeder Pass gibt Freunden oder Familie {inviteDays} vollen Zugang.",
@@ -458,7 +458,7 @@ export const INVITE_PASSES_COPY = {
     savedTitle: "{days} für dich aufgehoben",
     savedWhen: "Sie starten, falls dein Abo einmal endet.",
     savedMore:
-      "Für jede Person aus Freundeskreis oder Familie, die eine Aufgabe unter „Heutiger Fokus“ schafft, bekommst du {bonusDays} dazu.",
+      "Für jede Person aus Freundeskreis oder Familie, die alle Aufgaben unter „Heutiger Fokus“ schafft, bekommst du {bonusDays} dazu.",
     passesNote:
       "Deine Pässe sind in den Einstellungen unter „Abonnement“ gespeichert.",
     sharePass: "Gästepass teilen",
@@ -506,7 +506,7 @@ export const INVITE_PASSES_COPY = {
       "Der Code konnte nicht geprüft werden. Versuch es gleich noch einmal.",
     redeemedTitle: "Dein Gratis-Pass ist aktiv!",
     redeemedBody:
-      "Du hast {inviteDays} vollen Zugang. Schließe eine Aufgabe unter „Heutiger Fokus“ ab, um die Person zu belohnen, die dich eingeladen hat, und {guestPasses} Gästepässe zu bekommen.",
+      "Du hast {inviteDays} vollen Zugang. Schließe alle Aufgaben unter „Heutiger Fokus“ ab, um die Person zu belohnen, die dich eingeladen hat, und {guestPasses} Gästepässe zu bekommen.",
     passActive: "Gratis-Pass aktiv",
     daysLeft: "Noch {days}",
     passUntil: "Voller Zugang bis {date}.",
@@ -514,14 +514,14 @@ export const INVITE_PASSES_COPY = {
       "Er gilt auch bei Robots Building Education mit demselben geheimen Schlüssel.",
     paywallPassesTitle: "Verfügbare Gästepässe: {count}",
     paywallPassesBody:
-      "Lade Freunde oder Familie ein. Wenn sie eine Aufgabe unter „Heutiger Fokus“ schaffen, bekommst du {bonusDays} dazu.",
+      "Lade Freunde oder Familie ein. Wenn sie alle Aufgaben unter „Heutiger Fokus“ schaffen, bekommst du {bonusDays} dazu.",
   },
   ja: {
     invitedFriendTitle: "招待してくれた人に+{bonusDays}",
-    invitedFriendBody: "招待のお礼です。あなたが「今日のフォーカス」のタスクを1つ終えると届きます。",
+    invitedFriendBody: "招待のお礼です。あなたが「今日のフォーカス」のタスクをすべて終えると届きます。",
     invitedPassesTitle: "ゲストパス+{guestPasses}枚",
     invitedPassesBody:
-      "「今日のフォーカス」のタスクを終えるともらえます。友だちや家族は{inviteDays}間無料になり、相手も「今日のフォーカス」のタスクを1つ終えると、あなたに+{bonusDays}。",
+      "「今日のフォーカス」のタスクをすべて終えるともらえます。友だちや家族は{inviteDays}間無料になり、相手もすべて終えると、あなたに+{bonusDays}。",
     bothAppsTitle: "2つのアプリで使えます",
     bothAppsBody:
       "無料期間は、プログラミングを学べるRobots Building Educationでも使えます。同じシークレットキーでログインするだけです。",
@@ -529,20 +529,20 @@ export const INVITE_PASSES_COPY = {
     secretKeyCopied: "シークレットキーをコピーしました。誰にも教えないでください。",
     thanksLabel: "ありがとう！",
     setupFreeTitle: "最初の{count}日間は無料",
-    setupFreeBody: "「今日のフォーカス」の最初のタスクを終えるともらえます。招待コードがあれば、すぐに使えます。",
+    setupFreeBody: "「今日のフォーカス」のタスクをすべて終えるともらえます。招待コードがあれば、すぐに使えます。",
     setupGiftBody: "招待してくれた人からのプレゼントです。設定が終わるとすぐに始まります。",
     rewardStarterTitle: "{starterDays}間のフルアクセスを獲得！",
     welcomeTitle: "{inviteDays}間のフルアクセスを獲得！",
     rewardActivatedTitle: "ゲストパス{guestPasses}枚を獲得！",
     rewardBody:
-      "友だちや家族に{inviteDays}間無料をプレゼント。相手が「今日のフォーカス」のタスクを1つ終えると、あなたも{bonusDays}延長されます。",
+      "友だちや家族に{inviteDays}間無料をプレゼント。相手が「今日のフォーカス」のタスクをすべて終えると、あなたも{bonusDays}延長されます。",
     subscriberTitle: "サブスクリプション会員へのギフトです！",
     subscriberBody: "いつもご支援ありがとうございます！パス1枚で、友だちや家族1人が{inviteDays}間フルアクセスできます。",
     subscriberBodyBoth:
       "いつもご支援ありがとうございます！パス1枚で、友だちや家族1人がPiyaliとRobots Building Educationに{inviteDays}間フルアクセスできます。",
     savedTitle: "あなたのために{days}分を保管中",
     savedWhen: "サブスクリプションが終了したときに始まります。",
-    savedMore: "「今日のフォーカス」のタスクを終えた友だちや家族1人につき、{bonusDays}分が追加されます。",
+    savedMore: "「今日のフォーカス」のタスクをすべて終えた友だちや家族1人につき、{bonusDays}分が追加されます。",
     passesNote: "パスは「設定」の「サブスクリプション」に保存されます。",
     sharePass: "ゲストパスを贈る",
     continueLabel: "続ける",
@@ -587,22 +587,22 @@ export const INVITE_PASSES_COPY = {
       "コードを確認できませんでした。少し待ってからお試しください。",
     redeemedTitle: "無料パスが有効になりました！",
     redeemedBody:
-      "{inviteDays}間フルアクセスできます。「今日のフォーカス」のタスクを1つ終えると、招待してくれた人にお礼が届き、ゲストパスが{guestPasses}枚もらえます。",
+      "{inviteDays}間フルアクセスできます。「今日のフォーカス」のタスクをすべて終えると、招待してくれた人にお礼が届き、ゲストパスが{guestPasses}枚もらえます。",
     passActive: "無料パス利用中",
     daysLeft: "残り{days}",
     passUntil: "{date}までフルアクセスできます。",
     crossApp: "同じシークレットキーでRobots Building Educationでも使えます。",
     paywallPassesTitle: "残りのゲストパス：{count}枚",
     paywallPassesBody:
-      "友だちや家族を招待しましょう。相手が「今日のフォーカス」のタスクを1つ終えると、{bonusDays}延長されます。",
+      "友だちや家族を招待しましょう。相手が「今日のフォーカス」のタスクをすべて終えると、{bonusDays}延長されます。",
   },
   hi: {
     invitedFriendTitle: "जिसने आपको बुलाया, उसके लिए +{bonusDays}",
     invitedFriendBody:
-      "आपको बुलाने का शुक्रिया। जब आप “आज का फ़ोकस” का एक कार्य पूरा करेंगे, तब उन्हें ये दिन मिलेंगे।",
+      "आपको बुलाने का शुक्रिया। जब आप “आज का फ़ोकस” के सभी कार्य पूरे करेंगे, तब उन्हें ये दिन मिलेंगे।",
     invitedPassesTitle: "+{guestPasses} गेस्ट पास",
     invitedPassesBody:
-      "“आज का फ़ोकस” का अपना कार्य पूरा करने पर ये आपको मिलेंगे। हर दोस्त या परिवार के सदस्य को {inviteDays} मुफ़्त मिलेंगे, और जब वे भी “आज का फ़ोकस” का एक कार्य पूरा करेंगे, आपको +{bonusDays} मिलेंगे।",
+      "“आज का फ़ोकस” के सभी कार्य पूरे करने पर ये आपको मिलेंगे। हर दोस्त या परिवार के सदस्य को {inviteDays} मुफ़्त मिलेंगे, और जब वे भी सभी कार्य पूरे करेंगे, आपको +{bonusDays} मिलेंगे।",
     bothAppsTitle: "2 ऐप पर चलता है",
     bothAppsBody:
       "आपके मुफ़्त दिन Robots Building Education पर भी चलेंगे, जो कोडिंग सीखने का हमारा ऐप है। बस उसी गुप्त कुंजी से लॉग इन करें।",
@@ -611,14 +611,14 @@ export const INVITE_PASSES_COPY = {
     thanksLabel: "धन्यवाद!",
     setupFreeTitle: "आपके पहले {count} दिन मुफ़्त हैं",
     setupFreeBody:
-      "“आज का फ़ोकस” का पहला कार्य पूरा करके पाएँ, या आमंत्रण कोड से तुरंत पाएँ।",
+      "“आज का फ़ोकस” के सभी कार्य पूरे करके पाएँ, या आमंत्रण कोड से तुरंत पाएँ।",
     setupGiftBody:
       "जिसने आपको बुलाया, उसकी ओर से उपहार। ये दिन सेटअप पूरा होते ही शुरू हो जाएँगे।",
     rewardStarterTitle: "{starterDays} का पूरा एक्सेस मिल गया!",
     welcomeTitle: "{inviteDays} का पूरा एक्सेस मिल गया!",
     rewardActivatedTitle: "{guestPasses} गेस्ट पास मिल गए!",
     rewardBody:
-      "दोस्तों या परिवार को {inviteDays} मुफ़्त दें। जब वे “आज का फ़ोकस” का एक कार्य पूरा करेंगे, आपको {bonusDays} और मिलेंगे।",
+      "दोस्तों या परिवार को {inviteDays} मुफ़्त दें। जब वे “आज का फ़ोकस” के सभी कार्य पूरे करेंगे, आपको {bonusDays} और मिलेंगे।",
     subscriberTitle: "सदस्य होने के लिए एक तोहफ़ा!",
     subscriberBody:
       "आपके साथ के लिए धन्यवाद! हर पास से एक दोस्त या परिवार के सदस्य को {inviteDays} का पूरा एक्सेस मिलता है।",
@@ -627,7 +627,7 @@ export const INVITE_PASSES_COPY = {
     savedTitle: "आपके लिए {days} बचाकर रखे हैं",
     savedWhen: "ये तभी शुरू होंगे जब आपकी सदस्यता ख़त्म होगी।",
     savedMore:
-      "“आज का फ़ोकस” का एक कार्य पूरा करने वाले हर दोस्त या परिवार के सदस्य के लिए आपको {bonusDays} और मिलेंगे।",
+      "“आज का फ़ोकस” के सभी कार्य पूरे करने वाले हर दोस्त या परिवार के सदस्य के लिए आपको {bonusDays} और मिलेंगे।",
     passesNote: "आपके गेस्ट पास सेटिंग्स में “सदस्यता” के अंदर सेव रहते हैं।",
     sharePass: "गेस्ट पास भेजें",
     continueLabel: "जारी रखें",
@@ -668,22 +668,22 @@ export const INVITE_PASSES_COPY = {
     errorNetwork: "कोड की जाँच नहीं हो सकी। थोड़ी देर में फिर कोशिश करें।",
     redeemedTitle: "आपका मुफ़्त पास चालू हो गया!",
     redeemedBody:
-      "आपके पास {inviteDays} का पूरा एक्सेस है। “आज का फ़ोकस” का एक कार्य पूरा करें: जिसने आपको बुलाया, उसे इनाम मिलेगा और आपको {guestPasses} गेस्ट पास।",
+      "आपके पास {inviteDays} का पूरा एक्सेस है। “आज का फ़ोकस” के सभी कार्य पूरे करें: जिसने आपको बुलाया, उसे इनाम मिलेगा और आपको {guestPasses} गेस्ट पास।",
     passActive: "मुफ़्त पास चालू है",
     daysLeft: "{days} बाकी",
     passUntil: "{date} तक पूरा एक्सेस।",
     crossApp: "यह उसी गुप्त कुंजी से Robots Building Education पर भी चलता है।",
     paywallPassesTitle: "बचे हुए गेस्ट पास: {count}",
     paywallPassesBody:
-      "दोस्तों या परिवार को बुलाएँ। जब वे “आज का फ़ोकस” का एक कार्य पूरा करेंगे, आपको {bonusDays} और मिलेंगे।",
+      "दोस्तों या परिवार को बुलाएँ। जब वे “आज का फ़ोकस” के सभी कार्य पूरे करेंगे, आपको {bonusDays} और मिलेंगे।",
   },
   ar: {
     invitedFriendTitle: "+{bonusDays} لمن دعاك",
     invitedFriendBody:
-      "شكرًا له على دعوتك. يحصل عليها عندما تكمل مهمة من «تركيز اليوم».",
+      "شكرًا له على دعوتك. يحصل عليها عندما تكمل جميع مهام «تركيز اليوم».",
     invitedPassesTitle: "بطاقات ضيوف: +{guestPasses}",
     invitedPassesBody:
-      "تحصل عليها بعد إكمال مهمتك من «تركيز اليوم». يحصل كل صديق أو فرد من عائلتك على {inviteDays} مجانًا، وتحصل أنت على +{bonusDays} عندما يكمل هو أيضًا مهمة من «تركيز اليوم».",
+      "تحصل عليها بعد إكمال جميع مهام «تركيز اليوم». يحصل كل صديق أو فرد من عائلتك على {inviteDays} مجانًا، وتحصل أنت على +{bonusDays} عندما يكملها هو أيضًا.",
     bothAppsTitle: "يعمل على تطبيقين",
     bothAppsBody:
       "أيامك المجانية تعمل أيضًا على Robots Building Education، تطبيقنا لتعلّم البرمجة. فقط سجّل الدخول بالمفتاح السري نفسه.",
@@ -692,13 +692,13 @@ export const INVITE_PASSES_COPY = {
     thanksLabel: "شكرًا!",
     setupFreeTitle: "أول {count} يومًا مجانًا",
     setupFreeBody:
-      "احصل عليها عند إكمال أول مهمة من «تركيز اليوم»، أو فورًا برمز دعوة.",
+      "احصل عليها عند إكمال جميع مهام «تركيز اليوم»، أو فورًا برمز دعوة.",
     setupGiftBody: "هدية ممن دعاك. تبدأ أيامك فور انتهائك من الإعداد.",
     rewardStarterTitle: "حصلت على {starterDays} من الوصول الكامل!",
     welcomeTitle: "حصلت على {inviteDays} من الوصول الكامل!",
     rewardActivatedTitle: "حصلت على بطاقات ضيوف! العدد: {guestPasses}",
     rewardBody:
-      "امنح صديقًا أو فردًا من عائلتك {inviteDays} مجانًا. وعندما يكمل مهمة من «تركيز اليوم» تحصل على {bonusDays} إضافية.",
+      "امنح صديقًا أو فردًا من عائلتك {inviteDays} مجانًا. وعندما يكمل جميع مهام «تركيز اليوم» تحصل على {bonusDays} إضافية.",
     subscriberTitle: "هدية لمشتركينا!",
     subscriberBody:
       "شكرًا لدعمك! كل بطاقة تمنح صديقًا أو فردًا من عائلتك {inviteDays} من الوصول الكامل.",
@@ -707,7 +707,7 @@ export const INVITE_PASSES_COPY = {
     savedTitle: "حفظنا لك {days}",
     savedWhen: "تبدأ إذا انتهى اشتراكك يومًا ما.",
     savedMore:
-      "وتحصل على {bonusDays} إضافية عن كل صديق أو فرد من عائلتك يكمل مهمة من «تركيز اليوم».",
+      "وتحصل على {bonusDays} إضافية عن كل صديق أو فرد من عائلتك يكمل جميع مهام «تركيز اليوم».",
     passesNote: "بطاقاتك محفوظة في الإعدادات، ضمن «الاشتراك».",
     sharePass: "شارك بطاقة ضيف",
     continueLabel: "متابعة",
@@ -749,40 +749,40 @@ export const INVITE_PASSES_COPY = {
     errorNetwork: "تعذّر التحقق من الرمز. حاول بعد قليل.",
     redeemedTitle: "بطاقتك المجانية مفعّلة!",
     redeemedBody:
-      "لديك {inviteDays} من الوصول الكامل. أكمل مهمة من «تركيز اليوم» لتكافئ من دعاك وتحصل على بطاقات ضيوف (العدد: {guestPasses}).",
+      "لديك {inviteDays} من الوصول الكامل. أكمل جميع مهام «تركيز اليوم» لتكافئ من دعاك وتحصل على بطاقات ضيوف (العدد: {guestPasses}).",
     passActive: "البطاقة المجانية مفعّلة",
     daysLeft: "المتبقي: {days}",
     passUntil: "وصول كامل حتى {date}.",
     crossApp: "تعمل أيضًا على Robots Building Education بالمفتاح السري نفسه.",
     paywallPassesTitle: "بطاقات الضيوف المتبقية: {count}",
     paywallPassesBody:
-      "ادعُ صديقًا أو فردًا من عائلتك. عندما يكمل مهمة من «تركيز اليوم» تحصل على {bonusDays} إضافية.",
+      "ادعُ صديقًا أو فردًا من عائلتك. عندما يكمل جميع مهام «تركيز اليوم» تحصل على {bonusDays} إضافية.",
   },
   zh: {
     invitedFriendTitle: "邀请你的人再得{bonusDays}",
-    invitedFriendBody: "感谢对方邀请你。你完成一项“今日重点”任务后，对方就会收到。",
+    invitedFriendBody: "感谢对方邀请你。你完成“今日重点”的全部任务后，对方就会收到。",
     invitedPassesTitle: "+{guestPasses}张亲友体验券",
     invitedPassesBody:
-      "完成你的“今日重点”任务后即可获得。每位朋友或家人可免费使用{inviteDays}；对方也完成一项“今日重点”任务后，你再得{bonusDays}。",
+      "完成“今日重点”的全部任务后即可获得。每位朋友或家人可免费使用{inviteDays}；对方也全部完成后，你再得{bonusDays}。",
     bothAppsTitle: "两个应用都能用",
     bothAppsBody: "你的免费天数也可用于 Robots Building Education，这是我们的编程学习应用。使用同一个密钥登录即可。",
     copySecretKey: "复制密钥",
     secretKeyCopied: "密钥已复制，请勿告诉他人。",
     thanksLabel: "谢谢！",
     setupFreeTitle: "前{count}天免费",
-    setupFreeBody: "完成第一项“今日重点”任务即可解锁；有邀请码可立即解锁。",
+    setupFreeBody: "完成“今日重点”的全部任务即可解锁；有邀请码可立即解锁。",
     setupGiftBody: "这是邀请你的人送的礼物。完成设置后立即开始。",
     rewardStarterTitle: "已解锁{starterDays}完整使用权！",
     welcomeTitle: "已解锁{inviteDays}完整使用权！",
     rewardActivatedTitle: "已解锁{guestPasses}张亲友体验券！",
-    rewardBody: "送朋友或家人{inviteDays}免费使用。对方完成一项“今日重点”任务后，你再得{bonusDays}。",
+    rewardBody: "送朋友或家人{inviteDays}免费使用。对方完成“今日重点”的全部任务后，你再得{bonusDays}。",
     subscriberTitle: "订阅者专属礼物！",
     subscriberBody: "感谢你的支持！每张体验券可让一位朋友或家人获得{inviteDays}完整使用权。",
     subscriberBodyBoth:
       "感谢你的支持！每张体验券可让一位朋友或家人获得 Piyali 和 Robots Building Education 的{inviteDays}完整使用权。",
     savedTitle: "已为你保留{days}",
     savedWhen: "订阅结束后才会开始计算。",
-    savedMore: "每有一位朋友或家人完成一项“今日重点”任务，你再得{bonusDays}。",
+    savedMore: "每有一位朋友或家人完成“今日重点”的全部任务，你再得{bonusDays}。",
     passesNote: "体验券保存在“设置”的“订阅”中。",
     sharePass: "分享亲友体验券",
     continueLabel: "继续",
@@ -823,13 +823,13 @@ export const INVITE_PASSES_COPY = {
     errorNetwork: "暂时无法验证邀请码，请稍后再试。",
     redeemedTitle: "你的免费体验已解锁！",
     redeemedBody:
-      "你有{inviteDays}完整使用权。完成一项“今日重点”任务，即可回馈邀请你的人，并获得{guestPasses}张亲友体验券。",
+      "你有{inviteDays}完整使用权。完成“今日重点”的全部任务，即可回馈邀请你的人，并获得{guestPasses}张亲友体验券。",
     passActive: "免费体验进行中",
     daysLeft: "剩余{days}",
     passUntil: "{date}前可使用全部内容。",
     crossApp: "使用同一个密钥，也可在 Robots Building Education 使用。",
     paywallPassesTitle: "剩余亲友体验券：{count}张",
-    paywallPassesBody: "邀请朋友或家人。对方完成一项“今日重点”任务后，你再得{bonusDays}。",
+    paywallPassesBody: "邀请朋友或家人。对方完成“今日重点”的全部任务后，你再得{bonusDays}。",
   },
 };
 

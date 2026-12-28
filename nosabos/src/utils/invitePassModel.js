@@ -94,14 +94,14 @@ export function nextPassAction({
   onboardingDone = false,
   patreonResolved = false,
   patreonVerified = false,
-  hasCompletedFocusTask = false,
-  // Also true for what was done before Guest Passes existed.
-  hasEarnedStarter = hasCompletedFocusTask,
+  hasCompletedFocus = false,
+  // Also true at the paywall, and for what older accounts did before.
+  hasEarnedStarter = hasCompletedFocus,
 }) {
   if (!status?.fromServer || !onboardingDone || !patreonResolved) return null;
   // A friend's gift comes first: claiming a starter pass would rule it out.
   if (pendingCode && !patreonVerified) return "redeem";
-  if (status.activationPending) return hasCompletedFocusTask ? "activate" : null;
+  if (status.activationPending) return hasCompletedFocus ? "activate" : null;
   if (!hasUnusedStarter(status)) return null;
   // Subscribers get theirs as a gift, whatever they have done so far.
   if (patreonVerified) return status.savedDays ? null : "claim-gift";
