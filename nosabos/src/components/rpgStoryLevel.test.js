@@ -52,49 +52,78 @@ test("a caption names whoever speaks the step", () => {
   assert.equal(captionAbout("", "Iris", npcs), "");
 });
 
-// The real function with a stand-in for the AI.
-async function prepare(replies, { hardLines = {} } = {}) {
-  const calls = [];
-  const saved = new Map();
-  const scenario = { authoredEpisode: { level: "A1", episodeId: "x" }, quest: { steps: [] }, npcs: [] };
-  const body = code("prepareLegacyEpisodeScenario");
-  const from = body.indexOf("  let prepared = null;");
+// The real function with stand-ins for the writer and the phone's storage.
+function library(writes) {
+  const kept = new Map();
+  const asked = [];
+  const scenario = {
+    authoredEpisode: { level: "A1", id: "x" },
+    quest: { steps: [], title: "T", intro: "I" },
+    npcs: [],
+  };
+  const stand = {
+    buildLegacyEpisodeScenario: () => scenario,
+    resolveRuntimeLang: (value) => value,
+    storyKeyFor: () => "k",
+    planSteps: (_scenario, seed) => seed,
+    hashSeed: (text) => text,
+    readStoredStory: (key) => (kept.has(key) ? JSON.parse(kept.get(key)) : null),
+    storeStory: (key, story) => kept.set(key, JSON.stringify(story)),
+    cleanStory: (story) => (story === "stale" ? null : story),
+    storyMatchesLanguages: () => true,
+    getLanguagePromptName: (lang) => lang,
+    writeStory: async (request) => {
+      asked.push(request);
+      const next = writes[asked.length - 1];
+      if (next instanceof Error) throw next;
+      return next ?? null;
+    },
+    applyPreparedBeats: (_scenario, story, key) => `${story} (${key})`,
+    storiesInProgress: new Map(),
+  };
   const run = new Function(
-    "scenario", "callResponses", "window", "validatePreparedStory", "parsePreparedJson",
-    "preparedStoryMatchesLanguages", "linesAboveLevel", "applyPreparedBeats",
-    `return (async () => { const prompt = "P", targetLang = "es", supportLang = "en", cacheKey = "k";
-    ${body.slice(from, body.lastIndexOf("}")).replace('const { callResponses } = await import("../../../utils/llm");', "")} })();`,
-  );
-  const story = await run(
-    scenario,
-    async (request) => { calls.push(request); const reply = replies[calls.length - 1]; if (reply instanceof Error) throw reply; return reply; },
-    { localStorage: { setItem: (key, value) => saved.set(key, JSON.parse(value)) } },
-    (raw) => (raw === "bad" ? null : { id: raw }), (text) => text,
-    ({ id }) => id !== "wrong-language", ({ id }) => hardLines[id] || [],
-    (_scenario, prepared) => prepared.id,
-  );
-  return { story: story === scenario ? "built-in" : story, calls, saved: saved.get("k")?.id };
+    ...Object.keys(stand),
+    `return ${code("prepareLegacyEpisodeScenario").replace(/await import\("[^"]*llm"\)/, "{}")}`,
+  )(...Object.values(stand));
+  const prepare = async () => {
+    const story = await run({ lesson: {}, targetLang: "es", supportLang: "en" });
+    return story === scenario ? "built-in" : story;
+  };
+  const play = () => kept.set("k", JSON.stringify({ ...JSON.parse(kept.get("k")), played: true }));
+  return { prepare, play, asked, kept };
 }
 
-test("a story that can't be used is asked for once more", async () => {
-  assert.deepEqual(pick(await prepare(["good"])), ["good", 1, "good"]);
-  assert.deepEqual(pick(await prepare(["bad", "good"])), ["good", 2, "good"]);
-  assert.deepEqual(pick(await prepare(["wrong-language", "good"])), ["good", 2, "good"]);
-  assert.deepEqual(pick(await prepare(["bad", "bad"])), ["built-in", 2, undefined]);
-  assert.deepEqual(pick(await prepare(["bad", new Error("offline")])), ["built-in", 2, undefined]);
-  assert.deepEqual(pick(await prepare([new Error("offline")])), ["built-in", 1, undefined]);
+test("a story written ahead is kept until it is played, then replaced", async () => {
+  const { prepare, play, asked } = library(["first", "second"]);
+  assert.equal(await prepare(), "first (k)");
+  assert.equal(await prepare(), "first (k)");
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].played, null);
+  play();
+  assert.equal(await prepare(), "second (k)");
+  assert.equal(asked[1].played, "first");
+  // Another number, so the spoken steps can fall elsewhere
+  assert.deepEqual(asked.map(({ plan }) => plan), ["k:0", "k:1"]);
 });
 
-test("a story that is too hard is rewritten, and the easier one is kept", async () => {
-  const hardLines = { hard: ["a", "b"], harder: ["a", "b", "c"], easier: ["a"] };
-  const rewritten = await prepare(["hard", "good"], { hardLines });
-  assert.deepEqual(pick(rewritten), ["good", 2, "good"]);
-  assert.match(rewritten.calls[1].input, /too hard for this learner.*\["a","b"\]/);
-  assert.deepEqual(pick(await prepare(["hard", "easier"], { hardLines })), ["easier", 2, "easier"]);
-  assert.deepEqual(pick(await prepare(["hard", "harder"], { hardLines })), ["hard", 2, "hard"]);
-  assert.deepEqual(pick(await prepare(["hard", "bad"], { hardLines })), ["hard", 2, "hard"]);
+test("without a new story the last one is played again, or the built-in run", async () => {
+  const again = library(["first", new Error("offline"), null, "second"]);
+  await again.prepare();
+  again.play();
+  assert.equal(await again.prepare(), "first (k)");
+  assert.equal(await again.prepare(), "first (k)");
+  assert.equal(await again.prepare(), "second (k)");
+  const none = library([new Error("offline"), null, "late"]);
+  assert.equal(await none.prepare(), "built-in");
+  assert.equal(await none.prepare(), "built-in");
+  assert.equal(await none.prepare(), "late (k)");
+  const stale = library(["fresh"]);
+  stale.kept.set("k", JSON.stringify({ number: 3, played: false, story: "stale" }));
+  assert.equal(await stale.prepare(), "fresh (k)");
 });
 
-function pick({ story, calls, saved }) {
-  return [story, calls.length, saved];
-}
+test("a game started while its story is being written waits for that one", async () => {
+  const { prepare, asked } = library(["first"]);
+  assert.deepEqual(await Promise.all([prepare(), prepare()]), ["first (k)", "first (k)"]);
+  assert.equal(asked.length, 1);
+});

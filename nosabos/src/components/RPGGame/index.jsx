@@ -150,6 +150,12 @@ import {
   starsForScore,
   xpForRun,
 } from "./episodes/profile";
+import {
+  markStoryPlayed,
+  pickMemoryStep,
+  rememberAnswer,
+  withMemory,
+} from "./episodes/storyWriter";
 
 // ─── Pixel-art drawing for gather-quest items (32×32 canvas, 2× scale) ────
 const GATHER_SPRITE_SIZE = 32;
@@ -2840,6 +2846,10 @@ export default function RPGGame({
   const conversationLogRef = useRef([]);
   const pendingBridgeRef = useRef(null);
   const pendingNpcGreetingRef = useRef(null);
+  // What the player said aloud, and the lines in which characters bring it up
+  // again, by step. A step whose line isn't ready keeps the prepared one.
+  const storyMemoryRef = useRef({ said: [], lines: {}, over: false });
+  const [rememberedEnding, setRememberedEnding] = useState(null);
   const inventoryModal = useDisclosure();
   const helpChat = useDisclosure();
   const questLogModal = useDisclosure();
@@ -3983,6 +3993,15 @@ export default function RPGGame({
     [npcNameMap, scenario?.quest],
   );
   const questSteps = useMemo(() => quest?.steps || [], [quest]);
+  const storyIntro = useMemo(
+    () => applyNameMappingDeep(scenario?.storyIntro, npcNameMap),
+    [npcNameMap, scenario?.storyIntro],
+  );
+  const preparedEpilogue = useMemo(
+    () => applyNameMappingDeep(scenario?.storyEpilogue, npcNameMap),
+    [npcNameMap, scenario?.storyEpilogue],
+  );
+  const storyEpilogue = rememberedEnding || preparedEpilogue;
   const totalSteps = questSteps.length;
   const currentQuestStep = useMemo(
     () => questSteps[questProgress.currentStepIdx] || null,
@@ -6349,7 +6368,10 @@ export default function RPGGame({
           if (!question) continue;
           const stepArc = questSteps[questProgress.currentStepIdx];
           const nodeId = questProgress.currentNodeId || stepArc?.nodes?.[0]?.id;
-          let node = stepArc?.nodes?.find((n) => n.id === nodeId);
+          let node = withMemory(
+            stepArc?.nodes?.find((n) => n.id === nodeId),
+            storyMemoryRef.current.lines[questProgress.currentStepIdx],
+          );
           // Inject contextual bridge and NPC greeting if available
           if (node?.playerLine && pendingBridgeRef.current) {
             node = { ...node, playerLine: pendingBridgeRef.current };
@@ -6564,7 +6586,10 @@ export default function RPGGame({
         if (question) {
           const stepArc = questSteps[questProgress.currentStepIdx];
           const nodeId = questProgress.currentNodeId || stepArc?.nodes?.[0]?.id;
-          let node = stepArc?.nodes?.find((n) => n.id === nodeId);
+          let node = withMemory(
+            stepArc?.nodes?.find((n) => n.id === nodeId),
+            storyMemoryRef.current.lines[questProgress.currentStepIdx],
+          );
           if (node?.playerLine && pendingBridgeRef.current) {
             node = { ...node, playerLine: pendingBridgeRef.current };
             pendingBridgeRef.current = null;
@@ -6711,6 +6736,8 @@ export default function RPGGame({
 
     const newCompleted = completedSteps + 1;
     setCompletedSteps(newCompleted);
+    markStoryPlayed(scenario);
+    if (newCompleted >= totalSteps) storyMemoryRef.current.over = true;
 
     const nextStepIdx = questProgress.currentStepIdx + 1;
     setQuestProgress({ currentStepIdx: nextStepIdx, currentNodeId: null });
@@ -6909,7 +6936,9 @@ export default function RPGGame({
         const rawReply = `${selected.npcReply || ""}${reveal}`.trim();
         const { subtext: replySubtext, spokenText: cleanReply } =
           splitDialogueSubtext(rawReply);
-        const nextSceneLine = replySubtext || selected.sceneLine || "";
+        // The caption stays while the question does: it holds the clue.
+        const nextSceneLine =
+          replySubtext || selected.sceneLine || dialogue.node?.sceneLine || "";
         setFeedback("incorrect");
         setDialogue((prev) => ({
           ...prev,
@@ -7230,6 +7259,46 @@ export default function RPGGame({
     }, 300);
   };
 
+  // Has a later character, and the ending, bring up what the player just said.
+  // This runs while the story goes on, which never waits for it.
+  const rememberForLater = ({ stepIdx, who, asked, heard }) => {
+    const memory = storyMemoryRef.current;
+    memory.said.push({ who, asked, heard });
+    const at = pickMemoryStep(questSteps, stepIdx, memory.lines);
+    const node = questSteps[at]?.nodes?.[0];
+    if (node) memory.lines[at] = "";
+    const latest = memory.said.length;
+    rememberAnswer({
+      ask: (input, generationConfig) => callResponses({ input, generationConfig }),
+      level: scenario.authoredEpisode.level,
+      targetLang,
+      supportLang,
+      targetLangName,
+      supportLangName,
+      said: memory.said.slice(),
+      next: node
+        ? {
+            who:
+              npcCharacterNamesRef.current[questSteps[at].npcIdx] ||
+              scenario.npcs?.[questSteps[at].npcIdx]?.name ||
+              "NPC",
+            line: node.npcLine,
+            scene: node.sceneLine,
+            options: node.choices?.map(({ text }) => text) || [],
+            correctIndex: node.choices?.findIndex(({ correct }) => correct),
+          }
+        : null,
+      ending: preparedEpilogue,
+    })
+      .then(({ line, ending }) => {
+        // A new game has begun, or this one has ended.
+        if (storyMemoryRef.current !== memory || memory.over) return;
+        if (line) memory.lines[at] = line;
+        if (ending && latest === memory.said.length) setRememberedEnding(ending);
+      })
+      .catch(() => {});
+  };
+
   const processPlayerSpeechAnswerRef = useRef(null);
   const {
     startRecording,
@@ -7342,6 +7411,14 @@ export default function RPGGame({
           );
           speakNPCText(resolvedReply, { warmAudio, npcIdx });
           setFeedback("correct");
+          if (scenario.authoredEpisode.storyKey && grade !== "miss") {
+            rememberForLater({
+              stepIdx: dialogue.stepIdx,
+              who: npcName,
+              asked: node.npcLine || "",
+              heard,
+            });
+          }
         };
 
         const localFallback = () => {
@@ -7371,7 +7448,7 @@ export default function RPGGame({
           npcLine: node.npcLine || "",
           speechGoal: node.speechGoal || node.supportLine || "",
           speechExample: node.speechExample || node.speechTarget || "",
-          storyIntro: scenario?.storyIntro?.target || quest?.storySeed || "",
+          storyIntro: storyIntro?.target || quest?.storySeed || "",
           historyContext,
           level: scenario.authoredEpisode.level,
         });
@@ -7517,6 +7594,8 @@ export default function RPGGame({
     setStartedObjectSearchStepKey(null);
     setCollectedObjectSearchKeys({});
     conversationLogRef.current = [];
+    storyMemoryRef.current = { said: [], lines: {}, over: false };
+    setRememberedEnding(null);
     gatherSpritesRef.current.forEach((item) => {
       item.collected = false;
       if (item.mesh) item.mesh.visible = false;
@@ -7702,7 +7781,10 @@ export default function RPGGame({
     const question = getQuestionForNPC(npcIdx);
     if (!question) return false;
     const nodeId = questProgress.currentNodeId || stepArc?.nodes?.[0]?.id;
-    let node = stepArc?.nodes?.find((n) => n.id === nodeId) || stepArc?.nodes?.[0];
+    let node = withMemory(
+      stepArc?.nodes?.find((n) => n.id === nodeId) || stepArc?.nodes?.[0],
+      storyMemoryRef.current.lines[questProgress.currentStepIdx],
+    );
     if (!node) return false;
     setLastHeardSpeech("");
     setDialogue({
@@ -7824,8 +7906,10 @@ export default function RPGGame({
     }
     if (openCurrentObjectiveDialogue()) {
       const nodeId = questProgress.currentNodeId || step.nodes?.[0]?.id;
-      const node =
-        step.nodes?.find((entry) => entry.id === nodeId) || step.nodes?.[0];
+      const node = withMemory(
+        step.nodes?.find((entry) => entry.id === nodeId) || step.nodes?.[0],
+        storyMemoryRef.current.lines[questProgress.currentStepIdx],
+      );
       speakNPCText(
         node?.npcLine || node?.prompt || getQuestionForNPC(npcIdx)?.prompt,
         { npcIdx },
@@ -8226,7 +8310,7 @@ export default function RPGGame({
               scenario.storyTitle ||
               scenario.name?.[targetLang] ||
               activeAreaLabel,
-            about: scenario.storyIntro?.support || "",
+            about: storyIntro?.support || "",
             quick: isTutorialGame,
             // How far it is
             steps: paperSteps,
@@ -8306,8 +8390,8 @@ export default function RPGGame({
             ending: {
               title: scenario.storyTitle || scenario.name?.[targetLang] || activeAreaLabel,
               tale: [
-                scenario.storyEpilogue?.target,
-                scenario.storyEpilogue?.support,
+                storyEpilogue?.target,
+                storyEpilogue?.support,
               ],
               stars: authoredStars,
               percent: Math.round((authoredScore / 800) * 100),
@@ -9661,7 +9745,7 @@ export default function RPGGame({
                   "Congratulations! You've completed the review."
                 : ui.completed}
             </Text>
-            {scenario?.authoredEpisode && scenario?.storyEpilogue?.target && (
+            {scenario?.authoredEpisode && storyEpilogue?.target && (
               <VStack spacing={1} w="100%">
                 <Text
                   fontSize="sm"
@@ -9670,9 +9754,9 @@ export default function RPGGame({
                   {...targetTextProps}
                   sx={mergeBidiSx(targetTextProps)}
                 >
-                  {scenario.storyEpilogue.target}
+                  {storyEpilogue.target}
                 </Text>
-                {scenario.storyEpilogue.support ? (
+                {storyEpilogue.support ? (
                   <Text
                     fontSize="xs"
                     fontStyle="italic"
@@ -9681,7 +9765,7 @@ export default function RPGGame({
                     {...supportTextProps}
                     sx={mergeBidiSx(supportTextProps)}
                   >
-                    {scenario.storyEpilogue.support}
+                    {storyEpilogue.support}
                   </Text>
                 ) : null}
               </VStack>
