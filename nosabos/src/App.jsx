@@ -188,6 +188,7 @@ import useSoundSettings, {
 } from "./hooks/useSoundSettings";
 
 import LoadingEllipsis from "./components/LoadingEllipsis.jsx";
+import { PaperLoadingBar } from "./components/PaperNote";
 import FeatureErrorBoundary from "./components/FeatureErrorBoundary.jsx";
 import AccountLoadRetryScreen from "./components/AccountLoadRetryScreen.jsx";
 import { getBootLoadingStage } from "./utils/bootLoadingStage.js";
@@ -873,33 +874,7 @@ function TutorialGameLoadingFallback({ supportLang = "en", onSkip }) {
         display="flex"
         flexDirection="column"
       >
-        <Box
-          position="absolute"
-          top={0}
-          left={0}
-          right={0}
-          zIndex={2}
-          px={{ base: 3, md: 4 }}
-          py={{ base: 3, md: 4 }}
-          bgGradient="linear(to-b, rgba(10, 13, 27, 0.96), rgba(10, 13, 27, 0.72), transparent)"
-        >
-          <Text
-            fontSize={{ base: "sm", md: "md" }}
-            color="blue.100"
-            minH="24px"
-            key={messageIndex}
-            fontFamily="monospace"
-            sx={{
-              animation: "fadeIn 0.4s ease-in-out",
-              "@keyframes fadeIn": {
-                "0%": { opacity: 0, transform: "translateY(-4px)" },
-                "100%": { opacity: 1, transform: "translateY(0)" },
-              },
-            }}
-          >
-            {messages[messageIndex]}
-          </Text>
-        </Box>
+        <PaperLoadingBar text={messages[messageIndex]} />
         <Box flex="1" overflow="hidden" position="relative">
           <Suspense fallback={<GameLoadingFallback minH="100dvh" />}>
             <LoadingMiniGame supportLang={supportLang} />

@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { P } from "./brush";
 import * as C from "./cards";
-import { SHADE, card, inkLine, paint, paperMaterial, panel, plain, strip, v, withLayer } from "./paper";
+import { feet, stir, sway } from "./maps/stage";
+import { BODY, SHADE, card, inkLine, paint, paperMaterial, panel, plain, strip, v, withLayer } from "./paper";
 
 // One composed place: a corner shop, a stair to the clock house, a canal and
 // its bridge, and neighbours who all learned to build somewhere else.
@@ -34,7 +35,7 @@ const onBridge = (x, z) => Math.abs(z - BRIDGE.z) < BRIDGE.half && x > BRIDGE.x0
 // `reach`: how far to either side the feet stand, so that on the slope of the
 // bridge neither side sinks in.
 const deck = (x, z, reach) => Math.max(...[-reach, 0, reach].map((d) => (onBridge(x + d, z) ? arch((x + d - BRIDGE.x0) / span) : 0)));
-export function groundY(x, z, reach = 0) {
+function groundY(x, z, reach = 0) {
   if (Math.abs(z - BRIDGE.z) < BRIDGE.half) return deck(x, z, reach);
   if (Math.abs(x) > STAIR.half + 2.4) return 0;
   return clamp(Math.floor(((HILL.foot - z) / (HILL.foot - HILL.top)) * STAIR.steps) + 1, 0, STAIR.steps) * (HILL.high / STAIR.steps);
@@ -42,7 +43,7 @@ export function groundY(x, z, reach = 0) {
 
 // The same for somebody on the move, who lifts towards the next step before
 // reaching it. Never lower than the step underneath.
-export function strideY(x, z, reach = 0) {
+function strideY(x, z, reach = 0) {
   const y = groundY(x, z, reach);
   if (Math.abs(x) > STAIR.half + 2.4) return y;
   const u = ((HILL.foot - z) / (HILL.foot - HILL.top)) * STAIR.steps;
@@ -52,11 +53,51 @@ export function strideY(x, z, reach = 0) {
 }
 
 // Which way the ground leans here, as an angle.
-export const lean = (x, z) => (onBridge(x, z) ? Math.atan((4 * BRIDGE.rise * (1 - (2 * (x - BRIDGE.x0)) / span)) / span) : 0);
+const lean = (x, z) => (onBridge(x, z) ? Math.atan((4 * BRIDGE.rise * (1 - (2 * (x - BRIDGE.x0)) / span)) / span) : 0);
 
-// People are flat but wide: this is how far they reach to either side.
-export const BODY = 0.56;
 const RAILS = [[-7.4, -0.75], [2.3, 7.6]];
+
+// Where each of them likes to be. `look` is which way they stand there.
+const places = {
+  yachiru: [
+    { x: 1.3, z: 1.2, stay: 4 }, { x: -3.6, z: -0.4, stay: 5, look: "away" }, { x: 2.6, z: 3.2, stay: 4 },
+    { x: 10.2, z: 1.7, stay: 4 }, { x: 0.2, z: -3.1, stay: 3 }, { x: -1.4, z: 4.3, stay: 3 }, { x: -0.6, z: -9, stay: 5, look: "away" },
+  ],
+  neko: [
+    { x: -2.5, z: 1.9, stay: 6 }, { x: 3.4, z: 0.2, stay: 4 }, { x: -9, z: 1.8, stay: 6 }, { x: 2.1, z: 4.4, stay: 5 },
+    { x: 11.4, z: 2.8, stay: 6 }, { x: -0.6, z: -3.2, stay: 4 }, { x: -5.6, z: 3.6, stay: 6 }, { x: -0.5, z: -8.9, stay: 6 },
+  ],
+  yoruichi: [
+    { x: -5, z: 2.6, stay: 5 }, { x: 11.2, z: 0.7, stay: 5, look: "away" }, { x: 0.6, z: 3.9, stay: 4 }, { x: -7.6, z: 0.4, stay: 4 },
+    { x: 3.6, z: 1.6, stay: 5 }, { x: 0.3, z: -7.6, stay: 5 }, { x: -2.2, z: 0.2, stay: 3 },
+  ],
+  sheilfer: [
+    { x: 1.9, z: 4, stay: 5 }, { x: -7, z: 0.9, stay: 6 }, { x: -3.4, z: 4.2, stay: 4 }, { x: 0.4, z: -2.9, stay: 4 },
+    { x: 9.8, z: 2.4, stay: 5 }, { x: -1.6, z: 0.4, stay: 4 }, { x: -9.4, z: 3, stay: 5 },
+  ],
+  jiraiya: [
+    { x: 3.7, z: 0.9, stay: 6 }, { x: 3.9, z: 2.6, stay: 6 }, { x: 0.3, z: 0.4, stay: 4 }, { x: 1.4, z: 4.5, stay: 5 },
+    { x: 10.6, z: 3, stay: 6 }, { x: -4.4, z: 1.2, stay: 4 },
+  ],
+  dog: [
+    { x: -3.6, z: 3.9, stay: 4 }, { x: 2.4, z: 2, stay: 4 }, { x: -8.6, z: 1.2, stay: 5 }, { x: 0.8, z: -2.6, stay: 3 }, { x: 9.9, z: 3.4, stay: 4 }, { x: -6, z: 4.6, stay: 4 },
+  ],
+  alien: [
+    { x: -7.2, z: 3.8, stay: 6 }, { x: -1.6, z: 0.2, stay: 5 }, { x: 2.2, z: 4.6, stay: 5 }, { x: -9.9, z: 2.2, stay: 6 }, { x: 11.6, z: 1.6, stay: 5 },
+  ],
+  ghost: [
+    { x: -9.4, z: 4.2, stay: 5 }, { x: 0, z: -7.4, stay: 5 }, { x: -4.6, z: 1, stay: 5 }, { x: 2.6, z: 1.2, stay: 4 }, { x: -1.8, z: 4.8, stay: 5 },
+  ],
+  robot: [
+    { x: -8.4, z: 0.4, stay: 6 }, { x: -2.8, z: 2.9, stay: 5 }, { x: 1.2, z: 0, stay: 5 }, { x: -5.6, z: 4.8, stay: 6 }, { x: 2.9, z: 3.6, stay: 5 },
+  ],
+  slime: [
+    { x: 2.4, z: -0.4, stay: 5 }, { x: -6.4, z: 1.8, stay: 5 }, { x: 0.2, z: 4.8, stay: 4 }, { x: 10.4, z: 0.6, stay: 5 }, { x: -10.2, z: 0.8, stay: 6 },
+  ],
+  axolotl: [
+    { x: 0.4, z: 1.9, stay: 5 }, { x: 12.2, z: 2.6, stay: 6 }, { x: -8, z: 4.8, stay: 5 }, { x: -3.2, z: 0.6, stay: 5 }, { x: 1.6, z: -2.2, stay: 4 },
+  ],
+};
 
 export function buildStreet({ small = false } = {}) {
   const world = new THREE.Group();
@@ -68,6 +109,14 @@ export function buildStreet({ small = false } = {}) {
   };
   const line = (points, w, o) => { const m = inkLine(points, w, o); world.add(m); return m; };
   const solids = []; // [x, z, radiusX, radiusZ]
+  // Whatever is worth a closer look. It is as solid as the rest; `sign` is how
+  // high its magnifying glass hangs, and `parts` stir when somebody looks.
+  const things = [];
+  const thing = (id, box, sign, parts, { y = 0, high = sign } = {}) => {
+    const [x, z, rx, rz] = box;
+    solids.push(box);
+    things.push({ id, x, z, rx, rz, y, sign: y + sign, high: y + high, parts: parts.map((part) => ({ part, at: part.rotation.z })) });
+  };
   const leaves = []; // sheets that stir in the wind
   const leafy = (mesh) => { leaves.push(mesh.material); return mesh; };
   // Sheets that can stand between the camera and the player, and thin out then
@@ -166,19 +215,22 @@ export function buildStreet({ small = false } = {}) {
   leafy(add(card(3.7, 1.6, C.balcony, { below: 0.1 }), SHOP.x - 1.95, 3.18, front + 0.8));
   add(card(2.8, 1.4, C.board, { below: 0.1 }), SHOP.x + 1.62, 3.12, front + 0.3).rotation.z = 0.02;
   tilt(card(7.24, 1.7, C.awning, { below: 0, sheets: 1 }), 2.32, front + 1.5, -1.06);
-  add(card(7.24, 0.44, C.awningLip, { below: 0, depth: 0.04 }), SHOP.x, 1.9, front + 1.5);
-  add(card(0.76, 0.86, C.sign), east + 0.85, 0, front + 1.5);
+  const lip = add(card(7.24, 0.44, C.awningLip, { below: 0, depth: 0.04 }), SHOP.x, 1.9, front + 1.5);
+  const aBoard = add(card(0.76, 0.86, C.sign), east + 0.85, 0, front + 1.5);
   const crates = [["orange", 1.5, -9.35, 0], ["cabbage", 1.5, -7.72, 0], ["peach", 1.3, -6.2, 0], ["yuzu", 1.4, -9.2, 1], ["apple", 1.4, -7.66, 1], ["melon", 1.2, -6.24, 1]];
   for (const [kind, w, x, step] of crates) {
     const y = step * 0.36, z = front + 1.42 - step * 0.62, r = kind === "peach" ? 13 : kind === "melon" || kind === "cabbage" ? 19 : 16;
     crate(add, w, x, y, z, !step);
     for (let k = 0; k < 2; k++) add(card(w, 0.6, (b) => C.fruits(b, kind, r, w * 100 - 14, k), { depth: 0.05, seed: 3 + k }), x, y + 0.4 + k * 0.1, z - 0.14 - k * 0.22);
   }
-  solids.push([-7.7, front + 0.7, 2.6, 1.05]);
-  add(card(1.6, 1.6, (b) => C.pot(b, P.coral)), east - 0.95, 0, front + 0.75);
-  add(card(1.6, 1.6, (b) => C.pot(b, P.blue)), east - 0.35, 0, front + 0.95).scale.setScalar(0.74);
-  add(card(2.4, 1.6, C.bicycle), 3.15, 0, HILL.foot + 0.42, -0.06).scale.setScalar(0.92);
-  solids.push([3.15, HILL.foot + 0.42, 1, 0.35], [east - 0.7, front + 0.8, 0.8, 0.4], [east + 0.85, front + 1.5, 0.35, 0.25]);
+  const pots = [add(card(1.6, 1.6, (b) => C.pot(b, P.coral)), east - 0.95, 0, front + 0.75), add(card(1.6, 1.6, (b) => C.pot(b, P.blue)), east - 0.35, 0, front + 0.95)];
+  pots[1].scale.setScalar(0.74);
+  const bike = add(card(2.4, 1.6, C.bicycle), 3.15, 0, HILL.foot + 0.42, -0.06);
+  bike.scale.setScalar(0.92);
+  thing("stall", [-7.7, front + 0.7, 2.6, 1.05], 1.5, [lip]);
+  thing("bike", [3.15, HILL.foot + 0.42, 1, 0.35], 1.4, [bike]);
+  thing("pots", [east - 0.7, front + 0.8, 0.8, 0.4], 1.5, pots);
+  thing("sign", [east + 0.85, front + 1.5, 0.35, 0.25], 1, [aBoard]);
 
   // ── Hill and stair ──
   const turf = (x0, x1) => paperMaterial(paint((x1 - x0) * 0.8, 6, (b) => {
@@ -240,10 +292,13 @@ export function buildStreet({ small = false } = {}) {
   solids.push([-1.82, HILL.foot + 0.45, 0.34, 0.3], [1.82, HILL.foot + 0.45, 0.34, 0.3]);
   // The posts at either end of the bridge
   for (const x of [BRIDGE.x0 + 0.2, BRIDGE.x1 - 0.2]) for (const s of [-1, 1]) solids.push([x, BRIDGE.z + s * BRIDGE.half, 0.25, 0.1]);
-  add(card(4, 5, C.clockHouse), 0.1, HILL.high, HILL.top - 2).scale.setScalar(0.88);
+  const clock = add(card(4, 5, C.clockHouse), 0.1, HILL.high, HILL.top - 2);
+  clock.scale.setScalar(0.88);
+  thing("clock", [0.1, HILL.top - 2.1, 1.4, 0.4], 2.5, [clock], { y: HILL.high, high: 3.4 });
   add(card(1, 3, C.lamp), -1.75, HILL.high, HILL.top - 0.3).rotation.z = 0.03;
-  add(card(1, 3, C.lamp), 4.05, 0, 2.05).rotation.z = -0.035;
-  solids.push([4.05, 2.05, 0.2, 0.2]);
+  const lamp = add(card(1, 3, C.lamp), 4.05, 0, 2.05);
+  lamp.rotation.z = -0.035;
+  thing("lamp", [4.05, 2.05, 0.2, 0.2], 2.9, [lamp]);
 
   // Trees are several cut shapes standing one behind the other.
   let planted = 0;
@@ -265,7 +320,9 @@ export function buildStreet({ small = false } = {}) {
   tree(4, -10.4, 1.3, green, 1); tree(3.5, -5.3, 0.8, amber, 1);
   tree(6.3, -9.2, 1.05, green, 1); tree(17.6, -0.6, 1.2, green, 1);
   tree(-11.6, -5.4, 1.2, green, 1); tree(-14.6, -6.6, 1.25, deepGreen, -1); tree(-18, -5.2, 1.3, green, 1); tree(22, -2.4, 1.3, deepGreen, -1);
-  screen(tree(12.3, -2.2, 1.15, blossom, -1), 12.3, -2.2, 2, 1.8, 5); screen(tree(14.4, 3, 1.1, green, 1), 14.4, 3, 1.9, 1.7, 4.8); solids.push([12.3, -2.2, 0.5, 0.4]);
+  const pink = screen(tree(12.3, -2.2, 1.15, blossom, -1), 12.3, -2.2, 2, 1.8, 5);
+  thing("tree", [12.3, -2.2, 0.5, 0.4], 1.5, [pink], { high: 4.6 });
+  screen(tree(14.4, 3, 1.1, green, 1), 14.4, 3, 1.9, 1.7, 4.8);
   for (let i = 0; i < 9; i++) {
     const x = [-2.9, -2.1, -1.8, 1.9, 2.5, 3.1, 4.1, 4.2, 2.1][i], z = [-5, -5.9, -4.8, -4.9, -6.4, -4.7, -4.9, -7, -7.4][i];
     add(card(0.6, 0.42, (b) => C.tuft(b, i), { sheets: 1 }), x, hillHeight(z), z);
@@ -283,7 +340,8 @@ export function buildStreet({ small = false } = {}) {
   const flank = panel(0.7, 2.06, plain(P.deep)); flank.rotation.y = -Math.PI / 2; flank.position.set(-0.62, 1.03, -0.35);
   const lid = panel(1.24, 0.7, plain(P.pale)); lid.rotation.x = -Math.PI / 2; lid.position.set(0, 2.06, -0.35);
   vend.add(face, flank, lid, inkLine([v(-0.62, 2.06, 0), v(-0.62, 2.06, -0.7), v(0.62, 2.06, -0.7), v(0.62, 2.06, 0)], 0.055), inkLine([v(-0.62, 0, -0.7), v(-0.62, 2.06, -0.7)], 0.055));
-  add(vend, 10.7, 0, -1.5); solids.push([10.7, -1.85, 0.75, 0.5]);
+  add(vend, 10.7, 0, -1.5);
+  thing("drinks", [10.7, -1.85, 0.75, 0.5], 2.2, [vend]);
   add(card(3.4, 5.4, C.brickGable), 8.5, 0, -10.2).rotation.z = 0.02;
   add(card(4.6, 3.9, C.clayHouse), -13.3, 0, -3.3);
   add(card(5.2, 4.6, C.thatchCottage), 14.9, 0, -5.4);
@@ -324,8 +382,6 @@ export function buildStreet({ small = false } = {}) {
     if (z < -7 || (x > right(z) && z < -4.6)) return true;
     return solids.some(([sx, sz, rx, rz]) => Math.abs(x - sx) < rx + BODY - 0.06 && Math.abs(z - sz) < rz + 0.16);
   }
-  // Is there space for two to stand side by side and talk?
-  const room = (x, z, first = -1) => [first, -first].find((s) => [0.5, 1, 1.42].every((d) => !blocked(x + s * d, z + 0.12)) && Math.abs(groundY(x + s * 1.42, z + 0.12) - groundY(x, z)) < 0.05) ?? 0;
   // Does the shop stand between this spot and the sun?
   const sun = v(-7, 12, -6).normalize();
   function shaded(x, z) {
@@ -338,11 +394,15 @@ export function buildStreet({ small = false } = {}) {
   }
   function tick(t) {
     water.uniforms.slide.value.set(Math.sin(t * 0.35) * 0.012, t * 0.006);
-    // Three drawings a second, each sheet on its own beat
-    if (t) leaves.forEach((m, i) => { m.uniforms.sway.value = 1 + (Math.floor(t * 3 + i * 0.37) % 4); });
+    sway(leaves, t);
+    stir(things, t);
     clouds.forEach((c, i) => { c.rotation.z = Math.sin(t * 0.5 + i * 2) * 0.025; });
   }
-  return { world, sun, solids, screens, blocked, room, shaded, tick, stall: { x: -6.7, z: front + 2.15 } };
+  return {
+    world, sun, solids, things, screens, blocked, shaded, tick, groundY, strideY, lean, ...feet({ blocked, groundY, things }),
+    bounds: [[-11.4, 14], [-10.2, 5]], start: { x: -0.7, z: 3.3 }, places, stall: { x: -6.7, z: front + 2.15 },
+    sky: P.sky, light: [1, 1, 1], view: { x: [-7, 9.5], z: [-8, 3.4] },
+  };
 
   function groundTop(x, z) { return z < HILL.foot && x < HILL.east ? hillHeight(z) : 0; }
 }

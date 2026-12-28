@@ -279,6 +279,7 @@ import {
 import FeatureErrorBoundary from "./FeatureErrorBoundary.jsx";
 import { optionalComponent } from "../utils/optionalComponent.js";
 import LoadingEllipsis from "./LoadingEllipsis.jsx";
+import { PaperLoadingBar } from "./PaperNote";
 
 const LoadingMiniGame = lazy(
   optionalComponent(() => import("./LoadingMiniGame")),
@@ -1783,6 +1784,11 @@ export function LessonDetailModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, prepareScope]);
 
+  // Have the waiting game at hand before Start is pressed.
+  useEffect(() => {
+    if (isOpen && lesson?.isGame) import("./LoadingMiniGame").catch(() => {});
+  }, [isOpen, lesson?.isGame]);
+
   const isTransitioningToLesson = gameLoading || lessonLoading;
   const blockModalClose = useCallback(() => undefined, []);
   const resolvedSupportLang = normalizeSupportLanguage(supportLang);
@@ -2106,53 +2112,11 @@ export function LessonDetailModal({
         {gameLoading ? (
           /* ── Interactive mini-map while game generates ── */
           <Box display="flex" flexDirection="column" h="100%" overflow="hidden">
-            <Box
-              position="absolute"
-              top={0}
-              left={0}
-              right={0}
-              zIndex={2}
-              px={{ base: 3, md: 4 }}
-              py={{ base: 3, md: 4 }}
-              bgGradient="linear(to-b, rgba(10, 13, 27, 0.96), rgba(10, 13, 27, 0.72), transparent)"
-            >
-              <Flex align="center" justify="space-between" gap={3}>
-                <Text
-                  flex="1"
-                  fontSize={{ base: "sm", md: "md" }}
-                  color="blue.100"
-                  minH="24px"
-                  key={loadingMsgIdx}
-                  fontFamily="monospace"
-                  sx={{
-                    animation: "fadeIn 0.4s ease-in-out",
-                    "@keyframes fadeIn": {
-                      "0%": { opacity: 0, transform: "translateY(-4px)" },
-                      "100%": { opacity: 1, transform: "translateY(0)" },
-                    },
-                  }}
-                >
-                  {loadingMessages[loadingMsgIdx]}
-                </Text>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  color="#FFFFFF"
-                  onClick={handleCancelGameLoading}
-                  flexShrink={0}
-                  _hover={{
-                    bg: "rgba(255, 255, 255, 0.16)",
-                    color: "#FFFFFF",
-                  }}
-                  _active={{
-                    bg: "rgba(255, 255, 255, 0.24)",
-                    color: "#FFFFFF",
-                  }}
-                >
-                  {t("common_cancel")}
-                </Button>
-              </Flex>
-            </Box>
+            <PaperLoadingBar
+              text={loadingMessages[loadingMsgIdx]}
+              action={t("common_cancel")}
+              onAction={handleCancelGameLoading}
+            />
             <Box flex="1" overflow="hidden" position="relative">
               <Suspense fallback={null}>
                 <LoadingMiniGame supportLang={supportLang} />

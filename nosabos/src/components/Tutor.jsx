@@ -115,6 +115,7 @@ import { voiceCallControlStyle } from "../utils/voiceCallControlStyle.js";
 import TutorViewportEdgeGlow from "./TutorViewportEdgeGlow";
 import { useTutorVoiceLevel } from "../hooks/useTutorVoiceLevel.js";
 import AnimatedEllipsis from "./AnimatedEllipsis";
+import { PaperLoadingBar } from "./PaperNote";
 import {
   CHAT_LOG_HIGHLIGHT_DURATION_MS,
   getChatLogButtonHighlightProps,
@@ -327,49 +328,11 @@ function TutorGameReviewLoadingExperience({ supportLang = "en", onCancel = null 
       overflow="hidden"
       bg="#0a0d1b"
     >
-      <Box
-        position="absolute"
-        top={0}
-        left={0}
-        right={0}
-        zIndex={2}
-        px={{ base: 3, md: 4 }}
-        py={{ base: 3, md: 4 }}
-        bgGradient="linear(to-b, rgba(10, 13, 27, 0.96), rgba(10, 13, 27, 0.72), transparent)"
-      >
-        <Flex align="center" justify="space-between" gap={3}>
-          <Text
-            flex="1"
-            fontSize={{ base: "sm", md: "md" }}
-            color="blue.100"
-            minH="24px"
-            key={messageIndex}
-            fontFamily="monospace"
-            sx={{
-              animation: "fadeIn 0.4s ease-in-out",
-              "@keyframes fadeIn": {
-                "0%": { opacity: 0, transform: "translateY(-4px)" },
-                "100%": { opacity: 1, transform: "translateY(0)" },
-              },
-            }}
-          >
-            {messages[messageIndex]}
-          </Text>
-          {onCancel ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              color="#FFFFFF"
-              onClick={onCancel}
-              flexShrink={0}
-              _hover={{ bg: "rgba(255, 255, 255, 0.16)", color: "#FFFFFF" }}
-              _active={{ bg: "rgba(255, 255, 255, 0.24)", color: "#FFFFFF" }}
-            >
-              {cancelLabel}
-            </Button>
-          ) : null}
-        </Flex>
-      </Box>
+      <PaperLoadingBar
+        text={messages[messageIndex]}
+        action={cancelLabel}
+        onAction={onCancel}
+      />
       <Box flex="1" overflow="hidden" position="relative">
         <Suspense
           fallback={

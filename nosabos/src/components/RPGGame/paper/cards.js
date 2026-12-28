@@ -12,13 +12,13 @@ function pane({ fill, ink }, x, y, w, h, frame = P.cream) {
   fill(`M${x + w * 0.16} ${y + h}L${x + w * 0.5} ${y}H${x + w * 0.72}L${x + w * 0.4} ${y + h}Z`, P.pale);
   ink(`M${x - 8} ${y - 7}H${x + w + 7}M${x + w + 7} ${y - 8}V${y + h + 6}M${x + w + 9} ${y + h + 7}H${x - 9}M${x - 7} ${y + h + 6}V${y - 6}M${x + w / 2} ${y}V${y + h}M${x} ${y + h * 0.48}H${x + w}`, 4.6, { tip: 0.45 });
 }
-function flower({ dot, ink }, x, y, color, r = 10) {
+export function flower({ dot, ink }, x, y, color, r = 10) {
   dot(x - r * 0.5, y + r * 0.2, r * 0.8, r * 0.7, color); dot(x + r * 0.55, y + r * 0.3, r * 0.75, r * 0.75, color); dot(x, y - r * 0.5, r * 0.8, r * 0.75, color);
   dot(x, y, r * 0.34, r * 0.34, P.mustard);
   ink(`M${x - r} ${y - r * 0.1}C${x - r * 1.1} ${y - r} ${x - r * 0.1} ${y - r * 1.6} ${x + r * 0.7} ${y - r * 0.8}`, 3.4, { tip: 0.3, again: 0 });
 }
 // A clump of leaves: lobes round a middle, inked on some sides only.
-function clump(b, x, y, r, [mid, low], turn = 0) {
+export function clump(b, x, y, r, [mid, low], turn = 0) {
   const lobes = Array.from({ length: 6 }, (_, i) => { const a = turn + (i / 6) * Math.PI * 2; return [x + Math.cos(a) * r * 0.62, y + Math.sin(a) * r * 0.5, r * (0.52 + ((i * 37) % 10) / 45), a]; });
   for (const [u, w, k] of lobes) b.dot(u, w, k, k * 0.92, w > y + r * 0.12 ? low : mid);
   b.dot(x, y - r * 0.08, r * 0.72, r * 0.6, mid);

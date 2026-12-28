@@ -1,140 +1,30 @@
 import * as THREE from "three";
 import { yoruichiBody, yoruichiHead } from "./yoruichi";
-import { CAT_BEATS, WAVE, burst, ghost, nekoBody, nekoHead, nekoNeck, personNeck, yachiruBody, yachiruHead } from "./cast";
+import { CAT_BEATS, WAVE, burst, nekoBody, nekoHead, nekoNeck, personNeck, yachiruBody, yachiruHead } from "./cast";
 import { HAM_BEATS, HOP, frog, hamsterBody, hamsterHead, hamsterNeck } from "./animals";
-import { PETS, dogHead, robotHead } from "./pets";
-import { fruits } from "./cards";
-import { card, cardGeometry, paint, paintParts, paperMaterial, quality, trimmed, veil } from "./paper";
-import { buildStreet, groundY, lean, strideY } from "./street";
+import { DEPTH, calm, petFigure, puppet, walkPet } from "./actors";
+import { PETS, dogHead, ghost, robotHead } from "./pets";
+import { createFinds } from "./finds";
+import { LIGHT, veil } from "./paper";
+import { SEEN, createSigns } from "./signs";
+import { paintParts, quality } from "./sheets";
+import { buildStreet } from "./street";
 import { pathfinder, stroller } from "./wander";
 
-const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-// A flat figure. Each pose is redrawn three times by hand, and cycling them
-// gives the line the slight boil of drawn animation. Poses that already
-// alternate, like steps, need only the one drawing.
-// Only the first pose is painted straight away; the rest go on `jobs`, to be
-// painted between frames, or at once if somebody needs them sooner.
-function figure(w, h, scale, poses, once = /^$/, jobs = []) {
-  const maps = {};
-  const make = (name) => (maps[name] ??= Array.from({ length: calm() || once.test(name) ? 1 : 3 }, (_, i) => paint(w, h, (b) => b.at(0, 0, 0, () => poses[name](b), scale), { seed: 11 + i * 40, res: quality.res * 1.25, loose: 0.9, again: 0.12, dabs: false, bare: 1.2 })));
-  const first = Object.keys(poses)[0];
-  for (const name of Object.keys(poses)) if (name !== first) jobs.push(() => (maps[name] ? [] : make(name)));
-  const material = paperMaterial(make(first)[0]);
-  const mesh = new THREE.Mesh(cardGeometry(w, h, 0.08, 0.05, 8, true), material);
-  mesh.castShadow = true;
-  const root = new THREE.Group();
-  root.add(mesh);
-  let pose = first, turn = 0, facing = 0, light = 1;
-  return {
-    root, mesh, maps,
-    pose: (name) => { pose = name; },
-    face: (side) => { facing = side < 0 ? Math.PI : 0; },
-    update(dt, t, dark) {
-      const drawn = make(pose), map = drawn[Math.floor(t * 5) % drawn.length];
-      material.uniforms.art.value = material.map = map;
-      // Turning round is a sheet of paper being flipped. It narrows and widens
-      // in place, so it never swings through a wall.
-      turn += (facing - turn) * Math.min(1, dt * 13);
-      const c = Math.cos(turn);
-      mesh.scale.x = Math.sign(c || 1) * Math.max(0.05, Math.abs(c));
-      light += ((dark ? 0 : 1) - light) * Math.min(1, dt * 8);
-      material.uniforms.tone.value.setRGB(0.875 + 0.125 * light, 0.725 + 0.275 * light, 0.745 + 0.255 * light);
-    },
-  };
-}
-
-// A jointed figure: a body and a head, each cut into sheets that really do
-// stand one in front of the other, so near and far limbs pass each other and
-// shift apart as you walk by. Depths are in world units, back to front. Round
-// little bodies that are all head have no `head` of their own.
-const DEPTH = { behind: 0, far: 0.035, body: 0.1, near: 0.16, crown: 0.185, face: 0.2, fringe: 0.255, extra: 0.28, raised: 0.165, tail: 0.101 };
-// A raised arm hangs level with her shoulder, or it would slide off it as the
-// view moves, yet it has to pass in front of her hair. So its sheet stays put
-// and only counts as being this much nearer.
-const REACH = 0.14, eye = new THREE.Vector3();
-function overHair(mesh, reach = REACH) {
-  mesh.material.polygonOffset = true;
-  mesh.onBeforeRender = (_, __, camera) => {
-    if (camera.isPerspectiveCamera) mesh.material.polygonOffsetUnits = (-camera.near * reach * 2 ** 24) / camera.position.distanceToSquared(mesh.getWorldPosition(eye));
-  };
-}
-function puppet({ scale, pen, neck, body, head, jobs }) {
-  const root = new THREE.Group(), turned = new THREE.Group(), skull = new THREE.Group();
-  root.add(turned); turned.add(skull);
-  // Clear of the ground by the thickness of the ink under their feet
-  turned.position.y = 0.032;
-  const pieces = [body, head].filter(Boolean).map((spec, i) => {
-    const maps = {}, sheets = {}, geometry = cardGeometry(spec.w, spec.h, spec.below, 0.02, 3, true);
-    const make = (name) => (maps[name] ??= Array.from({ length: calm() || spec.once?.test(name) ? 1 : 3 }, (_, k) =>
-      Object.fromEntries(Object.entries(paintParts(spec.w, spec.h, (b) => spec.draw(b, name), { below: spec.below, scale, pen, seed: 11 + k * 40, res: quality.res * 1.5 })).map(([n, c]) => [n, trimmed(c)]))));
-    for (const name of spec.names.slice(1)) jobs.push(() => (maps[name] ? [] : make(name).flatMap((m) => Object.values(m))));
-    const show = (drawn) => {
-      for (const [n, map] of Object.entries(drawn)) {
-        if (!sheets[n]) {
-          // A lifted piece has no paper behind it, or its cut edge would show
-          sheets[n] = new THREE.Mesh(n === "tail" ? cardGeometry(spec.w, spec.h, spec.below, 0, 1, true) : geometry, paperMaterial(map));
-          if (n === "raised") overHair(sheets[n]);
-          // A tail held up in front of his own head
-          if (n === "tail") {
-            overHair(sheets[n], 0.24);
-            // Its cut edge is plain fur: keep the page from shining through it
-            Object.assign(sheets[n].material, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
-          }
-          sheets[n].castShadow = true;
-          (i ? skull : turned).add(sheets[n]);
-        }
-        const { material } = sheets[n];
-        material.uniforms.art.value = material.map = map;
-        const { u, v, w, h } = map.userData.crop, m = sheets[n];
-        m.scale.set(w, h, 1);
-        m.position.set((u + w / 2 - 0.5) * spec.w, v * spec.h - spec.below * (1 - h), DEPTH[n]);
-      }
-      for (const [n, m] of Object.entries(sheets)) m.visible = n in drawn;
-    };
-    show(make(spec.names[0])[0]);
-    return { maps, sheets, make, show, names: spec.names, name: spec.names[0] };
-  });
-  let turn = 0, facing = 0, gaze = 1, light = 1;
-  return {
-    root, pieces,
-    // Drops every drawing, to be made again as they are needed
-    forget() { for (const p of pieces) for (const name of Object.keys(p.maps)) delete p.maps[name]; },
-    get side() { return facing ? -1 : 1; },
-    // `gaze` -1 looks back over the shoulder.
-    pose: (b, h, look = 1) => { pieces[0].name = b; if (pieces[1]) pieces[1].name = h; gaze = look; },
-    face: (side, now) => { facing = side < 0 ? Math.PI : 0; if (now) turn = facing; },
-    update(dt, t, dark) {
-      const redraw = Math.floor(t * 5);
-      pieces.forEach((p, i) => { const drawn = p.make(p.name); p.show(drawn[(redraw + i) % drawn.length]); });
-      if (neck) {
-        const n = neck(pieces[0].name);
-        skull.position.set((n.x * scale) / 100, (-n.y * scale) / 100, 0);
-        skull.rotation.z = -n.r;
-        skull.scale.x = gaze;
-      }
-      // Turning round narrows and widens the figure in place.
-      turn += (facing - turn) * Math.min(1, dt * 13);
-      const c = Math.cos(turn);
-      turned.scale.x = Math.sign(c || 1) * Math.max(0.05, Math.abs(c));
-      light += ((dark ? 0 : 1) - light) * Math.min(1, dt * 8);
-      for (const p of pieces) for (const m of Object.values(p.sheets)) m.material.uniforms.tone.value.setRGB(0.875 + 0.125 * light, 0.725 + 0.275 * light, 0.745 + 0.255 * light);
-    },
-  };
-}
-
-// `everyone` also lets the pets that are not being played loose on the street.
-export function createPaperWorld(host, { companion = "ghost", everyone = false, onNear, onFrame } = {}) {
+// `build` makes the place itself: the street, or one of maps/. `cast` is who
+// lives there, and `everyone` also lets out the pets that are not being played.
+// `onNear` says who or what is in reach, `onUse` that the player wants it.
+export function createPaperWorld(host, { build = buildStreet, companion = "ghost", everyone = false, onNear, onUse, onFrame } = {}) {
   const small = Math.min(innerWidth, innerHeight) < 600;
   quality.res = small ? 1.3 : 1.7;
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-  renderer.setClearColor(new THREE.Color().setStyle("#bfe0e4", THREE.LinearSRGBColorSpace));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   host.append(renderer.domElement);
   const scene = new THREE.Scene();
-  const street = buildStreet({ small });
+  const street = build({ small }), { groundY, strideY, lean } = street;
+  renderer.setClearColor(new THREE.Color().setStyle(street.sky, THREE.LinearSRGBColorSpace));
   scene.add(street.world);
 
   const sun = new THREE.DirectionalLight(0xffffff, 1);
@@ -147,16 +37,6 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
   scene.add(sun, sun.target);
 
   const jobs = [];
-  // The player's pet: the ghost floats, the rest walk, roll or hop.
-  const beats = (name, n, draw) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${name}${i}`, (b) => draw(b, i)]));
-  // The ghost's hem ripples over four drawings, whichever way it looks.
-  const haunt = (mine) => figure(2.1, 1.6, 0.38, {
-    ...beats("front", 4, (b, beat) => ghost(b, { beat })),
-    ...beats("rest", 4, (b, beat) => ghost(b, { beat, turn: 0.5 })),
-    ...beats("start", 4, (b, beat) => ghost(b, { beat, turn: 0.5, trail: 28 })),
-    ...beats("side", 4, (b, beat) => ghost(b, { beat, turn: 0.5, trail: 62 })),
-    ...beats("back", 4, (b, beat) => ghost(b, { beat, turn: Math.PI })),
-  }, /./, mine);
   const run = (name, n) => Array.from({ length: n }, (_, i) => `${name}${i}`), eight = (name) => run(name, 8);
   const person = (body, head, spark) => puppet({
     scale: 0.245, neck: personNeck, jobs,
@@ -166,75 +46,47 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
       draw: (b, name) => { head(b, ...name.split("-")); if (name === "side-joy") spark?.(b); },
     },
   });
-  const cat = puppet({
+  const cat = () => puppet({
     scale: 0.26, neck: nekoNeck, jobs,
     body: { w: 1.6, h: 1.25, below: 0.08, draw: nekoBody, names: [...run("sit", 6), ...run("walk", CAT_BEATS), ...run("down", 3), ...eight("creep"), ...eight("front"), ...eight("back"), "frontStill", "backStill"], once: /\d$/ },
     head: { w: 1.3, h: 1.2, below: 0.15, draw: (b, name) => nekoHead(b, ...name.split("-")), names: ["front-smile", "side-open", "front-open", "side-blink", "front-blink", "back-open"], once: /blink|back/ },
   });
-  const hamster = puppet({
+  const hamster = () => puppet({
     scale: 0.2, pen: 1.25, neck: hamsterNeck, jobs,
     body: { w: 1.1, h: 0.82, below: 0.08, draw: hamsterBody, names: [...run("rest", 4), ...run("walk", HAM_BEATS), "lift", ...run("wave", 6), ...run("laugh", 2), ...eight("front"), ...eight("back"), "frontStill", "backStill"], once: /\d$/ },
     head: { w: 0.66, h: 0.5, below: 0.04, draw: (b, name) => hamsterHead(b, ...name.split("-")), names: ["side-open", "front-open", "side-blink", "front-blink", "side-joy", "back-open"], once: /blink|back/ },
   });
-  const jumper = puppet({
+  const jumper = () => puppet({
     scale: 0.32, jobs,
     body: { w: 1.8, h: 1.45, below: 0.14, draw: frog, names: [...run("sit", 4), "blink", ...run("hop", HOP * 2), "lift", ...run("wave", 6), ...run("joy", 2), "frontSit", "frontBlink", "backSit", ...run("frontHop", HOP), ...run("backHop", HOP)], once: /\d$|[bB]link/ },
   });
-  const people = [
-    { id: "yachiru", who: person(yachiruBody, yachiruHead, (b) => b.part("extra", () => burst(b, 330, -380, 0.25, 1.3), { shade: 0 })), act: stroll, tall: 2.65, x: 1.3, z: 1.2, cheer: 0 },
-    { id: "neko", who: cat, act: prowl, tall: 1.75, x: -2.5, z: 1.9, cheer: 0 },
-    { id: "yoruichi", who: person(yoruichiBody, yoruichiHead), act: stroll, tall: 2.65, x: -5, z: 2.6, cheer: 0 },
-    { id: "sheilfer", who: hamster, act: scurry, tall: 0.9, x: 1.9, z: 4, cheer: 0 },
-    { id: "jiraiya", who: jumper, act: leap, tall: 1.12, x: 3.7, z: 0.9, cheer: 0 },
-  ];
+  const people = Object.entries({
+    yachiru: () => ({ who: person(yachiruBody, yachiruHead, (b) => b.part("extra", () => burst(b, 330, -380, 0.25, 1.3), { shade: 0 })), act: stroll, tall: 2.65 }),
+    neko: () => ({ who: cat(), act: prowl, tall: 1.75 }),
+    yoruichi: () => ({ who: person(yoruichiBody, yoruichiHead), act: stroll, tall: 2.65 }),
+    sheilfer: () => ({ who: hamster(), act: scurry, tall: 0.9 }),
+    jiraiya: () => ({ who: jumper(), act: leap, tall: 1.12 }),
+  }).filter(([id]) => street.places[id]).map(([id, make]) => ({ id, ...make(), x: street.places[id][0].x, z: street.places[id][0].z, cheer: 0 }));
   // `stride` is the ground covered in one drawing of the walk. It has to match
   // how far a planted foot moves in the drawing, or the feet skate.
-  // Where each of them likes to be. `look` is which way they stand there.
-  const find = pathfinder(street.blocked, [-11.4, 14], [-10.2, 5]);
+  const find = pathfinder(street.blocked, ...street.bounds);
   const habits = {
-    yachiru: { speed: 1.35, stride: 0.1225, seed: 3, places: [
-      { x: 1.3, z: 1.2, stay: 4 }, { x: -3.6, z: -0.4, stay: 5, look: "away" }, { x: 2.6, z: 3.2, stay: 4 },
-      { x: 10.2, z: 1.7, stay: 4 }, { x: 0.2, z: -3.1, stay: 3 }, { x: -1.4, z: 4.3, stay: 3 }, { x: -0.6, z: -9, stay: 5, look: "away" },
-    ] },
-    neko: { speed: 1, stride: 0.0377, settle: 0.3, creep: true, seed: 8, places: [
-      { x: -2.5, z: 1.9, stay: 6 }, { x: 3.4, z: 0.2, stay: 4 }, { x: -9, z: 1.8, stay: 6 }, { x: 2.1, z: 4.4, stay: 5 },
-      { x: 11.4, z: 2.8, stay: 6 }, { x: -0.6, z: -3.2, stay: 4 }, { x: -5.6, z: 3.6, stay: 6 }, { x: -0.5, z: -8.9, stay: 6 },
-    ] },
-    yoruichi: { speed: 1.5, stride: 0.1225, seed: 5, places: [
-      { x: -5, z: 2.6, stay: 5 }, { x: 11.2, z: 0.7, stay: 5, look: "away" }, { x: 0.6, z: 3.9, stay: 4 }, { x: -7.6, z: 0.4, stay: 4 },
-      { x: 3.6, z: 1.6, stay: 5 }, { x: 0.3, z: -7.6, stay: 5 }, { x: -2.2, z: 0.2, stay: 3 },
-    ] },
-    sheilfer: { speed: 0.72, stride: 0.025, seed: 13, places: [
-      { x: 1.9, z: 4, stay: 5 }, { x: -7, z: 0.9, stay: 6 }, { x: -3.4, z: 4.2, stay: 4 }, { x: 0.4, z: -2.9, stay: 4 },
-      { x: 9.8, z: 2.4, stay: 5 }, { x: -1.6, z: 0.4, stay: 4 }, { x: -9.4, z: 3, stay: 5 },
-    ] },
-    jiraiya: { speed: 1.15, stride: 1, hops: 0.78, seed: 21, places: [
-      { x: 3.7, z: 0.9, stay: 6 }, { x: 3.9, z: 2.6, stay: 6 }, { x: 0.3, z: 0.4, stay: 4 }, { x: 1.4, z: 4.5, stay: 5 },
-      { x: 10.6, z: 3, stay: 6 }, { x: -4.4, z: 1.2, stay: 4 },
-    ] },
-    dog: { speed: 1.7, seed: 34, places: [
-      { x: -3.6, z: 3.9, stay: 4 }, { x: 2.4, z: 2, stay: 4 }, { x: -8.6, z: 1.2, stay: 5 }, { x: 0.8, z: -2.6, stay: 3 }, { x: 9.9, z: 3.4, stay: 4 }, { x: -6, z: 4.6, stay: 4 },
-    ] },
-    alien: { speed: 1.3, seed: 55, places: [
-      { x: -7.2, z: 3.8, stay: 6 }, { x: -1.6, z: 0.2, stay: 5 }, { x: 2.2, z: 4.6, stay: 5 }, { x: -9.9, z: 2.2, stay: 6 }, { x: 11.6, z: 1.6, stay: 5 },
-    ] },
-    ghost: { speed: 1.3, seed: 89, places: [
-      { x: -9.4, z: 4.2, stay: 5 }, { x: 0, z: -7.4, stay: 5 }, { x: -4.6, z: 1, stay: 5 }, { x: 2.6, z: 1.2, stay: 4 }, { x: -1.8, z: 4.8, stay: 5 },
-    ] },
-    robot: { speed: 1.15, seed: 144, places: [
-      { x: -8.4, z: 0.4, stay: 6 }, { x: -2.8, z: 2.9, stay: 5 }, { x: 1.2, z: 0, stay: 5 }, { x: -5.6, z: 4.8, stay: 6 }, { x: 2.9, z: 3.6, stay: 5 },
-    ] },
-    slime: { speed: 1.35, seed: 233, places: [
-      { x: 2.4, z: -0.4, stay: 5 }, { x: -6.4, z: 1.8, stay: 5 }, { x: 0.2, z: 4.8, stay: 4 }, { x: 10.4, z: 0.6, stay: 5 }, { x: -10.2, z: 0.8, stay: 6 },
-    ] },
-    axolotl: { speed: 0.85, seed: 377, places: [
-      { x: 0.4, z: 1.9, stay: 5 }, { x: 12.2, z: 2.6, stay: 6 }, { x: -8, z: 4.8, stay: 5 }, { x: -3.2, z: 0.6, stay: 5 }, { x: 1.6, z: -2.2, stay: 4 },
-    ] },
+    yachiru: { speed: 1.35, stride: 0.1225, seed: 3 },
+    neko: { speed: 1, stride: 0.0377, settle: 0.3, creep: true, seed: 8 },
+    yoruichi: { speed: 1.5, stride: 0.1225, seed: 5 },
+    sheilfer: { speed: 0.72, stride: 0.025, seed: 13 },
+    jiraiya: { speed: 1.15, stride: 1, hops: 0.78, seed: 21 },
+    dog: { speed: 1.7, seed: 34 },
+    alien: { speed: 1.3, seed: 55 },
+    ghost: { speed: 1.3, seed: 89 },
+    robot: { speed: 1.15, seed: 144 },
+    slime: { speed: 1.35, seed: 233 },
+    axolotl: { speed: 0.85, seed: 377 },
   };
   const enrol = (p) => {
     // Nobody blinks or sways in step with anybody else
     Object.assign(p, { hello: { up: 0, beat: 0 }, x0: Math.abs(p.x) });
-    p.life = stroller(p, { ...habits[p.id], find, height: (x, z) => strideY(x, z, 0.17), stand: (x, z) => groundY(x, z, 0.17), room: street.room });
+    p.life = stroller(p, { ...habits[p.id], places: street.places[p.id] ?? [street.start, street.start], find, height: (x, z) => strideY(x, z, 0.17), stand: (x, z) => groundY(x, z, 0.17), room: street.room });
     p.who.root.position.set(p.x, 0, p.z);
     scene.add(p.who.root);
     return p;
@@ -245,8 +97,8 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
   let self = null, player = null;
   const pal = (id) => {
     if (pets[id]) return pets[id];
-    const mine = [], [{ x, z }] = habits[id].places, look = PETS[id];
-    return (pets[id] = enrol({ id, act: amble, top: 1.42, tall: (look?.top ?? 1.42) + 0.3, ...look, jobs: mine, who: look ? puppet({ ...look, jobs: mine }) : haunt(mine), x, z, cheer: 0, view: "front", steps: 0, glide: 0 }));
+    const mine = [], { x, z } = street.places[id]?.[0] ?? street.start, look = PETS[id];
+    return (pets[id] = enrol({ id, act: amble, top: 1.42, tall: (look?.top ?? 1.42) + 0.3, ...look, jobs: mine, who: petFigure(id, mine), x, z, cheer: 0, view: "front", steps: 0, glide: 0 }));
   };
   const wear = (id) => {
     if (self?.id === id) return;
@@ -261,36 +113,35 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
     self = next;
     player = next.who;
     player.face(me.side, true);
-    for (const m of Object.values(carried)) { m.position.y = self.top; player.root.add(m); }
     scene.add(player.root);
   };
-  // Whatever the player is carrying rides above their head.
-  const carried = {};
-  const carry = (kind) => {
-    if (kind) { carried[kind] ??= card(0.5, 0.56, (b) => fruits(b, kind, 20, 44, 0), { below: 0.04 }); player.root.add(carried[kind]); carried[kind].position.set(0, self.top, 0.02); }
-    for (const [k, m] of Object.entries(carried)) m.visible = k === kind;
-  };
-
-  const me = { x: -0.7, z: 3.3, dx: 0, dz: 0, view: "front", side: 1, hold: false, y: 0, lean: 0 };
+  // `path` and `goal`: on the way to where somebody tapped
+  const me = { ...street.start, dx: 0, dz: 0, view: "front", side: 1, hold: false, y: 0, lean: 0, path: [], goal: null, shut: 0 };
   wear(PETS[companion] ? companion : "ghost");
-  if (everyone) for (const id of ["ghost", ...Object.keys(PETS)]) if (id !== self.id) people.push(pal(id));
+  if (everyone) for (const id of ["ghost", ...Object.keys(PETS)]) if (id !== self.id && street.places[id]) people.push(pal(id));
   const turn = (side) => { me.side = side < 0 ? -1 : 1; player.face(side); };
   const keys = new Set();
   const stick = { x: 0, z: 0 };
   const names = { ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down", ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right" };
-  const down = (e) => { if (names[e.code]) { keys.add(names[e.code]); e.preventDefault(); } };
+  const typing = (e) => Boolean(e.target?.closest?.("input, textarea, select, [contenteditable]"));
+  const down = (e) => { if (names[e.code] && !me.hold && !typing(e)) { keys.add(names[e.code]); e.preventDefault(); } };
   const up = (e) => keys.delete(names[e.code]);
   const drop = () => { keys.clear(); stick.x = stick.z = 0; };
-  // Drag anywhere to walk.
+  // Drag anywhere to walk, or tap a place to go there.
   let grab = null;
-  const press = (e) => { grab = { id: e.pointerId, x: e.clientX, y: e.clientY }; renderer.domElement.setPointerCapture(e.pointerId); };
+  const press = (e) => { grab = { id: e.pointerId, x: e.clientX, y: e.clientY, far: false }; try { renderer.domElement.setPointerCapture(e.pointerId); } catch { /* the finger has already gone */ } };
   const drag = (e) => {
     if (e.pointerId !== grab?.id) return;
     const x = (e.clientX - grab.x) / 46, z = (e.clientY - grab.y) / 46, l = Math.hypot(x, z);
-    stick.x = l < 0.2 ? 0 : x / Math.max(1, l);
-    stick.z = l < 0.2 ? 0 : z / Math.max(1, l);
+    if (l >= 0.24) grab.far = true;
+    stick.x = grab.far && l >= 0.2 ? x / Math.max(1, l) : 0;
+    stick.z = grab.far && l >= 0.2 ? z / Math.max(1, l) : 0;
   };
-  const release = (e) => { if (e.pointerId === grab?.id) { grab = null; stick.x = stick.z = 0; } };
+  const release = (e) => {
+    if (e.pointerId !== grab?.id) return;
+    if (!grab.far && e.type === "pointerup") tap(e);
+    grab = null; stick.x = stick.z = 0;
+  };
   addEventListener("keydown", down); addEventListener("keyup", up); addEventListener("blur", drop);
   const el = renderer.domElement;
   el.style.touchAction = "none";
@@ -299,29 +150,111 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
   el.addEventListener("pointerdown", press); el.addEventListener("pointermove", drag); el.addEventListener("pointerup", release); el.addEventListener("pointercancel", release);
 
   const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 90);
-  const eye = { x: me.x, y: 0, z: me.z };
-  let reach = 15, pitch = 0.37, talkDrop = 1.1;
+  const eye = { x: me.x, y: 0, z: me.z }, { view } = street;
+  let ends = [0, 0], room = 6, reach = 15, pitch = 0.37, talkDrop = 1.1;
   const resize = () => {
     const w = host.clientWidth, h = host.clientHeight;
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setSize(w, h);
     camera.aspect = w / h;
+    camera.userData.width = w;
     const tall = w < h;
     camera.fov = tall ? 40 : 30;
-    reach = tall ? 14.8 : 16.8;
-    pitch = tall ? 0.44 : 0.35;
+    reach = (tall ? 14.8 : 16.8) * (view.reach ?? 1);
+    pitch = (tall ? 0.44 : 0.35) + (view.pitch ?? 0);
     talkDrop = tall ? 2.45 : 1.85;
+    // A narrow window has to go further along to show the same walls
+    const over = tall ? view.wide ?? 0 : 0;
+    ends = [view.x[0] - over, view.x[1] + over];
+    // However narrow it is, nobody walks out of the picture
+    room = Math.max(0.4, Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect * reach - 1.75);
     camera.updateProjectionMatrix();
   };
   const watch = new ResizeObserver(resize);
   watch.observe(host);
   resize();
 
-  let focus = null, zoom = 0, favour = null;
+  let focus = null, zoom = 0, favour = null, heed = [], caller = null;
   let near = null, last = performance.now(), time = 0, frames = 0;
-  const still = calm();
+  const still = calm(), signs = createSigns(scene, street, still);
+  // Things to pick up, and marks to put them on. In reach they are called
+  // "item:apple" and "mark:left", as somebody or something else may be an apple.
+  const finds = createFinds(scene, { floor: (x, z) => groundY(x, z), still });
+  const loot = (id) => (id?.startsWith("item:") ? finds.lying.find((f) => `item:${f.item}` === id) : null);
+  const sure = () => { if (/^(item|mark):/.test(near ?? "") && !spots().some((s) => s.id === near)) { near = null; onNear?.(null); } };
+  const spots = () => [...finds.lying.map((f) => ({ id: `item:${f.item}`, x: f.spot.x, y: f.floor, z: f.spot.z, rx: 0.12, rz: 0.08, pick: f })), ...finds.rings.map((m) => ({ id: `mark:${m.id}`, x: m.x, y: m.y, z: m.z, rx: 0.4, rz: 0.2, flat: true }))];
+  // Where a tap landed: on somebody, on a thing, or on the ground behind it
+  const ray = new THREE.Raycaster(), REACH = 1.15;
+  function tap(e) {
+    if (line || me.hold) return;
+    me.tries = 0;
+    const box = el.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - box.left) / box.width) * 2 - 1, 1 - ((e.clientY - box.top) / box.height) * 2), camera);
+    const { origin: o, direction: d } = ray.ray;
+    const on = (z, x, half, low, high) => { const t = (z - o.z) / d.z, y = o.y + d.y * t; return Math.abs(o.x + d.x * t - x) < half && y > low - 0.15 && y < high; };
+    // A magnifying glass comes first, whoever is standing in front of the thing
+    const shown = street.things.filter((t) => street.gap(t, me.x, me.z) < 9), off = (x, y, z) => { spot.set(x, y, z).project(camera); return Math.hypot(((spot.x + 1) / 2) * box.width - e.clientX + box.left, ((1 - spot.y) / 2) * box.height - e.clientY + box.top); }, glass = (t) => off(t.x, t.sign + 0.26, t.z + t.rz);
+    // unless it hangs in front of somebody who matters just now
+    const under = people.filter((p) => on(p.z, p.x, 0.6, p.y, p.y + p.tall)).sort((a, b) => b.z - a.z);
+    const found = spots().filter((s) => (s.flat ? on(s.z, s.x, 0.8, s.y - 0.1, s.y + 0.45) : on(s.pick.spot.z, s.x, s.pick.w / 2 + 0.08, s.pick.spot.y, s.pick.spot.y + s.pick.h))).sort((a, b) => b.z - a.z)[0];
+    // Whoever matters may stand in front of what one is looking for: then it is
+    // the one that was tapped closest to its middle
+    const matters = under.filter((p) => heed.includes(p.id)).map((p) => [p, off(p.x, p.y + p.tall / 2, p.z)]);
+    if (found?.pick && heed.includes(found.id)) matters.push([found, off(found.x, found.pick.spot.y + found.pick.h / 2, found.pick.spot.z)]);
+    const hit = matters.sort((a, b) => a[1] - b[1])[0]?.[0]
+      ?? shown.filter((t) => street.gap(t, me.x, me.z) < SEEN && glass(t) < (found ? 12 : 26)).sort((a, b) => glass(a) - glass(b))[0]
+      ?? found
+      ?? under[0]
+      ?? shown.filter((t) => on(t.z + t.rz, t.x, Math.max(0.5, t.rx + 0.15), t.y, t.high)).sort((a, b) => b.z - a.z)[0];
+    if (hit) return near === hit.id ? attend() : go(beside(hit), hit.id);
+    let t = 4;
+    while (t < 60 && o.y + d.y * t > groundY(o.x + d.x * t, o.z + d.z * t)) t += 0.05;
+    const to = { x: o.x + d.x * t, z: o.z + d.z * t };
+    // Close enough is fine. Anywhere else, a cross says no under the finger.
+    const way = find(me, to), end = way?.at(-1);
+    me.goal = null;
+    if (end && Math.hypot(end.x - to.x, end.z - to.z) < 0.8) me.path = way;
+    else { me.path = []; t = Math.min(t, reach + 2); signs.shut(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t); }
+  }
+  // Where to stand to look at something, or to talk to somebody
+  const open = (to) => { if (street.blocked(to.x, to.z)) return false; const end = find(me, to)?.at(-1); return end && Math.hypot(end.x - to.x, end.z - to.z) < 0.35; };
+  function beside(hit) {
+    // Something to pick up may lie on a counter, or tucked in beside a chair
+    if (hit.pick || hit.flat) {
+      const side = me.x < hit.x ? -1 : 1, near = [[0, 0.3], [side * 0.5, 0.2], [0, 0.65], [-side * 0.5, 0.2], [side * 0.95, 0], [-side * 0.95, 0], [0, 0.95], [side * 0.5, 0.8], [-side * 0.5, 0.8], [0, -0.6], [0, -0.95]].map(([x, z]) => ({ x: hit.x + x, z: hit.z + z }));
+      // or failing that anywhere at arm's length, in front of it first
+      for (const far of [0.75, 0.95, 1.1]) for (const turn of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.2, -2.2, 3.1]) near.push({ x: hit.x + Math.sin(turn) * far, z: hit.z + Math.cos(turn) * far });
+      return near.find((to) => Math.abs(groundY(to.x, to.z) - hit.y) < 0.6 && open(to)) ?? near[0];
+    }
+    if (!hit.rx) {
+      // At their side if there is room, or across the counter from them
+      const side = me.x < hit.x ? -1 : 1, spots = [[side * 1.2, 0.1], [-side * 1.2, 0.1], [0, 1.4], [0, 1.75], [side * 0.6, 1.75]].map(([x, z]) => ({ x: hit.x + x, z: hit.z + z }));
+      return spots.find(open) ?? spots[0];
+    }
+    return { x: THREE.MathUtils.clamp(me.x, hit.x - hit.rx * 0.6, hit.x + hit.rx * 0.6), z: hit.z + hit.rz + 0.45 };
+  }
+  function go(to, goal) { me.path = find(me, to) ?? []; me.goal = me.path.length ? goal : null; }
+  // Turns to whatever is in reach and says so. Things give a small shake.
+  function attend() {
+    if (!near || line || me.hold) return;
+    const t = street.things.find((q) => q.id === near) ?? spots().find((q) => q.id === near);
+    if (t) {
+      const x = THREE.MathUtils.clamp(me.x, t.x - t.rx, t.x + t.rx) - me.x;
+      me.dx = me.dz = 0;
+      me.view = Math.abs(x) > 0.3 ? "side" : t.z < me.z ? "back" : "front";
+      turn(me.view === "side" ? x : 1);
+      if (t.parts) t.stirred = true;
+    }
+    onUse?.(near);
+  }
   function step(dt) {
-    let x = stick.x + (keys.has("right") - keys.has("left")), z = stick.z + (keys.has("down") - keys.has("up"));
+    let x = stick.x + (keys.has("right") - keys.has("left")), z = stick.z + (keys.has("down") - keys.has("up")), there = false;
+    if (x || z || me.hold) { me.path = []; me.goal = null; }
+    else if (me.path.length) {
+      const gx = me.path[0].x - me.x, gz = me.path[0].z - me.z, d = Math.hypot(gx, gz), k = me.path.length > 1 ? 1 : Math.min(1, 0.35 + d);
+      if (d < 0.1) { me.path.shift(); there = !me.path.length; }
+      else { x = (gx / d) * k; z = (gz / d) * k; }
+    }
     const l = Math.hypot(x, z);
     if (l > 1) { x /= l; z /= l; }
     if (me.hold) x = z = 0;
@@ -335,6 +268,18 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
     if (!street.blocked(me.x + vx, me.z)) me.x += vx;
     if (!street.blocked(me.x, me.z + vz)) me.z += vz;
     const speed = Math.hypot(me.dx, me.dz);
+    // Pushing on and getting nowhere: a cross goes up where the way is shut,
+    // for a moment. Not on something worth a look, which has its own sign.
+    const wanted = Math.min(1, l) * go;
+    if (l > 0.3 && !me.hold && speed > 0.3 && Math.hypot(me.x - was[0], me.z - was[1]) < wanted * 0.35) {
+      me.shut += dt;
+      const ax = x / Math.hypot(x, z), az = z / Math.hypot(x, z);
+      if (me.path.length) {
+        // Caught on a corner: look for the way again from here, and then give up
+        if (me.shut > 0.4) { me.path = (me.tries += 1) < 3 ? find(me, me.path.at(-1)) ?? [] : []; me.shut = 0; if (!me.path.length) me.goal = null; }
+      }
+      else if (me.shut > 0.05 && me.shut < 0.8 && !street.thingAt(me.x + ax * 0.2, me.z + az * 0.2)) signs.shut(me.x + ax * 0.95, me.y + 0.8 - az * (az > 0 ? 1.2 : 0.7), me.z + az * 0.4);
+    } else me.shut = 0;
     if (speed > 0.15) {
       // Keep the view it has until the other one is clearly right
       const across = Math.abs(me.dx) > Math.abs(me.dz) * (me.view === "side" ? 0.55 : 0.85);
@@ -363,22 +308,34 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
 
     let closest = null, best = Infinity;
     for (const p of people) {
-      p.life.update(dt, me, people.filter((o) => o !== p), focus === p.id || p.cheer > 0, Boolean(focus) && focus !== p.id && Math.hypot(p.x - me.x, p.z - me.z) < 3.4, Boolean(near) && near !== "stall" && near !== p.id);
+      // Somebody you are on your way to waits for you
+      p.life.update(dt, me, people.filter((o) => o !== p), focus === p.id || me.goal === p.id || p.cheer > 0 || (heed.includes(p.id) && Math.hypot(p.x - me.x, p.z - me.z) < 3.6), Boolean(focus) && focus !== p.id && Math.hypot(p.x - me.x, p.z - me.z) < 3.4, near !== p.id && people.some((o) => o.id === near));
       const d = Math.hypot(p.x - me.x, (p.z - me.z) * 0.9);
       // Whoever you walk towards, and then whoever you are already with, comes
       // before somebody passing by
       const ahead = ((p.x - me.x) * me.dx + (p.z - me.z) * me.dz) / (Math.hypot(p.x - me.x, p.z - me.z) || 1);
-      const rank = p.id === favour ? 0 : d * (p.id !== near ? 1 : p.meeting ? 0.45 : 0.75) * (1 - ahead * 0.35);
+      const rank = p.id === me.goal ? -2 : p.id === favour ? 0 : d * (p.id !== near ? 1 : p.meeting ? 0.45 : 0.75) * (1 - ahead * 0.35) * (heed.includes(p.id) ? 0.4 : 1);
       // Standing still, you stay with whoever you are with
-      const kept = p.id === near && p.meeting && Math.hypot(me.dx, me.dz) < 0.15 && !favour;
+      const kept = p.id === near && p.meeting && Math.hypot(me.dx, me.dz) < 0.15 && !favour && !me.goal;
       if (d < 1.95 && (kept || rank < best)) { best = kept ? -1 : rank; closest = p.id; }
       const greeting = p.meeting && !me.hold;
       if (p.meeting !== p.met) { p.met = p.meeting; p.since = time; }
       show(p, dt, greeting, p.z);
     }
     layer(dt);
-    if (Math.hypot(me.x - street.stall.x, me.z - street.stall.z) < 2.6 && (!closest || favour === "stall")) closest = "stall";
+    for (const t of street.things) {
+      const d = street.gap(t, me.x, me.z), ahead = ((t.x - me.x) * me.dx + (t.z - me.z) * me.dz) / (Math.hypot(t.x - me.x, t.z - me.z) || 1), kept = t.id === near && Math.hypot(me.dx, me.dz) < 0.15 && !favour && !me.goal;
+      const rank = kept ? -1 : t.id === me.goal ? -2 : t.id === favour ? 0 : (0.5 + d) * (t.id === near ? 0.75 : 1) * (1 - ahead * 0.35) * (heed.includes(t.id) ? 0.4 : 1);
+      if (d < (t.id === favour ? 2 : REACH) && Math.abs(me.y - t.y) < 0.7 && rank < best) { best = rank; closest = t.id; }
+    }
+    // Something to pick up comes before the furniture it is lying by
+    for (const s of spots()) {
+      const d = street.gap(s, me.x, me.z), ahead = ((s.x - me.x) * me.dx + (s.z - me.z) * me.dz) / (Math.hypot(s.x - me.x, s.z - me.z) || 1), kept = s.id === near && Math.hypot(me.dx, me.dz) < 0.15 && !favour && !me.goal;
+      const rank = s.id === me.goal ? -2 : kept ? -1 : (0.2 + d * 0.8) * (s.id === near ? 0.75 : 1) * (1 - ahead * 0.35);
+      if (d < REACH && Math.abs(me.y - s.y) < 0.7 && rank < best) { best = rank; closest = s.id; }
+    }
     if (closest !== near) { near = closest; onNear?.(near); }
+    if (there) { const goal = me.goal; me.goal = null; if (goal && goal === near) attend(); }
   }
   function show(p, dt, greeting, z) {
     // Anybody you are with turns to you
@@ -433,26 +390,7 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
   }
   // Which way the player is from somebody
   const toMe = (p) => (line ? 1 : me.x - p.x);
-  // Which drawing of a pet to show, whoever is steering it. Answers how far it
-  // is off the ground.
-  function trot(p, view, gone, dt, gliding, quick) {
-    const { id, who } = p;
-    if (id === "ghost") {
-      // A ghost does not step: it hangs over the ground, dips and leans on.
-      const ripple = still ? 0 : Math.floor(time * (quick ? 9 : 4)) % 4;
-      who.pose(`${view === "side" ? (gliding > 0.75 ? "side" : gliding > 0.2 ? "start" : "rest") : view}${ripple}`);
-      return still ? 0.1 : 0.11 + Math.sin(time * 2.6) * 0.035;
-    }
-    // Feet go by the ground they really cover, so they stop at a wall
-    const rate = dt ? gone / dt / 4.3 : 0;
-    p.going = rate > 0.06 ? 0.08 : Math.max(0, (p.going ?? 0) - dt);
-    const on = p.going > 0 || (p.leap && p.steps % 8 > 0.5);
-    if (on) p.steps += p.stride ? gone / p.stride : p.beat * Math.max(0.55, Math.min(1, rate)) * dt;
-    else p.steps = 0;
-    const beat = p.steps % 8, eyes = (time + p.x0) % 3.7 < 0.13 ? "blink" : "open";
-    who.pose(on ? `${view}${Math.floor(beat)}` : `${view}Still${still ? 0 : Math.floor(time * p.pace) % 4}`, view === "back" ? "back-open" : `${view}-${eyes}`);
-    return p.leap && on && beat > 0.7 && beat < 7.2 ? p.leap * Math.sin(((beat - 0.7) / 6.5) * Math.PI) : 0;
-  }
+  const trot = (p, view, gone, dt, gliding, quick) => walkPet(p, view, { gone, dt, gliding, quick, time, still });
   // A pet out on its own. It looks round at you a moment after it stops.
   function amble(p, dt, greeting, together) {
     if (p.moving) {
@@ -535,39 +473,39 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
   function prowl(p, dt, greeting, together) {
     const eyes = time % 4.1 < 0.14 ? "blink" : "open", to = toMe(p);
     lie.turning -= dt; lie.glance -= dt; lie.held += dt;
-    const turnTo = (side) => { if (Math.sign(side) !== cat.side) { cat.face(side, true); lie.turning = 0.16; } };
+    const turnTo = (side) => { if (Math.sign(side) !== p.who.side) { p.who.face(side, true); lie.turning = 0.16; } };
     if (p.moving) {
       const across = Math.abs(p.dx) > Math.abs(p.dz) * (lie.view === "side" ? 0.5 : 0.8), view = across ? "side" : p.dz < 0 ? "back" : "front";
       if (view !== lie.view && lie.held > 0.2) { lie.view = view; lie.held = 0; }
       if (lie.view === "side" && Math.abs(p.dx) > 0.12) turnTo(p.dx);
       const round = lie.view === "side" && lie.turning > 0 ? (p.dz < -0.3 ? "back" : "front") : lie.view;
-      if (round !== "side") cat.pose(`${round}${(p.gait >> 1) % 8}`, round === "back" ? "back-open" : `front-${eyes}`);
-      else cat.pose(p.slow ? `creep${(p.gait >> 1) % 8}` : `walk${p.gait % CAT_BEATS}`, `side-${eyes}`);
+      if (round !== "side") p.who.pose(`${round}${(p.gait >> 1) % 8}`, round === "back" ? "back-open" : `front-${eyes}`);
+      else p.who.pose(p.slow ? `creep${(p.gait >> 1) % 8}` : `walk${p.gait % CAT_BEATS}`, `side-${eyes}`);
       lie.gaze = 1;
       return;
     }
-    if (!p.sat && lie.view !== "side") { cat.pose(`${lie.view}Still`, lie.view === "back" ? "back-open" : `front-${eyes}`); return; }
+    if (!p.sat && lie.view !== "side") { p.who.pose(`${lie.view}Still`, lie.view === "back" ? "back-open" : `front-${eyes}`); return; }
     lie.view = "side";
     if (together && p.sat < 0.3 && Math.abs(to) > 0.2) turnTo(to);
-    if (lie.turning > 0) { cat.pose("frontStill", `front-${eyes}`); return; }
-    const gaze = together && Math.abs(to) > 0.2 ? Math.sign(to) * cat.side : together ? lie.gaze : 1;
+    if (lie.turning > 0) { p.who.pose("frontStill", `front-${eyes}`); return; }
+    const gaze = together && Math.abs(to) > 0.2 ? Math.sign(to) * p.who.side : together ? lie.gaze : 1;
     if (gaze !== lie.gaze) { lie.gaze = gaze; lie.glance = 0.14; }
     const body = p.sat >= 1 ? `sit${still ? 0 : Math.floor(time * 4.5) % 6}` : `down${Math.min(2, Math.floor(p.sat * 3))}`;
-    if (lie.glance > 0) cat.pose(body, "front-open");
-    else if (together || p.sat < 1) cat.pose(body, `side-${eyes}`, lie.gaze);
-    else cat.pose(body, "front-smile");
+    if (lie.glance > 0) p.who.pose(body, "front-open");
+    else if (together || p.sat < 1) p.who.pose(body, `side-${eyes}`, lie.gaze);
+    else p.who.pose(body, "front-smile");
   }
   const at = new THREE.Vector3(), from = new THREE.Vector3(), wide = [0, 0, 0, 1, 0];
   let over = 0;
   function look(dt) {
     const k = dt ? 1 - Math.exp(-dt * 4) : 1;
-    const other = focus === "stall" ? { x: street.stall.x + 0.6, z: street.stall.z } : people.find((p) => p.id === focus);
+    const other = focus === "stall" ? { x: street.stall.x + 0.6, z: street.stall.z } : people.find((p) => p.id === focus) ?? street.things.find((t) => t.id === focus);
     zoom += ((other ? 1 : 0) - zoom) * k;
     const tx = other ? (me.x + other.x) / 2 : me.x, deep = other ? (me.z + other.z) / 2 : me.z;
-    eye.x += (THREE.MathUtils.clamp(tx, -7, 9.5) - eye.x) * k;
-    eye.z += (THREE.MathUtils.clamp(deep, -8, 3.4) - eye.z) * k;
-    eye.y += (me.y - eye.y) * k;
-    const yaw = -eye.x * 0.018;
+    eye.x += (THREE.MathUtils.clamp(THREE.MathUtils.clamp(tx, ...ends), tx - room, tx + room) - eye.x) * k;
+    eye.z += (THREE.MathUtils.clamp(deep, ...view.z) - eye.z) * k;
+    eye.y += (me.y * (view.lift ?? 1) - eye.y) * k;
+    const yaw = -(eye.x - (view.x[0] + view.x[1]) / 2 + 1.25) * 0.018;
     // A lower aim lifts both faces clear of the words.
     const ty = eye.y + 2.2 - zoom * talkDrop, tz = eye.z - 0.9;
     const r = reach * (1 - zoom * 0.2), lean = pitch - zoom * 0.05;
@@ -587,6 +525,24 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
       at.lerp(from.set(x, y, z), over);
     }
     camera.lookAt(at);
+    aside(other, k);
+  }
+  // A card over the picture takes up some of it, so the whole picture moves
+  // over until whoever is talking stands clear of it.
+  const shift = [0, 0];
+  let covered = null;
+  function aside(other, k) {
+    const W = host.clientWidth, H = host.clientHeight, { bottom = 0, right = 0 } = (other && covered?.()) || {}, to = [0, 0];
+    if (bottom || right) {
+      camera.updateMatrixWorld();
+      const where = [me, other].map((p) => spot.set(p.x, p === me ? me.y : p.y ?? 0, p.z).project(camera).clone());
+      if (right) to[0] = Math.max(0, ((where[0].x + where[1].x) / 4 + 0.5) * W + shift[0] - (W - right) / 2);
+      // Down to their feet if it can be, but never so far that a head is lost
+      const head = Math.min(...[me, other].map((p) => ((1 - spot.set(p.x, (p === me ? me.y + self.tall - 0.3 : p.sign ?? (p.y ?? 0) + (p.tall ?? 1.75)), p.z).project(camera).y) / 2) * H)) + shift[1] - 10;
+      if (bottom) to[1] = Math.max(0, Math.min(head, Math.max(...where.map((v) => ((1 - v.y) / 2) * H)) + shift[1] + 16 - (H - bottom)));
+    }
+    to.forEach((v, i) => { shift[i] = still || Math.abs(v - shift[i]) < 0.5 ? v : shift[i] + (v - shift[i]) * k; });
+    if (shift[0] || shift[1]) camera.setViewOffset(W, H, shift[0], shift[1], W, H); else if (camera.view?.enabled) camera.clearViewOffset();
   }
   // Whatever stands between the camera and the player turns see-through.
   function clear(dt) {
@@ -604,11 +560,90 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
     }
   }
   const spot = new THREE.Vector3();
+  function render(from) {
+    LIGHT.value.set(...street.light);
+    renderer.render(scene, from);
+    LIGHT.value.set(1, 1, 1);
+  }
+  // A picture of everybody together, painted into a canvas. For that one frame
+  // they all stand round the player, somewhere near with room for it, and then
+  // they are back where they were.
+  const POSES = [["yachiru", -1.32, -0.42], ["yoruichi", 1.36, -0.42], ["neko", 2.35, 0.12], ["sheilfer", 0.98, 0.5], ["jiraiya", -1.02, 0.5]];
+  function photo(canvas, { who = POSES.map(([id]) => id) } = {}) {
+    const there = POSES.filter(([id]) => who.includes(id) && people.some((p) => p.id === id));
+    // With only one friend there, nobody stands off to one side
+    const half = Math.max(1.5, ...there.map(([, x]) => Math.abs(x)));
+    let best = null;
+    for (let r = 0; r <= 7; r += 0.5) for (let i = 0; i < (r ? 14 : 1); i++) {
+      const x = me.x + Math.cos(i * 0.449) * r, z = me.z + Math.sin(i * 0.449) * r * 0.7;
+      if (street.blocked(x, z)) continue;
+      const y = groundY(x, z), free = (dx, dz) => !street.blocked(x + dx, z + dz) && Math.abs(groundY(x + dx, z + dz) - y) < 0.12;
+      let score = there.filter(([, dx, dz]) => free(dx, dz)).length * 5 - r * 1.2;
+      // Nothing in front of them either, the nearer the worse
+      for (let dx = -half; dx <= half + 0.01; dx += half / 4) for (const dz of [0.3, 0.7, 1.1, 1.6, 2.2]) if (!free(dx, dz)) score -= (1.6 - dz * 0.4) * (Math.abs(dx) < 1.3 ? 3 : 1);
+      if (!best || score > best.score) best = { x, y, z, score };
+    }
+    best ??= { x: me.x, y: me.y, z: me.z };
+    const cast = there.map(([id, dx, dz]) => ({ p: people.find((p) => p.id === id), dx, dz })), was = cast.map(({ p }) => ({ x: p.x, y: p.y, z: p.z, hello: p.hello, cheer: p.cheer, moving: p.moving, hop: p.hop, sat: p.sat, heading: p.heading, since: p.since }));
+    const roots = new Map([self, ...people].map((p) => [p, p.who.root.position.clone()])), kept = scene.children.filter((o) => o.renderOrder >= 899 && o.visible), mine = [me.x, me.z];
+    // Signs, and whoever is not in the picture, are out of it
+    for (const o of kept) o.visible = false;
+    const out = people.filter((p) => !cast.some((c) => c.p === p));
+    for (const p of out) p.who.root.visible = false;
+    me.x = best.x; me.z = best.z;
+    cast.forEach(({ p, dx, dz }, i) => {
+      Object.assign(p, { x: best.x + dx, z: best.z + dz, y: groundY(best.x + dx, best.z + dz), hello: { up: 1, beat: i * 2 + 1 }, cheer: 1, moving: false, hop: 0, sat: 1, heading: "side" });
+      p.act(p, 0, true, true);
+      p.who.face(-dx, true);
+      p.who.root.position.set(p.x, p.y, p.z);
+      p.who.update(0, time, street.shaded(p.x, p.z));
+    });
+    player.face(1, true);
+    walkPet(self, "front", { gone: 0, dt: 0, gliding: 0, quick: false, time, still: true });
+    player.root.position.set(best.x, best.y, best.z);
+    player.root.rotation.z = 0;
+    player.update(0, time, street.shaded(best.x, best.z));
+    const screens = street.screens.filter((s) => s.z > best.z + 0.1);
+    for (const s of screens) for (const m of s.materials) veil(m, 0);
+    const lens = new THREE.PerspectiveCamera(24, canvas.width / canvas.height, 0.5, 90), high = Math.max(1.9, ...cast.map(({ p }) => p.tall)), wide = half + 0.85;
+    const far = Math.max((high * 0.5 + 0.6) / Math.tan(THREE.MathUtils.degToRad(12)), wide / Math.tan(THREE.MathUtils.degToRad(12)) / lens.aspect);
+    lens.position.set(best.x + 0.5, best.y + 1.35 + Math.sin(0.2) * far, best.z + Math.cos(0.2) * far);
+    lens.lookAt(best.x, best.y + high * 0.5 + 0.1, best.z);
+    lens.updateMatrixWorld();
+    // The page itself is drawn over straight after, so nobody sees it happen
+    const ratio = renderer.getPixelRatio(), k = Math.min(1, el.width / canvas.width, el.height / canvas.height), w = Math.floor(canvas.width * k), h = Math.floor(canvas.height * k);
+    renderer.setViewport(0, 0, w / ratio, h / ratio);
+    render(lens);
+    canvas.getContext("2d").drawImage(el, 0, el.height - h, w, h, 0, 0, canvas.width, canvas.height);
+    renderer.setViewport(0, 0, el.width / ratio, el.height / ratio);
+    cast.forEach(({ p }, i) => Object.assign(p, was[i]));
+    for (const [p, at] of roots) p.who.root.position.copy(at);
+    for (const p of out) p.who.root.visible = true;
+    for (const o of kept) o.visible = true;
+    for (const s of screens) for (const m of s.materials) veil(m, s.now);
+    [me.x, me.z] = mine;
+    render(camera);
+  }
   const api = {
     me, street, renderer, camera,
     get near() { return near; },
+    get crossed() { return signs.crossed; },
+    use: attend,
     get frames() { return frames; },
-    carry,
+    // Things to find: `scatter` lays them out, `take` puts one on the pile over
+    // the player's head, `sendBack` returns it, `hand` gives it to somebody,
+    // `place` puts it down for good, `marks` chalks where that can be
+    scatter: (list) => finds.scatter(list.map(({ x, z, up = 0, item }) => ({ item, x, z, y: groundY(x, z) + up }))),
+    take: (item, at) => { finds.take(item, at); sure(); },
+    sendBack: finds.back,
+    hand: (item, id, place) => finds.give(item, people.find((p) => p.id === id), place),
+    place: (item, { x, z, up = 0 }) => finds.rest(item, { x, y: groundY(x, z) + up, z }),
+    marks: (list) => { finds.mark(list.map(({ id, x, z }) => ({ id, x, z, y: groundY(x, z) }))); sure(); },
+    tidy: (keep) => { finds.clear(keep); sure(); },
+    finds,
+    // Puts a sign over somebody who has something to say, or over nobody. It
+    // can be a thing as well: a phone may ring.
+    beckon: (id, question = false) => { caller = street.things.find((t) => t.id === id) ?? null; finds.beckon(people.find((p) => p.id === id) ?? (caller && (caller.call ??= { x: caller.x, y: 0, z: caller.z + caller.rz, tall: caller.sign - 0.2 })), question); },
     people,
     get pet() { return self.id; },
     wear,
@@ -625,7 +660,7 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
           post(p, p.row);
         }));
         line = { all, x, z, one: null, wide: (most - 1) * gap + (tall ? 2.6 : 4.4), high: 8.2, up: tall ? 0.7 : 0.5, low: tall ? 0.7 : 0.1, move: "stand" };
-        focus = null; me.spot = null; me.hold = false;
+        focus = null; me.spot = null; me.hold = false; me.path = []; me.goal = null;
         drill("stand");
         if (near) { near = null; onNear?.(null); }
       } else if (line) {
@@ -646,11 +681,15 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
     },
     // Which prompt wins when two are in reach
     favour: (id) => { favour = id; },
+    // Who and what matters to an errand just now: they come before the rest
+    heed: (ids) => { heed = ids; },
     // Asks somebody to come over, or lets them go back to their day
     invite: (id, on = true) => { people.find((p) => p.id === id).invited = on; },
-    // Stops the player and brings the camera in on whoever is talking.
-    hold: (on, id = null) => {
+    // Stops the player and brings the camera in on whoever is talking. `over`
+    // tells how much of the picture a card is lying on: { bottom, right }.
+    hold: (on, id = null, over = null) => {
       me.hold = on;
+      covered = on ? over : null;
       focus = on ? id : null;
       if (!on) { me.spot = null; return; }
       drop();
@@ -662,12 +701,26 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
       const s = !street.blocked(p.x + side * 1.42, p.z + 0.12) ? side : street.room(p.x, p.z);
       if (!s) { me.spot = { id, x: me.x, z: me.z, look: p.x - me.x }; return; }
       me.spot = { id, x: p.x + s * 1.42, z: p.z + 0.12, look: -s };
+      // Called over from the other end of the place, one is simply there
+      if (Math.hypot(me.spot.x - me.x, me.spot.z - me.z) > 4) { me.x = me.spot.x; me.z = me.spot.z; me.y = groundY(me.x, me.z, 0.2); }
     },
+    // Which way somebody or something is from the player, as seen on the page
+    // (0 is up, then clockwise), and how far
+    toward(id) {
+      const t = people.find((p) => p.id === id) ?? street.things.find((q) => q.id === id);
+      if (!t) return null;
+      const x = t.x - me.x, z = t.z + (t.rz ?? 0) - me.z;
+      return { turn: Math.atan2(x, -z * 0.62), far: Math.hypot(x, z) };
+    },
+    photo,
     cheer: (id, seconds = 2.6) => { people.find((p) => p.id === id).cheer = seconds; },
     // Where on screen a point above somebody's head is, or just below their feet
     above: (id, feet = false) => {
-      const p = (line?.all ?? people).find((q) => q.id === id) ?? { x: street.stall.x, y: 0, z: street.stall.z - 1 };
-      spot.set(p.x, p.y + (feet ? -0.12 : p.tall ?? 1.75), p.z).project(camera);
+      const t = street.things.find((q) => q.id === id), p = (line?.all ?? people).find((q) => q.id === id), f = loot(id), m = id.startsWith("mark:") && finds.rings.find((r) => `mark:${r.id}` === id);
+      if (f) spot.set(f.spot.x, f.spot.y + f.tall + 0.12, f.spot.z).project(camera);
+      else if (m) spot.set(m.x, m.y + 0.5, m.z).project(camera);
+      else if (t) spot.set(t.x, t.sign, t.z + t.rz).project(camera);
+      else if (p) spot.set(p.x, p.y + (feet ? -0.12 : (p.tall ?? 1.75) + finds.over(id)), p.z).project(camera);
       return { x: ((spot.x + 1) / 2) * host.clientWidth, y: ((1 - spot.y) / 2) * host.clientHeight };
     },
     dispose() {
@@ -676,6 +729,7 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
       removeEventListener("keydown", down); removeEventListener("keyup", up); removeEventListener("blur", drop);
       scene.traverse((o) => { o.geometry?.dispose(); if (o.material) { o.material.uniforms?.art?.value?.dispose(); o.material.dispose(); } });
       renderer.dispose();
+      renderer.forceContextLoss();
       el.remove();
     },
   };
@@ -693,9 +747,11 @@ export function createPaperWorld(host, { companion = "ghost", everyone = false, 
     look(dt);
     clear(dt);
     street.tick(still ? 0 : time);
+    signs.update(dt, time, camera, me, near, !line && !me.hold, caller?.id);
+    finds.update(dt, time, { bearer: { x: me.x, y: player.root.position.y, z: player.root.position.z, top: self.top, pace: Math.min(1, Math.hypot(me.dx, me.dz)) }, people: [me, ...people], camera, quiet: me.hold, hidden: Boolean(line) });
     player.update(dt, time, line ? street.shaded(self.x, self.z) : street.shaded(me.x, me.z));
     for (const p of people) p.who.update(dt, time, street.shaded(p.x, p.z));
-    renderer.render(scene, camera);
+    render(camera);
     onFrame?.(api);
   });
   return api;

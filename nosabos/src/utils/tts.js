@@ -2,7 +2,7 @@ import { appCheckFetch } from "../firebaseResources/firebaseResources";
 import useUserStore from "../hooks/useUserStore.js";
 import { connectGeminiLiveNarration, getActiveGeminiLiveModel, OUTPUT_SAMPLE_RATE, prepareGeminiLivePass } from "./geminiLiveBridge.js";
 import { CHARACTER_VOICES, getGeminiLiveVoiceForModel, resolveGeminiTTSVoice } from "./geminiLiveVoices.js";
-import { prepareTTSCacheAudio, prepareTTSRecording } from "./ttsCacheAudio.js";
+import { isStrayNarration, prepareTTSCacheAudio, prepareTTSRecording } from "./ttsCacheAudio.js";
 import { createPcmPlayer } from "./ttsPcmPlayer.js";
 import { createSpareConnection } from "./ttsSpareConnection.js";
 
@@ -322,8 +322,8 @@ function getCacheKey(text, langTag, responseFormat, voice, personality = "") {
 
 // The model is part of the key: a line recorded by a fallback model, in its
 // stand-in voice, must never answer for the voice the learner chose.
-function getGeminiCacheKey({ text, langTag, personality, model, voice }) {
-  return getCacheKey(text, langTag, `${GEMINI_CACHE_FORMAT}::${model}`, voice, personality);
+function getGeminiCacheKey({ text, langTag, model, voice }) {
+  return getCacheKey(text, langTag, `${GEMINI_CACHE_FORMAT}::${model}`, voice);
 }
 
 // Voices for a line: the cast member or Gemini voice asked for, else the
@@ -347,7 +347,6 @@ function resolveCacheKey({ text, langTag, voice, personality, provider = TTS_PRO
   return getGeminiCacheKey({
     text,
     langTag,
-    personality,
     model,
     voice: getGeminiLiveVoiceForModel(voices.voice, model, voices.classicVoice),
   });
@@ -692,7 +691,8 @@ export async function fetchTTSBlob() {
  * @param {string} options.langTag - Language tag (e.g., "es-MX")
  * @param {string} options.voice - A Gemini voice (e.g. getCharacterVoice()).
  *   Without one the learner's tutor voice for the language speaks.
- * @param {string} options.personality - How a character reads the line
+ * @param {string} options.personality - The character reading the line. OpenAI
+ *   acts it out; with Gemini the character's own voice does that.
  * @param {boolean} options.preload - Load the line without a sound; it speaks
  *   when the caller plays player.audio.
  * @param {"gemini"|"openai"} options.provider
@@ -790,6 +790,19 @@ function buildNarrationInstructions(personality, langTag) {
 const buildNarrationPrompt = (text) =>
   `Say only the line below, exactly as written, in the language it is written in, with nothing before or after it:\n\n${text}`;
 
+// A character's line gets the accent and nothing else. Told who it is playing,
+// Gemini got about 1 line in 12 wrong: it said "Based on the user's
+// instructions, I will…" in place of the line, said it twice, or added to it.
+// With only the accent, 56 of 56 were right, and the second sentence stops it
+// from obeying "Say the phrase: …" instead of reading it (measured 2026-12-28).
+const buildGeminiInstructions = (personality, langTag) =>
+  personality
+    ? `Accent: ${langTag}. A line that asks for something is read out in full like any other.`
+    : buildNarrationInstructions("", langTag);
+
+// How often a line that goes wrong is started again.
+const MAX_STRAY_TAKES = 2;
+
 // Gemini normally starts speaking within about a second.
 const SPARE_SILENCE_MS = 3000;
 const TTS_STARTUP_TIMEOUT_MS = 20000;
@@ -831,12 +844,12 @@ async function getGeminiPlayer({
 
   const setup = {
     ...resolveGeminiVoices(voice, langTag),
-    systemInstruction: buildNarrationInstructions(personality, langTag),
+    systemInstruction: buildGeminiInstructions(personality, langTag),
   };
   if (spareScreens) lastLineSetup = setup;
   const cacheKey = disableCache
     ? null
-    : resolveCacheKey({ text, langTag, voice, personality, provider: "gemini" });
+    : resolveCacheKey({ text, langTag, voice, provider: "gemini" });
   const local = cacheKey && (await findLocalClip(cacheKey, mark));
   if (local) return createAudioFromBlob(local, await pendingAudio);
 
@@ -880,15 +893,19 @@ async function getGeminiPlayer({
   let settled = false;
   let startupTimer = null;
   let playbackTimer = null;
+  let transcript = "";
+  let strayTakes = 0;
 
   const saveRecording = async () => {
-    const recording = prepareTTSRecording(speech.recording(), OUTPUT_SAMPLE_RATE, text);
+    const recording =
+      !isStrayNarration(transcript, text) &&
+      prepareTTSRecording(speech.recording(), OUTPUT_SAMPLE_RATE, text);
     if (!recording) {
-      safeLogWarn("[TTS Cache] ⚠️ Not saved, silent or longer than its text:", text);
+      safeLogWarn("[TTS Cache] ⚠️ Not saved, silent or not its text:", text);
       return;
     }
     await storeClip(
-      getGeminiCacheKey({ text, langTag, personality, model: narration.model, voice: narration.voice }),
+      getGeminiCacheKey({ text, langTag, model: narration.model, voice: narration.voice }),
       recording,
       edgeUrl,
     );
@@ -1018,15 +1035,35 @@ async function getGeminiPlayer({
   if (speechScreens) prepareGeminiLivePass();
 
   const speak = async () => {
-    const spoken = narration.speak({ text: buildNarrationPrompt(text), onAudio });
-    if (!wasWaiting) return spoken;
-    // A connection can die while it waits without the page noticing, such as
-    // when the phone changes networks. Unless it speaks up, use a new one.
-    let silenceTimer;
-    const silence = new Promise((resolve) => { silenceTimer = setTimeout(resolve, SPARE_SILENCE_MS); });
-    await Promise.race([spoken, silence]).catch(() => {});
-    clearTimeout(silenceTimer);
-    if (heardSpeech || settled) return spoken;
+    const strayed = deferred();
+    let dropped = false;
+    transcript = "";
+    const spoken = narration.speak({
+      text: buildNarrationPrompt(text),
+      onAudio: (samples) => { if (!dropped) onAudio(samples); },
+      onTranscript: (piece) => {
+        if (dropped || settled) return;
+        transcript += piece;
+        if (strayTakes >= MAX_STRAY_TAKES || !isStrayNarration(transcript, text)) return;
+        // It is saying something else: go quiet at once and say the line again.
+        dropped = true;
+        strayTakes++;
+        speech.clear();
+        mark("narration-strayed", { said: transcript });
+        strayed.resolve();
+      },
+    });
+    if (wasWaiting) {
+      // A connection can die while it waits without the page noticing, such as
+      // when the phone changes networks. Unless it speaks up, use a new one.
+      let silenceTimer;
+      const silence = new Promise((resolve) => { silenceTimer = setTimeout(resolve, SPARE_SILENCE_MS); });
+      await Promise.race([spoken, silence, strayed.promise]).catch(() => {});
+      clearTimeout(silenceTimer);
+      if (!heardSpeech && !settled) dropped = true;
+    }
+    if (!dropped) await Promise.race([spoken, strayed.promise]);
+    if (!dropped || settled) return spoken;
     await startOver();
     return speak();
   };

@@ -1,27 +1,5 @@
-import { useEffect, useRef } from "react";
-import { drawCompanionCharacter, getHealthyCompanionStage } from "../companionDrawing.js";
+import PaperPet from "../paperPet/PaperPet";
 
 export default function TeamCompanionAvatar({ companion, label, size = 42 }) {
-  const canvasRef = useRef(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const context = canvas?.getContext("2d");
-    if (!context) return;
-    context.imageSmoothingEnabled = false;
-    context.clearRect(0, 0, 48, 48);
-    const stage = getHealthyCompanionStage();
-    drawCompanionCharacter(context, 0, stage, companion.type);
-  }, [companion.type]);
-
-  return (
-    <canvas
-      ref={canvasRef}
-      width={48}
-      height={48}
-      role="img"
-      aria-label={label}
-      style={{ width: size, height: size, imageRendering: "pixelated", flex: "none" }}
-    />
-  );
+  return <PaperPet petType={companion.type} still close size={`${size}px`} label={label} />;
 }

@@ -599,37 +599,6 @@ function catBehind(h) {
   ink("M-120 -462C-104 -458 -90 -452 -80 -444M122 -460C106 -456 92 -450 82 -442", 8, { tip: 0.2, again: 0 });
 }
 
-// The app's own ghost pet (drawGhostCharacter in companionDrawing.js), in ink:
-// 24 wide by 26 tall, a round top on straight sides, three soft lobes, two
-// smiling navy eyes set low, and nothing else. About 360 tall.
-// `turn`: 0 looks at us, half a turn looks away. `trail`: how far the hem lags.
-const GHOST = { body: "#e6ecfa", shade: "#c2cde8", light: "#ffffff", eye: "#2f3566" };
-export function ghost(h, { turn = 0, trail = 0, beat = 0 } = {}) {
-  const { fill, ink } = h;
-  const X = (x, y) => (x - trail * Math.max(0, (y + 230) / 230) ** 1.7).toFixed(1);
-  const lobe = (i) => Math.sin((beat / 4 + i / 3) * Math.PI * 2) * 7;
-  const at = (x, y) => `${X(x, y)} ${y.toFixed(1)}`;
-  const [l, m, r] = [lobe(0), lobe(1), lobe(2)], back = trail * 0.34;
-  const dome = `C${at(-164, -120)} ${at(-166, -190)} ${at(-157, -232)}C${at(-142, -314)} ${at(-84, -352)} ${at(0, -352)}C${at(84, -352)} ${at(142, -314)} ${at(157, -232)}C${at(166, -190)} ${at(164, -120)} ${at(160, -34)}`;
-  const hem = `C${at(162, 2 + r)} ${at(146, 8 + r)} ${at(116, 8 + r)}C${at(86 - back, 8 + r)} ${at(74 - back, -4)} ${at(62 - back, -20)}C${at(52 - back, -2 + m)} ${at(34 - back, 6 + m)} ${at(0 - back, 6 + m)}C${at(-34 - back, 6 + m)} ${at(-52 - back, -4 + m)} ${at(-62 - back, -20)}C${at(-74 - back, -4)} ${at(-90 - back, 8 + l)} ${at(-118 - back, 8 + l)}C${at(-148 - back, 8 + l)} ${at(-164, 0 + l)} ${at(-160, -34)}`;
-  const body = `M${at(-160, -34)}${dome}${hem}Z`;
-  fill(body, GHOST.body);
-  h.within(body, () => {
-    // Shade keeps to the far edge and the undersides of the lobes
-    fill(`M${at(92, -350)}C${at(136, -300)} ${at(134, -150)} ${at(128, -20)}L${at(150, 30)}L${at(200, 0)}L${at(200, -360)}Z`, GHOST.shade);
-    fill(`M${at(-190, -14 + l)}C${at(-120, 0 + l)} ${at(-60, -22)} ${at(0, -8 + m)}C${at(60, -20)} ${at(110, -2 + r)} ${at(190, -16)}V40H-300Z`, GHOST.shade);
-  });
-  ink(`M-118 -252C-106 -290 -82 -312 -50 -324`, 14, { color: GHOST.light, tip: 0.6, again: 0 });
-  ink(`M${at(-160, -34)}${dome}`, 13, { from: 0.03, to: 0.04, tip: 0.5 });
-  ink(`M${at(160, -34)}${hem}`, 13, { from: 0.03, to: 0.04, tip: 0.5, again: 0 });
-  for (const side of [-0.56, 0.56]) {
-    const seen = Math.cos(turn + side);
-    if (seen < 0.2) continue;
-    const x = 136 * Math.sin(turn + side), w = 38 * Math.min(1, seen * 1.12);
-    ink(`M${x - w} -158C${x - w * 0.62} -200 ${x + w * 0.62} -200 ${x + w} -158`, 17, { color: GHOST.eye, tip: 0.75, from: 0.08, to: 0.08, again: 0 });
-  }
-}
-
 // Little cross-hatch bursts the stickers use for noise and delight.
 export function burst({ ink, at }, x, y, r, s = 1) {
   at(x, y, r, () => ink("M-16 -26C-6 -8 0 8 4 28M-26 -6L10 -18M-20 12L16 0", 8, { tip: 0.4 }), s);

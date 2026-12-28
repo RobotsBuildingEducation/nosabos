@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { CHARACTER_VOICES, getGeminiLiveVoiceForModel, resolveGeminiTTSVoice } from "./geminiLiveVoices.js";
-import { prepareTTSCacheAudio, prepareTTSRecording } from "./ttsCacheAudio.js";
+import { isStrayNarration, prepareTTSCacheAudio, prepareTTSRecording } from "./ttsCacheAudio.js";
 
 const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8")
   .replace(/^import .*;\n/gm, "")
@@ -107,6 +107,7 @@ export function harness({ provider = "", progress = null, model = "gemini-4-live
     const narration = { ...request };
     narrations.push(narration);
     narration.say = (seconds, level = 0.5) => narration.onAudio?.(new Float32Array(Math.round(seconds * 24000)).fill(level));
+    narration.transcribe = (piece) => narration.onTranscript?.(piece);
     const finished = new Promise((resolve, reject) => {
       narration.finish = (complete = true) => resolve({ complete });
       narration.drop = (error) => reject(error);
@@ -213,7 +214,7 @@ export function harness({ provider = "", progress = null, model = "gemini-4-live
   const context = vm.createContext({
     Audio, MediaStream, MediaRecorder, RTCPeerConnection, indexedDB, Blob, Event, AbortController,
     prepareTTSCacheAudio: prepareCache,
-    prepareTTSRecording, CHARACTER_VOICES, getGeminiLiveVoiceForModel, resolveGeminiTTSVoice,
+    isStrayNarration, prepareTTSRecording, CHARACTER_VOICES, getGeminiLiveVoiceForModel, resolveGeminiTTSVoice,
     connectGeminiLiveNarration, prepareGeminiLivePass: () => { passes++; }, OUTPUT_SAMPLE_RATE: 24000,
     getActiveGeminiLiveModel: () => activeModel,
     useUserStore: { getState: () => ({ user: { progress } }) },

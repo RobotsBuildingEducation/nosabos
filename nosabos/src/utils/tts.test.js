@@ -8,8 +8,8 @@ import { flush, harness } from "./ttsTestHarness.js";
 const options = { text: "Lee esta frase completa hasta la última palabra.", langTag: "es-MX" };
 const TAIL_MS = 400; // the last scheduled sound, then the element's own delay
 
-const localKey = ({ model = "gemini-4-live", lang = "es-MX", voice = "es-419-advisor-4", personality = "", text = options.text } = {}) =>
-  ["v2", "gemini-live-v1", model, lang, voice, personality, text].join("::");
+const localKey = ({ model = "gemini-4-live", lang = "es-MX", voice = "es-419-advisor-4", text = options.text } = {}) =>
+  ["v2", "gemini-live-v1", model, lang, voice, "", text].join("::");
 
 // Plays a line to its natural end.
 async function narrate(h, opts = options, seconds = 2) {
@@ -24,13 +24,12 @@ async function narrate(h, opts = options, seconds = 2) {
 
 test("a line opens one Gemini session with verbatim instructions and never touches OpenAI", async () => {
   const h = harness();
-  const player = await h.api.getTTSPlayer({ ...options, personality: "a wise toad" });
+  const player = await h.api.getTTSPlayer(options);
   assert.equal(h.narrations.length, 1);
   const [line] = h.narrations;
   assert.ok(line.text.endsWith(`\n\n${options.text}`), "Nothing follows the line");
   assert.match(line.text, /^Say only the line below, exactly as written/);
   assert.doesNotMatch(line.text, /Spanish|es-MX/, "A named language gets lines in another one translated");
-  assert.match(line.systemInstruction, /a wise toad/);
   assert.match(line.systemInstruction, /es-MX/);
   assert.match(line.systemInstruction, /EXACTLY as written/);
   assert.equal(h.posts, 0);
@@ -415,7 +414,8 @@ test("each character speaks with their own voice whatever the language or tutor 
     const line = h.narrations.at(-1);
     assert.equal(line.voice, voice);
     assert.equal(line.classicVoice, classicVoice);
-    assert.ok(line.systemInstruction.includes(personality));
+    assert.match(line.systemInstruction, /^Accent: de-DE\./);
+    assert.ok(!line.systemInstruction.includes(personality), "Told who it plays, Gemini talks about it instead of reading");
     player.cleanup();
   }
   assert.equal(h.api.getCharacterVoice("stranger"), "", "Anyone else gets the tutor voice");
@@ -702,4 +702,80 @@ test("screens leave voices to the player, and live OpenAI calls use the OpenAI h
     const code = readFileSync(new URL(file, root), "utf8");
     assert.doesNotMatch(code, /getPreferredTTSVoice|warmRealtimeTTS\(\);/, file);
   }
+});
+
+const META = "Based on the user's explicit instructions, I will generate the response word-for-word.";
+
+test("a voice that talks about its instructions goes quiet and says the line again", async () => {
+  const h = harness();
+  const phases = [];
+  const player = await h.api.getTTSPlayer({ ...options, onDiagnostic: ({ phase }) => phases.push(phase) });
+  const [wrong] = h.narrations;
+  wrong.transcribe("Based on");
+  wrong.say(1);
+  await flush();
+  wrong.transcribe(META.slice(8));
+  await flush();
+  assert.equal(h.sources[0].stopped, true, "Cut off at once");
+  assert.equal(wrong.hungUp, true);
+  assert.equal(h.narrations.length, 2);
+  const right = h.narrations[1];
+  assert.ok(right.text.endsWith(options.text));
+  wrong.say(1);
+  assert.equal(h.sources.length, 1, "What is left of the wrong take is never heard");
+  right.transcribe(options.text);
+  right.say(3);
+  right.finish();
+  await h.advance(3000 + TAIL_MS);
+  assert.equal((await player.completion).status, "ended");
+  await player.finalize;
+  assert.ok(phases.includes("narration-strayed"));
+  const { blob } = h.stored.get(localKey());
+  assert.ok(Math.abs(blob.size - 3 * 48000) < 100, "Only the right take is saved");
+});
+
+test("a line that keeps going wrong is played but never saved", async () => {
+  const h = harness();
+  const player = await h.api.getTTSPlayer(options);
+  for (let i = 0; i < 3; i++) {
+    const line = h.narrations.at(-1);
+    line.transcribe(META);
+    line.say(3);
+    await flush();
+  }
+  assert.equal(h.narrations.length, 3, "Two more tries, not a loop");
+  h.narrations[2].finish();
+  await h.advance(3000 + TAIL_MS);
+  assert.equal((await player.completion).status, "ended");
+  await player.finalize;
+  assert.equal(h.stored.size, 0);
+  assert.equal(h.edgeStored.size, 0);
+});
+
+test("stopping while a wrong take is being replaced says nothing", async () => {
+  const h = harness();
+  const player = await h.api.getTTSPlayer(options);
+  h.narrations[0].transcribe(META);
+  player.cleanup();
+  await flush();
+  assert.equal((await player.completion).status, "cancelled");
+  await player.finalize;
+  assert.ok(h.narrations.slice(1).every((line) => line.hungUp || !line.text));
+  assert.equal(h.stored.size, 0);
+});
+
+test("a line loaded ahead that goes wrong is replaced before anyone hears it", async () => {
+  const h = harness();
+  const player = await h.api.getTTSPlayer({ ...options, preload: true });
+  h.narrations[0].say(1);
+  h.narrations[0].transcribe(META);
+  await flush();
+  h.narrations[1].say(3);
+  h.narrations[1].finish();
+  await flush();
+  assert.equal(h.sources.length, 0);
+  await player.audio.play();
+  assert.equal(h.sources[0].buffer.duration, 3);
+  await h.advance(3000 + TAIL_MS);
+  assert.equal((await player.completion).status, "ended");
 });

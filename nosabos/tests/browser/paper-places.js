@@ -1,0 +1,211 @@
+// Placeholder words for trying out the twelve paper places: what each thing
+// says when you look at it, and something for everybody there to say.
+// thing: [name, line, in English, "the ..."]   line: [line, in English, a reply]
+export const PLACES = {
+  marketRush: {
+    name: "The market street",
+    things: {
+      stall: ["La frutería", "Hay manzanas, naranjas y melones.", "There are apples, oranges and melons.", "the fruit stall"],
+      sign: ["El letrero", "Hoy hay manzanas frescas.", "There are fresh apples today.", "the sign"],
+      pots: ["Las macetas", "Alguien riega estas plantas cada día.", "Somebody waters these plants every day.", "the flower pots"],
+      bike: ["La bicicleta", "La bicicleta es azul y tiene una cesta.", "The bicycle is blue and has a basket.", "the bicycle"],
+      clock: ["El reloj", "Siempre dice la misma hora.", "It always tells the same time.", "the clock"],
+      lamp: ["El farol", "Se enciende por la noche.", "It lights up at night.", "the street lamp"],
+      drinks: ["La máquina", "La máquina vende bebidas frías.", "The machine sells cold drinks.", "the drinks machine"],
+      tree: ["El árbol", "El árbol tiene flores rosas.", "The tree has pink flowers.", "the tree"],
+    },
+    talk: {
+      neko: [["Miau. Hoy hace sol.", "Meow. It's sunny today."], ["Me gusta el puente.", "I like the bridge."], ["El reloj de arriba no funciona.", "The clock up there doesn't work."]],
+      sheilfer: [["¡Encontré tres nueces!", "I found three nuts!", "¡Qué suerte!"], ["¿Tienes hambre?", "Are you hungry?", "¡Sí, mucha!"], ["Mi casa está cerca de la tienda.", "My house is near the shop.", "¡Qué bonita!"]],
+      jiraiya: [["El agua está fresca hoy.", "The water is cool today.", "¡Qué rica!"], ["¿Sabes saltar?", "Can you jump?", "¡Claro que sí!"], ["Croac. Va a llover mañana.", "Ribbit. It's going to rain tomorrow.", "¿De verdad?"]],
+      yoruichi: [["¡Hola! Me encanta esta canción.", "Hi! I love this song.", "¡A mí también!"], ["¿Una carrera hasta el puente?", "Race you to the bridge?", "¡Vamos!"], ["Hoy entreno en el parque.", "Today I'm training in the park.", "¡Qué bien!"]],
+      dog: [["¡Guau! ¿Jugamos?", "Woof! Shall we play?", "¡Sí, vamos!"]],
+      alien: [["Hola. Vengo de muy lejos.", "Hello. I come from very far away.", "¡Bienvenido!"]],
+      ghost: [["¡Bu! ¿Te asusté?", "Boo! Did I scare you?", "¡Un poco!"]],
+      robot: [["Bip, bip. Todo funciona bien.", "Beep, beep. Everything works well.", "¡Perfecto!"]],
+      slime: [["¡Me gusta saltar!", "I like to jump!", "¡A mí también!"]],
+      axolotl: [["El canal es muy bonito.", "The canal is very pretty.", "¡Es verdad!"]],
+    },
+  },
+  movingDay: {
+    name: "The new house",
+    things: {
+      sofa: ["El sofá", "El sofá es verde y muy cómodo.", "The sofa is green and very comfortable.", "the sofa"],
+      shelf: ["El estante", "Todavía faltan muchos libros.", "A lot of books are still missing.", "the bookshelf"],
+      lamp: ["La lámpara", "La lámpara ya está encendida.", "The lamp is already on.", "the lamp"],
+      boxes: ["Las cajas", "Cuidado: hay vasos en esta caja.", "Careful: there are glasses in this box.", "the boxes"],
+      bed: ["La cama", "La cama está lista para esta noche.", "The bed is ready for tonight.", "the bed"],
+      wardrobe: ["El armario", "Hay tres camisas en el armario.", "There are three shirts in the wardrobe.", "the wardrobe"],
+      truck: ["El camión", "El camión es lento, pero llega.", "The lorry is slow, but it gets there.", "the lorry"],
+      mail: ["El buzón", "¡Ya hay una carta!", "There's a letter already!", "the letterbox"],
+    },
+    talk: {
+      yachiru: [["¡Esta es mi casa nueva!", "This is my new house!", "¡Qué bonita!"], ["¿Dónde ponemos el sofá?", "Where shall we put the sofa?", "Cerca de la ventana."]],
+      jiraiya: [["Esta caja pesa mucho.", "This box is very heavy.", "¡Yo te ayudo!"]],
+      sheilfer: [["Yo duermo en la caja pequeña.", "I sleep in the little box.", "¡Buenas noches!"]],
+    },
+  },
+  frontDesk: {
+    name: "The hotel",
+    things: {
+      bell: ["El timbre", "Toca el timbre y alguien viene.", "Ring the bell and somebody comes.", "the bell"],
+      lift: ["El ascensor", "El ascensor sube al tercer piso.", "The lift goes up to the third floor.", "the lift"],
+      luggage: ["El equipaje", "¿De quién son estas maletas?", "Whose suitcases are these?", "the luggage"],
+      settee: ["El sofá redondo", "Aquí esperan los huéspedes.", "The guests wait here.", "the round sofa"],
+      window: ["La ventana", "Desde aquí se ve toda la ciudad.", "You can see the whole city from here.", "the window"],
+      palm: ["La palmera", "La planta es más alta que Neko.", "The plant is taller than Neko.", "the palm"],
+    },
+    talk: {
+      neko: [["Bienvenidos al hotel. Miau.", "Welcome to the hotel. Meow.", "¡Gracias!"], ["Su habitación es la doce.", "Your room is number twelve.", "¡Perfecto!"]],
+      yoruichi: [["Perdí mi llave otra vez.", "I lost my key again.", "¿Otra vez?"]],
+      jiraiya: [["¿Hay una piscina?", "Is there a pool?", "¡Creo que sí!"]],
+    },
+  },
+  ticketWindow: {
+    name: "The train station",
+    things: {
+      tickets: ["La taquilla", "Aquí se compran los billetes.", "You buy the tickets here.", "the ticket window"],
+      board: ["El tablero", "El tren al mar sale a las 10:40.", "The train to the sea leaves at 10:40.", "the departures board"],
+      clock: ["El reloj", "¡Casi es la hora!", "It's nearly time!", "the clock"],
+      cases: ["Las maletas", "La maleta azul está abierta.", "The blue suitcase is open.", "the suitcases"],
+      bench: ["El banco", "Un buen lugar para esperar.", "A good place to wait.", "the bench"],
+      bridge: ["El puente", "Sube para ver los trenes.", "Go up to see the trains.", "the footbridge"],
+    },
+    talk: {
+      yachiru: [["¡Voy a la playa!", "I'm going to the beach!", "¡Buen viaje!"], ["¿De qué andén sale el tren?", "Which platform does the train leave from?", "Del andén dos."]],
+      yoruichi: [["El tren llega en un minuto.", "The train arrives in a minute.", "¡Qué bien!"]],
+      sheilfer: [["Mi billete es muy grande.", "My ticket is very big.", "¡Es verdad!"]],
+    },
+  },
+  cafeShift: {
+    name: "The café",
+    things: {
+      machine: ["La cafetera", "La cafetera hace mucho ruido.", "The coffee machine is very noisy.", "the coffee machine"],
+      cakes: ["Los pasteles", "Queda un pastel de fresa.", "There is one strawberry cake left.", "the cakes"],
+      record: ["El tocadiscos", "Suena una canción muy vieja.", "A very old song is playing.", "the record player"],
+      plant: ["La planta", "La planta necesita un poco de agua.", "The plant needs a little water.", "the plant"],
+      book: ["El libro", "Alguien dejó su libro y su café.", "Somebody left their book and their coffee.", "the book"],
+      flowers: ["Las flores", "Es la mejor mesa del café.", "It's the best table in the café.", "the flowers"],
+    },
+    talk: {
+      yachiru: [["¡Hola! ¿Qué te pongo?", "Hi! What can I get you?", "Un café, por favor."], ["Hoy hay mucha gente.", "It's busy today.", "¡Ya lo veo!"]],
+      neko: [["Un vaso de leche, por favor.", "A glass of milk, please.", "¡Ahora mismo!"]],
+      yoruichi: [["El café está muy rico.", "The coffee is very good.", "¡Me alegro!"]],
+    },
+  },
+  clinic: {
+    name: "The clinic",
+    things: {
+      fish: ["Los peces", "Hay tres peces en el agua.", "There are three fish in the water.", "the fish tank"],
+      medicine: ["Los cajones", "Cada cajón guarda algo diferente.", "Every drawer holds something different.", "the drawers"],
+      apples: ["Las manzanas", "Una manzana al día.", "An apple a day.", "the bowl of apples"],
+      skeleton: ["El esqueleto", "Trabaja aquí desde hace años.", "He has worked here for years.", "the skeleton"],
+      eyes: ["El cartel", "¿Puedes ver la última línea?", "Can you see the last line?", "the eye chart"],
+      height: ["La jirafa", "La jirafa mide a los niños.", "The giraffe measures the children.", "the height chart"],
+      plant: ["La planta", "Esta planta está muy sana.", "This plant is very healthy.", "the plant"],
+    },
+    talk: {
+      yachiru: [["¿Dónde te duele?", "Where does it hurt?", "Aquí, en la rodilla."], ["Abre la boca, por favor.", "Open your mouth, please.", "¡Aaah!"]],
+      jiraiya: [["Me duele la garganta. Croac.", "My throat hurts. Ribbit.", "¡Pobrecito!"]],
+      neko: [["Tengo cita a las tres.", "I have an appointment at three.", "¡Qué puntual!"]],
+    },
+  },
+  partyPrep: {
+    name: "The rooftop",
+    things: {
+      door: ["La puerta", "La escalera baja a la calle.", "The stairs go down to the street.", "the door"],
+      tower: ["El tanque de agua", "Desde arriba se ve toda la ciudad.", "You can see the whole city from up there.", "the water tower"],
+      music: ["La música", "¡Sube el volumen!", "Turn up the volume!", "the record decks"],
+      cake: ["El pastel", "El pastel tiene tres velas.", "The cake has three candles.", "the cake"],
+      gifts: ["Los regalos", "¿Qué hay en la caja azul?", "What's in the blue box?", "the presents"],
+      balloons: ["Los globos", "Hay seis globos de colores.", "There are six coloured balloons.", "the balloons"],
+      grill: ["La parrilla", "Las verduras están casi listas.", "The vegetables are nearly ready.", "the grill"],
+    },
+    talk: {
+      yachiru: [["¡La fiesta empieza a las ocho!", "The party starts at eight!", "¡Allí estaré!"], ["¿Traes los vasos?", "Can you bring the glasses?", "¡Claro!"]],
+      sheilfer: [["Yo cuido el pastel.", "I'm looking after the cake.", "¡No te lo comas!"]],
+      jiraiya: [["¿Bailamos?", "Shall we dance?", "¡Vamos!"]],
+    },
+  },
+  detective: {
+    name: "The harbour",
+    things: {
+      boat: ["El barco", "El barco sale antes del amanecer.", "The boat leaves before dawn.", "the fishing boat"],
+      chest: ["El cofre", "Las huellas terminan aquí.", "The footprints end here.", "the chest"],
+      shed: ["La caseta", "La puerta está cerrada con llave.", "The door is locked.", "the shed"],
+      crate: ["La caja abierta", "Ayer estaba llena.", "Yesterday it was full.", "the open crate"],
+      net: ["La red", "La red se está secando.", "The net is drying.", "the fishing net"],
+      traps: ["Las trampas", "Sirven para pescar langostas.", "They are for catching lobsters.", "the lobster pots"],
+      lamp: ["El farol", "Alguien pasó por aquí anoche.", "Somebody came past here last night.", "the lamp"],
+    },
+    talk: {
+      yoruichi: [["Mira estas huellas.", "Look at these footprints.", "Son muy pequeñas."], ["¿Quién abrió la caja?", "Who opened the crate?", "¡Buena pregunta!"]],
+      neko: [["Yo no comí el pescado.", "I didn't eat the fish.", "¿Estás seguro?"]],
+      jiraiya: [["Yo estaba en el agua.", "I was in the water.", "¿Toda la noche?"]],
+    },
+  },
+  fortuneTeller: {
+    name: "The night fair",
+    things: {
+      crystal: ["La bola de cristal", "Algo se mueve dentro.", "Something is moving inside.", "the crystal ball"],
+      wagon: ["El carro", "Hay luz en la ventana.", "There's a light in the window.", "the wagon"],
+      popcorn: ["Las palomitas", "¡Qué bien huele!", "It smells so good!", "the popcorn cart"],
+      sign: ["El letrero", "Aquí leen la mano.", "They read your palm here.", "the sign"],
+      fire: ["El fuego", "Siéntate y caliéntate las manos.", "Sit down and warm your hands.", "the fire"],
+    },
+    talk: {
+      yoruichi: [["Veo un viaje muy largo.", "I see a very long journey.", "¿Adónde?"], ["Mañana tendrás suerte.", "Tomorrow you will be lucky.", "¡Ojalá!"]],
+      yachiru: [["¡Quiero subir a la noria!", "I want to go on the big wheel!", "¡Yo también!"]],
+      sheilfer: [["Las palomitas son enormes.", "The popcorn is enormous.", "¡Para ti, sí!"]],
+    },
+  },
+  newsroom: {
+    name: "The newsroom",
+    things: {
+      press: ["La imprenta", "Imprime mil periódicos por hora.", "It prints a thousand newspapers an hour.", "the printing press"],
+      clues: ["El corcho", "Todas las pistas están conectadas.", "All the clues are connected.", "the pinboard"],
+      clock: ["El reloj", "Desde aquí, el reloj va al revés.", "From in here, the clock runs backwards.", "the clock"],
+      wire: ["El telégrafo", "Llega una noticia nueva.", "A new story is coming in.", "the ticker"],
+      typewriter: ["La máquina de escribir", "Falta la última frase.", "The last sentence is missing.", "the typewriter"],
+      phone: ["El teléfono", "El teléfono no deja de sonar.", "The phone won't stop ringing.", "the phone"],
+      booth: ["El estudio", "¡Silencio, estamos en directo!", "Quiet, we're live!", "the studio"],
+    },
+    talk: {
+      neko: [["Necesito un titular. ¡Ya!", "I need a headline. Now!", "¡Enseguida!"], ["¿Quién lo dijo?", "Who said it?", "Un testigo."]],
+      yachiru: [["¡Tengo una noticia increíble!", "I have an incredible story!", "¡Cuéntame!"]],
+      sheilfer: [["Yo reparto los periódicos.", "I deliver the newspapers.", "¡Buen trabajo!"]],
+    },
+  },
+  tertulia: {
+    name: "The library",
+    things: {
+      fire: ["La chimenea", "El fuego lleva toda la tarde encendido.", "The fire has been lit all afternoon.", "the fireplace"],
+      books: ["Los libros", "Nadie los ha leído todos.", "Nobody has read them all.", "the bookshelves"],
+      ladder: ["La escalera", "Los mejores libros están arriba.", "The best books are at the top.", "the ladder"],
+      clock: ["El reloj", "Da la hora cinco minutos tarde.", "It strikes the hour five minutes late.", "the grandfather clock"],
+      table: ["La mesa", "Alguien dejó un libro abierto.", "Somebody left a book open.", "the table"],
+      board: ["La pizarra", "¿El sol o la luna? Esa es la cuestión.", "The sun or the moon? That is the question.", "the blackboard"],
+      globe: ["El globo", "Gíralo y elige un país.", "Spin it and choose a country.", "the globe"],
+    },
+    talk: {
+      yoruichi: [["¿Quién quiere empezar?", "Who wants to begin?", "¡Yo!"], ["Me parece una buena idea.", "I think that's a good idea.", "Estoy de acuerdo."]],
+      neko: [["No estoy de acuerdo.", "I don't agree.", "¿Por qué no?"]],
+      jiraiya: [["Depende de la luna.", "It depends on the moon.", "Puede ser."]],
+    },
+  },
+  storyWorkshop: {
+    name: "The theatre",
+    things: {
+      ship: ["El barco", "El mar es de cartón.", "The sea is made of cardboard.", "the ship"],
+      costumes: ["Los disfraces", "Hoy puedes ser un rey.", "Today you can be a king.", "the costumes"],
+      spotlight: ["El foco", "La luz sigue a la actriz.", "The light follows the actress.", "the spotlight"],
+      chair: ["La silla", "Solo la directora se sienta aquí.", "Only the director sits here.", "the director's chair"],
+      chest: ["El baúl", "Hay una espada y una máscara.", "There's a sword and a mask.", "the prop chest"],
+    },
+    talk: {
+      yachiru: [["¡Tierra a la vista!", "Land ahoy!", "¡Por fin!"], ["¿Cómo termina la historia?", "How does the story end?", "Tú decides."]],
+      yoruichi: [["Otra vez, desde el principio.", "Again, from the beginning.", "¡Vale!"]],
+      sheilfer: [["Yo soy el capitán.", "I'm the captain.", "¡Sí, mi capitán!"]],
+    },
+  },
+};

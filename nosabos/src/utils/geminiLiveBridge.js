@@ -1339,8 +1339,8 @@ function waitForAudioSchedule(audioContext, nextStartTime) {
 //
 // Resolves with the model and voice that will speak (either can differ from
 // the request after a fallback). speak() hands each piece of speech to onAudio
-// as it arrives, hangs up when the turn is over, and resolves to { complete }:
-// false if the line was cut short.
+// as it arrives, and what is being said to onTranscript. It hangs up when the
+// turn is over, and resolves to { complete }: false if the line was cut short.
 export async function connectGeminiLiveNarration({
   voice = DEFAULT_GEMINI_LIVE_VOICE,
   classicVoice = DEFAULT_GEMINI_LIVE_VOICE,
@@ -1352,7 +1352,7 @@ export async function connectGeminiLiveNarration({
     classicVoice,
     // Never a stand-in voice under this one's name: the clip gets saved.
     requireVoice: true,
-    includeTranscriptions: false,
+    includeTranscriptions: true,
     minimizeThinking: true,
     useSparePass: true,
     systemInstruction,
@@ -1368,7 +1368,7 @@ export async function connectGeminiLiveNarration({
     signal.throwIfAborted();
   }
 
-  const speak = async ({ text, onAudio }) => {
+  const speak = async ({ text, onAudio, onTranscript }) => {
     let interrupted = false;
     try {
       signal?.throwIfAborted();
@@ -1377,6 +1377,9 @@ export async function connectGeminiLiveNarration({
         if (signal?.aborted) break;
         const serverContent = serverContentFromMessage(message);
         if (!serverContent) continue;
+        if (serverContent.outputTranscription?.text) {
+          onTranscript?.(serverContent.outputTranscription.text);
+        }
         interrupted ||= Boolean(serverContent.interrupted);
         for (const inlineData of audioPartsFromModelTurn(
           serverContent.modelTurn,

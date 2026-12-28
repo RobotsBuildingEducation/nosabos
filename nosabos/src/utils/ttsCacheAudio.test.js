@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { encodeTTSWav, findTTSStartFrame, findTTSEndFrame, isAudibleSpeech, isTTSTakeTooLong, prepareTTSCacheAudio, prepareTTSRecording } from "./ttsCacheAudio.js";
+import { isStrayNarration, encodeTTSWav, findTTSStartFrame, findTTSEndFrame, isAudibleSpeech, isTTSTakeTooLong, prepareTTSCacheAudio, prepareTTSRecording } from "./ttsCacheAudio.js";
 
 function buffer(channels, sampleRate = 1000) {
   return { numberOfChannels: channels.length, length: channels[0].length, sampleRate, getChannelData: (index) => channels[index] };
@@ -162,4 +162,31 @@ test("slow, natural readings are within the length limit in every kind of script
     ["나는 매일 학교에 갑니다.", 5],
   ]) assert.equal(isTTSTakeTooLong(seconds, text), false, text);
   assert.equal(isTTSTakeTooLong(20, "El perro corre por el parque con su dueño cada mañana."), true);
+});
+
+test("a recording that leaves words out isn't kept", () => {
+  const speech = (seconds) => new Float32Array(24000 * seconds).fill(0.3);
+  assert.equal(prepareTTSRecording(speech(0.8), 24000, "Lee la nota y dime qué dice."), null);
+  assert.ok(prepareTTSRecording(speech(1.8), 24000, "Lee la nota y dime qué dice."));
+  assert.ok(prepareTTSRecording(speech(0.6), 24000, "Sí."));
+});
+
+test("only a voice that has left the line counts as astray", () => {
+  // Transcripts Gemini really sent, with the line it was given.
+  for (const [said, text] of [
+    ["Based on the user's explicit instructions, I will", "¿Dónde está mi bolso?"],
+    [" adorable, enérgica y juguetona: Preséntame", "Preséntame a tu familia, por favor."],
+    ["¡Buenos días! ¿Qué se te antoja tragar?", "Good morning! What would you like to eat?"],
+    ["Based on the user's explicit instructions", "今日は何曜日ですか。"],
+  ]) assert.equal(isStrayNarration(said, text), true, said);
+  for (const [said, text] of [
+    ["", "¿Dónde está mi bolso?"],
+    [" el lunes.", "Repite conmigo: el lunes."],
+    [" enclave \"mostrador\" means counter.", "The word \"mostrador\" means counter."],
+    ["Good morning! What wouldyou like to eat?", "Good morning! What would you like to eat?"],
+    ["Hoy es lun", "Hoy es lunes y mañana es martes."],
+    ["私のあとに言ってください。月曜日。", "私のあとに言ってください。月曜日。"],
+    ["Son las tres y media de la tarde.", "Son las 3:30 de la tarde."],
+    ["शुक्रिया! मेरा बैग", "शुक्रिया! मेरा बैग कहाँ है?"],
+  ]) assert.equal(isStrayNarration(said, text), false, said);
 });

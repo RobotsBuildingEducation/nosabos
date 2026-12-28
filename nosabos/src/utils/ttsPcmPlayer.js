@@ -111,6 +111,14 @@ export function createPcmPlayer({ context, destination, sampleRate }) {
       }
       watchDrain();
     },
+    // Forgets everything received so far, for a line that starts over.
+    clear() {
+      silence();
+      chunks.length = 0;
+      length = 0;
+      resumeAt = 0;
+      playedUntil = 0;
+    },
     stop() {
       stopped = true;
       silence();

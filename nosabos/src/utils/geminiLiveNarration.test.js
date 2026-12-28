@@ -51,6 +51,19 @@ test("a line is sent as one turn, heard in order, and hung up when the turn ends
   assert.equal(calls.closes, 1);
 });
 
+test("what is being said is reported before it is heard", async () => {
+  const { connect, calls } = setup([
+    { serverContent: { outputTranscription: { text: "Ho" }, ...audio(1).serverContent } },
+    { serverContent: { outputTranscription: { text: "la" } } },
+    { serverContent: { turnComplete: true } },
+  ]);
+  const events = [];
+  const line = await connect(request);
+  assert.equal(calls.options.includeTranscriptions, true);
+  await line.speak({ text: "Hola", onAudio: () => events.push("sound"), onTranscript: (piece) => events.push(piece) });
+  assert.deepEqual(events, ["Ho", "sound", "la"]);
+});
+
 test("after a fallback it reports the model and stand-in voice that will speak", async () => {
   const { connect } = setup([], { model: "gemini-3.8-live" });
   const line = await connect(request);

@@ -104,10 +104,14 @@ import VoiceWaveIcon from "../VoiceWaveIcon";
 import { useUserStore } from "../../hooks/useUserStore";
 import HelpChatFab from "../HelpChatFab";
 import VoiceOrb from "../VoiceOrbNext";
+import { PaperLoadingBar } from "../PaperNote";
 const LoadingMiniGame = React.lazy(
   optionalComponent(() => import("../LoadingMiniGame")),
 );
 import { drawLessonPet, LESSON_PET_CELL } from "./lessonPets";
+import PaperGame from "./paper/PaperGame";
+import { CHARACTERS, castFor, paperPlaceOf } from "./paper/roles";
+import { paperObjects, thingLabel } from "./paper/things";
 import { getCustomizeModalCopy } from "../companionCustomizeCopy";
 import {
   DEFAULT_PET_TYPE,
@@ -142,6 +146,7 @@ import {
 } from "../../utils/modalMotion";
 import {
   ATTEMPT_POINTS,
+  spokenLevelRule,
   starsForScore,
   xpForRun,
 } from "./episodes/profile";
@@ -2009,6 +2014,8 @@ const RPG_COMPANION_STORAGE_KEY = "nosabos:rpg-companion:v2";
 const RPG_LEGACY_COMPANION_STORAGE_KEY = "nosabos:rpg-companion:v1";
 const RPG_DEFAULT_COMPANION = DEFAULT_PET_TYPE;
 const RPG_COMPANION_OPTIONS = [...PET_TYPES];
+const NO_PICKS = { wrong: [], right: null };
+const NO_ITEMS = [];
 // One beat of the companions' idle clock (breathing, blinking, floating).
 const PET_CLOCK_MS = 130;
 function findOpaqueBounds(source, width, height) {
@@ -2457,6 +2464,7 @@ function getLocalizedObjectExamineLabel(type = "", lang = "en") {
     humanizeObjectType(rawType) || OBJECT_EXAMINE_FALLBACK_LABELS.en.object;
   return (
     OBJECT_EXAMINE_FALLBACK_LABELS[supportLang]?.[rawType] ||
+    thingLabel(rawType, supportLang) ||
     OBJECT_EXAMINE_FALLBACK_LABELS.en?.[rawType] ||
     fallbackLabel
   );
@@ -2757,6 +2765,10 @@ export default function RPGGame({
     initialScenario ? initialScenario.id || "generated" : null,
   );
   const [scenario, setScenario] = useState(initialScenario || null);
+  // Stories with a place of their own are played on paper (paper/PaperGame).
+  // Everything else about them stays here: this file decides, that one draws.
+  const [paperBroken, setPaperBroken] = useState(false);
+  const paperPlace = paperBroken ? null : paperPlaceOf(scenario);
   const [activeMapId, setActiveMapId] = useState(
     initialScenario?.startMapId || initialScenario?.id || null,
   );
@@ -3302,6 +3314,7 @@ export default function RPGGame({
       speechExample,
       storyIntro,
       historyContext,
+      level,
     }) =>
       [
         `You are ${npcName}, a character in a story-driven language-learning RPG${personality ? `. Your personality: ${personality}` : ""}.`,
@@ -3323,7 +3336,8 @@ export default function RPGGame({
         '- "miss": no meaning, entirely the wrong language, or it ignores the question',
         `Then reply as ${npcName} in ${targetLangName}, 1-2 short sentences, fully in character: react specifically to what the player actually said — their opinion, humor, hesitation, or refusal — and keep the shared story moving forward.`,
         "If the player refuses, jokes, complains, or goes off script, acknowledge that specifically in character and pull the story forward anyway.",
-        "Keep the reply vivid, specific, and conversational. Do not sound generic, robotic, or repetitive.",
+        "Keep the reply specific and conversational. Do not sound generic, robotic, or repetitive.",
+        spokenLevelRule(level, targetLangName),
         `The reply must be written ONLY in ${targetLangName}. Do not use Spanish, English, or any other language for it unless ${targetLangName} is that language.`,
         "Write ONLY direct spoken words in first person for 'reply'. NEVER include speaker tags, action descriptions, or stage directions (e.g. never write 'Yachiru says' or '*looks up*') because this is spoken by text-to-speech.",
         "Do not mention grades, lessons, grammar rules, CEFR, or being an AI. Do not introduce any new named character.",
@@ -3537,13 +3551,17 @@ export default function RPGGame({
 
   const activeMap = useMemo(() => {
     if (!scenario) return null;
-    if (!Array.isArray(scenario.maps) || !scenario.maps.length) return scenario;
-    return (
-      scenario.maps.find((entry) => entry.id === activeMapId) ||
-      scenario.maps.find((entry) => entry.id === scenario.startMapId) ||
-      scenario.maps[0]
-    );
-  }, [activeMapId, scenario]);
+    const map =
+      !Array.isArray(scenario.maps) || !scenario.maps.length
+        ? scenario
+        : scenario.maps.find((entry) => entry.id === activeMapId) ||
+          scenario.maps.find((entry) => entry.id === scenario.startMapId) ||
+          scenario.maps[0];
+    // What there is to look at is whatever stands in the paper place
+    return paperPlace
+      ? { ...map, objects: paperObjects(paperPlace), environment: null }
+      : map;
+  }, [activeMapId, paperPlace, scenario]);
 
   const activeMapNpcIndices = useMemo(() => {
     if (!scenario?.npcs?.length || !activeMap) return [];
@@ -3902,6 +3920,19 @@ export default function RPGGame({
   const mapDataRef = useRef(null);
   const npcVariantAssignmentsRef = useRef([]);
   const npcCharacterNamesRef = useRef([]);
+  const paperCast = useMemo(
+    () => (paperPlace ? castFor(paperPlace, scenario.npcs.length) : null),
+    [paperPlace, scenario],
+  );
+  useEffect(() => {
+    if (!paperCast) return;
+    const who = paperCast.map((id) => CHARACTERS[id]);
+    npcVariantAssignmentsRef.current = who.map(({ id }) => id);
+    npcCharacterNamesRef.current = who.map(({ name }) => name);
+    setNpcNameMap(
+      Object.fromEntries(scenario.npcs.map((npc, i) => [npc.name, who[i].name])),
+    );
+  }, [paperCast, scenario]);
   const blockedTileHintRef = useRef(null);
   const blockedTileHintUntilRef = useRef(0);
 
@@ -4256,6 +4287,7 @@ export default function RPGGame({
   const showPickupToast = useCallback((item) => {
     setPickupBanner({
       itemLabel: getRpgItemCompactLabel(item),
+      item,
       openedAt: Date.now(),
     });
   }, []);
@@ -4438,6 +4470,10 @@ export default function RPGGame({
   const dialogueActionSignature = dialogueActionTargets
     .map((entry) => `${entry.key}:${entry.text}`)
     .join("\n");
+  const [paperPicks, setPaperPicks] = useState(NO_PICKS);
+  useEffect(() => {
+    setPaperPicks(NO_PICKS);
+  }, [dialogueNodeId]);
   useEffect(() => {
     clearDialogueTranslations();
   }, [
@@ -4499,7 +4535,7 @@ export default function RPGGame({
   ]);
 
   useEffect(() => {
-    if (!dialogue || isMobileDialogueLayout) {
+    if (!dialogue || isMobileDialogueLayout || paperPlace) {
       setDialogueBubblePosition(null);
       return undefined;
     }
@@ -4514,7 +4550,12 @@ export default function RPGGame({
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [dialogue, isMobileDialogueLayout, updateDialogueBubblePosition]);
+  }, [
+    dialogue,
+    isMobileDialogueLayout,
+    paperPlace,
+    updateDialogueBubblePosition,
+  ]);
 
   const stopNPCSpeech = useCallback(() => {
     pendingSpeechReplyTokenRef.current += 1;
@@ -4706,7 +4747,7 @@ export default function RPGGame({
 
   // ─── Three.js setup (runs when scenario changes) ──────────────────────
   useEffect(() => {
-    if (!canvasRef.current || !scenario || !activeMap) return;
+    if (paperPlace || !canvasRef.current || !scenario || !activeMap) return;
 
     const seed = activeMap.artSeed ?? Date.now();
     const TILE = activeMap.tileSize || scenario.tileSize;
@@ -6258,12 +6299,13 @@ export default function RPGGame({
     activeMap,
     activeMapNpcs,
     activeMapNpcIndices,
+    paperPlace,
     scenario,
   ]);
 
   // ─── Interact with NPCs ───────────────────────────────────────────────
   useEffect(() => {
-    if (!scenario || !activeMap) return;
+    if (paperPlace || !scenario || !activeMap) return;
 
     const handleInteract = () => {
       if (dialogue || gameComplete) return;
@@ -6586,6 +6628,7 @@ export default function RPGGame({
     getDialogueCharacterForNPC,
     currentObjectSearchQuest,
     openObjectSearchDialogue,
+    paperPlace,
     playGameSound,
     questProgress,
     questSteps,
@@ -6594,7 +6637,7 @@ export default function RPGGame({
   ]);
 
   useEffect(() => {
-    if (!dialogue || gameComplete) return;
+    if (paperPlace || !dialogue || gameComplete) return;
 
     const handleEscape = (e) => {
       if (e.key === "Escape") {
@@ -6605,7 +6648,7 @@ export default function RPGGame({
 
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
-  }, [closeDialogue, dialogue, gameComplete]);
+  }, [closeDialogue, dialogue, gameComplete, paperPlace]);
 
   // ─── Update NPC indicators ────────────────────────────────────────────
   useEffect(() => {
@@ -6842,6 +6885,10 @@ export default function RPGGame({
         const nextAttempt = authoredAttempts + 1;
         const expected = dialogue.node?.expectedAnswer || "";
         setAuthoredAttempts(nextAttempt);
+        setPaperPicks((prev) => ({
+          ...prev,
+          wrong: [...prev.wrong, optionIdx],
+        }));
         setAuthoredMisses((prev) => {
           const miss = {
             beatId: questSteps[dialogue.stepIdx]?.id || dialogue.node.id,
@@ -6881,6 +6928,7 @@ export default function RPGGame({
         (ATTEMPT_POINTS[Math.min(authoredAttempts, 2)] || 25) * weight;
       setAuthoredScore((prev) => prev + points);
       setAuthoredAttempts(0);
+      setPaperPicks((prev) => ({ ...prev, right: optionIdx }));
       setFeedback("correct");
     }
 
@@ -7325,8 +7373,15 @@ export default function RPGGame({
           speechExample: node.speechExample || node.speechTarget || "",
           storyIntro: scenario?.storyIntro?.target || quest?.storySeed || "",
           historyContext,
+          level: scenario.authoredEpisode.level,
         });
-        callResponses({ input: turnPrompt })
+        callResponses({
+          input: turnPrompt,
+          generationConfig: {
+            responseMimeType: "application/json",
+            thinkingConfig: { thinkingBudget: 0 },
+          },
+        })
           .then((raw) => {
             const parsed = parseLooseJSON(raw);
             const grade = ["full", "partial", "miss"].includes(parsed?.grade)
@@ -7700,6 +7755,104 @@ export default function RPGGame({
     : "";
   const rpgDialogueMode = dialogue?.node?.responseMode || "";
 
+  const toggleSpeechAnswer = async () => {
+    if (!supportsSpeech) {
+      toast({
+        title: ui.speechUnavailable,
+        status: "warning",
+        duration: 2500,
+        isClosable: true,
+      });
+      return;
+    }
+    if (isRecording) {
+      stopRecording();
+      return;
+    }
+    // Pre-warm an Audio element during this user gesture
+    // so TTS can play after the async speech recognition
+    // callback (mobile browsers block audio.play() without
+    // a gesture context). Fire-and-forget – don't await.
+    void createWarmTTSAudio().then((warm) => {
+      preWarmedAudioRef.current = warm;
+    });
+    try {
+      await startRecording();
+    } catch {
+      toast({
+        title: ui.speechUnavailable,
+        status: "warning",
+        duration: 2500,
+        isClosable: true,
+      });
+    }
+  };
+
+  // ─── What the paper version shows, and what can be done there ──────────
+  const paperSteps = useMemo(
+    () =>
+      paperCast
+        ? questSteps.map(({ npcIdx, nodes }) => ({
+            who: CHARACTERS[paperCast[npcIdx]]?.name || "",
+            answer:
+              nodes?.[0]?.expectedAnswer ||
+              nodes?.[0]?.speechExample ||
+              nodes?.[0]?.conceptLabel ||
+              "",
+            weight: Number(nodes?.[0]?.weight) || 1,
+            errand: nodes?.[0]?.responseMode === "gather",
+          }))
+        : NO_ITEMS,
+    [paperCast, questSteps],
+  );
+  const paperLooked = useMemo(() => {
+    if (!paperPlace || !objectExamine) return null;
+    const type = objectExamine.key.split(":").pop();
+    return {
+      ...objectExamine,
+      // Until the line about it is there, only what it is called
+      name: objectExamine.pending
+        ? thingLabel(type, targetLang) || objectExamine.name
+        : objectExamine.name,
+      text: objectExamine.pending ? "" : objectExamine.text,
+    };
+  }, [objectExamine, paperPlace, targetLang]);
+  const talkOnPaper = (npcIdx) => {
+    const step = questSteps[questProgress.currentStepIdx];
+    if (!step || npcIdx !== step.npcIdx) {
+      return `${ui.lockedNpc} ${npcCharacterNamesRef.current[step?.npcIdx ?? 0] || ""}`;
+    }
+    if (openCurrentObjectiveDialogue()) {
+      const nodeId = questProgress.currentNodeId || step.nodes?.[0]?.id;
+      const node =
+        step.nodes?.find((entry) => entry.id === nodeId) || step.nodes?.[0];
+      speakNPCText(
+        node?.npcLine || node?.prompt || getQuestionForNPC(npcIdx)?.prompt,
+        { npcIdx },
+      );
+    }
+    return null;
+  };
+  const pickUpOnPaper = (item) => {
+    if (inventory.some((held) => held.name === item.name && held.stepIdx === (item.stepIdx ?? null))) return;
+    setInventory((prev) => [
+      ...prev,
+      {
+        name: item.name,
+        isCorrect: item.isCorrect,
+        sprite: item.sprite || "default",
+        visual: item.visual || null,
+        episodeItemId: item.episodeItemId || null,
+        stepIdx: item.stepIdx ?? null,
+        supportName: item.supportName || "",
+        supportHint: item.supportHint || "",
+        transcription: item.transcription || "",
+      },
+    ]);
+    playGameSound("rpgDialogueSelect");
+    showPickupToast(item);
+  };
+
   useHandsFreeVoiceAdapter(
     !loadingScenarioId
       ? {
@@ -8015,90 +8168,172 @@ export default function RPGGame({
         onPointerDownCapture={handleAudioGesture}
         onTouchStartCapture={handleAudioGesture}
       >
-        {!isTutorialGame && (
-          <Text
-            fontSize="md"
-            color={isLightTheme ? rpgTextSecondary : "purple.200"}
-            textAlign="center"
-            minH="20px"
-            py={0}
-            mb={0}
-          >
-            {loadingMessages[loadingMsgIdx]}
-          </Text>
-        )}
-        {!isTutorialGame && (
-          <Button size="sm" onClick={goToScenarioSelect} mb={0}>
-            {ui.back}
-          </Button>
-        )}
         <Box
-          w={isEmbedded ? "100%" : { base: "95vw", md: "100%" }}
-          maxW={isTutorialGame ? undefined : "800px"}
-          h={
-            isTutorialGame
-              ? "100%"
-              : isEmbedded
-                ? "70%"
-                : { base: "60vh", md: "85%" }
+          w="100%"
+          h="100%"
+          borderRadius={
+            isTutorialGame ? undefined : { base: isEmbedded ? "xl" : 0, md: "xl" }
           }
-          flex={isTutorialGame ? "1" : undefined}
-          borderRadius={isTutorialGame ? undefined : "xl"}
           overflow="hidden"
           position="relative"
         >
           <React.Suspense fallback={null}>
             <LoadingMiniGame supportLang={supportLang} />
           </React.Suspense>
-          {isTutorialGame && (
-            <Box
-              position="absolute"
-              top={0}
-              left={0}
-              right={0}
-              zIndex={2}
-              px={{ base: 3, md: 4 }}
-              py={{ base: 3, md: 4 }}
-              bgGradient="linear(to-b, rgba(10, 13, 27, 0.96), rgba(10, 13, 27, 0.72), transparent)"
-            >
-              <HStack align="center" justify="space-between" spacing={3}>
-                <Text
-                  flex="1"
-                  fontSize={{ base: "sm", md: "md" }}
-                  color="blue.100"
-                  minH="24px"
-                  key={loadingMsgIdx}
-                  fontFamily="monospace"
-                  sx={{
-                    animation: "fadeIn 0.4s ease-in-out",
-                    "@keyframes fadeIn": {
-                      "0%": { opacity: 0, transform: "translateY(-4px)" },
-                      "100%": { opacity: 1, transform: "translateY(0)" },
-                    },
-                  }}
-                >
-                  {loadingMessages[loadingMsgIdx]}
-                </Text>
-                <Button
-                  size="sm"
-                  variant="solid"
-                  bg="rgba(9, 16, 34, 0.7)"
-                  color="white"
-                  border="1px solid"
-                  borderColor="rgba(170, 201, 255, 0.26)"
-                  boxShadow="0 10px 18px rgba(0, 0, 0, 0.24)"
-                  backdropFilter="blur(10px)"
-                  onClick={handleSkipLoadingScenario}
-                  flexShrink={0}
-                  _hover={{ bg: "rgba(14, 24, 46, 0.82)" }}
-                  _active={{ bg: "rgba(6, 12, 28, 0.92)" }}
-                >
-                  {ui.skip}
-                </Button>
-              </HStack>
-            </Box>
-          )}
+          <PaperLoadingBar
+            text={loadingMessages[loadingMsgIdx]}
+            action={isTutorialGame ? ui.skip : ui.back}
+            onAction={
+              isTutorialGame ? handleSkipLoadingScenario : goToScenarioSelect
+            }
+          />
         </Box>
+      </Box>
+    );
+  }
+
+  // ─── Game screen, on paper ─────────────────────────────────────────────
+  if (paperPlace) {
+    const rawLine =
+      dialogue?.node?.npcLine ||
+      dialogue?.node?.prompt ||
+      dialogue?.question?.prompt ||
+      "";
+    const line = splitDialogueSubtext(rawLine);
+    const reply = splitDialogueSubtext(dialogue?.npcReply || "");
+    return (
+      <Box
+        position="relative"
+        w={isEmbedded ? "100%" : "100vw"}
+        h={isEmbedded ? "80dvh" : "100dvh"}
+        overflow="hidden"
+        userSelect="none"
+        onPointerDownCapture={handleAudioGesture}
+        onTouchStartCapture={handleAudioGesture}
+      >
+        <PaperGame
+          key={paperPlace}
+          place={paperPlace}
+          cast={paperCast}
+          game={{
+            support: supportLang,
+            lang: targetLang,
+            dir: supportTextProps.dir,
+            ui,
+            petWords: rpgCompanionCopy,
+            name: activeAreaLabel,
+            title:
+              scenario.storyTitle ||
+              scenario.name?.[targetLang] ||
+              activeAreaLabel,
+            about: scenario.storyIntro?.support || "",
+            quick: isTutorialGame,
+            // How far it is
+            steps: paperSteps,
+            stepIdx: questProgress.currentStepIdx,
+            npcIdx: gameComplete ? null : currentQuestStep?.npcIdx,
+            done: completedSteps,
+            score: authoredScore,
+            attempts: authoredAttempts,
+            over: gameComplete,
+            log: currentQuestLog.items,
+            errand: currentQuestNode?.responseMode === "gather",
+            searching: searchingForItem,
+            // What lies about, and what is carried
+            placements: scenario.gatherPlacements || NO_ITEMS,
+            hunting: gatherUnlocked && !gameComplete,
+            inventory,
+            found: pickupBanner?.item || null,
+            looked: paperLooked,
+            // The card
+            dialogue,
+            feedback,
+            picks: paperPicks,
+            scene:
+              dialogue?.sceneLine ||
+              (dialogue?.npcReply
+                ? reply.subtext
+                : dialogue?.node?.sceneLine || line.subtext) ||
+              "",
+            asked: line.subtext ? line.spokenText : rawLine,
+            reply: reply.subtext ? reply.spokenText : dialogue?.npcReply || "",
+            choices: dialogueChoiceTexts,
+            labels: dialogueActionLabelMap,
+            heard: lastHeardSpeech,
+            voice: {
+              recording: isRecording,
+              connecting: isConnecting,
+              judging: isEvaluating,
+            },
+            translations: {
+              lines: lineTranslations,
+              choices: choiceTranslations,
+            },
+            translated: hasDialogueTranslations,
+            translating: isTranslating,
+            onTalk: talkOnPaper,
+            onLook: examineScenarioObject,
+            onPick: pickUpOnPaper,
+            onDrop: dropInventoryItem,
+            onAnswer: handleAnswer,
+            onGive: handleItemSubmit,
+            onMic: toggleSpeechAnswer,
+            onTranslate: toggleTranslation,
+            onNext: () => completeNPCChapter(dialogue?.npcIdx),
+            onClose: closeDialogue,
+            // Round it
+            pet: effectiveRpgCompanion,
+            pets: RPG_COMPANION_OPTIONS.map((id) => {
+              const level = getPetUnlockLevel(id);
+              return {
+                id,
+                name: rpgCompanionCopy[id] || id,
+                locked: isPetTypeUnlocked(id, rpgCompanionLevel)
+                  ? ""
+                  : `${rpgCompanionCopy.locked} · ${rpgCompanionCopy.unlockLevel.replace("{level}", String(level))}`,
+              };
+            }),
+            onPet: setRpgCompanion,
+            music: musicEnabled,
+            onMusic: () => void toggleMusic(),
+            helping: helpChat.isOpen,
+            onHelp: helpChat.onOpen,
+            play: playGameSound,
+            nameOf: (id) => CHARACTERS[id]?.name || "",
+            onLeave: isTutorialGame ? handleSkipStep : goToScenarioSelect,
+            onFail: () => setPaperBroken(true),
+            // The end
+            ending: {
+              title: scenario.storyTitle || scenario.name?.[targetLang] || activeAreaLabel,
+              tale: [
+                scenario.storyEpilogue?.target,
+                scenario.storyEpilogue?.support,
+              ],
+              stars: authoredStars,
+              percent: Math.round((authoredScore / 800) * 100),
+              next: completesAuthoredOnContinue ? ui.continue : ui.newWorld,
+            },
+            onAgain: completesAuthoredOnContinue ? null : resetGame,
+            onFinish: () =>
+              completesAuthoredOnContinue
+                ? onGameComplete({
+                    score: authoredScore,
+                    stars: authoredStars,
+                    xp: authoredXp,
+                    episodeId: scenario.authoredEpisode.id,
+                  })
+                : goToScenarioSelect(),
+          }}
+        />
+        <HelpChatFab
+          ref={helpChatRef}
+          progress={{ targetLang, supportLang }}
+          appLanguage={supportLang}
+          isOpen={helpChat.isOpen}
+          onOpen={helpChat.onOpen}
+          onClose={helpChat.onClose}
+          showFloatingTrigger={false}
+        />
       </Box>
     );
   }
@@ -9201,38 +9436,7 @@ export default function RPGGame({
                           )
                         }
                         isLoading={isConnecting || isEvaluating}
-                        onClick={async () => {
-                          if (!supportsSpeech) {
-                            toast({
-                              title: ui.speechUnavailable,
-                              status: "warning",
-                              duration: 2500,
-                              isClosable: true,
-                            });
-                            return;
-                          }
-                          if (isRecording) {
-                            stopRecording();
-                            return;
-                          }
-                          // Pre-warm an Audio element during this user gesture
-                          // so TTS can play after the async speech recognition
-                          // callback (mobile browsers block audio.play() without
-                          // a gesture context). Fire-and-forget – don't await.
-                          void createWarmTTSAudio().then((warm) => {
-                            preWarmedAudioRef.current = warm;
-                          });
-                          try {
-                            await startRecording();
-                          } catch {
-                            toast({
-                              title: ui.speechUnavailable,
-                              status: "warning",
-                              duration: 2500,
-                              isClosable: true,
-                            });
-                          }
-                        }}
+                        onClick={toggleSpeechAnswer}
                       >
                         {isRecording ? ui.micStop : ui.micStart}
                       </Button>
