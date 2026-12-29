@@ -214,6 +214,7 @@ export default function LandingPageSections({
   lang,
   features,
   faqs,
+  asksForName,
   children,
 }) {
   const [activeTab, setActiveTab] = useState("speak");
@@ -427,7 +428,7 @@ export default function LandingPageSections({
               </>
             )}
           </h2>
-          <p>{words.signupIntro}</p>
+          {asksForName && <p>{words.signupIntro}</p>}
           <div className="lp-start-doodle" aria-hidden="true">
             <span>hola.</span>
             <span>hello.</span>

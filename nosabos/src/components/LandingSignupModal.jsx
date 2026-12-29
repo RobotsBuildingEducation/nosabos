@@ -21,14 +21,18 @@ import SignupInviteCode from "./SignupInviteCode";
 import VoiceOrb from "./VoiceOrbNext";
 import { invitePassesCopy } from "./invitePassesCopy";
 
-// Opened from the landing header once the sign-up form has scrolled away. The
-// name can be left empty, so joining from here stays quick.
+// Opened from the landing header once the sign-up form has scrolled away, and
+// asks for the same things that form does.
 export default function LandingSignupModal({
   isOpen,
   onClose,
   lang,
   title,
   createLabel,
+  asksForName,
+  nameIntro,
+  nameLabel,
+  isCreateDisabled,
   name,
   onNameChange,
   secretKeyWarning,
@@ -38,7 +42,6 @@ export default function LandingSignupModal({
 }) {
   const dialogRef = useRef(null);
   const t = useMemo(() => invitePassesCopy(lang, emptyPassStatus()), [lang]);
-  const isDisabled = Boolean(secretKeyWarning) || name.trim().length === 1;
   return (
     <Modal
       isOpen={isOpen}
@@ -96,27 +99,32 @@ export default function LandingSignupModal({
               spacing={3}
               onSubmit={(event) => {
                 event.preventDefault();
-                if (!isDisabled && !isCreating) onCreate();
+                if (!isCreateDisabled && !isCreating) onCreate();
               }}
             >
-              <Input
-                size="lg"
-                fontSize="16px"
-                aria-label={t("signupName")}
-                placeholder={t("signupName")}
-                autoComplete="nickname"
-                value={name}
-                onChange={(event) => onNameChange(event.target.value)}
-                isInvalid={Boolean(secretKeyWarning)}
-                bg="var(--app-surface-elevated)"
-                borderColor="var(--app-border-strong)"
-              />
-              {secretKeyWarning}
+              {asksForName && (
+                <>
+                  <Text textAlign="center">{nameIntro}</Text>
+                  <Input
+                    size="lg"
+                    fontSize="16px"
+                    aria-label={nameLabel}
+                    placeholder={nameLabel}
+                    autoComplete="nickname"
+                    value={name}
+                    onChange={(event) => onNameChange(event.target.value)}
+                    isInvalid={Boolean(secretKeyWarning)}
+                    bg="var(--app-surface-elevated)"
+                    borderColor="var(--app-border-strong)"
+                  />
+                  {secretKeyWarning}
+                </>
+              )}
               <Button
                 type="submit"
                 size="lg"
                 colorScheme="teal"
-                isDisabled={isDisabled}
+                isDisabled={isCreateDisabled}
                 isLoading={isCreating}
               >
                 {createLabel}

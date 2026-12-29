@@ -97,7 +97,7 @@ export const copy = {
   "cta_final_title": "चलिए शुरू करें",
   "cta_final_accent": "",
   "cta_final_subtitle": "कुछ ही सेकंड में अपना सुरक्षित प्रोफ़ाइल बनाएं, अपनी कुंजी सहेजें और भाषा सीखने की दुनिया खोलें।",
-  "placeholder_name": "आपका प्रदर्शित नाम (वैकल्पिक)",
+  "placeholder_name": "आपका प्रदर्शित नाम",
   "footer_brand": "Piyali",
   "footer_tagline": "भाषा सीखना सबके लिए सुलभ बनाना।",
   "signin_title": "वापसी पर स्वागत है",

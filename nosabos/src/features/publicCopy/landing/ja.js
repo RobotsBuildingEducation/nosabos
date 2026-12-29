@@ -97,7 +97,7 @@ export const copy = {
   "cta_final_title": "はじめましょう",
   "cta_final_accent": "",
   "cta_final_subtitle": "数秒で安全なプロフィールを作り、キーを保存して、言語学習の世界を開きましょう。",
-  "placeholder_name": "表示名（任意）",
+  "placeholder_name": "表示名",
   "footer_brand": "Piyali",
   "footer_tagline": "誰でも言語学習にアクセスできるように。",
   "signin_title": "おかえりなさい",

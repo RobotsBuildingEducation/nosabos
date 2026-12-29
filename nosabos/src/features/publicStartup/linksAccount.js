@@ -27,8 +27,7 @@ export function signOutForApp(storage = localStorage) {
   return true;
 }
 
-// Brings that account back, unless someone has signed in since.
-export function recallLinksAccount(storage = localStorage) {
+function readLinksAccount(storage) {
   if (storage.getItem("local_nsec")) return null;
   let account = null;
   try {
@@ -36,7 +35,19 @@ export function recallLinksAccount(storage = localStorage) {
   } catch {
     // Unreadable: treat it as absent.
   }
-  if (!account?.nsec || !account?.npub) return null;
+  return account?.nsec && account?.npub ? account : null;
+}
+
+// Whether "Create account" has an account from /links to pick up. The landing
+// page then needs no name: it shows only the button.
+export function hasLinksAccount(storage = localStorage) {
+  return Boolean(readLinksAccount(storage));
+}
+
+// Brings that account back, unless someone has signed in since.
+export function recallLinksAccount(storage = localStorage) {
+  const account = readLinksAccount(storage);
+  if (!account) return null;
   storage.setItem("local_nsec", account.nsec);
   storage.setItem("local_npub", account.npub);
   storage.setItem("uniqueId", account.npub);

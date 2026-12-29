@@ -603,7 +603,6 @@ function MangaCover({
   isRtl,
   directionalTextAlign,
   primaryAccent,
-  profilePicture,
   randomCharacterKey,
   welcomeText,
   editProfileText,
@@ -1766,7 +1765,6 @@ const MangaLinksExperience = React.memo(function MangaLinksExperience({
   directionalTextAlign,
   pageDirection,
   primaryAccent,
-  profilePicture,
   randomCharacterKey,
   welcomeText,
   editProfileText,
@@ -1811,7 +1809,6 @@ const MangaLinksExperience = React.memo(function MangaLinksExperience({
         isRtl={isRtl}
         directionalTextAlign={directionalTextAlign}
         primaryAccent={primaryAccent}
-        profilePicture={profilePicture}
         randomCharacterKey={randomCharacterKey}
         welcomeText={welcomeText}
         editProfileText={editProfileText}

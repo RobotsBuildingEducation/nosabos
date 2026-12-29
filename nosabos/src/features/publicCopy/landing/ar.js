@@ -97,7 +97,7 @@ export const copy = {
   "cta_final_title": "يلا نبدأ",
   "cta_final_accent": "",
   "cta_final_subtitle": "أنشئ ملفك الآمن في ثواني، احفظ مفتاحك، وافتح عالم تعلم لغات كامل.",
-  "placeholder_name": "اسمك المعروض (اختياري)",
+  "placeholder_name": "اسمك المعروض",
   "footer_brand": "Piyali",
   "footer_tagline": "نجعل تعلم اللغات متاحًا للجميع.",
   "signin_title": "أهلاً بعودتك",

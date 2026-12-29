@@ -97,7 +97,7 @@ export const copy = {
   "cta_final_title": "Lass uns anfangen",
   "cta_final_accent": "",
   "cta_final_subtitle": "Erstelle in Sekunden dein sicheres Profil, speichere deinen Schlüssel und öffne dir eine Welt des Sprachenlernens.",
-  "placeholder_name": "Dein Anzeigename (optional)",
+  "placeholder_name": "Dein Anzeigename",
   "footer_brand": "Piyali",
   "footer_tagline": "Sprachenlernen für alle zugänglich machen.",
   "signin_title": "Willkommen zurück",

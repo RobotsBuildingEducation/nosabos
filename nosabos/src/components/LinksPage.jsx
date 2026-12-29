@@ -11,7 +11,6 @@ import {
   Divider,
   Heading,
   HStack,
-  Image,
   Input,
   Link,
   Menu,
@@ -3791,8 +3790,7 @@ export default function LinksPage() {
   } = useDisclosure();
   const toast = useToast();
   const {
-    displayName, usernameInput, setUsernameInput, profilePicture,
-    profilePictureUrlInput, setProfilePictureUrlInput, nsecInput, setNsecInput,
+    displayName, usernameInput, setUsernameInput, nsecInput, setNsecInput,
     isSaving, isSwitching, handleSaveProfile, handleCopySecretKey, handleSwitchAccount,
   } = usePublicProfile(identity, translations, onClose);
   const playSound = useSoundSettings((s) => s.playSound);
@@ -4260,7 +4258,6 @@ export default function LinksPage() {
         directionalTextAlign={directionalTextAlign}
         pageDirection={pageDirection}
         primaryAccent={primaryAccent}
-        profilePicture={profilePicture}
         randomCharacterKey={randomCharacterKey}
         welcomeText={getWelcomeText()}
         editProfileText={profileHeroCopy.editProfile}
@@ -4541,34 +4538,6 @@ export default function LinksPage() {
             sx={modalScrollSx}
           >
             <VStack spacing={6} align="stretch">
-              {/* Profile Avatar with 50% border radius */}
-              {(profilePictureUrlInput || profilePicture) && (
-                <Box display="flex" justifyContent="center" mb={1} mt={-1}>
-                  <Box
-                    w={{ base: "88px", md: "96px" }}
-                    h={{ base: "88px", md: "96px" }}
-                    borderRadius="50%"
-                    overflow="hidden"
-                    border="3.5px solid"
-                    borderColor={modalBorderColor}
-                    boxShadow={`4px 5px 0 ${modalShadowColor}`}
-                    bg={modalBg}
-                    display="flex"
-                    alignItems="center"
-                    justifyContent="center"
-                  >
-                    <Image
-                      src={profilePictureUrlInput || profilePicture}
-                      alt="Profile Avatar"
-                      w="100%"
-                      h="100%"
-                      objectFit="cover"
-                      fallbackSrc=""
-                    />
-                  </Box>
-                </Box>
-              )}
-
               {/* Username Section */}
               <Box>
                 <Text
@@ -4584,35 +4553,6 @@ export default function LinksPage() {
                   value={usernameInput}
                   onChange={(e) => setUsernameInput(e.target.value)}
                   placeholder={translations.enterUsername}
-                  bg={inputBg}
-                  border="1px solid"
-                  borderColor={inputBorderColor}
-                  color={isLightTheme ? APP_TEXT_PRIMARY : undefined}
-                  _placeholder={{ color: helperColor }}
-                  _focus={{
-                    borderColor: primaryAccent,
-                    boxShadow: isLightTheme
-                      ? "0 0 0 3px rgba(15, 118, 110, 0.12)"
-                      : "0 0 10px rgba(0, 255, 255, 0.3)",
-                  }}
-                />
-              </Box>
-
-              {/* Profile Picture Section */}
-              <Box>
-                <Text
-                  fontSize="sm"
-                  color={labelColor}
-                  mb={2}
-                  textAlign={directionalTextAlign}
-                >
-                  {translations.profilePictureUrl}
-                </Text>
-                <Input
-                  dir="ltr"
-                  value={profilePictureUrlInput}
-                  onChange={(e) => setProfilePictureUrlInput(e.target.value)}
-                  placeholder={translations.profilePicturePlaceholder}
                   bg={inputBg}
                   border="1px solid"
                   borderColor={inputBorderColor}

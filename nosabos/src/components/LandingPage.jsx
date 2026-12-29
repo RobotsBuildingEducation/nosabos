@@ -69,7 +69,7 @@ import {
 
 import { syncDocumentLanguage } from "../utils/documentLanguage";
 import { rememberSecretKeySignIn } from "../utils/authSession";
-import { recallLinksAccount } from "../features/publicStartup/linksAccount.js";
+import { hasLinksAccount, recallLinksAccount } from "../features/publicStartup/linksAccount.js";
 import { isNsecSecretKeyLike } from "../utils/nostrKeyDetection";
 import { INVITE_PASSES_ENABLED } from "../utils/invitePassConfig";
 import useSignupInviteCode from "../hooks/useSignupInviteCode";
@@ -991,6 +991,16 @@ const LandingPage = ({ onAuthenticated }) => {
   });
   const [view, setView] = useState("landing");
   const [displayName, setDisplayName] = useState("");
+  // Someone from /links already has a key, so "Create account" is all they need.
+  // Everyone else gives a name first. /links may still be making that key in its
+  // own tab, so listen for it, and never take away a name being typed.
+  const [isFromLinks, setIsFromLinks] = useState(() => hasLinksAccount());
+  useEffect(() => {
+    const update = () => setIsFromLinks(hasLinksAccount());
+    window.addEventListener("storage", update);
+    return () => window.removeEventListener("storage", update);
+  }, []);
+  const asksForName = !isFromLinks || Boolean(displayName);
   const [isCreating, setIsCreating] = useState(false);
   const [hasExtension, setHasExtension] = useState(false);
   const [showHeaderActions, setShowHeaderActions] = useState(false);
@@ -1106,12 +1116,10 @@ const LandingPage = ({ onAuthenticated }) => {
     }
   }, [isCreating, generateNostrKeys, onAuthenticated, playSound]);
 
-  // The name is optional: onboarding asks for one too.
-  const handleCreateAccount = displayName.trim()
-    ? handleCreate
-    : handleInstantCreate;
+  // From /links there is no name here; onboarding asks if they never gave one.
+  const handleCreateAccount = asksForName ? handleCreate : handleInstantCreate;
   const isCreateDisabled =
-    displayName.trim().length === 1 || hasSecretKeyInDisplayName;
+    asksForName && (displayName.trim().length < 2 || hasSecretKeyInDisplayName);
 
   // Friends with an invite code need somewhere to enter it. Until invites are
   // on, the header still creates the account in one click.
@@ -1351,6 +1359,10 @@ const LandingPage = ({ onAuthenticated }) => {
             lang={lang}
             title={copy.cta_final_title}
             createLabel={copy.cta_create}
+            asksForName={asksForName}
+            nameIntro={refresh.signupIntro}
+            nameLabel={copy.placeholder_name}
+            isCreateDisabled={isCreateDisabled}
             name={displayName}
             onNameChange={setDisplayName}
             secretKeyWarning={secretKeyWarning}
@@ -1440,12 +1452,29 @@ const LandingPage = ({ onAuthenticated }) => {
               gap: "16px",
             }}
           >
-            <Input
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder={copy.placeholder_name}
-            />
-            {secretKeyWarning}
+            {asksForName && (
+              <>
+                <p
+                  style={{
+                    fontFamily: theme.fonts.body,
+                    fontSize: "1rem",
+                    fontWeight: 600,
+                    color: theme.colors.text.primary,
+                    lineHeight: 1.5,
+                    margin: 0,
+                  }}
+                >
+                  {refresh.signupIntro}
+                </p>
+                <Input
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder={copy.placeholder_name}
+                  aria-label={copy.placeholder_name}
+                />
+                {secretKeyWarning}
+              </>
+            )}
             <Button
               onClick={handleCreateAccount}
               loading={isCreating}
@@ -1476,13 +1505,24 @@ const LandingPage = ({ onAuthenticated }) => {
         </div>
       </section>
 
-      <LandingPageSections copy={copy} lang={lang} features={features} faqs={faqs}>
-        <Input
-          value={displayName}
-          onChange={(e) => setDisplayName(e.target.value)}
-          placeholder={copy.placeholder_name}
-        />
-        {secretKeyWarning}
+      <LandingPageSections
+        copy={copy}
+        lang={lang}
+        features={features}
+        faqs={faqs}
+        asksForName={asksForName}
+      >
+        {asksForName && (
+          <>
+            <Input
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder={copy.placeholder_name}
+              aria-label={copy.placeholder_name}
+            />
+            {secretKeyWarning}
+          </>
+        )}
         <Button
           onClick={handleCreateAccount}
           loading={isCreating}
