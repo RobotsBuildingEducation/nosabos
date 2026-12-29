@@ -326,11 +326,9 @@ function buildFetchBeat(ctx, spec, state) {
   const { targetLang, supportLang, rng } = ctx;
   // Nobody here can ask for anything in that language
   if (!FRAMES[targetLang]) return null;
+  // Every game has one errand, whatever its chapter is about, and never a second
+  if (state.worldItems.length) return null;
   const fromChapter = state.chapterItems.find((id) => !state.usedItemIds.has(id));
-  // Every game has one errand, whatever its chapter is about. In a chapter with
-  // plenty to ask about there are more only for things that are in it, so a
-  // chapter such as Colors is not taken over by things from the map.
-  if (!fromChapter && state.strictUnitContent && state.worldItems.length) return null;
   const [answerId, decoyA, decoyB] = fromChapter
     ? [fromChapter, ...pickEpisodeItems(ctx.manifest, rng, 2, new Set([...state.usedItemIds, fromChapter]))]
     : pickEpisodeItems(ctx.manifest, rng, 3, state.usedItemIds);

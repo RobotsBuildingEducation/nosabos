@@ -49,7 +49,6 @@ const CSS = `
 .ph-sign > .cords { display: block; width: 100%; height: calc(var(--top) + 74px); }
 .ph-sign > .board { position: relative; display: block; padding: 17px 28px 21px; text-align: center; }
 .ph-sign b, .ph-sign small, .ph-sign i { display: block; } .ph-sign b { font-size: 29px; line-height: 1.15; text-wrap: balance; } .ph-sign small { margin-top: 4px; font-size: 16px; opacity: 0.8; } .ph-sign i { margin-top: 9px; font-style: normal; font-size: 17px; line-height: 1.35; text-wrap: balance; }
-.ph-sign .faces { display: flex; justify-content: center; gap: 2px; margin-top: 8px; } .ph-sign .faces canvas { width: 58px; height: 58px; }
 .ph.under .ph-place { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
 .ph-flash { inset: 0; background: #fffaf0; opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
@@ -71,7 +70,7 @@ const CSS = `
 @media (max-height: 480px) and (min-width: 560px) {
   .ph { --top: max(8px, env(safe-area-inset-top)); --low: max(12px, env(safe-area-inset-bottom)); }
   .ph button.ph-task { font-size: 16px; }
-  .ph-sign > .cords { height: calc(var(--top) + 18px); } .ph-sign > .board { padding: 11px 24px 14px; } .ph-sign b { font-size: 25px; } .ph-sign .faces { margin-top: 4px; } .ph-sign .faces canvas { width: 48px; height: 48px; }
+  .ph-sign > .cords { height: calc(var(--top) + 18px); } .ph-sign > .board { padding: 11px 24px 14px; } .ph-sign b { font-size: 25px; }
   .ph.under > :not(.ph-tools) { display: none; }
   .ph.under > .ph-tools { top: var(--top); inset-inline: var(--side) auto; }
   .ph-note { padding: 9px 18px 10px; } .ph-note > .pic { width: 46px; height: 46px; }
@@ -146,14 +145,13 @@ export function createHud(host, { dir = "ltr", support = "en", lang = "es", word
   }
   const api = {
     // The name of the place, on the strip beside the bookmark. With `sign` it
-    // also hangs down for a moment: { title, help, about, faces }
+    // also hangs down for a moment: { title, help, about }
     place(name, board = null, own = lang) {
       native(place.lastElementChild, own).textContent = name;
       if (card) { clearTimeout(timer); card.frame.stop(); card.remove(); card = null; }
       if (!board) return show();
-      const cords = make("canvas", "cords"), b = make("span", "board"), title = native(make("b", "", board.title), lang), faces = make("span", "faces");
-      b.append(title, make("small", "", board.help), make("i", "", board.about), faces);
-      for (const paint of board.faces ?? []) { const c = make("canvas"); c.width = c.height = 120; paint(c); faces.append(c); }
+      const cords = make("canvas", "cords"), b = make("span", "board"), title = native(make("b", "", board.title), lang);
+      b.append(title, make("small", "", board.help), make("i", "", board.about));
       card = make("button", "ph-sign"); card.append(cords, b); card.onclick = lift;
       root.append(card);
       const f = paper(b, { seed: 19, over: (p, w) => { for (const x of [w * 0.16, w * 0.84]) { p.dot(x, 11, 5.5, 5.5, "#0b090c"); p.ink(`M${x} 11L${x} -12`, 4, { tip: 1, again: 0, from: 0, to: 0 }); } } });

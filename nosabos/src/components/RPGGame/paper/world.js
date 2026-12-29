@@ -630,8 +630,8 @@ export function createPaperWorld(host, { build = buildStreet, companion = "ghost
     get crossed() { return signs.crossed; },
     use: attend,
     get frames() { return frames; },
-    // Things to find: `scatter` lays them out, `take` puts one on the pile over
-    // the player's head, `sendBack` returns it, `hand` gives it to somebody,
+    // Things to find: `scatter` lays them out, `take` puts one in the
+    // player's backpack, `sendBack` returns it, `hand` gives it to somebody,
     // `place` puts it down for good, `marks` chalks where that can be
     scatter: (list) => finds.scatter(list.map(({ x, z, up = 0, item }) => ({ item, x, z, y: groundY(x, z) + up }))),
     take: (item, at) => { finds.take(item, at); sure(); },
@@ -748,7 +748,7 @@ export function createPaperWorld(host, { build = buildStreet, companion = "ghost
     clear(dt);
     street.tick(still ? 0 : time);
     signs.update(dt, time, camera, me, near, !line && !me.hold, caller?.id);
-    finds.update(dt, time, { bearer: { x: me.x, y: player.root.position.y, z: player.root.position.z, top: self.top, pace: Math.min(1, Math.hypot(me.dx, me.dz)) }, people: [me, ...people], camera, quiet: me.hold, hidden: Boolean(line) });
+    finds.update(dt, time, { bearer: { x: me.x, y: player.root.position.y, z: player.root.position.z, top: self.top }, people: [me, ...people], camera, quiet: me.hold, hidden: Boolean(line) });
     player.update(dt, time, line ? street.shaded(self.x, self.z) : street.shaded(me.x, me.z));
     for (const p of people) p.who.update(dt, time, street.shaded(p.x, p.z));
     render(camera);

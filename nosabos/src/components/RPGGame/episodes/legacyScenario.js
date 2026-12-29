@@ -165,7 +165,7 @@ function beatChoices(beat, run, targetLang, rng) {
 
 // Bump whenever the story prompt or its shape changes, so older stories are
 // not reused from localStorage.
-const STORY_SCHEMA = "v10-errands";
+const STORY_SCHEMA = "v11-one-errand";
 
 function storyKeyFor({ lesson, targetLang, supportLang, level, episodeId }) {
   return `rpgPreparedBeats:${STORY_SCHEMA}:${targetLang}:${supportLang}:${level}:${

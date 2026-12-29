@@ -4,7 +4,7 @@ import { bang, query, ring } from "./marks";
 import { card, cardGeometry, paint, paperMaterial } from "./paper";
 
 // Things that can be picked up, and where each of them is just now: lying at
-// its place, riding over the player's head, on its way between two of those, or
+// its place, away in the player's backpack, on its way between two of those, or
 // put down for good. They are cut with a good edge of bare paper round them, so
 // they are told from the scenery at a glance.
 const FLY = 0.42, SPACE = 0.32;
@@ -24,11 +24,7 @@ export function createFinds(scene, { floor, still }) {
   const send = (f, state, more) => { leave(f); f.from.copy(f.mesh.position); f.t = still ? 1 : 0; Object.assign(f, { state, gone: 0, ...more }); };
   // Where it belongs, wherever it is at this moment
   function aim(f, bearer) {
-    if (f.state === "held") {
-      let y = bearer.top;
-      for (const p of pile) { if (p === f) break; y += p.tall * 0.86; }
-      return to.set(bearer.x, bearer.y + y, bearer.z + 0.05 + pile.indexOf(f) * 0.03);
-    }
+    if (f.state === "held") return to.set(bearer.x, bearer.y + bearer.top * 0.45, bearer.z + 0.05);
     if (f.state === "given") return to.set(f.to.x, f.to.y + f.to.tall + perch(f), f.to.z + 0.1);
     const { x, y, z } = f.spot;
     return to.set(x, y, z + f.shift);
@@ -63,7 +59,7 @@ export function createFinds(scene, { floor, still }) {
         all.set(item, f);
       });
     },
-    // Onto the pile over the player's head, from where it lies or from `at`
+    // Into the player's backpack, from where it lies or from `at`
     take(item, at) {
       let f = all.get(item);
       if (!f) { f = make(item); all.set(item, f); f.size = 0.6; f.mesh.position.set(at.x, at.y, at.z); }
@@ -102,7 +98,8 @@ export function createFinds(scene, { floor, still }) {
         if (f.wait > 0) { f.wait -= dt; continue; }
         const { mesh } = f;
         if (f.gone && (f.gone -= dt) <= 0) f.state = "away";
-        grow(f, f.state === "away" ? 0 : 1, dt);
+        // Halfway to the player it shrinks away: the backpack shows how many there are
+        grow(f, f.state === "away" || (f.state === "held" && f.t > 0.5) ? 0 : 1, dt);
         if (f.state === "away" && f.size < 0.04) { drop(f); continue; }
         // Anybody passing goes behind it whole, not through it
         let shift = 0;
@@ -119,8 +116,8 @@ export function createFinds(scene, { floor, still }) {
         // Lying about, it gives a small hop now and then, to be noticed
         const hop = still || f.state !== "lying" || f.t < 1 ? 1 : ((time + f.beat) % 2.6) / 0.42;
         if (hop < 1) mesh.position.y += Math.sin(hop * Math.PI) * 0.15;
-        const sway = still ? 0 : f.state === "held" ? Math.sin(time * 8 + pile.indexOf(f)) * 0.05 * bearer.pace : hop < 1 ? Math.sin(hop * Math.PI * 2) * 0.09 : 0;
-        mesh.rotation.z = sway + (f.state === "held" ? (pile.indexOf(f) % 2 ? -0.05 : 0.04) : 0);
+        const sway = hop < 1 ? Math.sin(hop * Math.PI * 2) * 0.09 : 0;
+        mesh.rotation.z = sway;
         mesh.scale.setScalar(Math.max(0.001, f.size));
         mesh.visible = f.size > 0.02 && !hidden;
       }

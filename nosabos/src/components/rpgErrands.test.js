@@ -29,12 +29,12 @@ const errandsOf = (game) => nodesOf(game).filter((node) => node.responseMode ===
 const chapter = (...words) => ({ id: "test", gameReviewContext: { cefrLevel: "A1", reviewTerms: words, agendaItems: [] } });
 const play = (lesson, targetLang = "es", more = {}) => buildLegacyEpisodeScenario({ lesson, targetLang, supportLang: "en", seed: 5, ...more });
 
-test("every story sends the player for something, and still has seven steps", () => {
+test("every story sends the player for one thing, and still has seven steps", () => {
   for (const forcedEpisodeId of Object.keys(EPISODE_MANIFESTS)) {
     for (const lesson of [chapter("zzz"), chapter("uno", "dos", "tres", "cuatro")]) {
       const game = play(lesson, "es", { forcedEpisodeId });
       assert.equal(game.quest.steps.length, 7, forcedEpisodeId);
-      assert.ok(errandsOf(game).length >= 1, forcedEpisodeId);
+      assert.equal(errandsOf(game).length, 1, forcedEpisodeId);
     }
   }
 });
@@ -45,7 +45,7 @@ test("every place has room for the three things of an errand", () => {
   }
 });
 
-test("every chapter review in the app has an errand, whatever is being learned", () => {
+test("every chapter review in the app, and the tutorial, has one errand, whatever is being learned", () => {
   for (const { value: targetLang } of getPracticeLanguageOptions()) {
     for (const level of LEVELS) {
       for (const unit of getLearningPath(targetLang, level) || []) {
@@ -54,7 +54,7 @@ test("every chapter review in the app has an errand, whatever is being learned",
           const gameReviewContext = buildGameReviewContext({ lesson, unit, fallbackLevel: level, targetLang });
           const game = play({ ...lesson, gameReviewContext }, targetLang);
           assert.equal(game.quest.steps.length, 7, `${targetLang} ${lesson.id}`);
-          assert.ok(errandsOf(game).length >= 1, `${targetLang} ${lesson.id}`);
+          assert.equal(errandsOf(game).length, 1, `${targetLang} ${lesson.id}`);
         }
       }
     }

@@ -85,7 +85,7 @@ export default function PaperGame({ place, cast, game }) {
         onBag: () => { open(); backpack(mine); },
       });
       const { title, name, about } = now();
-      mine.hud.place(name, { title, help: title === name ? "" : name, about, faces: [...new Set(cast)].map((id) => (c) => paintFace(c, id)) }, support);
+      mine.hud.place(name, { title, help: title === name ? "" : name, about }, support);
       setReady(true);
     }).catch((error) => { if (!gone) { console.error("The paper place could not be opened:", error); live.current.onFail(); } });
     const notebook = ({ pages, marks }) => {
@@ -152,8 +152,8 @@ export default function PaperGame({ place, cast, game }) {
     world.beckon(over || searching ? null : asker, !errand);
   }, [ready, todo, asker, searching, errand, over, support]);
 
-  // ── What there is to find ── laid out when it is asked for, on the pile while
-  // it is carried, and given over or cleared away at the end
+  // ── What there is to find ── laid out when it is asked for, in the backpack
+  // while it is carried, and given over or cleared away at the end
   const { placements, inventory, hunting, stepIdx } = game, right = game.feedback === "correct";
   useEffect(() => {
     if (!ready) return;

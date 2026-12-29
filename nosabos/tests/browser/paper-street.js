@@ -69,9 +69,9 @@ function fresh() {
   past = [];
   world.tidy();
   world.favour(null);
-  // Who there is to meet, on the sign that hangs down as it opens
-  const { name, objective } = EPISODE_MANIFESTS[map].copy, cast = [...new Set([...STORIES[map].map((q) => q.who), ...QUESTS[map].stages.flatMap((s) => s.ask ?? [])])].filter((who) => names[who]);
-  hud.place(name.es, { title: name.es, help: ui === "es" ? "" : name[ui], about: objective[ui], faces: cast.map((who) => (c) => paintFace(c, who)) });
+  // What it is about, on the sign that hangs down as it opens
+  const { name, objective } = EPISODE_MANIFESTS[map].copy;
+  hud.place(name.es, { title: name.es, help: ui === "es" ? "" : name[ui], about: objective[ui] });
   setting();
 }
 // Lays out whatever is there to be found now, and puts the sign over whoever

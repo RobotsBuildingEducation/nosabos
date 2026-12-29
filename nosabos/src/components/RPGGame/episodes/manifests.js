@@ -1,7 +1,7 @@
 // The 12 authored episodes (RPG_REFINEMENT_PLAN.md § "The 12 episodes").
 // A manifest is pure data: map recipe + cast + beat composition + content
 // categories + copy. Every episode plays at every CEFR level — the level
-// lives in the slot content, never here. Every episode has at least one fetch.
+// lives in the slot content, never here. Every episode has exactly one fetch.
 //
 // beat kinds → primitives:
 //   fetch    → P1 fetch-serve        listen → P2 listen-and-pick
@@ -37,11 +37,11 @@ export const EPISODE_MANIFESTS = {
       { kind: "fetch", npc: 0 },
       { kind: "check", npc: 1 },
       { kind: "listen", npc: 0 },
-      { kind: "fetch", npc: 2 },
+      { kind: "mismatch", npc: 2 },
       { kind: "check", npc: 0 },
-      { kind: "fetch", npc: 1 },
+      { kind: "form", npc: 1 },
     ],
-    finale: { kind: "fetch", npc: 0 },
+    finale: { kind: "listen", npc: 0 },
     copy: {
       name: { en: "Market Rush", es: "Mercado a Tope", pt: "Correria no Mercado", it: "Mercato in Fermento", fr: "Marché en Folie", de: "Markttrubel", ja: "いそがしい市場", hi: "बाज़ार की भागदौड़", ar: "زحمة السوق", zh: "市场冲刺" },
       objective: { en: "Help the vendors fill every order.", es: "Ayuda a los vendedores con cada pedido.", pt: "Ajude os vendedores com cada pedido.", it: "Aiuta i venditori con ogni ordine.", fr: "Aide les vendeurs à préparer chaque commande.", de: "Hilf den Händlern bei jeder Bestellung.", ja: "屋台の注文をぜんぶ手伝おう。", hi: "हर ऑर्डर में दुकानदारों की मदद करें।", ar: "ساعد الباعة في تجهيز كل طلب.", zh: "帮摊主完成每一份订单。" },
@@ -106,7 +106,7 @@ export const EPISODE_MANIFESTS = {
       { kind: "fetch", npc: 2 },
       { kind: "check", npc: 1 },
       { kind: "mismatch", npc: 2 },
-      { kind: "fetch", npc: 0 },
+      { kind: "form", npc: 0 },
       { kind: "check", npc: 2 },
     ],
     finale: { kind: "listen", npc: 2 },
@@ -140,7 +140,7 @@ export const EPISODE_MANIFESTS = {
       { kind: "fetch", npc: 0 },
       { kind: "form", npc: 1 },
       { kind: "mismatch", npc: 1 },
-      { kind: "fetch", npc: 2 },
+      { kind: "listen", npc: 2 },
       { kind: "check", npc: 2 },
     ],
     finale: { kind: "form", npc: 1 },
