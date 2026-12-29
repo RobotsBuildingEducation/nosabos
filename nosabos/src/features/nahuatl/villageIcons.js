@@ -1,3 +1,4 @@
+import { outlinedPixels, paintWithGlint } from "../../utils/pixelGlint.js";
 import { randomSeed } from "./pixelArt.js";
 import { jar } from "./villageHomes.js";
 import { createEagle } from "./villageMagic.js";
@@ -24,36 +25,6 @@ const portraitMictecacihuatl = createMictecacihuatl();
 // 16×16 pixel icons in the RPG's style: shapes are filled, then every empty
 // pixel touching them becomes outline, so the edge is always one clean pixel.
 const OUTLINE = "#2b2233";
-
-// Fills a w×h grid with paint(fill), then outlines it: the pixels to draw, as
-// [x, y, color]. fill(x, y, w, h, null) erases.
-function outlinedPixels(width, height, paint) {
-  const grid = new Map();
-  const fill = (x, y, w, h, color) => {
-    for (let j = y; j < y + h; j++) {
-      for (let i = x; i < x + w; i++) {
-        if (color) grid.set(i + j * width, color);
-        else grid.delete(i + j * width);
-      }
-    }
-  };
-  paint(fill);
-  const pixels = [];
-  for (let j = 0; j < height; j++) {
-    for (let i = 0; i < width; i++) {
-      const color = grid.get(i + j * width);
-      const edge =
-        !color &&
-        [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
-          const a = i + dx,
-            b = j + dy;
-          return a >= 0 && a < width && b >= 0 && b < height && grid.has(a + b * width);
-        });
-      if (color || edge) pixels.push([i, j, color || OUTLINE]);
-    }
-  }
-  return pixels;
-}
 
 function pixelIcon(paint) {
   return (canvas) => {
@@ -319,47 +290,9 @@ const keyPixels = () => outlinedPixels(KEY_W, KEY_H, (paint) => {
   tooth(39, 2, 3);
 });
 
-// Paints the key into the canvas, with a glint that sweeps across it every
-// few seconds (still, with reduced motion). Returns a stop function.
-export function paintSecretKey(canvas) {
-  const pixels = keyPixels();
-  canvas.width = KEY_W;
-  canvas.height = KEY_H;
-  const ctx = canvas.getContext("2d");
-  const draw = (glint) => {
-    ctx.clearRect(0, 0, KEY_W, KEY_H);
-    for (const [x, y, color] of pixels) {
-      const band = glint === null ? -1 : x + y * 0.6 - glint;
-      ctx.fillStyle = band >= 0 && band < 3 ? KEY_SHINE[color] || color : color;
-      ctx.fillRect(x, y, 1, 1);
-    }
-  };
-  draw(null);
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return () => {};
-  let frame = 0;
-  let timer = 0;
-  let start = 0;
-  let shown = null;
-  const sweep = (now) => {
-    start ||= now;
-    // One texel at a time, like the rest of the pixel art.
-    const glint = Math.floor((now - start) * 0.08) - 14;
-    if (glint > KEY_W) {
-      draw(null);
-      start = 0;
-      shown = null;
-      timer = window.setTimeout(() => (frame = requestAnimationFrame(sweep)), 2800);
-      return;
-    }
-    if (glint !== shown) draw((shown = glint));
-    frame = requestAnimationFrame(sweep);
-  };
-  timer = window.setTimeout(() => (frame = requestAnimationFrame(sweep)), 600);
-  return () => {
-    window.clearTimeout(timer);
-    cancelAnimationFrame(frame);
-  };
-}
+// Paints the key into the canvas, with its passing glint. Returns a stop function.
+export const paintSecretKey = (canvas) =>
+  paintWithGlint(canvas, { width: KEY_W, height: KEY_H, pixels: keyPixels(), shine: KEY_SHINE });
 
 /* --------------------------------------------------------- codex glyphs -- */
 

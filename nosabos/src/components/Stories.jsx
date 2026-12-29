@@ -70,6 +70,7 @@ import {
   stopAllTTSPlayback,
   TTS_LANG_TAG,
 } from "../utils/tts";
+import useSpeechReady from "../hooks/useSpeechReady";
 import { extractCEFRLevel } from "../utils/cefrUtils";
 import { eloForUser, practiceLevelForElo, generationPerformanceContextFor, questionWorthForUser } from "../utils/performanceEloModel";
 import { getUserProficiencyLevel } from "../utils/cefrProgress";
@@ -116,10 +117,13 @@ import {
   normalizeSupportLanguage,
 } from "../constants/languages";
 import {
+  DEFAULT_STORY_VOICE,
   getStoryCharacterVoice,
   getStoryCharacterPersonality,
   getStoryCharacterPortraitId,
+  isStoryCastMember,
 } from "../features/stories/storyCharacters";
+import { getStoryVoicePool } from "../utils/geminiLiveVoices";
 
 const renderSpeakerIcon = (loading) =>
   loading ? <Spinner size="xs" /> : <PiSpeakerHighDuotone />;
@@ -511,6 +515,8 @@ function useUIText(uiLang, level) {
    Main Component
 =================================== */
 export default function StoryMode(props) {
+  // The cast takes turns, and each line already loads during the one before.
+  useSpeechReady(true, { keepConnection: false });
   const user = useUserStore((s) => s.user);
   const preparedQuestion = usePreparedLessonQuestion("stories", props.lesson);
   const pinnedMode =
@@ -727,7 +733,6 @@ function SpeakingStoryMode({
       });
     }
   }, [currentSentenceIndex]);
-  const currentAudioUrlRef = useRef(null);
   const sessionAwardedRef = useRef(false);
   const rewardedSentenceKeysRef = useRef(new Set());
   const usageStatsRef = useRef({
@@ -769,17 +774,7 @@ function SpeakingStoryMode({
   }, []);
 
   /* ------------------------- Character Voice Mapping ------------------------- */
-  // Voices categorized by typical sound. Stories assign these once per character.
-  const MALE_CHARACTER_VOICES = [
-    "echo",
-    "verse",
-    "ash",
-    "cedar",
-    "ballad",
-    "alloy",
-  ];
-  const FEMALE_CHARACTER_VOICES = ["shimmer", "coral", "sage", "marin"];
-  const STORY_NARRATOR_VOICE = "echo";
+  const STORY_NARRATOR_VOICE = DEFAULT_STORY_VOICE;
 
   const canonicalCharacterName = (name) =>
     String(name || "")
@@ -815,53 +810,50 @@ function SpeakingStoryMode({
       ? "female"
       : "male";
 
-  // Build a stable voice mapping for characters in the current story.
-  // No Math.random here: each character keeps the same voice across playback.
+  // Voices for made-up characters. (The cast and the learner have their own.)
+  // No Math.random here: each character keeps the same voice across playback,
+  // and no two share one while the pool still has a voice nobody is using.
   const characterVoiceMap = useMemo(() => {
     const map = new Map();
     if (!storyData?.sentences) return map;
 
-    const characters = [];
-    const seen = new Set();
+    const characters = new Map();
+    const taken = new Set();
 
     storyData.sentences.forEach((sentence) => {
       const name = String(sentence.character || "").trim();
       if (!name) return;
-      const key = canonicalCharacterName(name);
-      const gender = normalizeCharacterGender(sentence.gender);
-      const existing = characters.find((character) => character.key === key);
-      if (existing) {
-        if (!existing.gender && gender) existing.gender = gender;
+      if (isStoryCastMember(name, user)) {
+        taken.add(getStoryCharacterVoice(name, user, targetLang));
         return;
       }
-      if (seen.has(key)) return;
-      seen.add(key);
-      characters.push({ key, name, gender });
+      const key = canonicalCharacterName(name);
+      const gender = normalizeCharacterGender(sentence.gender);
+      const existing = characters.get(key);
+      if (!existing) characters.set(key, { name, gender });
+      else if (!existing.gender) existing.gender = gender;
     });
 
     const genderIndex = { male: 0, female: 0 };
-    characters.forEach(({ key, name, gender }) => {
+    characters.forEach(({ name, gender }, key) => {
       const voiceGender = gender || inferCharacterGender(name);
-      const pool =
-        voiceGender === "female" ? FEMALE_CHARACTER_VOICES : MALE_CHARACTER_VOICES;
-      const index = genderIndex[voiceGender] % pool.length;
+      const pool = getStoryVoicePool(voiceGender, targetLang);
+      const voice =
+        pool.find((option) => !taken.has(option)) ||
+        pool[genderIndex[voiceGender] % pool.length];
       genderIndex[voiceGender] += 1;
-      map.set(key, pool[index]);
+      taken.add(voice);
+      map.set(key, voice);
     });
 
     return map;
-  }, [storyData?.sentences]);
+  }, [storyData?.sentences, targetLang, user]);
 
   const getStableCharacterVoice = useCallback(
-    (name) => {
-      const charVoice = getStoryCharacterVoice(name, user);
-      if (charVoice) return charVoice;
-      return (
-        characterVoiceMap.get(canonicalCharacterName(name)) ||
-        STORY_NARRATOR_VOICE
-      );
-    },
-    [characterVoiceMap, user],
+    (name) =>
+      characterVoiceMap.get(canonicalCharacterName(name)) ||
+      getStoryCharacterVoice(name, user, targetLang),
+    [characterVoiceMap, targetLang, user],
   );
 
   // pseudo alignment based on duration
@@ -1153,7 +1145,7 @@ function SpeakingStoryMode({
   };
 
   /* ----------------------------- TTS / playback ----------------------------- */
-  const playWithOpenAITTS = async (
+  const playWithTTS = async (
     text,
     langTag,
     {
@@ -1185,12 +1177,6 @@ function SpeakingStoryMode({
         currentAudioRef.current.pause();
         currentAudioRef.current = null;
       }
-      if (currentAudioUrlRef.current) {
-        try {
-          URL.revokeObjectURL(currentAudioUrlRef.current);
-        } catch {}
-        currentAudioUrlRef.current = null;
-      }
 
       setSynthesizing?.(true);
 
@@ -1208,7 +1194,6 @@ function SpeakingStoryMode({
         finishWait();
         return;
       }
-      currentAudioUrlRef.current = player.audioUrl;
 
       let tokenMap = null;
       if (alignToText) {
@@ -1256,8 +1241,8 @@ function SpeakingStoryMode({
       }
       setSynthesizing?.(false);
       const playAttempt = Promise.resolve(audio.play());
-      // Realtime/WebRTC audio does not consistently settle play() or fire the
-      // media element's playing event. Its transport signal is the reliable
+      // A live stream does not consistently settle play() or fire the media
+      // element's playing event. The player's own signal is the reliable
       // indication that the requested narration has started.
       if (player.playbackStarted) {
         await Promise.race([
@@ -1289,7 +1274,7 @@ function SpeakingStoryMode({
     setIsPlayingTarget(true);
     try {
       const langTag = (BCP47[targetLang] || BCP47.es).tts;
-      await playWithOpenAITTS(text, langTag, {
+      await playWithTTS(text, langTag, {
         alignToText: true,
         onStart: () => {},
         onEnd: () => {
@@ -1322,7 +1307,7 @@ function SpeakingStoryMode({
     stopAllAudio();
     setIsPlayingTarget(true);
     try {
-      await playWithOpenAITTS(text, (BCP47[targetLang] || BCP47.es).tts, {
+      await playWithTTS(text, (BCP47[targetLang] || BCP47.es).tts, {
         alignToText: false,
         onEnd: () => setIsPlayingTarget(false),
         setSynthesizing: setIsSynthesizingTarget,
@@ -1674,7 +1659,7 @@ function SpeakingStoryMode({
     targetText: currentSentence?.tgt || "",
     targetLang,
     onResult: handleEvaluationResult,
-    timeoutMs: pauseMs,
+    pauseMs,
   });
 
   const isRecording = isSpeakRecording;
@@ -1859,12 +1844,6 @@ function SpeakingStoryMode({
         eventSourceRef.current = null;
       }
       if (audioRef.current) clearInterval(audioRef.current);
-      if (currentAudioUrlRef.current) {
-        try {
-          URL.revokeObjectURL(currentAudioUrlRef.current);
-        } catch {}
-        currentAudioUrlRef.current = null;
-      }
     };
     window.addEventListener("beforeunload", cleanup);
     return () => {

@@ -1,6 +1,7 @@
 // Episode maps are config, not art: a layout recipe + a world-blueprint tile
-// theme + station placements. Everything renders through the existing
-// worldGen tile library and pixelArt sprites — zero LLM, <1ms to build.
+// theme + station placements. Optional map.lighting ("sunrise", "noon",
+// "dusk") and map.place (an entry of ink/places.js, the look of an interior)
+// change the rendering without consuming the layout RNG.
 
 import { WORLD_BLUEPRINTS, buildDynamicTileLibrary } from "../worldGen";
 import { mulberry32, seededShuffle } from "../content/terms";
@@ -579,6 +580,7 @@ function nearestOpenCell({
   target,
   maxRadius = 3,
   alignment = "any",
+  decor = false,
 }) {
   let best = null;
   for (let y = 1; y < height - 1; y++) {
@@ -593,7 +595,15 @@ function nearestOpenCell({
           : alignment === "vertical"
             ? Math.abs(x - target.x) * 4
             : 0;
-      const score = distance + alignmentPenalty;
+      // Leave room above tall scenery and between the silhouettes of
+      // adjacent furnishings. Never move a station or block a reserved lane.
+      let crowding = 0;
+      if (decor) {
+        if (occupied.has(cellKey(x, y - 1)) || occupied.has(cellKey(x, y + 1))) continue;
+        if (occupied.has(cellKey(x - 1, y)) || occupied.has(cellKey(x + 1, y))) crowding = 3;
+        if (y === 1 || y === height - 2) crowding += 2;
+      }
+      const score = distance + alignmentPenalty + crowding;
       if (!best || score < best.score) best = { x, y, distance, score };
     }
   }
@@ -622,6 +632,7 @@ function placeBlueprintObjects({
       target,
       maxRadius,
       alignment,
+      decor: true,
     });
     if (!cell) return false;
     occupied.add(cellKey(cell.x, cell.y));
@@ -667,7 +678,9 @@ function placeBlueprintObjects({
       occupied,
     )
       .filter((cell) => {
-        return !protectedCells.has(cellKey(cell.x, cell.y));
+        return !protectedCells.has(cellKey(cell.x, cell.y)) &&
+          !occupied.has(cellKey(cell.x, cell.y - 1)) && !occupied.has(cellKey(cell.x, cell.y + 1)) &&
+          !occupied.has(cellKey(cell.x - 1, cell.y)) && !occupied.has(cellKey(cell.x + 1, cell.y));
       })
       .sort((a, b) => {
         const zoneDelta =
@@ -691,7 +704,9 @@ export function buildEpisodeWorld(manifest, seed = 1) {
   const rng = mulberry32(seed);
   const width = manifest.map?.width || 20;
   const height = manifest.map?.height || 14;
-  const blueprint = getBlueprint(manifest.map?.blueprint);
+  const blueprint = { ...getBlueprint(manifest.map?.blueprint) };
+  if (manifest.map?.lighting) blueprint.lighting = manifest.map.lighting;
+  if (manifest.map?.place) blueprint.place = manifest.map.place;
   // A separate stream for looks so layout randomness stays independent.
   const lookRng = mulberry32((seed ^ 0x5bd1e995) >>> 0);
   const tileLibrary = buildDynamicTileLibrary({
@@ -799,7 +814,18 @@ export function buildEpisodeWorld(manifest, seed = 1) {
 
   const npcCount = (manifest.cast || []).length;
   const npcSpots = [];
-  for (const cell of shuffled) {
+  // Compose the first conversation in the opening frame, including on a
+  // narrow phone. Keep using reachable, unoccupied cells from this seed.
+  const midX = Math.floor((width - 1) / 2);
+  const midY = Math.floor((height - 1) / 2);
+  const clearView = ({ x, y }) =>
+    y > 1 && y < height - 2 && !tileLibrary[getCell(map, width, x, y + 1)]?.solid &&
+    tileLibrary[getCell(map, width, x, y + 2)]?.sprite !== "tree";
+  const guide = shuffled.find((cell) => clearView(cell) &&
+    Math.abs(cell.x - midX) === 1 && cell.y === midY - 2);
+  const candidates = shuffled.filter(clearView);
+  if (guide) candidates.unshift(guide);
+  for (const cell of candidates) {
     if (npcSpots.length >= npcCount) break;
     const nearStart =
       Math.abs(cell.x - playerStart.x) + Math.abs(cell.y - playerStart.y) < 3;
@@ -817,6 +843,11 @@ export function buildEpisodeWorld(manifest, seed = 1) {
     if (occupied.has(key)) continue;
     npcSpots.push({ tx: cell.x, ty: cell.y });
     occupied.add(key);
+  }
+
+  const firstSpeaker = manifest.beats?.[0]?.npc || 0;
+  if (firstSpeaker && npcSpots[firstSpeaker]) {
+    [npcSpots[0], npcSpots[firstSpeaker]] = [npcSpots[firstSpeaker], npcSpots[0]];
   }
 
   const itemSpawnCells = shuffled

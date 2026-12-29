@@ -54,6 +54,9 @@ OpenAI Realtime SDP proxy, not other Firebase services or the Gemini Live backen
 
 ## Compatibility, billing, and rollback
 
+> 2026-12-26: `exchangeRealtimeSDP` was deleted, so the Firebase rollback described
+> below no longer works. Use `wrangler rollback` for the Worker instead.
+
 Open tabs/PWAs use the previous frontend until they accept the app update or load
 the new version. They can still reach Firebase on demand. Zero minimum removes
 the reserved warm-instance setting, not all usage, build, storage, or other

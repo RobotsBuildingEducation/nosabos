@@ -510,177 +510,59 @@ function getConcreteModeObjectives(block = {}) {
   return fallbackCandidates.length ? [fallbackCandidates[0]] : [];
 }
 
-// Vocabulary and grammar objectives are practice content (target-language
-// tokens like "lunes, martes"), so every UI language can show the concrete
-// objective verbatim. Prose-mode objectives (reading/stories/realtime) are
-// authored as English instructions, so non-English labels keep localized
-// lesson copy instead of leaking English prose into the support-language UI.
-const CONCRETE_LABEL_MODES = new Set(["vocabulary", "grammar"]);
-
 // Curriculum focus points were originally authored as a mixture of Spanish
 // target forms and English editor notes (for example,
 // "irregular stems: tendré, haré"). Those notes must never leak into a
-// non-English support-language UI. Keep the actual Spanish form when it can be
-// separated safely; otherwise use the lesson's already-localized description.
-const ENGLISH_CURRICULUM_SCAFFOLDING =
-  /\b(?:actions?|adjectives?|agreement|articles?|auxiliary|backchanneling|cause|clauses?|collocations?|comparatives?|compounds?|conditionals?|connectors?|consequence|consonants?|contrast|discourse|endings?|events?|expressions?|field-specific|fillers?|formal|future|gender|gerunds?|idioms?|imperative|imperfect|impersonal|indicative|infinitive|informal|irregulars?|location|markers?|medical|negation|nominalization|nouns?|objects?|opinions?|passive|past|phrases?|plural|possessives?|predictions?|prefixes?|prepositions?|present|preterite|probability|pronouns?|questions?|reflexive|register|regular|repetition|reported|requests?|results?|routines?|singular|stems?|structures?|subjunctive|suffixes?|technical|time|tone|verbs?|voice|word order)\b/i;
-const ENGLISH_CURRICULUM_CONNECTORS =
-  /\b(?:and|as|at|for|from|in|into|of|on|the|to|with|without)\b/i;
-const SPANISH_TARGET_SIGNAL =
-  /[¿¡áéíóúüñ]|\b(?:al|aquí|allí|como|con|cuando|de|del|el|ella|ellos|en|es|esta|este|hay|la|las|lo|los|más|me|mi|no|para|pero|por|que|se|ser|si|sin|son|su|te|tener|tu|un|una|usted|y|yo)\b/i;
-const SUPPORT_GRAMMAR_TERMS = Object.freeze({
-  "present perfect": {
-    es: "pretérito perfecto",
-    pt: "pretérito perfeito",
-    it: "passato prossimo",
-    fr: "passé composé",
-    de: "Perfekt",
-    ja: "現在完了形",
-    hi: "वर्तमान पूर्ण काल",
-    ar: "المضارع التام",
-    zh: "现在完成时",
-  },
-  "past continuous": {
-    es: "pasado continuo",
-    pt: "passado contínuo",
-    it: "passato progressivo",
-    fr: "passé continu",
-    de: "Verlaufsform der Vergangenheit",
-    ja: "過去進行形",
-    hi: "भूतकाल निरंतर",
-    ar: "الماضي المستمر",
-    zh: "过去进行时",
-  },
-  "future tense": {
-    es: "tiempo futuro",
-    pt: "tempo futuro",
-    it: "tempo futuro",
-    fr: "futur",
-    de: "Futur",
-    ja: "未来形",
-    hi: "भविष्य काल",
-    ar: "زمن المستقبل",
-    zh: "将来时",
-  },
-  "past perfect": {
-    es: "pluscuamperfecto",
-    pt: "mais-que-perfeito",
-    it: "trapassato prossimo",
-    fr: "plus-que-parfait",
-    de: "Plusquamperfekt",
-    ja: "過去完了形",
-    hi: "पूर्ण भूतकाल",
-    ar: "الماضي التام",
-    zh: "过去完成时",
-  },
-  "passive voice": {
-    es: "voz pasiva",
-    pt: "voz passiva",
-    it: "forma passiva",
-    fr: "voix passive",
-    de: "Passiv",
-    ja: "受動態",
-    hi: "कर्मवाच्य",
-    ar: "المبني للمجهول",
-    zh: "被动语态",
-  },
-  "reported speech": {
-    es: "estilo indirecto",
-    pt: "discurso indireto",
-    it: "discorso indiretto",
-    fr: "discours indirect",
-    de: "indirekte Rede",
-    ja: "間接話法",
-    hi: "अप्रत्यक्ष कथन",
-    ar: "الكلام المنقول",
-    zh: "间接引语",
-  },
-  "relative clauses": {
-    es: "oraciones de relativo",
-    pt: "orações relativas",
-    it: "frasi relative",
-    fr: "propositions relatives",
-    de: "Relativsätze",
-    ja: "関係節",
-    hi: "संबंधवाचक उपवाक्य",
-    ar: "الجمل الموصولة",
-    zh: "关系从句",
-  },
-  "present subjunctive": {
-    es: "presente de subjuntivo",
-    pt: "presente do subjuntivo",
-    it: "congiuntivo presente",
-    fr: "subjonctif présent",
-    de: "Konjunktiv Präsens",
-    ja: "接続法現在",
-    hi: "वर्तमान संभावनार्थक",
-    ar: "صيغة الشرط في المضارع",
-    zh: "现在虚拟式",
-  },
-  "past subjunctive": {
-    es: "pasado de subjuntivo",
-    pt: "pretérito do subjuntivo",
-    it: "congiuntivo passato",
-    fr: "subjonctif passé",
-    de: "Konjunktiv Vergangenheit",
-    ja: "接続法過去",
-    hi: "भूतकाल संभावनार्थक",
-    ar: "صيغة الشرط في الماضي",
-    zh: "过去虚拟式",
-  },
-  subjunctive: {
-    es: "subjuntivo",
-    pt: "subjuntivo",
-    it: "congiuntivo",
-    fr: "subjonctif",
-    de: "Konjunktiv",
-    ja: "接続法",
-    hi: "संभावनार्थक",
-    ar: "صيغة الشرط",
-    zh: "虚拟式",
-  },
-  infinitive: {
-    es: "infinitivo",
-    pt: "infinitivo",
-    it: "infinito",
-    fr: "infinitif",
-    de: "Infinitiv",
-    ja: "不定詞",
-    hi: "क्रिया का मूल रूप",
-    ar: "المصدر",
-    zh: "不定式",
-  },
-});
-const UNLOCALIZED_CONTEXT_PATTERN =
-  /\b(?:integrated practice|irregular stems|skill builder|word order|introductions?|goodbyes?|present perfect|past continuous|future tense|past perfect|passive voice|reported speech|relative clauses|subjunctive|infinitive)\b/i;
+// non-English support-language UI, so labels keep only the target forms and
+// take everything else from src/data/skillTree/text.
+//
+// The edges are spelled out because \b is ASCII-only: it finds "as" in "días".
+const matchWords = (words) =>
+  new RegExp(
+    `(?:^|[^\\p{L}\\p{M}\\p{N}_])(?:${words})(?![\\p{L}\\p{M}\\p{N}_])`,
+    "iu",
+  );
+const ENGLISH_CURRICULUM_SCAFFOLDING = matchWords(
+  [
+    "actions?|adjectives?|agreement|apologies|articles?|auxiliary",
+    "backchanneling|cause|clauses?|collocations?|colors|common",
+    "comparatives?|compounds?|conditionals?|connectors?|consequence",
+    "consonants?|contrast|discourse|endings?|etiquette|events?",
+    "expressions?|farewells?|field-specific|fillers?|food|formal|forms?",
+    "friends|future|gender|gerunds?|greetings?|household|how|idioms?",
+    "imperative|imperfect|impersonal|indicative|infinitive|informal",
+    "irregulars?|jargon|knowledge|local|location|markers?|medical",
+    "members?|name|negation|nominalization|nouns?|objects?|opinions?",
+    "participles?|passive|past|people|personal|phrases?|please|plural",
+    "possessives?|predictions?|prefixes?|prepositions?|present",
+    "preterite|probability|pronouns?|questions?|reactions?|reflexive",
+    "regional|register|regular|repetition|reported|requests?|results?",
+    "routines?|sequencing|singular|stems?|structures?|subjunctive",
+    "suffixes?|technical|time|tone|uncertainty|verbs?|vocabulary|voice",
+    "vs|word order|words?|yes",
+  ].join("|"),
+);
+const ENGLISH_CURRICULUM_CONNECTORS = matchWords(
+  "and|as|at|but|by|for|from|in|into|of|on|the|to|with|without",
+);
+const SPANISH_TARGET_SIGNAL = new RegExp(
+  `[¿¡áéíóúüñ]|${
+    matchWords(
+      "al|aquí|allí|como|con|cuando|de|del|el|ella|ellos|en|es|esta|este|hay|la|las|lo|los|más|me|mi|no|para|pero|por|que|se|ser|si|sin|son|su|te|tener|tu|un|una|usted|y|yo",
+    ).source
+  }`,
+  "iu",
+);
 
 const hasEnglishCurriculumScaffolding = (value) =>
   ENGLISH_CURRICULUM_SCAFFOLDING.test(value) ||
   ENGLISH_CURRICULUM_CONNECTORS.test(value);
 
-function localizeEmbeddedGrammarTerms(value, lang) {
-  let localized = cleanText(value);
-  Object.entries(SUPPORT_GRAMMAR_TERMS).forEach(([englishTerm, translations]) => {
-    const replacement = translations[lang];
-    if (!replacement) return;
-    localized = localized.replace(
-      new RegExp(`\\b${englishTerm.replace(/\s+/g, "\\s+")}\\b`, "gi"),
-      replacement,
-    );
-  });
-  return localized;
-}
-
-const hasUsableLocalizedContext = (localizedContext, fallbackEn) =>
-  !!localizedContext &&
-  normalizeObjectiveKey(localizedContext) !== normalizeObjectiveKey(fallbackEn) &&
-  !UNLOCALIZED_CONTEXT_PATTERN.test(localizedContext);
-
 function extractTargetLanguageDetail(value) {
   let detail = cleanText(value).replace(/\bvs\.?\b/gi, "/");
   if (!detail) return "";
 
-  const colonIndex = detail.indexOf(":");
+  const colonIndex = detail.search(/[:：]/);
   if (colonIndex > 0) {
     const prefix = detail.slice(0, colonIndex);
     const suffix = cleanText(detail.slice(colonIndex + 1));
@@ -746,65 +628,47 @@ function extractTargetLanguageDetail(value) {
   return hasEnglishCurriculumScaffolding(detail) ? "" : cleanText(detail);
 }
 
+/**
+ * The words to learn in a vocabulary entry, without its editor notes:
+ * "irregular stems: tendré, haré" gives "tendré, haré". Empty when the entry
+ * is nothing but a note ("feeling words").
+ */
+export function getLearnerForms(value) {
+  const text = cleanText(value);
+  return hasEnglishCurriculumScaffolding(text)
+    ? extractTargetLanguageDetail(text)
+    : text;
+}
+
+const buildPrefixedLabel = (mode, getText) =>
+  Object.fromEntries(
+    Object.entries(MODE_LABELS).map(([lang, labels]) => {
+      const prefix = labels[mode] || labels.realtime;
+      const text = cleanText(getText(lang));
+      return [lang, text ? `${prefix}: ${text}` : prefix];
+    }),
+  );
+
+/** Label for a vocabulary entry, or for a goal that is itself a phrase. */
+export function buildFormLabel(mode, concept, noteText = null) {
+  const forms = getLearnerForms(concept);
+  return buildPrefixedLabel(mode, (lang) =>
+    lang === "en" ? concept : forms || noteText?.[lang] || concept,
+  );
+}
+
+// Objectives of the authored curriculum get their real sentence from
+// src/data/skillTree/text afterwards. Lessons made on the fly have none, so
+// they show their own description where one exists in the learner's language.
 function buildObjectiveLabel(mode, objective, lesson) {
-  const enPrefix = MODE_LABELS.en[mode] || "Practice";
-  const esPrefix = MODE_LABELS.es[mode] || "Practica";
-  const objectiveText = cleanText(objective);
-  const fallbackEn = getDisplayText(lesson?.description, "en");
-  const fallbackEs = getDisplayText(lesson?.description, "es") || fallbackEn;
-  const showConcreteEverywhere =
-    !!objectiveText && CONCRETE_LABEL_MODES.has(mode);
-
-  const label = {
-    en: objectiveText ? `${enPrefix}: ${objectiveText}` : fallbackEn,
-    es: showConcreteEverywhere
-      ? `${esPrefix}: ${objectiveText}`
-      : fallbackEs
-        ? `${esPrefix}: ${fallbackEs}`
-        : esPrefix,
-  };
-
-  Object.entries(MODE_LABELS).forEach(([lang, labels]) => {
-    if (lang === "en" || lang === "es") return;
-    const prefix = labels[mode] || labels.realtime;
-    if (showConcreteEverywhere) {
-      const targetDetail = extractTargetLanguageDetail(objectiveText);
-      const localizedContext =
-        lesson?.description && typeof lesson.description === "object"
-          ? localizeEmbeddedGrammarTerms(lesson.description[lang], lang)
-          : "";
-      const hasLocalizedContext = hasUsableLocalizedContext(
-        localizedContext,
-        fallbackEn,
-      );
-      label[lang] = targetDetail
-        ? `${prefix}: ${targetDetail}`
-        : hasLocalizedContext
-          ? `${prefix}: ${localizedContext}`
-          : prefix;
-      return;
-    }
-    const localizedContext =
-      lesson?.description && typeof lesson.description === "object"
-        ? localizeEmbeddedGrammarTerms(lesson.description[lang], lang)
-        : "";
-    if (hasUsableLocalizedContext(localizedContext, fallbackEn)) {
-      label[lang] = `${prefix}: ${localizedContext}`;
-    } else {
-      label[lang] = prefix;
-    }
-  });
-
-  if (showConcreteEverywhere) {
-    const targetDetail = extractTargetLanguageDetail(objectiveText);
-    label.es = targetDetail
-      ? `${esPrefix}: ${targetDetail}`
-      : fallbackEs
-        ? `${esPrefix}: ${fallbackEs}`
-        : esPrefix;
-  }
-
-  return label;
+  const forms = ["vocabulary", "grammar", "game"].includes(mode)
+    ? getLearnerForms(objective)
+    : "";
+  return buildPrefixedLabel(mode, (lang) =>
+    lang === "en"
+      ? objective || getDisplayText(lesson?.description, "en")
+      : forms || lesson?.description?.[lang],
+  );
 }
 
 function createAgendaItem({ lesson, mode, objective, index, source, block }) {
@@ -1036,6 +900,7 @@ export function getLessonAgenda(
       targetConceptByLanguage,
       targetExamplesByLanguage,
       targetFormsByLanguage,
+      objectiveText,
       ...portableItem
     } = item;
     const authoredTargetConcept = cleanText(
@@ -1051,16 +916,6 @@ export function getLessonAgenda(
     );
 
     if (authoredTargetConcept) {
-      // Word/short-chunk concepts ("mom", "lunedì, martedì") ARE the
-      // learner-facing objective — promoting their fuller example sentence
-      // ("Dad is working.") made the agenda preview and the Tutor drill full
-      // conjugated sentences at Pre-A1. Only prose criteria concepts (English
-      // authoring scaffolding like "Read a dialogue and...") still swap in
-      // the target-language example so English never leaks into a
-      // non-English support UI.
-      const conceptIsShortPhrase =
-        authoredTargetConcept.length <= 32 &&
-        authoredTargetConcept.split(/\s+/).length <= 4;
       const targetRole = getAgendaTargetRole(portableItem);
       const targetForms = authoredTargetForms.length
         ? authoredTargetForms
@@ -1069,21 +924,26 @@ export function getLessonAgenda(
           : targetRole === "form"
             ? [authoredTargetConcept]
             : [];
-      const adaptedLabel = Object.fromEntries(
-        Object.entries(MODE_LABELS).map(([lang, labels]) => [
-          lang,
-          `${labels[objectiveMode] || labels.realtime}: ${
-            lang === "en" || conceptIsShortPhrase
-              ? authoredTargetConcept
-              : authoredTargetExamples[0] || authoredTargetConcept
-          }`,
-        ]),
+      // Vocabulary entries ("mom", "lunedì, martedì") ARE the learner-facing
+      // objective. Promoting their example sentence ("Dad is working.") made
+      // the agenda preview and the Tutor drill full conjugated sentences at
+      // Pre-A1. Goals are authored as English instructions, so every other
+      // support language reads the hand-written objective instead.
+      const formLabel = buildFormLabel(
+        objectiveMode,
+        authoredTargetConcept,
+        objectiveText,
       );
+      const adaptedLabel =
+        targetRole === "goal" && objectiveText
+          ? { ...formLabel, ...objectiveText }
+          : formLabel;
       const label = portableItem.preserveCanonicalGoal
         ? portableItem.label
         : adaptedLabel;
       adaptedItems.push(normalizeAgendaItemSemantics({
         ...portableItem,
+        spanishExample: undefined,
         id: `target-${normalizedTarget}-${item.id}`,
         label,
         goal: portableItem.preserveCanonicalGoal
@@ -1156,7 +1016,7 @@ export function getLessonAgenda(
         const localizedDetail =
           lang === "en"
             ? detailEn
-            : localizedSkill === localizedLesson
+            : localizedLesson.includes(localizedSkill)
               ? localizedSkill
               : `${localizedSkill} — ${localizedLesson}`;
         return [
@@ -1167,6 +1027,7 @@ export function getLessonAgenda(
     );
     const groupEntry = normalizeAgendaItemSemantics({
       ...portableItem,
+      spanishExample: undefined,
       id: `target-${normalizedTarget}-${sourceLessonId}-${objectiveMode}`,
       label,
       goal: `${label.en}. Complete this objective in the selected practice language.`,
@@ -1196,6 +1057,21 @@ export function getLocalizedAgendaLabel(item, supportLang = "en") {
     cleanText(item.targetConcept) ||
     String(item.id || "")
   );
+}
+
+/**
+ * One sentence or pattern in the practice language that shows what a goal is
+ * about. Empty for vocabulary entries, whose label already is the example.
+ */
+export function getAgendaExample(item, supportLang = "en") {
+  if (!item || getAgendaTargetRole(item) !== "goal") return "";
+  const example = cleanText(item.targetExamples?.[0] || item.spanishExample);
+  const comparable = (text) => normalizeObjectiveKey(text.replace(/[。？！]/g, ""));
+  return comparable(getLocalizedAgendaLabel(item, supportLang)).includes(
+    comparable(example),
+  )
+    ? ""
+    : example;
 }
 
 export function buildUnitCurriculumSnapshot(
@@ -1294,7 +1170,7 @@ export function buildUnitQuizBlueprint(
       goal: getAgendaGoal(item),
       targetConcept: item.targetConcept,
       sourceConcept: item.sourceConcept,
-      labels: item.labels,
+      label: item.label,
       activityBrief: item.activityBrief,
       targetExamples: Array.isArray(item.targetExamples)
         ? item.targetExamples
@@ -1404,7 +1280,12 @@ export function buildCurriculumPromptContext(
       ? `REVIEW STRATEGY (format only): ${JSON.stringify(curriculumContext.reviewStrategy)}`
       : "",
     curriculumContext?.quizBlueprint?.questionTargets?.length
-      ? `QUIZ COVERAGE BLUEPRINT (authoritative): ${JSON.stringify(curriculumContext.quizBlueprint.questionTargets)}`
+      ? `QUIZ COVERAGE BLUEPRINT (authoritative): ${JSON.stringify(
+          curriculumContext.quizBlueprint.questionTargets.map(
+            // The label is learner-facing copy; the goal already says it.
+            (target) => ({ ...target, label: undefined }),
+          ),
+        )}`
       : "",
     curriculumContext?.targetLanguageAdapted
       ? "The source curriculum was authored for another practice language. Ignore legacy source-language examples in lesson content and create all examples in the selected target language."

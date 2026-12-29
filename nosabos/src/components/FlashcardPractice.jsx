@@ -37,11 +37,11 @@ import {
 import { MdOutlineSupportAgent } from "react-icons/md";
 import {
   LOW_LATENCY_TTS_FORMAT,
-  getPreferredTTSVoice,
   getTTSPlayer,
   stopTTSPlayback,
   TTS_LANG_TAG,
 } from "../utils/tts";
+import useSpeechReady from "../hooks/useSpeechReady";
 import { CEFR_COLORS, getConceptText } from "../data/flashcards/common";
 import { useSpeechPractice } from "../hooks/useSpeechPractice";
 import { callResponses, DEFAULT_RESPONSES_MODEL } from "../utils/llm";
@@ -66,6 +66,12 @@ import useHandsFreeVoiceStore, {
   useHandsFreeVoiceAdapter,
 } from "../hooks/useHandsFreeVoiceStore";
 import { voiceHandBeat } from "../utils/lessonVoiceHands";
+import {
+  authoredSaying,
+  buildFlashcardAnswerPrompt,
+  sayingExplanationRule,
+  sayingGradingRules,
+} from "../utils/flashcardIdioms";
 import {
   buildFlashcardVoiceState,
   flashcardRatingRelay,
@@ -166,6 +172,7 @@ const LANG_NAME = (code) => {
 
 // Build AI grading prompt for flashcard translation
 function buildFlashcardJudgePrompt({
+  card,
   concept,
   userAnswer,
   targetLang,
@@ -190,7 +197,9 @@ Policy:
 - Ignore minor grammatical errors if the meaning is clear.
 - Allow missing or incorrect accent marks/diacritics.
 - For common phrases, accept culturally appropriate equivalents.
-- If the meaning is significantly wrong or incomprehensible, say NO.
+- If the meaning is significantly wrong or incomprehensible, say NO.${sayingGradingRules(
+    { card, targetLang, targetName: TARGET },
+  )}
 
 Reply with ONE of these formats:
 YES | <xp_amount>
@@ -274,6 +283,7 @@ export default function FlashcardPractice({
   dailyReviewed = 0,
   dailyTarget = 0,
 }) {
+  useSpeechReady(isOpen);
   const [textAnswer, setTextAnswer] = useState("");
   const [showResult, setShowResult] = useState(false);
   const [isCorrect, setIsCorrect] = useState(false);
@@ -567,6 +577,7 @@ export default function FlashcardPractice({
   const {
     startRecording,
     stopRecording,
+    cancelRecording,
     isRecording,
     isConnecting,
     isEvaluating,
@@ -590,7 +601,7 @@ export default function FlashcardPractice({
         checkAnswerWithAI(text);
       }
     },
-    timeoutMs: pauseMs,
+    pauseMs,
   });
 
   // The card's own mic is recording the learner: keep the voice's mic shut so
@@ -608,6 +619,7 @@ export default function FlashcardPractice({
       const response = await callResponses({
         model: DEFAULT_RESPONSES_MODEL,
         input: buildFlashcardJudgePrompt({
+          card,
           concept: getConceptText(card, effectiveCardLanguage),
           userAnswer: answer,
           targetLang,
@@ -802,9 +814,8 @@ export default function FlashcardPractice({
       audioRef.current.pause();
       audioRef.current = null;
     }
-    if (isRecording) {
-      stopRecording();
-    }
+    // Nobody is waiting for this answer any more, so it is never sent.
+    cancelRecording();
     onClose();
   };
 
@@ -949,14 +960,21 @@ export default function FlashcardPractice({
     }
     streamingRef.current = true;
 
-    const sourceText = getConceptText(card, effectiveCardLanguage);
-    const prompt = `Translate "${sourceText}" to ${LANG_NAME(
-      targetLang,
-    )}. Reply with ONLY the translated word or phrase, nothing else. No explanations, no quotes, no punctuation unless part of the translation.`;
-
-    let resolvedTranslation = "";
+    // Sayings have a fixed answer in the deck, so there is nothing to ask.
+    const saying = authoredSaying(card, targetLang);
+    let resolvedTranslation = saying;
     try {
-      const result = await simplemodel.generateContentStream(prompt);
+      if (saying) {
+        setStreamedAnswer(saying);
+        return saying;
+      }
+      const result = await simplemodel.generateContentStream(
+        buildFlashcardAnswerPrompt({
+          card,
+          concept: getConceptText(card, effectiveCardLanguage),
+          targetName: LANG_NAME(targetLang),
+        }),
+      );
 
       let fullText = "";
       for await (const chunk of result.stream) {
@@ -1018,7 +1036,9 @@ export default function FlashcardPractice({
     )} to ${LANG_NAME(targetLang)}.
 
 Prompt (${LANG_NAME(effectiveCardLanguage)}): ${concept}
-Student translation attempt (${LANG_NAME(targetLang)}): ${userAnswer}
+Student translation attempt (${LANG_NAME(targetLang)}): ${userAnswer}${sayingExplanationRule(
+      { card, targetLang, targetName: LANG_NAME(targetLang) },
+    )}
 
 Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
 1) Correct translation: the best translation into ${LANG_NAME(targetLang)}
@@ -1136,7 +1156,6 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
       const player = await getTTSPlayer({
         text: phrase,
         langTag: TTS_LANG_TAG[targetLang] || TTS_LANG_TAG.es,
-        voice: getPreferredTTSVoice(),
         responseFormat: LOW_LATENCY_TTS_FORMAT,
       });
 

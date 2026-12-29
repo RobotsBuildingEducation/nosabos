@@ -72,7 +72,8 @@ import {
   RiStarFill,
   RiRefreshLine,
 } from "react-icons/ri";
-import { getPreferredTTSVoice, getTTSPlayer, TTS_LANG_TAG } from "../utils/tts";
+import { getTTSPlayer, TTS_LANG_TAG } from "../utils/tts";
+import useSpeechReady from "../hooks/useSpeechReady";
 import { watchPhonicsPlaybackCompletion } from "../utils/phonicsPlayback";
 import { useSpeechPractice } from "../hooks/useSpeechPractice";
 import { callResponses, DEFAULT_RESPONSES_MODEL } from "../utils/llm";
@@ -278,36 +279,36 @@ const ALPHABET_UI_TEXT = {
     playWord: "Lire le mot",
     close: "Fermer",
     sayThisWord: "Dis ce mot :",
-    grading: "Evaluation...",
+    grading: "Évaluation...",
     next: "Suivant",
     nextWord: "Mot suivant",
     correct: "Correct !",
-    tryAgain: "Reessaie",
+    tryAgain: "Réessaie",
     back: "Retour",
     connecting: "Connexion...",
-    stop: "Arreter",
+    stop: "Arrêter",
     record: "Enregistrer",
     recordingErrorTitle: "Erreur d'enregistrement",
-    recordingErrorDescription: "Impossible d'enregistrer. Reessaie.",
-    gradingErrorTitle: "Erreur d'evaluation",
-    gradingErrorDescription: "Impossible d'evaluer ta reponse.",
+    recordingErrorDescription: "Impossible d'enregistrer. Réessaie.",
+    gradingErrorTitle: "Erreur d'évaluation",
+    gradingErrorDescription: "Impossible d'évaluer ta réponse.",
     speechUnsupportedTitle: "Voix non prise en charge",
     speechUnsupportedDescription:
       "Ton navigateur ne prend pas en charge la reconnaissance vocale.",
-    micDeniedTitle: "Micro refuse",
-    micDeniedDescription: "Autorise l'acces au micro pour enregistrer.",
-    generateWordErrorTitle: "Impossible de generer un nouveau mot",
+    micDeniedTitle: "Micro refusé",
+    micDeniedDescription: "Autorise l'accès au micro pour enregistrer.",
+    generateWordErrorTitle: "Impossible de générer un nouveau mot",
     level: "Niveau",
-    progress: "Progres",
+    progress: "Progrès",
     alphabetHeadline: "Phonétique {language}",
     alphabetSubhead: "Pratique les lettres et les sons du {language}.",
     note:
-      "Ensuite, passe au mode Parcours dans le menu pour explorer les lecons.",
-    complete: "Felicitations ! Tu as termine l'alphabet.",
+      "Ensuite, passe au mode Parcours dans le menu pour explorer les leçons.",
+    complete: "Félicitations ! Tu as terminé l'alphabet.",
     startSkillTree: "Commencer l'arbre",
     newRound: "Nouvelle manche",
     collection: "Collection",
-    loadError: "Impossible de charger l'alphabet. Reessaie.",
+    loadError: "Impossible de charger l'alphabet. Réessaie.",
   },
   de: {
     vowel: "Vokal",
@@ -962,6 +963,7 @@ function LetterCard({
   const {
     startRecording,
     stopRecording,
+    cancelRecording,
     isRecording,
     isConnecting,
     isEvaluating,
@@ -985,7 +987,7 @@ function LetterCard({
         checkAnswerWithAI(recognized);
       }
     },
-    timeoutMs: pauseMs,
+    pauseMs,
   });
 
   // Voice mode: while the card's own mic records (and grades) the learner,
@@ -1162,6 +1164,7 @@ function LetterCard({
 
   const handleFlipBack = () => {
     playSound(selectSound);
+    cancelRecording();
     setIsFlipped(false);
     setTimeout(() => {
       setIsPracticeMode(false);
@@ -1254,7 +1257,6 @@ function LetterCard({
       const player = await getTTSPlayer({
         text: practiceWord,
         langTag: TTS_LANG_TAG[targetLang] || TTS_LANG_TAG.es,
-        voice: getPreferredTTSVoice(),
       });
 
       if (requestId !== wordPlaybackRequestRef.current) {
@@ -2007,6 +2009,7 @@ export default function AlphabetBootcamp({
   onFocusedPracticeUnavailable,
   pauseMs = 2000,
 }) {
+  useSpeechReady();
   const uiLang = normalizeSupportLanguage(appLanguage, DEFAULT_SUPPORT_LANGUAGE);
   const isLightTheme = useThemeStore((s) => s.themeMode) === "light";
   const playSound = useSoundSettings((s) => s.playSound);
@@ -2270,7 +2273,6 @@ export default function AlphabetBootcamp({
         const player = await getTTSPlayer({
           text,
           langTag: TTS_LANG_TAG[targetLang] || TTS_LANG_TAG.es,
-          voice: getPreferredTTSVoice(),
         });
 
         if (requestId !== playbackRequestRef.current) {

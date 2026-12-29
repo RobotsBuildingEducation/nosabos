@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { createDeferredService } from "./deferredService.js";
 import { createPublicIdentityActions } from "./identityActions.js";
 import { afterPublicPaint } from "./afterPublicPaint.js";
-import { recallLinksAccount, signOutForApp } from "./linksAccount.js";
+import { updatePublicUser } from "./firebase.js";
+import { hasLinksAccount, isSetUpInApp, recallLinksAccount, signOutForApp } from "./linksAccount.js";
 
 const storage = (initial = {}) => {
   const values = new Map(Object.entries(initial));
@@ -158,4 +159,47 @@ test("browser-extension accounts and signed-out browsers are left alone", () => 
   assert.equal(extension.getItem("local_npub"), "npub1me");
   assert.equal(signOutForApp(removable({})), false);
   assert.equal(recallLinksAccount(removable({ "links:account": "{broken" })), null);
+});
+
+test("only an account that finished setting up in the app opens signed in from /links", () => {
+  const fresh = removable({ local_nsec: "nsec1secret", local_npub: "npub1me" });
+  assert.equal(isSetUpInApp(fresh), false);
+  assert.equal(isSetUpInApp(removable({ "onboardingCompleted:npub1me": "true" })), false);
+  fresh.setItem("onboardingCompleted:npub1other", "true");
+  assert.equal(isSetUpInApp(fresh), false);
+  fresh.setItem("onboardingCompleted:npub1me", '{"completed":true,"completedAt":null}');
+  assert.equal(isSetUpInApp(fresh), true);
+});
+
+test("a name saved before the app has made the account's record is not an error; other failures are", async () => {
+  const saves = [];
+  const save = (error) => updatePublicUser("npub1me", { displayName: "Ana" }, async () => ({
+    updateUser: async (...args) => { saves.push(args); if (error) throw error; },
+  }));
+  await save();
+  assert.deepEqual(saves, [["npub1me", { displayName: "Ana" }]]);
+  await save(Object.assign(new Error("No document to update"), { code: "not-found" }));
+  await assert.rejects(save(Object.assign(new Error("denied"), { code: "permission-denied" })), /denied/);
+  await assert.rejects(save(new Error("offline")), /offline/);
+});
+
+test("the landing page asks for a name only when there is no account from /links to use", () => {
+  const map = new Map();
+  const saved = {
+    getItem: (key) => map.get(key) ?? null, setItem: (key, value) => map.set(key, value), removeItem: (key) => map.delete(key),
+  };
+  assert.equal(hasLinksAccount(saved), false);
+  saved.setItem("local_nsec", "nsec1secret");
+  saved.setItem("local_npub", "npub1me");
+  assert.equal(hasLinksAccount(saved), false, "already signed in");
+  signOutForApp(saved);
+  assert.equal(hasLinksAccount(saved), true);
+  assert.equal(hasLinksAccount(saved), true, "looking does not use it up");
+  assert.deepEqual(recallLinksAccount(saved), { nsec: "nsec1secret", npub: "npub1me" });
+  assert.equal(hasLinksAccount(saved), false);
+  for (const broken of ["{broken", "null", '{"npub":"npub1me"}']) {
+    map.clear();
+    saved.setItem("links:account", broken);
+    assert.equal(hasLinksAccount(saved), false, broken);
+  }
 });

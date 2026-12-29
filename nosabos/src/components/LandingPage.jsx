@@ -69,6 +69,7 @@ import {
 
 import { syncDocumentLanguage } from "../utils/documentLanguage";
 import { rememberSecretKeySignIn } from "../utils/authSession";
+import { hasLinksAccount, recallLinksAccount } from "../features/publicStartup/linksAccount.js";
 import { isNsecSecretKeyLike } from "../utils/nostrKeyDetection";
 import { INVITE_PASSES_ENABLED } from "../utils/invitePassConfig";
 import useSignupInviteCode from "../hooks/useSignupInviteCode";
@@ -944,7 +945,7 @@ const SignInView = ({ copy, onBack, onSignIn, onExtension, hasExtension }) => {
 
 const LandingPage = ({ onAuthenticated }) => {
   const { generateNostrKeys, auth, authWithExtension, isNip07Available, identityRuntime } =
-    usePublicIdentity();
+    usePublicIdentity({ recallAccount: recallLinksAccount });
   const playSound = useSoundSettings((s) => s.playSound);
   const warmupAudio = useSoundSettings((s) => s.warmupAudio);
   const preloadAudio = useSoundSettings((s) => s.preloadAudio);
@@ -990,6 +991,16 @@ const LandingPage = ({ onAuthenticated }) => {
   });
   const [view, setView] = useState("landing");
   const [displayName, setDisplayName] = useState("");
+  // Someone from /links already has a key, so "Create account" is all they need.
+  // Everyone else gives a name first. /links may still be making that key in its
+  // own tab, so listen for it, and never take away a name being typed.
+  const [isFromLinks, setIsFromLinks] = useState(() => hasLinksAccount());
+  useEffect(() => {
+    const update = () => setIsFromLinks(hasLinksAccount());
+    window.addEventListener("storage", update);
+    return () => window.removeEventListener("storage", update);
+  }, []);
+  const asksForName = !isFromLinks || Boolean(displayName);
   const [isCreating, setIsCreating] = useState(false);
   const [hasExtension, setHasExtension] = useState(false);
   const [showHeaderActions, setShowHeaderActions] = useState(false);
@@ -1076,12 +1087,10 @@ const LandingPage = ({ onAuthenticated }) => {
     playSound(submitActionSound);
     setIsCreating(true);
     try {
-      const did = await generateNostrKeys(displayName.trim());
+      // The account /links prepared, or a new one, which generateNostrKeys marks
+      // as a new registration itself.
+      await generateNostrKeys(displayName.trim());
       localStorage.setItem("displayName", displayName.trim());
-      try {
-        const npub = did?.npub || localStorage.getItem("local_npub") || "";
-        if (npub) sessionStorage.setItem("new_registration_npub", npub);
-      } catch {}
       onAuthenticated?.();
     } catch (e) {
       console.error(e);
@@ -1095,12 +1104,10 @@ const LandingPage = ({ onAuthenticated }) => {
     playSound(submitActionSound);
     setIsCreating(true);
     try {
-      const did = await generateNostrKeys("");
-      localStorage.setItem("displayName", "");
-      try {
-        const npub = did?.npub || localStorage.getItem("local_npub") || "";
-        if (npub) sessionStorage.setItem("new_registration_npub", npub);
-      } catch {}
+      // Someone who picked a name on /links keeps it.
+      if (!recallLinksAccount() && !localStorage.getItem("local_nsec"))
+        localStorage.setItem("displayName", "");
+      await generateNostrKeys("");
       onAuthenticated?.();
     } catch (e) {
       console.error(e);
@@ -1108,6 +1115,11 @@ const LandingPage = ({ onAuthenticated }) => {
       setIsCreating(false);
     }
   }, [isCreating, generateNostrKeys, onAuthenticated, playSound]);
+
+  // From /links there is no name here; onboarding asks if they never gave one.
+  const handleCreateAccount = asksForName ? handleCreate : handleInstantCreate;
+  const isCreateDisabled =
+    asksForName && (displayName.trim().length < 2 || hasSecretKeyInDisplayName);
 
   // Friends with an invite code need somewhere to enter it. Until invites are
   // on, the header still creates the account in one click.
@@ -1346,11 +1358,15 @@ const LandingPage = ({ onAuthenticated }) => {
             onClose={() => setIsSignupOpen(false)}
             lang={lang}
             title={copy.cta_final_title}
-            createLabel={copy.cta_start}
+            createLabel={copy.cta_create}
+            asksForName={asksForName}
+            nameIntro={refresh.signupIntro}
+            nameLabel={copy.placeholder_name}
+            isCreateDisabled={isCreateDisabled}
             name={displayName}
             onNameChange={setDisplayName}
             secretKeyWarning={secretKeyWarning}
-            onCreate={displayName.trim() ? handleCreate : handleInstantCreate}
+            onCreate={handleCreateAccount}
             isCreating={isCreating}
             inviteCode={inviteCode}
           />
@@ -1436,24 +1452,39 @@ const LandingPage = ({ onAuthenticated }) => {
               gap: "16px",
             }}
           >
-            <Input
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder={copy.placeholder_name}
-            />
-            {secretKeyWarning}
+            {asksForName && (
+              <>
+                <p
+                  style={{
+                    fontFamily: theme.fonts.body,
+                    fontSize: "1rem",
+                    fontWeight: 600,
+                    color: theme.colors.text.primary,
+                    lineHeight: 1.5,
+                    margin: 0,
+                  }}
+                >
+                  {refresh.signupIntro}
+                </p>
+                <Input
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder={copy.placeholder_name}
+                  aria-label={copy.placeholder_name}
+                />
+                {secretKeyWarning}
+              </>
+            )}
             <Button
-              onClick={handleCreate}
+              onClick={handleCreateAccount}
               loading={isCreating}
-              disabled={
-                displayName.trim().length < 2 || hasSecretKeyInDisplayName
-              }
+              disabled={isCreateDisabled}
               fullWidth
               size="lg"
               variant="primary"
               color="white"
             >
-              {copy.cta_start} →
+              {copy.cta_create} →
             </Button>
             <Button variant="secondary" onClick={openSignInView} fullWidth>
               {copy.cta_signin}
@@ -1474,23 +1505,32 @@ const LandingPage = ({ onAuthenticated }) => {
         </div>
       </section>
 
-      <LandingPageSections copy={copy} lang={lang} features={features} faqs={faqs}>
-        <Input
-          value={displayName}
-          onChange={(e) => setDisplayName(e.target.value)}
-          placeholder={copy.placeholder_name}
-        />
-        {secretKeyWarning}
+      <LandingPageSections
+        copy={copy}
+        lang={lang}
+        features={features}
+        faqs={faqs}
+        asksForName={asksForName}
+      >
+        {asksForName && (
+          <>
+            <Input
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder={copy.placeholder_name}
+              aria-label={copy.placeholder_name}
+            />
+            {secretKeyWarning}
+          </>
+        )}
         <Button
-          onClick={handleCreate}
+          onClick={handleCreateAccount}
           loading={isCreating}
-          disabled={
-            displayName.trim().length < 2 || hasSecretKeyInDisplayName
-          }
+          disabled={isCreateDisabled}
           fullWidth
           size="lg"
         >
-          {copy.cta_start} →
+          {copy.cta_create} →
         </Button>
         <Button variant="secondary" onClick={openSignInView} fullWidth>
           {copy.cta_signin}

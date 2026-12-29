@@ -23,7 +23,7 @@ export function SpeakSuccessCard({
     (userLanguage === "ja"
       ? "あなたの発話"
       : userLanguage === "pt"
-      ? "Voce disse"
+      ? "Você disse"
       : userLanguage === "de"
       ? "Du hast gesagt"
       : userLanguage === "es"

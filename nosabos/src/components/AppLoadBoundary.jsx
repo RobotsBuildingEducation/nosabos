@@ -3,10 +3,11 @@ import { appUpdateCoordinator } from "../pwa/appUpdateCoordinator";
 import { recordCrashlyticsError } from "../firebaseResources/crashlytics.js";
 
 import {
-  CHUNK_RELOAD_KEY,
   isChunkLoadError,
   getStaleAssetRecoveryInfo,
 } from "../pwa/staleAssetRecovery";
+import { getUpdateCopy } from "../pwa/updateCopy.js";
+import { detectInitialLanguage } from "../utils/initialLanguage.js";
 
 const DEV_CHUNK_RECOVERY_KEY = "nosabos_dev_chunk_recovery_attempted";
 
@@ -15,6 +16,7 @@ export default class AppLoadBoundary extends Component {
     super(props);
     this.state = {
       error: null,
+      isRecovering: false,
       isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
       updateState: appUpdateCoordinator.getState(),
     };
@@ -81,20 +83,23 @@ export default class AppLoadBoundary extends Component {
     this.setState({ isOnline: false });
   }
 
+  // Vite reports every failed download here, including quiet background ones
+  // for things the learner may never open. The page on screen still works, so
+  // leave it alone: whatever needed the file shows its own fallback. Just look
+  // for a new version, which brings up the update button.
   handlePreloadError(event) {
-    console.warn("Vite preload error encountered:", event);
+    console.warn("A file could not be downloaded:", event?.payload);
     const error =
       event?.payload instanceof Error
         ? event.payload
         : new Error("Failed to fetch dynamically imported module");
     void recordCrashlyticsError(error, {
-      error_boundary: "AppLoadBoundary",
+      error_boundary: "none",
       error_source: "vite:preloadError",
       is_chunk_load_error: true,
       pathname: typeof window !== "undefined" ? window.location.pathname : "",
     });
-    this.setState({ error });
-    if (import.meta.env.DEV) this.recoverDevelopmentChunkFailure();
+    appUpdateCoordinator.checkForUpdate({ reason: "preload_error" }).catch(() => {});
   }
 
   async recoverDevelopmentChunkFailure(force = false) {
@@ -127,68 +132,49 @@ export default class AppLoadBoundary extends Component {
   }
 
   handleAction(actionType) {
-    if (actionType === "update") {
-      appUpdateCoordinator.applyUpdate();
+    if (actionType !== "update") {
+      window.location.reload();
       return;
     }
-
-    // Bounded reload attempt tracking in sessionStorage
-    try {
-      if (typeof sessionStorage !== "undefined") {
-        sessionStorage.setItem(CHUNK_RELOAD_KEY, "attempted");
-      }
-    } catch {
-      // Ignore storage errors
+    if (import.meta.env.DEV) {
+      this.recoverDevelopmentChunkFailure(true);
+      return;
     }
-
-    if (typeof window !== "undefined") {
-      const isStaleAsset = isChunkLoadError(this.state.error);
-      if (isStaleAsset) {
-        if (import.meta.env.DEV) {
-          this.recoverDevelopmentChunkFailure(true);
-          return;
-        }
-        // A normal reload can reuse a stale cached document that still points
-        // at removed, hashed build assets. A unique URL forces the browser and
-        // any intermediary cache to request the current app shell.
-        const freshUrl = new URL(window.location.href);
-        freshUrl.searchParams.set("_piyali_reload", String(Date.now()));
-        window.location.replace(freshUrl.href);
-        return;
-      }
-      window.location.reload();
-    }
+    this.setState({ isRecovering: true });
+    // Ends in a reload into the new version.
+    void appUpdateCoordinator.recoverFromChunkError();
   }
 
   render() {
     if (!this.state.error) return this.props.children;
 
-    let hasAttemptedReload = false;
-    try {
-      if (typeof sessionStorage !== "undefined") {
-        hasAttemptedReload = sessionStorage.getItem(CHUNK_RELOAD_KEY) === "attempted";
-      }
-    } catch {
-      hasAttemptedReload = false;
-    }
-
+    const language = detectInitialLanguage();
     const recovery = getStaleAssetRecoveryInfo({
       error: this.state.error,
       isOnline: this.state.isOnline,
-      isUpdateReady: Boolean(this.state.updateState?.isUpdateReady),
-      hasAttemptedReload,
+      language,
     });
+    const copy = getUpdateCopy(language);
+    const updateFailed = this.state.updateState?.uiState === "error";
+    const isUpdating =
+      recovery.actionType === "update" && this.state.isRecovering && !updateFailed;
 
     return (
       <div className="app-load-error" role="alert">
         <div className="app-load-error__card">
           <h1>{recovery.title}</h1>
-          <p>{recovery.description}</p>
+          <p>
+            {recovery.actionType === "update" && this.state.isRecovering && updateFailed
+              ? copy.failed
+              : recovery.description}
+          </p>
           <button
             type="button"
+            disabled={isUpdating}
+            aria-busy={isUpdating}
             onClick={() => this.handleAction(recovery.actionType)}
           >
-            {recovery.actionLabel}
+            {isUpdating ? copy.updating : recovery.actionLabel}
           </button>
         </div>
       </div>

@@ -1,643 +1,163 @@
-// src/hooks/useSpeechPractice.js
-// Uses WebRTC + OpenAI Realtime API for cross-platform speech recognition
-// Works on in-app browsers (TikTok, Instagram, etc.) where Web Speech API is unavailable
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { appCheckFetch } from "../firebaseResources/firebaseResources";
+// The microphone for a spoken answer, on Gemini. Every exercise and the game
+// use this hook. It gives the text back through onResult, with a strict
+// comparison against `targetText`; an answer that failed carries an `error`.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getLanguagePromptName } from "../constants/languages";
+import { speechAnswerModel } from "../firebaseResources/firebaseResources";
 import { evaluateAttemptStrict } from "../utils/speechEvaluation";
+import {
+  canRecordSpeech,
+  createAnswerListener,
+  openAnswerMic,
+  speechError,
+  transcribeAnswer,
+} from "../utils/spokenAnswer";
 
-const BCP47_TO_WHISPER = {
-  ar: "ar",
-  zh: "zh",
-  es: "es",
-  en: "en",
-  pt: "pt",
-  fr: "fr",
-  it: "it",
-  hi: "hi",
-  nl: "nl",
-  nah: "es", // Nahuatl fallback to Spanish
-  ru: "ru",
-  de: "de",
-  ja: "ja",
-  el: "el",
-  pl: "pl",
-  ga: "ga",
-  yua: "es",
-};
+const METHOD = "gemini-audio";
+// The learner's saved pause, within what still feels like an answer
+const MIN_PAUSE_MS = 1200;
+const MAX_PAUSE_MS = 2000;
+// If the microphone goes dead mid-answer nothing is heard, not even the end.
+const GIVE_UP_MS = 25000;
 
-import { getRealtimeUrl } from "../utils/proxyEndpoints";
-import { reportMicAccessFailure, requestMicrophone } from "../utils/micAccess";
-
-const REALTIME_MODEL =
-  (import.meta.env?.VITE_REALTIME_MODEL || "gpt-realtime-2.1-mini") + "";
-const REALTIME_URL = getRealtimeUrl(REALTIME_MODEL);
-const MIN_SPEECH_TURN_MS = 500;
-const TRANSCRIPT_GRACE_MS = 2500;
-const SESSION_UPDATE_EVENT_ID = "speech-practice-session-update";
-
-function makeError(code, message) {
-  const err = new Error(message || code);
-  err.code = code;
-  return err;
-}
-
-function buildRealtimeSpeechSession({
-  transcriptionHint,
-  targetLang,
-  timeoutMs,
-  vadSilenceDurationMs,
-}) {
-  const whisperLang = BCP47_TO_WHISPER[targetLang] || "es";
-  const expectedUtterance = (transcriptionHint || "").toString().trim();
-  const transcriptionPrompt = [
-    `The input is spoken in the language with ISO-639-1 code "${whisperLang}".`,
-    "Transcribe the actual speech in that language's normal writing system only. Do not translate or transliterate it into another language or script.",
-    expectedUtterance
-      ? `The speaker is attempting the practice phrase "${expectedUtterance}" and may pronounce it incorrectly.`
-      : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  return {
-    type: "realtime",
-    output_modalities: ["text"],
-    instructions:
-      "Transcribe the user's speech exactly. Do not answer the user.",
-    audio: {
-      input: {
-        turn_detection: {
-          type: "server_vad",
-          silence_duration_ms:
-            vadSilenceDurationMs ?? Math.min(timeoutMs, 2000),
-          threshold: 0.35,
-          prefix_padding_ms: 120,
-          create_response: false,
-          interrupt_response: false,
-        },
-        transcription: {
-          model: "gpt-4o-mini-transcribe",
-          language: whisperLang,
-          prompt: transcriptionPrompt,
-        },
-      },
-    },
-  };
-}
-
-export function useSpeechPractice({
-  targetText,
-  targetLang = "es",
-  transcriptionHint = "",
-  onResult,
-  timeoutMs = 15000,
-  maxConnectionMs = 10000,
-  vadSilenceDurationMs = null,
-  speechStopDelayMs = 1500,
-  responseDoneDelayMs = 500,
-} = {}) {
-  const pcRef = useRef(null);
-  const dcRef = useRef(null);
-  const localStreamRef = useRef(null);
-  const evalRef = useRef({
-    inProgress: false,
-    speechDone: false,
-    timeoutId: null,
-    silenceTimeoutId: null,
-    connectionTimeoutId: null,
-  });
-  const transcriptRef = useRef("");
-  const sessionVersionRef = useRef(0);
-  const [isRecording, setIsRecording] = useState(false);
-  const [isConnecting, setIsConnecting] = useState(false);
-  const [isEvaluating, setIsEvaluating] = useState(false);
+export function useSpeechPractice(options = {}) {
+  // targetText, targetLang, supportLang, transcriptionHint, pauseMs, onResult
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  // The answer being recorded now, or null
+  const answerRef = useRef(null);
+  const [phase, setPhase] = useState("idle"); // idle | connecting | recording | evaluating
   const [stream, setStream] = useState(null);
 
-  // Check if we have the realtime URL configured
-  const supportsSpeech = useMemo(() => {
-    const hasWindow = typeof window !== "undefined";
-    const hasRTC = hasWindow && typeof RTCPeerConnection !== "undefined";
-    const hasMedia =
-      typeof navigator !== "undefined" &&
-      !!navigator.mediaDevices?.getUserMedia;
-    const hasRealtimeUrl = !!REALTIME_URL;
-    return hasRTC && hasMedia && hasRealtimeUrl;
-  }, []);
-
   const cleanup = useCallback(() => {
-    sessionVersionRef.current++;
-    // Close data channel
-    try {
-      dcRef.current?.close?.();
-    } catch {}
-    dcRef.current = null;
-
-    // Close peer connection
-    try {
-      pcRef.current?.close?.();
-    } catch {}
-    pcRef.current = null;
-
-    // Stop local media stream
-    try {
-      const tracks = localStreamRef.current?.getTracks?.();
-      tracks?.forEach((t) => t.stop());
-    } catch {}
-    localStreamRef.current = null;
-
-    // Clear timeouts
-    if (evalRef.current.timeoutId) clearTimeout(evalRef.current.timeoutId);
-    if (evalRef.current.silenceTimeoutId)
-      clearTimeout(evalRef.current.silenceTimeoutId);
-    if (evalRef.current.connectionTimeoutId)
-      clearTimeout(evalRef.current.connectionTimeoutId);
-    evalRef.current.timeoutId = null;
-    evalRef.current.silenceTimeoutId = null;
-    evalRef.current.connectionTimeoutId = null;
-    evalRef.current.finishRecording = null;
-    evalRef.current.scheduleFinish = null;
-    evalRef.current.userStopped = false;
-    evalRef.current.ready = false;
-    evalRef.current.inProgress = false;
-    evalRef.current.speechDone = false;
-    transcriptRef.current = "";
+    const answer = answerRef.current;
+    answerRef.current = null;
+    if (answer) {
+      clearTimeout(answer.giveUp);
+      answer.mic?.close();
+    }
     setStream(null);
-    setIsRecording(false);
-    setIsConnecting(false);
-    setIsEvaluating(false);
+    setPhase("idle");
   }, []);
 
   useEffect(() => cleanup, [cleanup]);
 
   useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (
-        document.hidden &&
-        (isRecording || isConnecting || localStreamRef.current || pcRef.current)
-      ) {
-        cleanup();
-      }
+    const leave = () => {
+      if (document.hidden && answerRef.current) cleanup();
     };
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, [cleanup, isRecording, isConnecting]);
+    document.addEventListener("visibilitychange", leave);
+    return () => document.removeEventListener("visibilitychange", leave);
+  }, [cleanup]);
 
-  const report = useCallback(
-    async ({ recognizedText = "", confidence = 0, audioMetrics, method }) => {
-      if (!targetText) return;
-      const evaluation = evaluateAttemptStrict({
+  const finish = useCallback(
+    async (answer, recognizedText, error = null) => {
+      if (answerRef.current !== answer) return;
+      const { targetText, targetLang = "es", onResult } = optionsRef.current;
+      cleanup();
+      await onResult?.({
+        evaluation: error
+          ? null
+          : evaluateAttemptStrict({
+              recognizedText,
+              confidence: 0.9,
+              audioMetrics: null,
+              targetSentence: targetText,
+              lang: targetLang,
+            }),
         recognizedText,
-        confidence,
-        audioMetrics,
-        targetSentence: targetText,
-        lang: targetLang,
-      });
-      onResult?.({
-        evaluation,
-        recognizedText,
-        confidence,
-        audioMetrics,
-        method,
+        confidence: error ? 0 : 0.9,
+        audioMetrics: null,
+        method: METHOD,
+        ...(error ? { error } : {}),
       });
     },
-    [onResult, targetLang, targetText]
+    [cleanup],
+  );
+
+  const understand = useCallback(
+    async (answer) => {
+      if (answerRef.current !== answer || answer.understanding) return;
+      const nothing = () => finish(answer, "", speechError("no-speech", "No speech was captured."));
+      if (!answer.listener.heardAnything()) return nothing();
+      answer.understanding = true;
+      setPhase("evaluating");
+      const { targetLang = "es", supportLang, transcriptionHint } = optionsRef.current;
+      let heard = "";
+      try {
+        heard = await transcribeAnswer({
+          model: speechAnswerModel,
+          chunks: answer.listener.recording(),
+          language: getLanguagePromptName(targetLang) || targetLang,
+          supportLanguage: supportLang ? getLanguagePromptName(supportLang) || supportLang : "",
+          hint: transcriptionHint,
+        });
+      } catch (error) {
+        console.warn("Spoken answer failed:", error);
+        return finish(answer, "", speechError("transcription-failed", error?.message));
+      }
+      if (answerRef.current !== answer) return;
+      if (heard) return finish(answer, heard);
+      if (answer.stopped) return nothing();
+      // It was only the room, so the learner hasn't answered yet.
+      answer.listener.startOver();
+      answer.understanding = false;
+      setPhase("recording");
+    },
+    [finish],
   );
 
   const startRecording = useCallback(async () => {
-    if (!targetText) throw makeError("no-target", "target missing");
-    if (evalRef.current.inProgress) return;
-    if (!REALTIME_URL)
-      throw makeError("no-realtime-url", "Realtime URL not configured");
-    if (typeof RTCPeerConnection === "undefined")
-      throw makeError("no-webrtc", "WebRTC not supported");
-    if (
-      typeof navigator === "undefined" ||
-      !navigator.mediaDevices?.getUserMedia
-    ) {
-      const error = makeError("no-media", "getUserMedia not supported");
-      error.micErrorName = "NotSupportedError";
-      reportMicAccessFailure(error);
+    const { targetText, pauseMs } = optionsRef.current;
+    if (!targetText) throw speechError("no-target", "target missing");
+    if (answerRef.current) return;
+    const answer = {
+      listener: createAnswerListener({
+        pauseMs: Math.min(MAX_PAUSE_MS, Math.max(MIN_PAUSE_MS, Number(pauseMs) || 0)),
+      }),
+    };
+    answerRef.current = answer;
+    setPhase("connecting");
+    answer.mic = openAnswerMic((pcm) => {
+      if (answerRef.current !== answer || answer.stopped) return;
+      const now = answer.listener.hear(pcm);
+      if (answer.understanding || now === "listening") return;
+      answer.stopped = now === "nothing" || answer.listener.isLast();
+      void understand(answer);
+    });
+    try {
+      if (!(await answer.mic.ready) || answerRef.current !== answer) return;
+    } catch (error) {
+      if (answerRef.current === answer) cleanup();
       throw error;
     }
-
-    const sessionVersion = ++sessionVersionRef.current;
-    const isCurrentSession = () => sessionVersion === sessionVersionRef.current;
-
-    // Show connecting spinner immediately
-    setIsConnecting(true);
-
-    evalRef.current.inProgress = true;
-    evalRef.current.speechDone = false;
-    transcriptRef.current = "";
-
-    let localStream;
-    try {
-      // Must precede getUserMedia: a "playback" audioSession (set by the TTS
-      // unlock) makes mobile Safari throw "AudioSession category not compatible
-      // with audio capture".
-      try {
-        if (typeof navigator !== "undefined" && navigator.audioSession &&
-            navigator.audioSession.type !== "play-and-talk") {
-          navigator.audioSession.type = "play-and-talk";
-        }
-      } catch {
-        // Best-effort; getUserMedia will surface real failures.
-      }
-      localStream = await requestMicrophone({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
-    } catch (err) {
-      if (!isCurrentSession()) return;
-      evalRef.current.inProgress = false;
-      setIsConnecting(false);
-      const denied = makeError("mic-denied", err?.message || "microphone access denied");
-      // Keep the real cause so screens can tell the mic-help modal is up.
-      denied.micErrorName = err?.name;
-      denied.micAccessKind = err?.micAccessKind || null;
-      throw denied;
-    }
-
-    if (!isCurrentSession()) {
-      localStream.getTracks().forEach((track) => track.stop());
-      return;
-    }
-    localStreamRef.current = localStream;
-    // Do not send capture or display an active waveform until the channel
-    // opens. SDP acceptance alone does not mean the recorder is ready.
-    localStream.getAudioTracks().forEach((track) => { track.enabled = false; });
-
-    try {
-      const pc = new RTCPeerConnection();
-      pcRef.current = pc;
-      const realtimeSession = buildRealtimeSpeechSession({
-        transcriptionHint,
-        targetLang,
-        timeoutMs,
-        vadSilenceDurationMs,
-      });
-
-      // Add transceiver for receiving audio (required by the Realtime API)
-      pc.addTransceiver("audio", { direction: "recvonly" });
-
-      // Add local audio track
-      localStream
-        .getTracks()
-        .forEach((track) => pc.addTrack(track, localStream));
-
-      // Create data channel for events
-      const dc = pc.createDataChannel("oai-events");
-      dcRef.current = dc;
-
-      let hasDetectedSpeech = false;
-      let waitingForTurnEnd = false;
-      let speechStartedAt = 0;
-      const failRecording = (code, message) => {
-        if (!isCurrentSession()) return;
-        cleanup();
-        onResult?.({
-          evaluation: null, recognizedText: "", confidence: 0,
-          audioMetrics: null, method: "realtime-whisper",
-          error: makeError(code, message),
-        });
-      };
-
-      const scheduleFinish = (
-        preferredDelayMs,
-        { waitForTranscript = false } = {}
-      ) => {
-        if (evalRef.current.silenceTimeoutId) {
-          clearTimeout(evalRef.current.silenceTimeoutId);
-        }
-
-        const transcriptReady = !!transcriptRef.current.trim();
-        const delayMs =
-          waitForTranscript && !transcriptReady
-            ? Math.max(preferredDelayMs, TRANSCRIPT_GRACE_MS)
-            : preferredDelayMs;
-
-        evalRef.current.silenceTimeoutId = setTimeout(() => {
-          if (!evalRef.current.inProgress || evalRef.current.speechDone) return;
-          finishRecording();
-        }, delayMs);
-      };
-
-      const finishRecording = async () => {
-        if (!isCurrentSession()) return;
-        if (!evalRef.current.inProgress || evalRef.current.speechDone) return;
-        evalRef.current.speechDone = true;
-        waitingForTurnEnd = false;
-        setIsEvaluating(true);
-
-        if (evalRef.current.timeoutId) clearTimeout(evalRef.current.timeoutId);
-        if (evalRef.current.silenceTimeoutId)
-          clearTimeout(evalRef.current.silenceTimeoutId);
-        if (evalRef.current.connectionTimeoutId)
-          clearTimeout(evalRef.current.connectionTimeoutId);
-
-        const finalTranscript = transcriptRef.current.trim();
-        if (!finalTranscript) {
-          failRecording("no-speech", "No speech was captured. Try recording again after the microphone is ready.");
-          return;
-        }
-
-        // Report result
-        await report({
-          recognizedText: finalTranscript,
-          confidence: finalTranscript ? 0.9 : 0, // Whisper is generally high confidence
-          audioMetrics: null,
-          method: "realtime-whisper",
-        });
-
-        if (isCurrentSession()) cleanup();
-      };
-
-      evalRef.current.finishRecording = finishRecording;
-      evalRef.current.scheduleFinish = scheduleFinish;
-
-      dc.onopen = () => {
-        if (!isCurrentSession()) return;
-        // Keep this update in sync with the initial call session. Some deployed
-        // SDP proxies only apply defaults at call creation, so the data channel
-        // update is still useful as a compatibility belt-and-suspenders.
-        dc.send(
-          JSON.stringify({
-            type: "session.update",
-            event_id: SESSION_UPDATE_EVENT_ID,
-            session: realtimeSession,
-          })
-        );
-        if (evalRef.current.connectionTimeoutId) clearTimeout(evalRef.current.connectionTimeoutId);
-        evalRef.current.connectionTimeoutId = null;
-        evalRef.current.ready = true;
-        localStream.getAudioTracks().forEach((track) => { track.enabled = true; });
-        setStream(localStream);
-        setIsConnecting(false);
-        setIsRecording(true);
-        // Bound total capture separately from connection setup. Speaking must
-        // not be cut off by the former ten-second connection deadline.
-        evalRef.current.timeoutId = setTimeout(() => {
-          if (isCurrentSession()) finishRecording();
-        }, Math.max(30000, timeoutMs));
-      };
-
-      dc.onmessage = (evt) => {
-        if (!isCurrentSession()) return;
-        try {
-          const msg = JSON.parse(evt.data);
-          const msgType = msg?.type || "";
-
-          // Handle input audio transcription completed (both event type variants)
-          if (
-            (msgType ===
-              "conversation.item.input_audio_transcription.completed" ||
-              msgType === "input_audio_transcription.completed") &&
-            msg.transcript
-          ) {
-            const transcript = (msg.transcript || "").trim();
-            if (transcript) {
-              hasDetectedSpeech = true;
-              transcriptRef.current = transcript;
-
-              // Reset silence timeout when we receive speech
-              if (evalRef.current.silenceTimeoutId) {
-                clearTimeout(evalRef.current.silenceTimeoutId);
-              }
-
-              // Start silence detection - wait for no more speech
-              evalRef.current.silenceTimeoutId = setTimeout(() => {
-                finishRecording();
-              }, timeoutMs);
-
-              if (evalRef.current.userStopped) {
-                scheduleFinish(80);
-              } else if (waitingForTurnEnd) {
-                scheduleFinish(Math.min(speechStopDelayMs, 180));
-              }
-            }
-          }
-
-          // Handle speech started
-          if (msgType === "input_audio_buffer.speech_started") {
-            hasDetectedSpeech = true;
-            waitingForTurnEnd = false;
-            speechStartedAt = Date.now();
-            if (evalRef.current.silenceTimeoutId) {
-              clearTimeout(evalRef.current.silenceTimeoutId);
-              evalRef.current.silenceTimeoutId = null;
-            }
-          }
-
-          // Handle speech stopped - server detected end of speech
-          if (msgType === "input_audio_buffer.speech_stopped") {
-            const speechDurationMs = speechStartedAt
-              ? Date.now() - speechStartedAt
-              : MIN_SPEECH_TURN_MS;
-            speechStartedAt = 0;
-            if (
-              speechDurationMs < MIN_SPEECH_TURN_MS &&
-              !transcriptRef.current.trim()
-            ) {
-              hasDetectedSpeech = false;
-              waitingForTurnEnd = false;
-              return;
-            }
-
-            if (hasDetectedSpeech) {
-              waitingForTurnEnd = true;
-              // Give Whisper a moment to deliver the final transcript, then finish quickly.
-              scheduleFinish(speechStopDelayMs, { waitForTranscript: true });
-            }
-          }
-
-          // In transcription mode, response.done can fire before the user has
-          // said anything. Only let it speed up completion after we already
-          // have a transcript.
-          if (
-            msgType === "response.done" &&
-            transcriptRef.current.trim()
-          ) {
-            waitingForTurnEnd = true;
-            scheduleFinish(responseDoneDelayMs);
-          }
-
-          // Handle errors
-          if (msgType === "error") {
-            console.error("Realtime API error:", msg.error);
-            const erroredEventId = msg?.error?.event_id || msg?.event_id || "";
-            if (
-              erroredEventId === SESSION_UPDATE_EVENT_ID &&
-              !hasDetectedSpeech &&
-              !transcriptRef.current.trim()
-            ) {
-              return;
-            }
-
-            // Empty commits from an older/default provider configuration do
-            // not mean the learner's connection failed.
-            if (msg.error?.code === "input_audio_buffer_commit_empty") return;
-            if (transcriptRef.current.trim()) {
-              finishRecording();
-            } else {
-              failRecording("realtime-error", msg.error?.message || "Speech service error");
-            }
-          }
-
-          if (
-            msgType ===
-              "conversation.item.input_audio_transcription.failed" ||
-            msgType === "input_audio_transcription.failed"
-          ) {
-            const message =
-              msg?.error?.message ||
-              msg?.error?.code ||
-              "Realtime transcription failed";
-            console.error("Realtime transcription failed:", message);
-            if (!transcriptRef.current.trim()) {
-              failRecording("transcription-failed", message);
-            }
-          }
-        } catch (e) {
-          console.warn("Failed to parse realtime message:", e);
-        }
-      };
-
-      dc.onerror = (err) => {
-        if (!isCurrentSession()) return;
-        console.error("Data channel error:", err);
-        failRecording("connection-failed", "The voice connection failed.");
-      };
-
-      dc.onclose = () => {
-        if (!isCurrentSession()) return;
-        if (evalRef.current.inProgress && !evalRef.current.speechDone) {
-          // Connection closed unexpectedly
-          const finalTranscript = transcriptRef.current.trim();
-          if (finalTranscript) finishRecording();
-          else failRecording("connection-closed", "The voice connection closed before a transcript was received.");
-        }
-      };
-
-      // Create and send offer
-      evalRef.current.connectionTimeoutId = setTimeout(() => {
-        failRecording("connection-timeout", "The microphone could not connect to the speech service.");
-      }, maxConnectionMs);
-      const offer = await pc.createOffer();
-      if (!isCurrentSession()) return;
-      await pc.setLocalDescription(offer);
-      if (!isCurrentSession()) return;
-
-      let resp = null;
-      let jsonExchangeError = null;
-      try {
-        resp = await appCheckFetch(REALTIME_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            sdp: offer.sdp,
-            model: REALTIME_MODEL,
-            session: realtimeSession,
-          }),
-        });
-      } catch (err) {
-        jsonExchangeError = err;
-      }
-
-      if (!isCurrentSession()) return;
-
-      if (!resp || (!resp.ok && [400, 415].includes(resp.status))) {
-        resp = await appCheckFetch(REALTIME_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/sdp" },
-          body: offer.sdp,
-        });
-      }
-
-      if (!isCurrentSession()) return;
-
-      if (!resp.ok) {
-        throw new Error(
-          `SDP exchange failed: HTTP ${resp.status}${
-            jsonExchangeError ? ` (${jsonExchangeError.message})` : ""
-          }`
-        );
-      }
-
-      const answerSdp = await resp.text();
-      if (!isCurrentSession()) return;
-      await pc.setRemoteDescription({ type: "answer", sdp: answerSdp });
-      if (!isCurrentSession()) return;
-
-      // The data channel's onopen callback starts capture, not SDP completion.
-    } catch (err) {
-      if (!isCurrentSession()) return;
-      cleanup();
-      throw makeError(
-        "connection-failed",
-        err?.message || "Failed to connect to realtime API"
-      );
-    }
-  }, [
-    report,
-    targetLang,
-    targetText,
-    timeoutMs,
-    maxConnectionMs,
-    vadSilenceDurationMs,
-    speechStopDelayMs,
-    responseDoneDelayMs,
-    transcriptionHint,
-    onResult,
-    cleanup,
-  ]);
+    answer.ready = true;
+    answer.giveUp = setTimeout(() => {
+      answer.stopped = true;
+      void understand(answer);
+    }, GIVE_UP_MS);
+    setStream(answer.mic.stream);
+    // A very short answer can already be on its way.
+    if (!answer.understanding) setPhase("recording");
+  }, [cleanup, understand]);
 
   const stopRecording = useCallback(() => {
-    if (!evalRef.current.inProgress || evalRef.current.speechDone) return;
-    if (!evalRef.current.ready) {
-      // Stopping during setup is cancellation, not a failed evaluation.
-      cleanup();
-      return;
-    }
-
-    const currentTranscript = transcriptRef.current.trim();
-    if (currentTranscript) {
-      evalRef.current.finishRecording?.();
-      return;
-    }
-
-    evalRef.current.userStopped = true;
-    setIsEvaluating(true);
-    setIsRecording(false);
-    setStream(null);
-
-    try {
-      // Keep sending silence until server VAD commits and transcription
-      // finishes. Stopping the track here can remove that trailing silence.
-      localStreamRef.current?.getTracks()?.forEach((track) => { track.enabled = false; });
-    } catch {}
-
-    if (evalRef.current.scheduleFinish) {
-      evalRef.current.scheduleFinish(1200, { waitForTranscript: true });
-    } else if (evalRef.current.finishRecording) {
-      evalRef.current.finishRecording();
-    } else {
-      cleanup();
-    }
-  }, [cleanup]);
+    const answer = answerRef.current;
+    if (!answer) return;
+    // Stopping before the microphone opened is a change of mind.
+    if (!answer.ready) return cleanup();
+    answer.stopped = true;
+    void understand(answer);
+  }, [cleanup, understand]);
 
   return {
     startRecording,
     stopRecording,
     cancelRecording: cleanup,
-    isRecording,
-    isConnecting,
-    isEvaluating,
+    isRecording: phase === "recording",
+    isConnecting: phase === "connecting",
+    isEvaluating: phase === "evaluating",
     stream,
-    supportsSpeech,
+    supportsSpeech: canRecordSpeech(),
   };
 }

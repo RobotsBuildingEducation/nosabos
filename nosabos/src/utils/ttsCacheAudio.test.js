@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { encodeTTSWav, findTTSStartFrame, findTTSEndFrame, isAudibleSpeech, prepareTTSCacheAudio } from "./ttsCacheAudio.js";
+import { isStrayNarration, encodeTTSWav, findTTSStartFrame, findTTSEndFrame, isAudibleSpeech, isTTSTakeTooLong, prepareTTSCacheAudio, prepareTTSRecording } from "./ttsCacheAudio.js";
 
 function buffer(channels, sampleRate = 1000) {
   return { numberOfChannels: channels.length, length: channels[0].length, sampleRate, getChannelData: (index) => channels[index] };
@@ -127,4 +127,66 @@ test("prepareTTSCacheAudio detects silent recordings and rejects them", async (t
   assert.equal(result.prepared, false);
   assert.equal(result.isSilent, true);
   assert.equal(result.blob, null);
+});
+
+test("a finished narration becomes a trimmed 24 kHz WAV", async () => {
+  const samples = new Float32Array(24000 * 3);
+  samples.fill(0.3, 24000, 48000); // One spoken second between two silent ones.
+  const wav = prepareTTSRecording(samples, 24000, "Buenos días");
+  assert.equal(wav.type, "audio/wav");
+  const view = new DataView(await wav.arrayBuffer());
+  assert.equal(view.getUint16(22, true), 1);
+  assert.equal(view.getUint32(24, true), 24000);
+  const seconds = view.getUint32(40, true) / 2 / 24000;
+  assert.ok(seconds >= 1 && seconds < 1.6, `${seconds}s kept`);
+});
+
+test("silent narrations, empty ones, and ones far longer than their text are not kept", () => {
+  assert.equal(prepareTTSRecording(new Float32Array(24000), 24000, "Hola"), null);
+  assert.equal(prepareTTSRecording(new Float32Array(0), 24000, "Hola"), null);
+  // "Hola" with the instructions read aloud before it.
+  assert.equal(prepareTTSRecording(new Float32Array(24000 * 9).fill(0.3), 24000, "Hola"), null);
+  // Long silence around a short word is trimmed first, not held against it.
+  const padded = new Float32Array(24000 * 20);
+  padded.fill(0.3, 24000 * 10, 24000 * 11);
+  assert.ok(prepareTTSRecording(padded, 24000, "Hola"));
+});
+
+test("slow, natural readings are within the length limit in every kind of script", () => {
+  for (const [text, seconds] of [
+    ["a", 2.5],
+    ["Hola", 3],
+    ["El perro corre por el parque con su dueño cada mañana.", 9], // about 6 characters a second
+    ["私は毎日学校へ行きます。", 6],
+    ["1987", 5],
+    ["나는 매일 학교에 갑니다.", 5],
+  ]) assert.equal(isTTSTakeTooLong(seconds, text), false, text);
+  assert.equal(isTTSTakeTooLong(20, "El perro corre por el parque con su dueño cada mañana."), true);
+});
+
+test("a recording that leaves words out isn't kept", () => {
+  const speech = (seconds) => new Float32Array(24000 * seconds).fill(0.3);
+  assert.equal(prepareTTSRecording(speech(0.8), 24000, "Lee la nota y dime qué dice."), null);
+  assert.ok(prepareTTSRecording(speech(1.8), 24000, "Lee la nota y dime qué dice."));
+  assert.ok(prepareTTSRecording(speech(0.6), 24000, "Sí."));
+});
+
+test("only a voice that has left the line counts as astray", () => {
+  // Transcripts Gemini really sent, with the line it was given.
+  for (const [said, text] of [
+    ["Based on the user's explicit instructions, I will", "¿Dónde está mi bolso?"],
+    [" adorable, enérgica y juguetona: Preséntame", "Preséntame a tu familia, por favor."],
+    ["¡Buenos días! ¿Qué se te antoja tragar?", "Good morning! What would you like to eat?"],
+    ["Based on the user's explicit instructions", "今日は何曜日ですか。"],
+  ]) assert.equal(isStrayNarration(said, text), true, said);
+  for (const [said, text] of [
+    ["", "¿Dónde está mi bolso?"],
+    [" el lunes.", "Repite conmigo: el lunes."],
+    [" enclave \"mostrador\" means counter.", "The word \"mostrador\" means counter."],
+    ["Good morning! What wouldyou like to eat?", "Good morning! What would you like to eat?"],
+    ["Hoy es lun", "Hoy es lunes y mañana es martes."],
+    ["私のあとに言ってください。月曜日。", "私のあとに言ってください。月曜日。"],
+    ["Son las tres y media de la tarde.", "Son las 3:30 de la tarde."],
+    ["शुक्रिया! मेरा बैग", "शुक्रिया! मेरा बैग कहाँ है?"],
+  ]) assert.equal(isStrayNarration(said, text), false, said);
 });

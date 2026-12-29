@@ -1,5 +1,6 @@
 // The real onboarding drawer with no account: nothing is saved.
 // /tests/browser/onboarding.html?lang=es&theme=dark&goal=Talk+with+my+grandmother
+// Add &name=Ana for someone who already gave a name on the landing page.
 import { createRoot } from "react-dom/client";
 import { ChakraProvider } from "@chakra-ui/react";
 import { MemoryRouter } from "react-router-dom";
@@ -18,6 +19,7 @@ const initialDraft = {
   supportLang: lang,
   targetLang: "es",
   learningGoals: { es: goal },
+  displayName: query.get("name") || "",
   themeMode,
 };
 

@@ -1,6 +1,6 @@
 # Realtime SDP Worker
 
-This Worker replaces Firebase `exchangeRealtimeSDP` for narration, speech practice,
+This Worker replaced the Firebase function `exchangeRealtimeSDP` (removed 2026-12-26) for narration, speech practice,
 and any OpenAI Realtime conversations using `VITE_REALTIME_URL`. It only exchanges
 SDP; audio and data-channel events go directly between the client and OpenAI. The
 player still waits for complete WebRTC playout before caching. Warmup prepares one
@@ -36,8 +36,8 @@ encoding. Offline decoding failures fall back to the original playable recording
 
 The user approved the production cutover on 2026-09-19. The live frontend now
 uses `https://nosabos-tts-proxy.robotsbuildingeducation.workers.dev`; the separately
-named staging Worker remains the localhost default. The Firebase fallback has
-minimum instances zero. See [the rollout record](production-rollout.md) for
+named staging Worker remains the localhost default. The Firebase fallback was
+removed on 2026-12-26. See [the rollout record](production-rollout.md) for
 deployed versions, verification, and rollback details.
 
 Wrangler login, Worker deployment, and frontend publication are separate actions.
@@ -116,14 +116,9 @@ production App Check to make a local test pass.
 1. Deploy the Worker and secret, verify health, rejected unauthenticated requests,
    valid App Check requests, and real narration/replay.
 2. Set `VITE_REALTIME_URL` to its URL, build, then deploy Firebase Hosting.
-3. After the live cutover is verified, change `exchangeRealtimeSDP.minInstances`
-   from `1` to `0` in `functions/index.js`, then run
-   `firebase deploy --only functions:exchangeRealtimeSDP --project nosabo-30dcb`.
-   Other Firebase functions remain untouched.
-4. Roll back by restoring
-   `https://us-central1-nosabo-30dcb.cloudfunctions.net/exchangeRealtimeSDP` in
-   `VITE_REALTIME_URL` and rebuilding/redeploying the frontend. The fallback still
-   works with zero minimum instances, but may have cold starts.
+3. Roll back a bad Worker release with `wrangler rollback`. There is no Firebase
+   fallback any more, and piyali.app and nosabos.app always use the Worker through
+   `/api/tts-proxy`, whatever `VITE_REALTIME_URL` says.
 
 Workers removes the need for a reserved Firebase instance. Cloudflare's free tier
 currently includes 100,000 requests/day and 10 ms CPU/invocation; OpenAI usage is
@@ -239,10 +234,8 @@ The scaling change used the Cloud Functions API with the update mask
 existing function. The source file mirrors `minInstances: 0` for future deploys.
 Other Firebase functions and hosting rewrites were not changed.
 
-Existing open app versions can still call Firebase until they update. Keeping
-the endpoint at zero minimum instances preserves that compatibility and removes
-the reserved-instance requirement; it does not guarantee a zero total Firebase
-bill. Actual usage, other services, and artifact storage can still incur costs.
+The Firebase endpoint stayed up for app versions from before the cutover until
+2026-12-26, when it was deleted. Those versions have no live voice until they update.
 
 The local debug token is named
 `Nosabos local Cloudflare staging test 2026-09-19` in Firebase Console → App Check →

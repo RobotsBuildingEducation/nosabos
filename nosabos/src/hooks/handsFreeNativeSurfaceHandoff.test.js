@@ -1,6 +1,6 @@
 // Handoff tests between the Voice-Only conductor (useHandsFreeVoiceStore) and
 // the native live-voice surfaces (Tutor, Conversations, RealTimeTest). Those
-// surfaces stay mounted while hidden, so leaving one must close its own live
+// surfaces take a moment to hang up, so leaving one must close its own live
 // session before the conductor reopens Gemini: never two paid sessions at once.
 // Same stubbing approach as handsFreeVoiceConfirmation.test.js.
 import { Buffer } from "node:buffer";

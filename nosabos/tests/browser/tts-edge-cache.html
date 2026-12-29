@@ -82,7 +82,8 @@
   <body>
     <h1>⚡ Cloudflare TTS Edge Cache Verification</h1>
     <p class="subtitle">
-      Test and measure the shared Edge Audio Cache across Cloudflare Staging, Local workerd, and Production.
+      Test and measure the shared Edge Audio Cache across Cloudflare Staging, Local workerd, and Production,
+      using the OpenAI Realtime player. For the Gemini voices the app uses, see <a href="./tts-playback.html">TTS playback verification</a>.
     </p>
 
     <!-- Configuration Card -->
@@ -117,9 +118,6 @@
             <option value="cedar">cedar</option>
             <option value="verse">verse</option>
           </select>
-          <div style="font-size: 11px; color: #718096; margin-top: -8px; margin-bottom: 8px;">
-            Your app's default voice: <b id="deviceVoiceNote">ash</b>
-          </div>
         </div>
       </div>
 
@@ -159,7 +157,6 @@
     <script type="module">
       import {
         getTTSPlayer,
-        getPreferredTTSVoice,
         createWarmTTSAudio,
         stopTTSPlayback,
         clearTTSCache,
@@ -169,13 +166,6 @@
       const voiceSelect = document.querySelector("#voice");
       const workerEnvSelect = document.querySelector("#workerEnv");
       const cacheKeyDisplay = document.querySelector("#cacheKeyDisplay");
-
-      // Auto-detect and pre-select the exact voice this device uses in flashcards
-      const activeVoice = getPreferredTTSVoice();
-      if (activeVoice && Array.from(voiceSelect.options).some((o) => o.value === activeVoice)) {
-        voiceSelect.value = activeVoice;
-        document.querySelector("#deviceVoiceNote").textContent = activeVoice;
-      }
 
       const probeBtn = document.querySelector("#probeBtn");
       const probeBadge = document.querySelector("#probeBadge");
@@ -281,6 +271,7 @@
             text,
             voice,
             langTag: "es-MX",
+            provider: "openai",
             warmAudio,
             benchmarkEndpoint: endpoint,
             onDiagnostic: (d) => {

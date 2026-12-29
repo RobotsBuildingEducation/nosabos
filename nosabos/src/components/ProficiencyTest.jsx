@@ -23,6 +23,7 @@ import {
   DrawerContent,
   DrawerFooter,
   DrawerOverlay,
+  Flex,
   HStack,
   IconButton,
   Modal,
@@ -34,9 +35,6 @@ import {
   Text,
   VStack,
   Badge,
-  Divider,
-  Grid,
-  GridItem,
 } from "@chakra-ui/react";
 import { CloseIcon } from "@chakra-ui/icons";
 import {
@@ -52,7 +50,6 @@ import { LuBadgeCheck } from "react-icons/lu";
 import { useNavigate } from "react-router-dom";
 import { doc, getDoc, runTransaction } from "firebase/firestore";
 import {
-  appCheckFetch,
   database,
   gradingModel,
 } from "../firebaseResources/firebaseResources";
@@ -77,12 +74,14 @@ import {
   translations,
 } from "../utils/translation";
 import { WaveBar } from "./WaveBar";
+import HalftoneArch from "./HalftoneArch";
+import ScoreReport from "./ScoreReport";
 import {
   SOFT_STOP_BUTTON_BG,
   SOFT_STOP_BUTTON_GLOW,
   SOFT_STOP_BUTTON_HOVER_BG,
 } from "../utils/softStopButton";
-import { getPreferredTTSVoice, TTS_LANG_TAG } from "../utils/tts";
+import { TTS_LANG_TAG } from "../utils/tts";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
 import { detectNativeVoiceEscapeIntent } from "../utils/handsFreeVoice";
@@ -90,6 +89,7 @@ import { submitActionSound, completeSound } from "../constants/sounds";
 import { useThemeStore } from "../useThemeStore";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
+  LANGUAGE_LOCALES,
   getLanguageDirection,
   normalizeSupportLanguage,
 } from "../constants/languages";
@@ -105,17 +105,21 @@ import {
 } from "../utils/proficiencyPlacement";
 import { scoreFromPlacementEvidence, seedPlacementElo } from "../utils/proficiencySelfAssessment";
 
-import { getRealtimeUrl } from "../utils/proxyEndpoints";
-import { getReportedMicIssue, requestMicrophone } from "../utils/micAccess";
+import { buildLanguageRule } from "../utils/conversationRealtimePolicy";
+import { resolveConversationVoices } from "../utils/conversationVoicePreferences";
+import {
+  INPUT_SILENCE_RMS_THRESHOLD,
+  buildThinkingPauseInputConfig,
+  thinkingPauseMsForLevel,
+} from "../utils/geminiLiveBridge";
+import { openGeminiCall } from "../utils/geminiPracticeCall";
+import { getReportedMicIssue } from "../utils/micAccess";
 import { getMicAccessInlineText } from "../utils/micAccessCopy";
-
-const REALTIME_MODEL =
-  (import.meta.env.VITE_REALTIME_MODEL || "gpt-realtime-2.1-mini") + "";
-
-const REALTIME_URL = getRealtimeUrl(REALTIME_MODEL);
 
 const MAX_EXCHANGES = 10;
 const AUTO_DISCONNECT_MS = 30000;
+// Sound that nothing followed for this long wasn't the start of an answer.
+const NOT_AN_ANSWER_MS = 4000;
 const MATRIX_PANEL_SX = {
   position: "relative",
   overflow: "hidden",
@@ -202,8 +206,9 @@ const CEFR_LEVEL_INFO = {
       es: "Principiante Total",
       pt: "Iniciante absoluto",
       it: "Principiante assoluto",
-      fr: "Grand debutant",
+      fr: "Grand débutant",
       ja: "完全初心者",
+      hi: "बिल्कुल नए",
     },
     color: "#8B5CF6",
   },
@@ -213,8 +218,9 @@ const CEFR_LEVEL_INFO = {
       es: "Principiante",
       pt: "Iniciante",
       it: "Principiante",
-      fr: "Debutant",
+      fr: "Débutant",
       ja: "初心者",
+      hi: "शुरुआती",
     },
     color: "#3B82F6",
   },
@@ -224,8 +230,9 @@ const CEFR_LEVEL_INFO = {
       es: "Elemental",
       pt: "Elementar",
       it: "Elementare",
-      fr: "Elementaire",
+      fr: "Élémentaire",
       ja: "初級",
+      hi: "प्रारंभिक",
     },
     color: "#8B5CF6",
   },
@@ -235,8 +242,9 @@ const CEFR_LEVEL_INFO = {
       es: "Intermedio",
       pt: "Intermediário",
       it: "Intermedio",
-      fr: "Intermediaire",
+      fr: "Intermédiaire",
       ja: "中級",
+      hi: "मध्यम",
     },
     color: "#A855F7",
   },
@@ -246,8 +254,9 @@ const CEFR_LEVEL_INFO = {
       es: "Intermedio Alto",
       pt: "Intermediário avançado",
       it: "Intermedio alto",
-      fr: "Intermediaire avance",
+      fr: "Intermédiaire avancé",
       ja: "中上級",
+      hi: "उच्च मध्यम",
     },
     color: "#F97316",
   },
@@ -257,8 +266,9 @@ const CEFR_LEVEL_INFO = {
       es: "Avanzado",
       pt: "Avançado",
       it: "Avanzato",
-      fr: "Avance",
+      fr: "Avancé",
       ja: "上級",
+      hi: "उन्नत",
     },
     color: "#EF4444",
   },
@@ -268,8 +278,9 @@ const CEFR_LEVEL_INFO = {
       es: "Maestría",
       pt: "Domínio",
       it: "Padronanza",
-      fr: "Maitrise",
+      fr: "Maîtrise",
       ja: "熟達",
+      hi: "महारत",
     },
     color: "#EC4899",
   },
@@ -570,6 +581,8 @@ const ASSESSMENT_CRITERIA = [
     de: "Aussprache",
     ja: "発音",
     zh: "发音",
+    pt: "Pronúncia",
+    hi: "उच्चारण",
   },
   {
     key: "grammar",
@@ -580,6 +593,8 @@ const ASSESSMENT_CRITERIA = [
     de: "Grammatik",
     ja: "文法",
     zh: "语法",
+    pt: "Gramática",
+    hi: "व्याकरण",
   },
   {
     key: "vocabulary",
@@ -590,16 +605,20 @@ const ASSESSMENT_CRITERIA = [
     de: "Wortschatz",
     ja: "語彙",
     zh: "词汇",
+    pt: "Vocabulário",
+    hi: "शब्दावली",
   },
   {
     key: "fluency",
     en: "Fluency",
     es: "Fluidez",
     it: "Fluidità",
-    fr: "Fluidite",
+    fr: "Fluidité",
     de: "Flüssigkeit",
     ja: "流暢さ",
     zh: "流利度",
+    pt: "Fluência",
+    hi: "प्रवाह",
   },
   {
     key: "confidence",
@@ -610,16 +629,20 @@ const ASSESSMENT_CRITERIA = [
     de: "Sicherheit",
     ja: "自信",
     zh: "自信度",
+    pt: "Confiança",
+    hi: "आत्मविश्वास",
   },
   {
     key: "comprehension",
     en: "Comprehension",
     es: "Comprensión",
     it: "Comprensione",
-    fr: "Comprehension",
+    fr: "Compréhension",
     de: "Verständnis",
     ja: "理解",
     zh: "理解力",
+    pt: "Compreensão",
+    hi: "समझ",
   },
 ];
 
@@ -635,13 +658,6 @@ const ASSESSMENT_CRITERIA_AR = {
 ASSESSMENT_CRITERIA.forEach((criterion) => {
   criterion.ar = ASSESSMENT_CRITERIA_AR[criterion.key] || criterion.en;
 });
-
-function scoreColor(score) {
-  if (score >= 8) return "green";
-  if (score >= 6) return "teal";
-  if (score >= 4) return "yellow";
-  return "red";
-}
 
 function uiStateLabel(uiState, ui) {
   if (uiState === "speaking") return ui.proficiency_speaking;
@@ -1060,6 +1076,8 @@ function RowRight({ children }) {
 export default function ProficiencyTest() {
   const navigate = useNavigate();
   const playSound = useSoundSettings((s) => s.playSound);
+  // The saved Tutor volume applies here too, live during a call.
+  const tutorVolume = useSoundSettings((s) => s.tutorVolume);
   const themeMode = useThemeStore((s) => s.themeMode);
   const isLightTheme = themeMode === "light";
   const user = useUserStore((s) => s.user);
@@ -1123,7 +1141,6 @@ export default function ProficiencyTest() {
     storedProgressTargetLang ||
     "es";
   const targetLangTag = TTS_LANG_TAG[targetLang] || TTS_LANG_TAG.es;
-  const targetLanguageCode = (targetLangTag || "es-MX").split("-")[0];
   const storedSupportLang =
     typeof window !== "undefined"
       ? window.localStorage.getItem("appLanguage")
@@ -1133,7 +1150,6 @@ export default function ProficiencyTest() {
     DEFAULT_SUPPORT_LANGUAGE,
   );
   const voicePersona = "";
-  const selectedVoice = useMemo(() => getPreferredTTSVoice(), []);
   const pauseMs = user?.progress?.pauseMs || 800;
 
   // The standalone /proficiency route only preloads the boot language; load
@@ -1158,8 +1174,11 @@ export default function ProficiencyTest() {
   const floatBufRef = useRef(null);
   const tutorAnalyserRef = useRef(null);
   const tutorFloatBufRef = useRef(null);
-  const captureOutRef = useRef(null);
   const audioGraphReadyRef = useRef(false);
+
+  useEffect(() => {
+    dcRef.current?.setOutputGain?.(tutorVolume);
+  }, [tutorVolume]);
 
   // Connection/UI state
   const [status, setStatus] = useState("disconnected");
@@ -1200,6 +1219,7 @@ export default function ProficiencyTest() {
   const streamFlushTimerRef = useRef(null);
   const lastTranscriptRef = useRef({ text: "", ts: 0 });
   const pendingUserMsgRef = useRef(null);
+  const lastUserMsgRef = useRef(null);
   const speechTurnsRef = useRef([]);
   const currentSpeechTurnRef = useRef(null);
   const speechSampleTimerRef = useRef(null);
@@ -1207,10 +1227,6 @@ export default function ProficiencyTest() {
 
   // Idle gating
   const isIdleRef = useRef(true);
-
-  // Guardrails
-  const guardrailItemIdsRef = useRef([]);
-  const pendingGuardrailTextRef = useRef("");
 
   // Count user exchanges (user messages count, exclude pending placeholders)
   const userMessageCount = useMemo(
@@ -1317,6 +1333,7 @@ export default function ProficiencyTest() {
       if (abs > peak) peak = abs;
     }
     const rms = Math.sqrt(sumSquares / buf.length);
+    if (rms >= INPUT_SILENCE_RMS_THRESHOLD) turn.lastHeardTs = Date.now();
     turn.rmsSamples = (turn.rmsSamples || 0) + 1;
     turn.rmsTotal = (turn.rmsTotal || 0) + rms;
     turn.rmsPeak = Math.max(turn.rmsPeak || 0, peak);
@@ -1331,50 +1348,12 @@ export default function ProficiencyTest() {
     if (isMutedRef.current || isPausedRef.current || assistantInputLockedRef.current) {
       return null;
     }
-    return {
-      type: "server_vad",
-      silence_duration_ms: pauseMs,
-      threshold: 0.35,
-      prefix_padding_ms: 120,
-    };
-  }
-
-  function buildRealtimeAudioSession({
-    instructions,
-    voice,
-    turnDetection,
-    transcription = false,
-    transcriptionLanguage,
-    transcriptionPrompt,
-  } = {}) {
-    const input = { turn_detection: turnDetection };
-    if (transcription) {
-      input.transcription = {
-        model: "gpt-4o-mini-transcribe",
-        ...(transcriptionLanguage ? { language: transcriptionLanguage } : {}),
-        ...(transcriptionPrompt ? { prompt: transcriptionPrompt } : {}),
-      };
-    }
-
-    const output = { format: { type: "audio/pcm", rate: 24000 } };
-    if (voice) output.voice = voice;
-
-    const session = {
-      type: "realtime",
-      output_modalities: ["audio"],
-      audio: { input, output },
-    };
-    if (instructions) session.instructions = instructions;
-    return session;
+    // Gemini finds the end of a turn itself; this only opens its microphone.
+    return { type: "server_vad" };
   }
 
   function buildRealtimeVadSession(turnDetection) {
-    return {
-      type: "realtime",
-      audio: {
-        input: { turn_detection: turnDetection },
-      },
-    };
+    return { turn_detection: turnDetection };
   }
 
   function setLocalMicEnabled(enabled) {
@@ -1384,6 +1363,10 @@ export default function ProficiencyTest() {
       paused: isPausedRef.current,
       locked: assistantInputLockedRef.current,
     });
+    // Through the bridge too: closed means no billable audio is sent.
+    try {
+      dcRef.current?.setInputAudioEnabled?.(enabled);
+    } catch { /* the connection may already be closed */ }
     try {
       localRef.current?.getAudioTracks?.().forEach((track) => {
         track.enabled = enabled;
@@ -1439,6 +1422,8 @@ export default function ProficiencyTest() {
       {
         es: "Spanish",
         ar: "Egyptian Arabic",
+        zh: "Mandarin Chinese",
+        hi: "Hindi",
         pt: "Portuguese",
         fr: "French",
         it: "Italian",
@@ -1458,6 +1443,8 @@ export default function ProficiencyTest() {
       {
         es: "Responde ÚNICAMENTE en español.",
         ar: "أجب فقط بالعربية المصرية.",
+        zh: "请只用普通话回答。",
+        hi: "केवल हिंदी में जवाब दें।",
         pt: "Responda APENAS em português brasileiro.",
         fr: "Réponds UNIQUEMENT en français.",
         it: "Rispondi SOLO in italiano.",
@@ -1468,7 +1455,7 @@ export default function ProficiencyTest() {
         el: "Απαντήστε ΜΟΝΟ στα ελληνικά.",
         pl: "Odpowiadaj TYLKO po polsku.",
         ga: "Freagair i nGaeilge AMHÁIN.",
-        nah: "T'aanen tu'ux maaya t'aan.",
+        nah: "Respond ONLY in Eastern Huasteca Nahuatl.",
         yua: "Respond ONLY in Yucatec Maya.",
         en: "Respond ONLY in English.",
       }[targetLang] || "Respond ONLY in the target language.";
@@ -1506,16 +1493,22 @@ export default function ProficiencyTest() {
     ].filter(Boolean).join("\n\n");
   }
 
-  /* ---- Event handling ---- */
-  function extractTextFromItem(item) {
-    const parts = Array.isArray(item?.content) ? item.content : [];
-    return parts
-      .map((p) => (typeof p?.text === "string" ? p.text : ""))
-      .filter(Boolean)
-      .join(" ")
-      .trim();
+  /** What every reply must respect, as it stands right now. */
+  function buildTurnNotes() {
+    const answered = messagesRef.current.filter(
+      (m) => m.role === "user" && !m.pendingTranscript,
+    ).length;
+    return [
+      buildLanguageRule(targetLang),
+      `You are giving a placement test. The learner is on answer ${Math.min(MAX_EXCHANGES, answered + 1)} of ${MAX_EXCHANGES}: match the difficulty to that point of the test and to how well they are doing.`,
+      "Reply in 20 words or fewer and ask exactly ONE question.",
+    ].join("\n");
   }
 
+  const buildTurnNotesRef = useRef(null);
+  buildTurnNotesRef.current = buildTurnNotes;
+
+  /* ---- Event handling ---- */
   function extractResponseOutputText(response) {
     const output = Array.isArray(response?.output) ? response.output : [];
     return output
@@ -1556,13 +1549,7 @@ export default function ProficiencyTest() {
       dcRef.current.send(
         JSON.stringify({
           type: "session.update",
-          session: buildRealtimeVadSession({
-            type: "server_vad",
-            silence_duration_ms: pauseMs || 800,
-            threshold: 0.35,
-            prefix_padding_ms: 120,
-            interrupt_response: false,
-          }),
+          session: buildRealtimeVadSession(buildTurnDetectionConfig()),
         }),
       );
     } catch {}
@@ -1611,7 +1598,7 @@ export default function ProficiencyTest() {
       resumeRealtimeSpeech({
         channel: dcRef.current,
         speech: pausedSpeechRef.current,
-        instructions: buildProficiencyInstructions(),
+        instructions: buildTurnNotes(),
         onComplete: () => {
           if (connectionEpoch !== connectionEpochRef.current || isPausedRef.current) return;
           pausedSpeechRef.current = null;
@@ -1659,6 +1646,9 @@ export default function ProficiencyTest() {
     }
   }
 
+  // The call keeps one listener, so it must always reach this render's handler.
+  const handleRealtimeEventRef = useRef(null);
+  handleRealtimeEventRef.current = handleRealtimeEvent;
   async function handleRealtimeEvent(evt) {
     if (isPausedRef.current) return;
     if (!aliveRef.current) return;
@@ -1671,22 +1661,10 @@ export default function ProficiencyTest() {
     const t = data?.type;
     const rid = data?.response_id || data?.response?.id || data?.id || null;
 
-    if (t === "conversation.item.created" && data?.item) {
-      if (data.item?.role === "system") {
-        const text = extractTextFromItem(data.item);
-        if (
-          text &&
-          pendingGuardrailTextRef.current &&
-          text === pendingGuardrailTextRef.current
-        ) {
-          guardrailItemIdsRef.current.push(data.item.id);
-          pendingGuardrailTextRef.current = "";
-        }
-      }
+    if (t === "session.closed") {
+      void stop();
       return;
     }
-
-    // --- Ported from RealTimeTest / Conversations (proven pattern) ---
 
     if (t === "response.output_audio.done" || t === "output_audio.done") {
       return;
@@ -1714,9 +1692,8 @@ export default function ProficiencyTest() {
     }
 
     if (
-      (t === "conversation.item.input_audio_transcription.completed" ||
-        t === "input_audio_transcription.completed") &&
-      (data?.transcript || data?.text)
+      t === "conversation.item.input_audio_transcription.completed" ||
+      t === "input_audio_transcription.completed"
     ) {
       const text = (data.transcript || data.text || "").trim();
       if (text && useHandsFreeVoiceStore.getState().active) {
@@ -1746,6 +1723,27 @@ export default function ProficiencyTest() {
             return;
           }
         }
+      }
+      if (!text) {
+        // Misheard: don't leave its empty bubble waiting.
+        const staleId = pendingUserMsgRef.current;
+        pendingUserMsgRef.current = null;
+        if (staleId) setMessages((p) => p.filter((m) => m.id !== staleId));
+        return;
+      }
+      if (data.continues && lastUserMsgRef.current) {
+        // The end of a sentence can arrive after its reply was requested.
+        // It is one answer: finish that bubble instead of counting another.
+        updateMessage(lastUserMsgRef.current, (m) => ({
+          ...m,
+          textFinal: `${m.textFinal || ""} ${text}`.trim(),
+        }));
+        const answered = [...speechTurnsRef.current].reverse().find((turn) => turn.transcript);
+        if (answered) {
+          answered.transcript = `${answered.transcript} ${text}`;
+          answered.wordCount = answered.transcript.split(/\s+/).length;
+        }
+        return;
       }
       if (text) {
         const confidence = extractTranscriptConfidence(data);
@@ -1787,6 +1785,7 @@ export default function ProficiencyTest() {
 
         // Update the placeholder user message if one exists, otherwise create new
         const pendingId = pendingUserMsgRef.current;
+        lastUserMsgRef.current = pendingId || uid();
         if (pendingId) {
           pendingUserMsgRef.current = null;
           updateMessage(pendingId, (m) => ({
@@ -1797,7 +1796,7 @@ export default function ProficiencyTest() {
           }));
         } else {
           pushMessage({
-            id: uid(),
+            id: lastUserMsgRef.current,
             role: "user",
             lang: targetLang,
             textFinal: text,
@@ -1891,17 +1890,23 @@ export default function ProficiencyTest() {
       return;
     }
 
-    if (
-      t === "input_audio_buffer.speech_started" ||
-      t === "input_audio_buffer.local_speech_started" ||
-      t === "input_audio_buffer.local_speech_active"
-    ) {
-      clearAutoStopTimer();
-      if (t === "input_audio_buffer.local_speech_active") return;
+    // The learner is making sound: start the 30 quiet seconds over.
+    if (t === "input_audio_buffer.local_speech_active") {
+      scheduleAutoStop();
+      return;
+    }
+
+    if (t === "input_audio_buffer.local_speech_started") {
+      scheduleAutoStop();
       if (assistantInputLockedRef.current) return;
+      const now = Date.now();
+      const open = currentSpeechTurnRef.current;
+      // Carrying on after a pause is still the same answer.
+      if (open && now - (open.lastHeardTs || open.startTs) < NOT_AN_ANSWER_MS) return;
+      if (open) speechTurnsRef.current = speechTurnsRef.current.filter((turn) => turn !== open);
       const turn = {
         id: uid(),
-        startTs: Date.now(),
+        startTs: now,
         endTs: null,
         durationMs: null,
         rmsSamples: 0,
@@ -1924,8 +1929,10 @@ export default function ProficiencyTest() {
       const now = Date.now();
       const turn = currentSpeechTurnRef.current;
       if (turn) {
-        turn.endTs = now;
-        turn.durationMs = Math.max(0, now - (turn.startTs || now));
+        // Counted from the voice itself plus the learner's own closing pause,
+        // so a slow connection doesn't make them look like a slow speaker.
+        turn.endTs = Math.min(now, (turn.lastHeardTs || now) + pauseMs);
+        turn.durationMs = Math.max(0, turn.endTs - (turn.startTs || now));
         if (turn.rmsSamples > 0) turn.rmsAvg = turn.rmsTotal / turn.rmsSamples;
       }
       currentSpeechTurnRef.current = null;
@@ -1948,6 +1955,8 @@ export default function ProficiencyTest() {
       setUiState("thinking");
       setMood("thinking");
       disableVAD();
+      // A reply is on its way, so pausing now must bring it back later.
+      isIdleRef.current = false;
       return;
     }
 
@@ -1993,6 +2002,7 @@ export default function ProficiencyTest() {
       es: "Spanish",
       ar: "Egyptian Arabic",
       zh: "Mandarin Chinese",
+      hi: "Hindi",
       pt: "Portuguese",
       fr: "French",
       it: "Italian",
@@ -2347,8 +2357,6 @@ Return ONLY valid JSON:
     stopSpeechSampling();
     respToMsg.current.clear();
     streamBuffersRef.current = new Map();
-    guardrailItemIdsRef.current = [];
-    pendingGuardrailTextRef.current = "";
   }, []);
 
   const scoreInsight = useMemo(() => {
@@ -2409,8 +2417,6 @@ Return ONLY valid JSON:
     setErr("");
     if (!resume) setMessages([]);
     respToMsg.current.clear();
-    guardrailItemIdsRef.current = [];
-    pendingGuardrailTextRef.current = "";
     if (!resume) {
       assessmentDoneRef.current = false;
       setShowResult(false);
@@ -2439,142 +2445,54 @@ Return ONLY valid JSON:
           );
         if (connectionEpoch !== connectionEpochRef.current) return;
       }
-      const pc = new RTCPeerConnection();
-      pcRef.current = pc;
-
-      pc.ontrack = (e) => {
-        if (connectionEpoch !== connectionEpochRef.current) return;
-        const stream =
-          e.streams?.[0] || new MediaStream(e.track ? [e.track] : []);
-        if (audioRef.current) {
-          audioRef.current.srcObject = stream;
-          audioRef.current.play().catch(() => {});
-        }
-        // The existing analyser measures learner speech for assessment.
-        // Keep tutor playback separate so the aura follows the audible response.
-        const ctx = audioCtxRef.current;
-        if (ctx && !tutorAnalyserRef.current) {
-          try {
-            const source = ctx.createMediaStreamSource(stream);
-            const analyser = ctx.createAnalyser();
-            analyser.fftSize = 2048;
-            source.connect(analyser);
-            tutorAnalyserRef.current = analyser;
-            tutorFloatBufRef.current = new Float32Array(analyser.fftSize);
-            void ctx.resume().catch(() => {});
-          } catch (error) {
-            console.warn("Tutor audio analysis init failed:", error?.message || error);
-          }
-        }
-      };
-      pc.addTransceiver("audio", { direction: "recvonly" });
-
-      // Must precede getUserMedia: a "playback" audioSession (set by the TTS
-      // unlock) makes mobile Safari throw "AudioSession category not compatible
-      // with audio capture".
-      try {
-        if (typeof navigator !== "undefined" && navigator.audioSession &&
-            navigator.audioSession.type !== "play-and-talk") {
-          navigator.audioSession.type = "play-and-talk";
-        }
-      } catch {
-        // Best-effort; getUserMedia will surface real failures.
-      }
-      const local = await requestMicrophone({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
+      assistantInputLockedRef.current = resumeSpeech;
+      const call = await openGeminiCall({
+        audioElement: audioRef.current,
+        inputAudioEnabled: !resumeMuted && !resumeSpeech,
+        instructions: buildProficiencyInstructions(),
+        turnNotes: () => buildTurnNotesRef.current(),
+        locales: [LANGUAGE_LOCALES[targetLang], LANGUAGE_LOCALES[supportLang]],
+        ...resolveConversationVoices(user?.progress, targetLang),
+        // The level isn't known yet: someone still finding their words must
+        // not be cut off, so wait as long as for a beginner.
+        realtimeInputConfig: buildThinkingPauseInputConfig(
+          thinkingPauseMsForLevel("A1", pauseMs),
+        ),
+        volume: useSoundSettings.getState().tutorVolume,
+        onEvent: (event) => {
+          if (connectionEpoch !== connectionEpochRef.current || isPausedRef.current) return;
+          return handleRealtimeEventRef.current?.(event);
+        },
+        onError: (message) => {
+          if (connectionEpoch === connectionEpochRef.current) setErr((p) => p || message);
+        },
+        onAudioGraph: ({ audioContext, analyser, floatBuffer, micAnalyser }) => {
+          if (connectionEpoch !== connectionEpochRef.current) return;
+          audioCtxRef.current = audioContext;
+          // The learner's voice is measured for the assessment; the assessor's
+          // is kept apart, so the aura follows what is being heard.
+          if (micAnalyser) micAnalyser.fftSize = 2048;
+          analyserRef.current = micAnalyser;
+          floatBufRef.current = micAnalyser ? new Float32Array(micAnalyser.fftSize) : null;
+          tutorAnalyserRef.current = analyser;
+          tutorFloatBufRef.current = floatBuffer;
+          audioGraphReadyRef.current = true;
         },
       });
       if (connectionEpoch !== connectionEpochRef.current) {
-        local.getTracks().forEach((track) => track.stop());
-        pc.close();
+        await call.close();
         return;
       }
-      localRef.current = local;
-      assistantInputLockedRef.current = resumeSpeech;
-      setLocalMicEnabled(true);
-      local.getTracks().forEach((track) => pc.addTrack(track, local));
-
-      if (!audioGraphReadyRef.current) {
-        try {
-          const Ctx = window.AudioContext || window.webkitAudioContext;
-          const ctx = new Ctx();
-          const srcNode = ctx.createMediaStreamSource(local);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 2048;
-          analyser.smoothingTimeConstant = 0.2;
-          srcNode.connect(analyser);
-          audioCtxRef.current = ctx;
-          analyserRef.current = analyser;
-          floatBufRef.current = new Float32Array(analyser.fftSize);
-          audioGraphReadyRef.current = true;
-          void ctx.resume().catch(() => {});
-        } catch (e) {
-          console.warn("Mic AudioContext init failed:", e?.message || e);
-        }
-      }
-
-      const dc = pc.createDataChannel("oai-events");
-      dcRef.current = dc;
-
-      dc.onopen = () => {
-        if (connectionEpoch !== connectionEpochRef.current) return;
-        const voiceName = selectedVoice;
-        const instructions = buildProficiencyInstructions();
-
-        dc.send(
-          JSON.stringify({
-            type: "session.update",
-            session: buildRealtimeAudioSession({
-              instructions,
-              voice: voiceName,
-              turnDetection: buildTurnDetectionConfig(),
-              transcription: true,
-              transcriptionLanguage: targetLanguageCode,
-              transcriptionPrompt:
-                "Transcribe exactly what the speaker says in the original spoken language. Do not translate.",
-            }),
-          }),
-        );
-
-        pendingGuardrailTextRef.current = instructions;
-        dc.send(
-          JSON.stringify({
-            type: "conversation.item.create",
-            item: {
-              type: "message",
-              role: "system",
-              content: [{ type: "input_text", text: instructions }],
-            },
-          }),
-        );
-        if (resumeSpeech) resumePausedSpeech(connectionEpoch);
-      };
-
-      dc.onmessage = (event) => {
-        if (connectionEpoch !== connectionEpochRef.current || isPausedRef.current) return;
-        return handleRealtimeEvent(event);
-      };
-
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      const resp = await appCheckFetch(REALTIME_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/sdp" },
-        body: offer.sdp,
-      });
-      const answer = await resp.text();
-      if (!resp.ok) throw new Error(`SDP exchange failed: HTTP ${resp.status}`);
-      if (connectionEpoch !== connectionEpochRef.current) { pc.close(); return; }
-      await pc.setRemoteDescription({ type: "answer", sdp: answer });
-      if (connectionEpoch !== connectionEpochRef.current) { pc.close(); return; }
+      // One object is both the connection and the message channel.
+      dcRef.current = call;
+      pcRef.current = call;
+      localRef.current = call.mediaStream;
 
       setStatus("connected");
       aliveRef.current = true;
       setLocalMicEnabled(true);
       setUiState(resumeSpeech ? "thinking" : "listening");
+      if (resumeSpeech) resumePausedSpeech(connectionEpoch);
       scheduleAutoStop();
     } catch (e) {
       if (connectionEpoch !== connectionEpochRef.current) return;
@@ -2704,7 +2622,6 @@ Return ONLY valid JSON:
     floatBufRef.current = null;
     tutorAnalyserRef.current = null;
     tutorFloatBufRef.current = null;
-    captureOutRef.current = null;
     currentSpeechTurnRef.current = null;
     stopSpeechSampling();
     audioGraphReadyRef.current = false;
@@ -2853,7 +2770,7 @@ Return ONLY valid JSON:
       es: "Palabras sueltas, muletillas o respuestas muy cortas. Fallos frecuentes de comprensión.",
       pt: "Palavras soltas, muletas ou respostas muito curtas. Falhas frequentes de compreensão.",
       it: "Parole isolate, riempitivi o risposte molto brevi. Frequenti problemi di comprensione.",
-      fr: "Mots isoles, remplissages ou reponses tres courtes. Ruptures frequentes de comprehension.",
+      fr: "Mots isolés, remplissages ou réponses très courtes. Ruptures fréquentes de compréhension.",
       de: "Einzelne Wörter, Füllwörter oder sehr kurze Antworten. Häufige Verständnisabbrüche.",
       ja: "単語だけ、つなぎ言葉、または非常に短い回答。理解の途切れが多い。",
       hi: "अलग-अलग शब्द, भराव शब्द या बहुत छोटे उत्तर। समझ बार-बार टूटती है।",
@@ -2867,7 +2784,7 @@ Return ONLY valid JSON:
       es: "Puede manejar saludos y datos personales con patrones simples memorizados.",
       pt: "Consegue lidar com cumprimentos e informações pessoais básicas com padrões simples memorizados.",
       it: "Riesce a gestire saluti e dati personali con schemi semplici e memorizzati.",
-      fr: "Peut gerer les salutations et les bases personnelles avec des modeles simples memorises.",
+      fr: "Peut gérer les salutations et les bases personnelles avec des modèles simples mémorisés.",
       de: "Kann Begrüßungen und persönliche Grundlagen mit einfachen gelernten Mustern bewältigen.",
       ja: "あいさつや個人情報を、覚えた簡単な型で扱える。",
       hi: "सरल, याद किए हुए ढाँचों से अभिवादन और बुनियादी निजी जानकारी संभालने में सक्षम है।",
@@ -2881,7 +2798,7 @@ Return ONLY valid JSON:
       es: "Puede hablar de temas rutinarios y responder preguntas directas con poco detalle.",
       pt: "Consegue falar sobre temas rotineiros e responder perguntas diretas com poucos detalhes.",
       it: "Riesce a discutere argomenti di routine e rispondere a domande semplici con dettagli limitati.",
-      fr: "Peut discuter de sujets routiniers et repondre a des questions simples avec peu de details.",
+      fr: "Peut discuter de sujets routiniers et répondre à des questions simples avec peu de détails.",
       de: "Kann Routinethemen besprechen und einfache Fragen mit begrenzten Details beantworten.",
       ja: "日常的な話題を話し、直接的な質問に限られた詳細で答えられる。",
       hi: "रोज़मर्रा के विषयों पर बात करने और सीधे सवालों का सीमित विवरण के साथ जवाब देने में सक्षम है।",
@@ -2895,7 +2812,7 @@ Return ONLY valid JSON:
       es: "Puede explicar opiniones, narrar eventos y mantener conversaciones cortas con algunos errores.",
       pt: "Consegue explicar opiniões, narrar acontecimentos e manter conversas curtas com alguns erros.",
       it: "Sa esprimere opinioni, narrare eventi e sostenere brevi conversazioni con qualche errore.",
-      fr: "Peut expliquer des opinions, raconter des evenements et maintenir de courtes conversations avec quelques erreurs.",
+      fr: "Peut expliquer des opinions, raconter des événements et maintenir de courtes conversations avec quelques erreurs.",
       de: "Kann Meinungen erklären, Ereignisse erzählen und kurze Gespräche mit einigen Fehlern führen.",
       ja: "意見を説明し、出来事を語り、多少の誤りがあっても短い会話を続けられる。",
       hi: "राय समझाने, घटनाएँ बताने और कुछ त्रुटियों के साथ छोटी बातचीत बनाए रखने में सक्षम है।",
@@ -2909,7 +2826,7 @@ Return ONLY valid JSON:
       es: "Puede comunicarse claramente sobre temas familiares y abstractos con buen control y fluidez.",
       pt: "Consegue se comunicar com clareza sobre temas familiares e abstratos, com bom controle e fluência.",
       it: "Sa comunicare chiaramente su argomenti familiari e astratti con buon controllo e fluidità.",
-      fr: "Peut communiquer clairement sur des sujets familiers et abstraits avec un bon controle et une bonne fluidite.",
+      fr: "Peut communiquer clairement sur des sujets familiers et abstraits avec un bon contrôle et une bonne fluidité.",
       de: "Kann sich klar über vertraute und abstrakte Themen mit guter Kontrolle und Flüssigkeit austauschen.",
       ja: "身近な話題や抽象的な話題について、良い制御と流暢さで明確に伝えられる。",
       hi: "परिचित और अमूर्त विषयों पर अच्छे नियंत्रण और प्रवाह के साथ स्पष्ट संवाद करने में सक्षम है।",
@@ -2923,7 +2840,7 @@ Return ONLY valid JSON:
       es: "Puede producir lenguaje flexible y matizado en respuestas largas con gran comprensión.",
       pt: "Consegue produzir linguagem flexível e cheia de nuances em respostas mais longas, com forte compreensão.",
       it: "Sa produrre un linguaggio flessibile e sfumato in risposte più lunghe con forte comprensione.",
-      fr: "Peut produire une langue souple et nuancee dans des reponses longues avec une forte comprehension.",
+      fr: "Peut produire une langue souple et nuancée dans des réponses longues avec une forte compréhension.",
       de: "Kann in längeren Antworten flexible, nuancierte Sprache mit starkem Verständnis verwenden.",
       ja: "長めの回答で、柔軟でニュアンスのある表現を強い理解とともに使える。",
       hi: "लंबे उत्तरों में मजबूत समझ के साथ लचीली और बारीक भाषा का प्रयोग करने में सक्षम है।",
@@ -2937,7 +2854,7 @@ Return ONLY valid JSON:
       es: "Precisión, velocidad y adaptabilidad casi nativas en temas complejos.",
       pt: "Precisão, rapidez e adaptabilidade quase nativas em temas complexos.",
       it: "Precisione, velocità e adattabilità quasi native su argomenti complessi.",
-      fr: "Precision, vitesse et adaptabilite presque natives sur des sujets complexes.",
+      fr: "Précision, vitesse et adaptabilité presque natives sur des sujets complexes.",
       de: "Nahezu muttersprachliche Genauigkeit, Geschwindigkeit und Anpassungsfähigkeit bei komplexen Themen.",
       ja: "複雑な話題でも、ネイティブに近い正確さ、速さ、適応力がある。",
       hi: "जटिल विषयों पर लगभग मातृभाषी जैसी सटीकता, गति और अनुकूलनशीलता।",
@@ -3464,16 +3381,12 @@ Return ONLY valid JSON:
             >
               {/* Header */}
               <Box
-                bg={isLightTheme ? APP_SURFACE : undefined}
-                bgGradient={
-                  isLightTheme
-                    ? undefined
-                    : levelInfo
-                      ? `linear(to-r, ${levelInfo.color}, purple.500)`
-                      : "linear(to-r, cyan.500, purple.500)"
-                }
+                position="relative"
+                overflow="hidden"
+                bg={isLightTheme ? APP_SURFACE : "#07080F"}
                 px={{ base: 5, md: 8 }}
-                py={{ base: 6, md: 7 }}
+                pt={{ base: 24, md: 7 }}
+                pb={{ base: 6, md: 7 }}
                 mt={4}
                 rounded="3xl"
                 border="1px solid"
@@ -3481,9 +3394,9 @@ Return ONLY valid JSON:
                   isLightTheme ? APP_BORDER : "rgba(255,255,255,0.12)"
                 }
                 boxShadow={isLightTheme ? APP_SHADOW : undefined}
-                sx={isLightTheme ? PAPER_PANEL_SX : undefined}
               >
-                <VStack spacing={3} align="center">
+                <HalftoneArch level={assessedLevel} isLight={isLightTheme} />
+                <VStack spacing={3} align="center" position="relative">
                   <Box
                     bg={isLightTheme ? APP_SURFACE : "whiteAlpha.200"}
                     p={3}
@@ -3584,185 +3497,16 @@ Return ONLY valid JSON:
                 </Box>
               )}
 
-              {/* Individual criterion scores — compact grid */}
               {assessmentScores && (
-                <>
-                  <Divider
-                    borderColor={isLightTheme ? APP_BORDER : "gray.700"}
-                  />
-                  <Box>
-                    <Text
-                      fontWeight="semibold"
-                      fontSize="sm"
-                      mb={3}
-                      letterSpacing="0.05em"
-                      textTransform="uppercase"
-                      color={isLightTheme ? APP_TEXT_SECONDARY : undefined}
-                    >
-                      {ui.proficiency_test_breakdown}
-                    </Text>
-                    <Grid
-                      templateColumns={{ base: "1fr", md: "repeat(2, 1fr)" }}
-                      gap={3}
-                    >
-                      {ASSESSMENT_CRITERIA.map((criterion) => {
-                        const data = assessmentScores[criterion.key];
-                        const score =
-                          typeof data?.score === "number"
-                            ? Math.max(1, Math.min(10, data.score))
-                            : typeof data === "number"
-                              ? Math.max(1, Math.min(10, data))
-                              : null;
-                        const note =
-                          typeof data?.note === "string" ? data.note : "";
-                        const color = scoreColor(score);
-                        const colorMap = {
-                          green: "#48BB78",
-                          teal: "#38B2AC",
-                          yellow: "#ECC94B",
-                          red: "#FC8181",
-                        };
-                        const accent = colorMap[color] || "#A0AEC0";
-                        const lightToneMap = {
-                          green: {
-                            fg: "#166534",
-                            bg: "rgba(74, 222, 128, 0.16)",
-                            border: "rgba(34, 197, 94, 0.28)",
-                          },
-                          teal: {
-                            fg: "#0f766e",
-                            bg: "rgba(45, 212, 191, 0.16)",
-                            border: "rgba(20, 184, 166, 0.28)",
-                          },
-                          yellow: {
-                            fg: "#a16207",
-                            bg: "rgba(250, 204, 21, 0.18)",
-                            border: "rgba(234, 179, 8, 0.28)",
-                          },
-                          red: {
-                            fg: "#b91c1c",
-                            bg: "rgba(248, 113, 113, 0.14)",
-                            border: "rgba(248, 113, 113, 0.28)",
-                          },
-                        };
-                        const lightTone = lightToneMap[color] || {
-                          fg: APP_TEXT_PRIMARY,
-                          bg: APP_SURFACE_MUTED,
-                          border: APP_BORDER,
-                        };
-
-                        return (
-                          <GridItem key={criterion.key}>
-                            <Box
-                              bg={isLightTheme ? APP_SURFACE : "gray.800"}
-                              px={4}
-                              py={3.5}
-                              rounded="2xl"
-                              borderLeft="3px solid"
-                              borderLeftColor={
-                                isLightTheme ? lightTone.border : accent
-                              }
-                              h="100%"
-                              border={isLightTheme ? "1px solid" : undefined}
-                              borderColor={
-                                isLightTheme ? APP_BORDER : undefined
-                              }
-                              boxShadow={
-                                isLightTheme
-                                  ? "0 8px 18px rgba(111, 86, 54, 0.05)"
-                                  : undefined
-                              }
-                            >
-                              <HStack
-                                justify="space-between"
-                                align="start"
-                                mb={2}
-                              >
-                                <Text
-                                  fontSize="sm"
-                                  fontWeight="semibold"
-                                  color={
-                                    isLightTheme ? APP_TEXT_PRIMARY : undefined
-                                  }
-                                >
-                                  {criterion[supportLang] || criterion.en}
-                                </Text>
-                                {score !== null && (
-                                  <Box
-                                    px={2.5}
-                                    py={1}
-                                    rounded="full"
-                                    bg={isLightTheme ? lightTone.bg : undefined}
-                                  >
-                                    <Text
-                                      fontSize="md"
-                                      fontWeight="bold"
-                                      color={
-                                        isLightTheme ? lightTone.fg : accent
-                                      }
-                                      lineHeight="1"
-                                    >
-                                      {score}
-                                    </Text>
-                                  </Box>
-                                )}
-                              </HStack>
-                              {note && (
-                                <Text
-                                  fontSize="xs"
-                                  lineHeight="1.6"
-                                  noOfLines={3}
-                                  color={
-                                    isLightTheme
-                                      ? APP_TEXT_SECONDARY
-                                      : undefined
-                                  }
-                                >
-                                  {note}
-                                </Text>
-                              )}
-                            </Box>
-                          </GridItem>
-                        );
-                      })}
-                    </Grid>
-                  </Box>
-                </>
+                <ScoreReport
+                  criteria={ASSESSMENT_CRITERIA}
+                  scores={assessmentScores}
+                  lang={supportLang}
+                  label={ui.proficiency_test_breakdown}
+                  totalLabel={ui.proficiency_test_composite}
+                  total={scoreInsight?.finalScore}
+                />
               )}
-
-              {scoreInsight && (
-                <HStack
-                  bg={isLightTheme ? APP_SURFACE : "gray.800"}
-                  px={4}
-                  py={3}
-                  rounded="2xl"
-                  justify="space-between"
-                  align="center"
-                  border={isLightTheme ? "1px solid" : undefined}
-                  borderColor={isLightTheme ? APP_BORDER : undefined}
-                  boxShadow={
-                    isLightTheme
-                      ? "0 8px 18px rgba(111, 86, 54, 0.05)"
-                      : undefined
-                  }
-                >
-                  <Text
-                    fontSize="xs"
-                    color={isLightTheme ? APP_TEXT_SECONDARY : undefined}
-                  >
-                    {ui.proficiency_test_composite}
-                  </Text>
-                  <Text
-                    fontSize="md"
-                    fontWeight="bold"
-                    color={isLightTheme ? "#0f766e" : "cyan.300"}
-                  >
-                    {scoreInsight.finalScore}/10
-                  </Text>
-                </HStack>
-              )}
-
-              <Divider borderColor={isLightTheme ? APP_BORDER : "gray.700"} />
 
               {assessedLevel && (
                 <Box
@@ -3851,10 +3595,13 @@ Return ONLY valid JSON:
             px={{ base: 4, md: 6 }}
             py={4}
           >
-            <HStack w="100%" spacing={3}>
+            {/* Side by side when both labels fit, stacked when they do not. */}
+            <Flex w="100%" gap={3} wrap="wrap">
               <Button
-                flex={1}
+                flex="1 1 0"
+                minW="max-content"
                 size="lg"
+                px={{ base: 4, md: 6 }}
                 variant="outline"
                 colorScheme={isLightTheme ? undefined : "whiteAlpha"}
                 onClick={handleTryAgain}
@@ -3871,8 +3618,10 @@ Return ONLY valid JSON:
                 {ui.try_again}
               </Button>
               <Button
-                flex={1}
+                flex="1 1 0"
+                minW="max-content"
                 size="lg"
+                px={{ base: 4, md: 6 }}
                 colorScheme="cyan"
                 onClick={handleReturnToApp}
                 fontWeight="bold"
@@ -3893,7 +3642,7 @@ Return ONLY valid JSON:
               >
                 {ui.proficiency_test_return_app}
               </Button>
-            </HStack>
+            </Flex>
           </DrawerFooter>
         </DrawerContent>
       </Drawer>

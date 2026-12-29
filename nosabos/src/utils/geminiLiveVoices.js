@@ -4,6 +4,45 @@ export const XOCHITL_GEMINI_LIVE_VOICE = "es-419-commercial-8";
 export const HUITZILIN_GEMINI_LIVE_VOICE = "es-419-csagent-8";
 // NahuaStory's dog when the player picks the female voice.
 export const ITSKWINTSIN_FEMALE_GEMINI_LIVE_VOICE = "es-419-commercial-6";
+export const YORUICHI_GEMINI_LIVE_VOICE = "ja-jp-storyteller-3";
+
+// The game and story cast: one definition for every screen that speaks as
+// them. `classicVoice` stands in when a session falls back to 3.1 / 3.8 Live.
+export const CHARACTER_VOICES = {
+  // Sheilfer
+  hamster: {
+    voice: "es-419-commercial-1",
+    classicVoice: "Enceladus",
+    personality:
+      "the narrator of the app, a relaxed but confident male voice guiding the experience",
+  },
+  // Yoruichi
+  "purple-girl": {
+    voice: YORUICHI_GEMINI_LIVE_VOICE,
+    classicVoice: "Vindemiatrix",
+    personality: "a joyful woman with a Japanese accent, warm and enthusiastic",
+  },
+  // Jiraiya
+  frog: {
+    voice: "ja-jp-assistant-11",
+    classicVoice: "Charon",
+    personality:
+      "an ancient male toad sage, wise and measured with a deep gravelly tone",
+  },
+  // Neko
+  cat: {
+    voice: "pt-br-assistant-1",
+    classicVoice: "Zephyr",
+    personality:
+      "a sarcastic female cat humanoid, dry wit and playful disdain in every word",
+  },
+  yachiru: {
+    voice: "ja-jp-assistant-8",
+    classicVoice: "Zephyr",
+    personality:
+      "an adorable, bubbly companion with childlike energy, excitable, warm, and playful",
+  },
+};
 
 // Classic preset voices: the only voices 3.1 / 3.8 Live can play. Used for
 // practice languages without a mapped voice, and as same-gender stand-ins when
@@ -126,6 +165,7 @@ const LIBRARY_VOICE_BY_KEY = new Map(
     libraryVoice(XOCHITL_GEMINI_LIVE_VOICE, "Xochitl", "girl"),
     libraryVoice(HUITZILIN_GEMINI_LIVE_VOICE, "Huitzilin", "girl"),
     libraryVoice(ITSKWINTSIN_FEMALE_GEMINI_LIVE_VOICE, "Itskwintsin", "girl"),
+    libraryVoice(YORUICHI_GEMINI_LIVE_VOICE, "Yoruichi", "girl"),
   ]
     .map((option) => [option.value.toLowerCase(), option]),
 );
@@ -261,6 +301,58 @@ export function resolveGeminiLiveSessionVoices({
     voice: resolvePracticeLanguageVoice(voiceByLang, targetLang) || backup,
     classicVoice: backup,
   };
+}
+
+// Voices for one spoken line (speaker buttons, stories, game characters):
+// a cast member's own, else the Gemini voice asked for, else the learner's
+// tutor voice for targetLang. OpenAI names left in older settings and calls
+// ("ash", "marin") count as no request.
+export function resolveGeminiTTSVoice({
+  voice = "",
+  characterId = "",
+  targetLang = "",
+  progress = null,
+} = {}) {
+  const character = CHARACTER_VOICES[characterId];
+  if (character) {
+    return { voice: character.voice, classicVoice: character.classicVoice };
+  }
+  const learner = resolveGeminiLiveSessionVoices({
+    voiceByLang: progress?.tutorVoiceByLang,
+    classicVoice: progress?.tutorVoice || progress?.voice,
+    targetLang,
+  });
+  const library = LIBRARY_VOICE_BY_KEY.get(libraryVoiceKey(voice));
+  if (library && library.value !== learner.voice) {
+    const castMember = Object.values(CHARACTER_VOICES).find(
+      (entry) => entry.voice === library.value,
+    );
+    return {
+      voice: library.value,
+      classicVoice:
+        castMember?.classicVoice || classicVoicesOfType(library.type)[0],
+    };
+  }
+  const classic = library ? "" : CLASSIC_VOICE_BY_KEY.get(voiceKey(voice));
+  return classic ? { voice: classic, classicVoice: classic } : learner;
+}
+
+function classicVoicesOfType(type) {
+  return GEMINI_LIVE_VOICE_OPTIONS.filter((option) => option.type === type).map(
+    (option) => option.value,
+  );
+}
+
+// Voices for story characters outside the cast: the native one for the
+// language being practiced first, then the classic voices of that gender.
+export function getStoryVoicePool(gender, targetLang) {
+  const type = gender === "female" ? "girl" : "boy";
+  return [
+    ...getPracticeLanguageVoiceOptions(targetLang)
+      .filter((option) => option.type === type)
+      .map((option) => option.value),
+    ...classicVoicesOfType(type),
+  ];
 }
 
 export function getGeminiLiveVoiceOption(voice) {

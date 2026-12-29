@@ -1,41 +1,14 @@
 // Generated from skillTreeData.js by scripts/generateSplitSkillTreeModules.mjs.
 // Keep the transformation pipeline byte-for-byte aligned with the aggregate
 // curriculum while allowing the app to import one raw CEFR level at a time.
-import { withItalianSkillTreeText } from "./skillTree/italianLocalizer.js";
 import { withActivityCurriculum } from "./readingCurriculum.js";
-import { withFrenchSkillTreeText } from "./skillTree/frenchLocalizer.js";
-import {
-  translateSkillTreeTextToHindi,
-  withHindiSkillTreeText,
-} from "./skillTree/hindiLocalizer.js";
-import { withJapaneseSkillTreeText } from "./skillTree/japaneseLocalizer.js";
-import { withPortugueseSkillTreeText } from "./skillTree/portugueseLocalizer.js";
-import { withArabicSkillTreeText } from "./skillTree/arabicLocalizer.js";
-import { withChineseSkillTreeText } from "./skillTree/chineseLocalizer.js";
-import { withGermanSkillTreeText } from "./skillTree/germanLocalizer.js";
 import { tagGameLessonContent } from "../components/RPGGame/content/buckets.js";
 import {
   applyAuthoredTargetCurriculum,
   buildUnitCurriculumSnapshot,
   withCanonicalLessonAgenda,
 } from "../utils/lessonCurriculum.js";
-import { withCurriculumRepairSupportText } from "./skillTree/curriculumRepairSupportText.js";
-
-
-const withLocalizedSkillTreeText = (skillTree) =>
-  withCurriculumRepairSupportText(withArabicSkillTreeText(
-    withChineseSkillTreeText(
-      withHindiSkillTreeText(
-        withJapaneseSkillTreeText(
-          withFrenchSkillTreeText(
-            withGermanSkillTreeText(
-              withItalianSkillTreeText(withPortugueseSkillTreeText(skillTree)),
-            ),
-          ),
-        ),
-      ),
-    ),
-  ));
+import { applyLessonText } from "./skillTree/lessonText.js";
 
 
 const LESSON_XP_RANGE = { min: 55, max: 80 };
@@ -694,11 +667,6 @@ function translateGoalTextToEs(text, topicLabel, focus) {
   return hit ? hit.build() : text;
 }
 
-function translateGoalTextToHi(text) {
-  if (!text) return "";
-  return translateSkillTreeTextToHindi(text);
-}
-
 function withGoalUiLocalizations(goal, topicLabel, focus) {
   if (!goal) return goal;
   return {
@@ -706,12 +674,9 @@ function withGoalUiLocalizations(goal, topicLabel, focus) {
     scenario_es:
       goal.scenario_es ||
       translateGoalTextToEs(goal.scenario, topicLabel, focus),
-    scenario_hi: goal.scenario_hi || translateGoalTextToHi(goal.scenario),
     successCriteria_es:
       goal.successCriteria_es ||
       translateGoalTextToEs(goal.successCriteria, topicLabel, focus),
-    successCriteria_hi:
-      goal.successCriteria_hi || translateGoalTextToHi(goal.successCriteria),
   };
 }
 
@@ -1474,12 +1439,11 @@ export function buildLearningPathLevel({
   level,
   targetLang = "es",
   authoredCurriculum,
+  lessonText,
 } = {}) {
-  const baseLearningPath = withLocalizedSkillTreeText({
-    [level]: rawUnits,
-  });
-  const alignedPath = withLocalizedSkillTreeText(
-    applyCEFRScaffolding(baseLearningPath),
+  const alignedPath = applyLessonText(
+    applyCEFRScaffolding({ [level]: rawUnits }),
+    { [level]: lessonText },
   );
   const clonedPath = JSON.parse(JSON.stringify(alignedPath));
   const targetPath = applyAuthoredTargetCurriculum(

@@ -5,7 +5,7 @@
 // data channel, getSenders()/replaceTrack for mic gating) — the Gemini bridge
 // emulates that protocol, and this bridge simply provides the real thing.
 //
-// Session setup goes through the exchangeRealtimeSDP Cloud Function (App
+// Session setup goes through the Cloudflare Worker (cloudflare-tts-proxy, App
 // Check-gated; the OpenAI key stays server-side). Audio then flows
 // browser↔OpenAI directly over WebRTC.
 

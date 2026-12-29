@@ -1,7 +1,7 @@
 // The 12 authored episodes (RPG_REFINEMENT_PLAN.md § "The 12 episodes").
 // A manifest is pure data: map recipe + cast + beat composition + content
 // categories + copy. Every episode plays at every CEFR level — the level
-// lives in the slot content, never here.
+// lives in the slot content, never here. Every episode has exactly one fetch.
 //
 // beat kinds → primitives:
 //   fetch    → P1 fetch-serve        listen → P2 listen-and-pick
@@ -37,11 +37,11 @@ export const EPISODE_MANIFESTS = {
       { kind: "fetch", npc: 0 },
       { kind: "check", npc: 1 },
       { kind: "listen", npc: 0 },
-      { kind: "fetch", npc: 2 },
+      { kind: "mismatch", npc: 2 },
       { kind: "check", npc: 0 },
-      { kind: "fetch", npc: 1 },
+      { kind: "form", npc: 1 },
     ],
-    finale: { kind: "fetch", npc: 0 },
+    finale: { kind: "listen", npc: 0 },
     copy: {
       name: { en: "Market Rush", es: "Mercado a Tope", pt: "Correria no Mercado", it: "Mercato in Fermento", fr: "Marché en Folie", de: "Markttrubel", ja: "いそがしい市場", hi: "बाज़ार की भागदौड़", ar: "زحمة السوق", zh: "市场冲刺" },
       objective: { en: "Help the vendors fill every order.", es: "Ayuda a los vendedores con cada pedido.", pt: "Ajude os vendedores com cada pedido.", it: "Aiuta i venditori con ogni ordine.", fr: "Aide les vendeurs à préparer chaque commande.", de: "Hilf den Händlern bei jeder Bestellung.", ja: "屋台の注文をぜんぶ手伝おう。", hi: "हर ऑर्डर में दुकानदारों की मदद करें।", ar: "ساعد الباعة في تجهيز كل طلب.", zh: "帮摊主完成每一份订单。" },
@@ -53,6 +53,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "☕",
     map: {
       blueprint: "market",
+      place: "cafe",
       layout: "room",
       width: 18,
       height: 13,
@@ -86,6 +87,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "📦",
     map: {
       blueprint: "home",
+      place: "livingRoom",
       layout: "room",
       width: 18,
       height: 13,
@@ -104,7 +106,7 @@ export const EPISODE_MANIFESTS = {
       { kind: "fetch", npc: 2 },
       { kind: "check", npc: 1 },
       { kind: "mismatch", npc: 2 },
-      { kind: "fetch", npc: 0 },
+      { kind: "form", npc: 0 },
       { kind: "check", npc: 2 },
     ],
     finale: { kind: "listen", npc: 2 },
@@ -119,6 +121,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "🛎️",
     map: {
       blueprint: "civic",
+      place: "hotel",
       layout: "hall",
       width: 19,
       height: 14,
@@ -137,7 +140,7 @@ export const EPISODE_MANIFESTS = {
       { kind: "fetch", npc: 0 },
       { kind: "form", npc: 1 },
       { kind: "mismatch", npc: 1 },
-      { kind: "fetch", npc: 2 },
+      { kind: "listen", npc: 2 },
       { kind: "check", npc: 2 },
     ],
     finale: { kind: "form", npc: 1 },
@@ -152,6 +155,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "🚉",
     map: {
       blueprint: "transit",
+      place: "station",
       layout: "hall",
       width: 20,
       height: 14,
@@ -169,7 +173,7 @@ export const EPISODE_MANIFESTS = {
       { kind: "check", npc: 0 },
       { kind: "form", npc: 0 },
       { kind: "listen", npc: 2 },
-      { kind: "check", npc: 1 },
+      { kind: "fetch", npc: 1 },
       { kind: "mismatch", npc: 2 },
       { kind: "form", npc: 1 },
     ],
@@ -185,6 +189,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "🩺",
     map: {
       blueprint: "lab",
+      place: "clinic",
       layout: "room",
       width: 18,
       height: 13,
@@ -267,7 +272,7 @@ export const EPISODE_MANIFESTS = {
     beats: [
       { kind: "listen", npc: 0 },
       { kind: "mismatch", npc: 0 },
-      { kind: "check", npc: 2 },
+      { kind: "fetch", npc: 2 },
       { kind: "listen", npc: 1 },
       { kind: "mismatch", npc: 1 },
       { kind: "check", npc: 2 },
@@ -284,6 +289,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "🔮",
     map: {
       blueprint: "festival",
+      place: "fortune",
       layout: "room",
       width: 17,
       height: 12,
@@ -299,7 +305,7 @@ export const EPISODE_MANIFESTS = {
     termCategories: ["weather", "time", "uncertainty", "conversation"],
     beats: [
       { kind: "check", npc: 0 },
-      { kind: "check", npc: 1 },
+      { kind: "fetch", npc: 1 },
       { kind: "listen", npc: 0 },
       { kind: "form", npc: 2 },
       { kind: "mismatch", npc: 0 },
@@ -317,6 +323,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "📰",
     map: {
       blueprint: "library",
+      place: "newsroom",
       layout: "room",
       width: 18,
       height: 13,
@@ -335,7 +342,7 @@ export const EPISODE_MANIFESTS = {
       { kind: "mismatch", npc: 2 },
       { kind: "form", npc: 0 },
       { kind: "listen", npc: 1 },
-      { kind: "check", npc: 2 },
+      { kind: "fetch", npc: 2 },
       { kind: "mismatch", npc: 0 },
     ],
     finale: { kind: "form", npc: 0 },
@@ -350,6 +357,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "🗣️",
     map: {
       blueprint: "library",
+      place: "tertulia",
       layout: "room",
       width: 17,
       height: 12,
@@ -366,7 +374,7 @@ export const EPISODE_MANIFESTS = {
     beats: [
       { kind: "listen", npc: 0 },
       { kind: "check", npc: 1 },
-      { kind: "check", npc: 2 },
+      { kind: "fetch", npc: 2 },
       { kind: "mismatch", npc: 1 },
       { kind: "mismatch", npc: 2 },
       { kind: "check", npc: 0 },
@@ -383,6 +391,7 @@ export const EPISODE_MANIFESTS = {
     emoji: "🎭",
     map: {
       blueprint: "festival",
+      place: "theatre",
       layout: "hall",
       width: 19,
       height: 14,

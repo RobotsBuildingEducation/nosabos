@@ -1,11 +1,16 @@
-import { reportMicAccessFailure } from "./micAccess.js";
+import { createAnswerListener, openAnswerMic, speechError } from "./spokenAnswer.js";
 
-// Native Web Speech recognition for Reading. Android's continuous recognizer
-// can replay final results or end mid-paragraph. Use individual utterances there
-// and keep the user's recording active across native recognition sessions.
+// Reading a whole paragraph aloud, on Gemini. The learner stops it by hand, so
+// it keeps recording through their pauses. Each pause sends the part before it
+// to be written down, which is how the text appears while they read.
+const PART_PAUSE_MS = 700;
+const LONGEST_PART_MS = 15000;
+const LIMIT_MS = 180000;
+
 export function createReadingSpeechRecorder({
-  Recognition,
-  singleUtterance = false,
+  // Gives the text of one part: (chunks) => Promise<string>
+  transcribe,
+  openMic = openAnswerMic,
   onTranscript,
   onState,
   onError,
@@ -13,154 +18,102 @@ export function createReadingSpeechRecorder({
   clearTimer = clearTimeout,
 }) {
   let current = null;
-  let wanted = false;
   let disposed = false;
-  let language = "es-MX";
-  let completed = [];
-  let restartTimer = null;
-  let stopTimer = null;
-  let limitTimer = null;
-  let emptyEnds = 0;
-  let networkFailures = 0;
-  const state = value => { if (!disposed) onState?.(value); };
-  const clearTimers = () => {
-    for (const timer of [restartTimer, stopTimer, limitTimer]) {
-      if (timer !== null) clearTimer(timer);
-    }
-    restartTimer = stopTimer = limitTimer = null;
+  const state = (value) => {
+    if (!disposed) onState?.(value);
   };
-  const publish = () => {
-    if (!disposed) onTranscript?.([...completed, current?.text || ""].filter(Boolean).join(" "));
-  };
-  const abort = rec => {
-    try { rec?.abort(); } catch { /* Recognition may already have ended. */ }
-  };
-  const cancel = () => {
-    wanted = false;
-    clearTimers();
-    const previous = current;
-    current = null;
-    abort(previous?.rec);
-    state("idle");
-  };
-  const fail = (code, message) => {
-    cancel();
-    if (!disposed) onError?.(Object.assign(new Error(message || code), { code }));
-  };
-  const waitForEnd = session => {
-    if (current !== session) return;
-    if (stopTimer !== null) clearTimer(stopTimer);
-    // Chrome normally emits onend after Stop or an error. Recover if it fails
-    // to do so, while keeping every interim update visible immediately.
-    stopTimer = setTimer(() => {
-      if (current !== session) return;
-      abort(session.rec);
-      session.rec.onend();
-    }, 1500);
-  };
+  const newPart = () =>
+    createAnswerListener({ pauseMs: PART_PAUSE_MS, maxMs: LONGEST_PART_MS });
+  const textOf = (session) => session.parts.filter(Boolean).join(" ");
 
-  const begin = () => {
-    if (!wanted || disposed) return;
-    let rec;
-    try { rec = new Recognition(); } catch (error) {
-      fail("recording-failed", error.message);
+  function end(session) {
+    if (current !== session) return false;
+    current = null;
+    clearTimer(session.limit);
+    session.mic.close();
+    state("idle");
+    return true;
+  }
+
+  function fail(session, error) {
+    if (end(session) && !disposed) onError?.(error);
+  }
+
+  async function write(session, chunks) {
+    const place = session.parts.push("") - 1;
+    session.waiting += 1;
+    let text;
+    try {
+      // A paragraph shouldn't be lost to one bad moment.
+      text = await transcribe(chunks).catch(() => transcribe(chunks));
+    } catch (error) {
+      fail(session, speechError("transcription-failed", error?.message));
       return;
     }
-    const session = { rec, slots: [], text: "", sealed: false };
-    current = session;
-    rec.lang = language;
-    rec.continuous = !singleUtterance;
-    rec.interimResults = true;
-    rec.onstart = () => {
-      if (current !== session || !wanted) abort(rec);
-    };
-    rec.onresult = event => {
-      if (current !== session || disposed || session.sealed) return;
-      session.slots.length = event.results.length;
-      for (let index = event.resultIndex || 0; index < event.results.length; index++) {
-        const result = event.results[index];
-        session.slots[index] = { text: (result[0]?.transcript || "").trim(), final: result.isFinal };
-      }
-      const hasFinal = session.slots.some(slot => slot?.final);
-      // A final single-utterance result owns that utterance. Android may also
-      // return an interim echo in another slot; do not concatenate that echo.
-      const slots = session.slots
-        .filter(slot => slot && (!singleUtterance || !hasFinal || slot.final));
-      session.text = slots
-        .filter((slot, index) => !singleUtterance || !hasFinal || slot.text !== slots[index - 1]?.text)
-        .map(slot => slot.text).filter(Boolean).join(" ");
-      if (session.text) { emptyEnds = 0; networkFailures = 0; }
-      publish();
-      if (singleUtterance && hasFinal) {
-        session.sealed = true;
-        waitForEnd(session);
-        try { rec.stop(); } catch { abort(rec); }
-      }
-    };
-    rec.onerror = event => {
-      if (current !== session || !wanted || disposed) return;
-      const error = event.error || "unknown";
-      if (error === "no-speech" || error === "aborted"
-        || (error === "network" && ++networkFailures <= 2)) {
-        waitForEnd(session);
-        return;
-      }
-      // "service-not-allowed" is the speech service (e.g. Siri/Dictation
-      // off), not the mic, so only "not-allowed" opens the mic help.
-      if (error === "not-allowed") reportMicAccessFailure({ code: error });
-      fail(error === "network" ? "connection-failed"
-        : ["not-allowed", "service-not-allowed"].includes(error) ? "mic-denied"
-        : "recording-failed", event.message || error);
-    };
-    rec.onend = () => {
-      if (current !== session || disposed) return;
-      if (stopTimer !== null) clearTimer(stopTimer);
-      stopTimer = null;
-      if (session.text) completed.push(session.text);
-      else emptyEnds += 1;
-      current = null;
-      publish();
-      if (!wanted) { clearTimers(); state("idle"); return; }
-      if (emptyEnds >= 3) { fail("no-speech", "No speech was captured."); return; }
-      // Restart only after onend, never onerror or onresult. This prevents
-      // overlapping microphone sessions and ignores every old session callback.
-      restartTimer = setTimer(() => { restartTimer = null; begin(); }, session.text ? 100 : 300);
-    };
-    try { rec.start(); } catch (error) {
-      reportMicAccessFailure(error);
-      fail(error.name === "NotAllowedError" ? "mic-denied" : "recording-failed", error.message);
-    }
-  };
+    if (current !== session) return;
+    session.waiting -= 1;
+    session.parts[place] = text;
+    if (text) onTranscript?.(textOf(session));
+    settle(session);
+  }
 
-  const stop = () => {
-    if (!wanted) return;
-    wanted = false;
-    if (restartTimer !== null) clearTimer(restartTimer);
-    restartTimer = null;
-    if (!current) { clearTimers(); state("idle"); return; }
-    state("stopping");
+  // Stopped, and everything that was sent has come back
+  function settle(session) {
+    if (!session.stopping || session.waiting) return;
+    if (textOf(session)) end(session);
+    else fail(session, speechError("no-speech", "No speech was captured."));
+  }
+
+  function hear(session, pcm) {
+    if (current !== session || session.stopping) return;
+    const now = session.listener.hear(pcm);
+    if (now === "nothing") stop();
+    if (now !== "over") return;
+    const { part, rest } = session.listener.split();
+    session.listener = newPart();
+    rest.forEach((chunk) => session.listener.hear(chunk));
+    void write(session, part);
+  }
+
+  function stop() {
     const session = current;
-    // Accept the final event after the user presses Stop.
-    waitForEnd(session);
-    if (!session.sealed) {
-      try { session.rec.stop(); } catch { abort(session.rec); }
+    if (!session || session.stopping) return;
+    // Stopping before the microphone opened is a change of mind.
+    if (!session.open) {
+      end(session);
+      return;
     }
-  };
+    session.stopping = true;
+    state("stopping");
+    session.mic.close();
+    if (session.listener.heardAnything()) void write(session, session.listener.recording());
+    else settle(session);
+  }
+
+  function cancel() {
+    if (current) end(current);
+  }
 
   return {
-    start(lang) {
+    async start() {
       if (disposed) return;
       cancel();
-      completed = [];
-      emptyEnds = networkFailures = 0;
-      language = lang || "es-MX";
-      wanted = true;
+      const session = { parts: [], waiting: 0, listener: newPart() };
+      current = session;
+      session.mic = openMic((pcm) => hear(session, pcm));
+      session.limit = setTimer(stop, LIMIT_MS);
       state("listening");
-      limitTimer = setTimer(stop, 180000);
-      begin();
+      try {
+        session.open = await session.mic.ready;
+      } catch (error) {
+        fail(session, error);
+      }
     },
     stop,
     cancel,
-    dispose() { disposed = true; cancel(); },
+    dispose() {
+      disposed = true;
+      cancel();
+    },
   };
 }

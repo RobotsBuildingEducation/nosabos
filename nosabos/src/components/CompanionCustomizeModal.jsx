@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Box,
   Button,
@@ -20,13 +20,10 @@ import {
   getEffectivePetType,
   getPetUnlockLevel,
   isPetTypeUnlocked,
-  normalizePetType,
 } from "../utils/petTypes";
 import { getCustomizeModalCopy } from "./companionCustomizeCopy";
+import PaperPet from "./paperPet/PaperPet";
 
-const TILE = 16;
-const SCALE = 3;
-const T = TILE * SCALE;
 const NAME_MAX_LENGTH = 24;
 
 const APP_SURFACE_ELEVATED = "var(--app-surface-elevated)";
@@ -40,54 +37,9 @@ const UNLOCKED_TEXT_DARK = "#5eead4";
 const ACTIVE_UNLOCKED_TEXT_LIGHT = "#0d9488";
 const ACTIVE_UNLOCKED_TEXT_DARK = "#99f6e4";
 
-// Small animated preview of a companion option, drawn with the panel's own
-// `drawCompanion(ctx, frame, stage, petType)` so the picker matches the panel.
-function OptionCanvas({ stage, petType = "ghost", drawCompanion }) {
-  const canvasRef = useRef(null);
-  const resolvedPetType = normalizePetType(petType);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return undefined;
-    canvas.width = T;
-    canvas.height = T;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return undefined;
-
-    let frame = 0;
-    const renderFrame = () => {
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, T, T);
-      drawCompanion(ctx, frame, stage, resolvedPetType);
-    };
-
-    renderFrame();
-    if (stage.key === "dead") return undefined;
-
-    const interval = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.hidden) return;
-      frame = (frame + 1) % 12;
-      renderFrame();
-    }, 180);
-    return () => window.clearInterval(interval);
-  }, [resolvedPetType, stage, drawCompanion]);
-
-  return (
-    <Box
-      as="canvas"
-      ref={canvasRef}
-      aria-hidden="true"
-      w={{ base: "68px", md: "76px" }}
-      h={{ base: "68px", md: "76px" }}
-      flexShrink={0}
-      sx={{ imageRendering: "pixelated" }}
-    />
-  );
-}
-
 // Controlled modal for renaming the companion and picking its look. The parent
-// owns open/close (via useDisclosure) and supplies its own `drawCompanion` +
-// current `stage` so the picker previews match that panel exactly.
+// owns open/close (via useDisclosure) and supplies its
+// current `stage` so the previews are in the same mood as the panel's pet.
 export default function CompanionCustomizeModal({
   isOpen,
   onClose,
@@ -98,7 +50,6 @@ export default function CompanionCustomizeModal({
   companionLevel = 1,
   placeholder = "",
   stage,
-  drawCompanion,
   onSubmit,
 }) {
   const copy = getCustomizeModalCopy(lang);
@@ -245,11 +196,7 @@ export default function CompanionCustomizeModal({
                       onClick={() => setDraftPetType(type)}
                     >
                       <VStack spacing={1.5} justify="center">
-                        <OptionCanvas
-                          stage={stage}
-                          petType={type}
-                          drawCompanion={drawCompanion}
-                        />
+                        <PaperPet petType={type} mood={stage.key} size={{ base: "68px", md: "76px" }} />
                         <Text
                           fontSize="xs"
                           fontWeight="semibold"

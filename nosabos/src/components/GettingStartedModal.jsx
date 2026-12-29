@@ -12,14 +12,11 @@ import {
   useToast,
   VStack,
 } from "@chakra-ui/react";
-import { IoIosMore } from "react-icons/io";
-import { MdInstallMobile, MdOutlineFileUpload } from "react-icons/md";
-import { CiSquarePlus } from "react-icons/ci";
-import { LuBadgeCheck, LuCopy, LuKeyRound, LuSettings } from "react-icons/lu";
-import { RxExternalLink } from "react-icons/rx";
+import { LuCopy, LuKeyRound, LuSettings } from "react-icons/lu";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { submitActionSound } from "../constants/sounds";
 import RandomCharacter from "./RandomCharacter";
+import { appInstallSteps } from "./appInstallSteps";
 import { useThemeStore } from "../useThemeStore";
 import { t as tFn } from "../utils/translation";
 import {
@@ -119,63 +116,7 @@ export default function GettingStartedModal({
     });
   }, [secretKey, lang, toast]);
 
-  const installSteps = useMemo(
-    () => [
-      {
-        id: "step1",
-        icon: <IoIosMore size="1em" />,
-        text: tFn(lang, "app_install_step1"),
-      },
-      {
-        id: "step2",
-        icon: <RxExternalLink size="0.82em" />,
-        text: tFn(lang, "app_install_step2"),
-      },
-      {
-        id: "step3",
-        icon: <MdOutlineFileUpload size="1em" />,
-        text: tFn(lang, "app_install_step3"),
-      },
-      {
-        id: "step4",
-        icon: <CiSquarePlus size="1em" />,
-        // Localized template with {home}/{app} markers where the option icons render.
-        text: String(tFn(lang, "app_install_step4") || "")
-          .split(/(\{home\}|\{app\})/g)
-          .map((part, i) =>
-            part === "{home}" ? (
-              <Box
-                as="span"
-                key={`h${i}`}
-                display="inline-flex"
-                alignItems="center"
-                verticalAlign="middle"
-              >
-                <CiSquarePlus size="1.25em" />
-              </Box>
-            ) : part === "{app}" ? (
-              <Box
-                as="span"
-                key={`a${i}`}
-                display="inline-flex"
-                alignItems="center"
-                verticalAlign="middle"
-              >
-                <MdInstallMobile size="1.25em" />
-              </Box>
-            ) : (
-              part
-            ),
-          ),
-      },
-      {
-        id: "step5",
-        icon: <LuBadgeCheck size="1em" />,
-        text: tFn(lang, "app_install_step5"),
-      },
-    ],
-    [lang],
-  );
+  const installSteps = useMemo(() => appInstallSteps(lang), [lang]);
 
   return (
     <Modal

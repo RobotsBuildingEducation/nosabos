@@ -12,7 +12,7 @@
     "deploy:hosting": "npm run build && npm run crashlytics:sourcemaps && firebase deploy --only hosting",
     "tts:dev": "npm --prefix cloudflare-tts-proxy run dev",
     "tts:deploy": "npm --prefix cloudflare-tts-proxy run deploy",
-    "tts:test": "npm --prefix cloudflare-tts-proxy test && node --test src/utils/tts.test.js src/utils/ttsCacheAudio.test.js",
+    "tts:test": "npm --prefix cloudflare-tts-proxy test && node --test src/utils/tts.test.js src/utils/ttsOpenAI.test.js src/utils/ttsPcmPlayer.test.js src/utils/ttsCacheAudio.test.js",
     "generate:skill-tree-splits": "node scripts/generateSplitSkillTreeModules.mjs",
     "audit:curriculum": "node scripts/auditLessonCurriculum.mjs",
     "test": "node --test src/**/*.test.js src/data/phonics/*.test.js src/features/citizenship/*.test.js src/features/stories/*.test.js src/features/lessonPreparation/*.test.js src/features/publicCopy/*.test.js src/features/publicStartup/*.test.js",

@@ -75,12 +75,12 @@ import TranslateSentence from "./TranslateSentence";
 import RepeatWhatYouHear from "./RepeatWhatYouHear";
 import {
   TTS_LANG_TAG,
-  getPreferredTTSVoice,
   createWarmTTSAudio,
   getTTSPlayer,
   LOW_LATENCY_TTS_FORMAT,
   stopAllTTSPlayback,
 } from "../utils/tts";
+import useSpeechReady from "../hooks/useSpeechReady";
 import { extractCEFRLevel, getCEFRPromptHint } from "../utils/cefrUtils";
 import { shuffle } from "./quiz/utils";
 import useNotesStore from "../hooks/useNotesStore";
@@ -1406,7 +1406,7 @@ function VocabularyLegacy({
       title:
         t("copied_to_clipboard_all") ||
         (userLanguage === "pt"
-          ? "Copiado (pergunta + dica + traducao)"
+          ? "Copiado (pergunta + dica + tradução)"
           : userLanguage === "ar"
             ? "اتنسخ (السؤال + التلميح + الترجمة)"
             : userLanguage === "de"
@@ -2060,11 +2060,8 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
     playSound(nextButtonSound);
     stopModuleTTS();
 
-    if (isSpeakRecording) {
-      try {
-        stopSpeakRecording();
-      } catch {}
-    }
+    // The skipped answer is thrown away, never sent.
+    cancelSpeakRecording();
     setLastOk(null);
     setIsAssistantOpen(false);
     setNextAction(null);
@@ -2133,13 +2130,11 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
   const [isJudgingSpeech, setIsJudgingSpeech] = useState(false);
   const [loadingQSpeak, setLoadingQSpeak] = useState(false);
   const speakAudioRef = useRef(null);
-  const speakAudioUrlRef = useRef(null);
   const [isSpeakPlaying, setIsSpeakPlaying] = useState(false);
   const [isSpeakSynthesizing, setIsSpeakSynthesizing] = useState(false);
   const [isQuestionPlaying, setIsQuestionPlaying] = useState(false);
   const [isQuestionSynthesizing, setIsQuestionSynthesizing] = useState(false);
   const questionAudioRef = useRef(null);
-  const questionAudioUrlRef = useRef(null);
   const questionTextRef = useRef("");
   const questionPlaybackRequestRef = useRef(0);
   const primedWarmAudioPromiseRef = useRef(null);
@@ -2155,20 +2150,6 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
     questionAudioRef.current = null;
     matchWordAudioRef.current = null;
     questionTextRef.current = "";
-
-    if (questionAudioUrlRef.current) {
-      try {
-        URL.revokeObjectURL(questionAudioUrlRef.current);
-      } catch {}
-      questionAudioUrlRef.current = null;
-    }
-
-    if (speakAudioUrlRef.current) {
-      try {
-        URL.revokeObjectURL(speakAudioUrlRef.current);
-      } catch {}
-      speakAudioUrlRef.current = null;
-    }
 
     setIsSpeakPlaying(false);
     setIsSpeakSynthesizing(false);
@@ -3516,7 +3497,7 @@ Create ONE ${LANG_NAME(targetLang)} vocab MAQ (2–3 correct). Return JSON ONLY:
 
   async function generateSpeak() {
     try {
-      stopSpeakRecording();
+      cancelSpeakRecording();
     } catch {
       preparedQuestion.discard();
       if (preparedQuestion.cancelled) return;}
@@ -4499,6 +4480,7 @@ Return JSON ONLY:
   const {
     startRecording: startSpeakRecording,
     stopRecording: stopSpeakRecording,
+    cancelRecording: cancelSpeakRecording,
     isRecording: isSpeakRecording,
     isConnecting: isSpeakConnecting,
     isEvaluating: isSpeakEvaluating,
@@ -4508,7 +4490,7 @@ Return JSON ONLY:
     targetText: sTarget,
     targetLang,
     onResult: handleSpeakEvaluation,
-    timeoutMs: pauseMs,
+    pauseMs,
   });
 
   useLessonVoiceAdapter({
@@ -4732,7 +4714,7 @@ Return JSON ONLY:
           : isChineseUI
             ? "这是单词配对练习。请把单词与词库中的正确选项配对作答。"
             : isPortugueseUI
-              ? "Exercicio de associacao de palavras. Responda relacionando as palavras com as opcoes do banco de palavras."
+              ? "Exercício de associação de palavras. Responda relacionando as palavras com as opções do banco de palavras."
               : isGermanUI
                 ? "Wortzuordnungsübung. Antworte, indem du die Wörter den Optionen in der Wortbank zuordnest."
                 : isSpanishUI
@@ -4746,7 +4728,7 @@ Return JSON ONLY:
             : isChineseUI
               ? `说明：${mStem}`
               : isPortugueseUI
-                ? `Instrucao: ${mStem}`
+                ? `Instrução: ${mStem}`
                 : isGermanUI
                   ? `Anweisung: ${mStem}`
                   : isSpanishUI
@@ -4834,7 +4816,7 @@ Return JSON ONLY:
             : isChineseUI
               ? "大声说出来（翻译）。请说出给定单词在练习语言中的翻译。"
               : isPortugueseUI
-                ? "Fale em voz alta (traducao). Diga a traducao para o idioma de pratica da palavra mostrada."
+                ? "Fale em voz alta (tradução). Diga a tradução para o idioma de prática da palavra mostrada."
                 : isGermanUI
                   ? "Laut sagen (übersetzen). Sage die Übersetzung des gezeigten Wortes in der Übungssprache."
                   : isSpanishUI
@@ -4863,7 +4845,7 @@ Return JSON ONLY:
             : isChineseUI
               ? `说明：${sPrompt}`
               : isPortugueseUI
-                ? `Instrucao: ${sPrompt}`
+                ? `Instrução: ${sPrompt}`
                 : isGermanUI
                   ? `Anweisung: ${sPrompt}`
                   : isSpanishUI
@@ -4923,7 +4905,7 @@ Return JSON ONLY:
             : isChineseUI
               ? `辅助翻译/上下文：${sTranslation}`
               : isPortugueseUI
-                ? `Traducao ou contexto de apoio: ${sTranslation}`
+                ? `Tradução ou contexto de apoio: ${sTranslation}`
                 : isGermanUI
                   ? `Hilfsübersetzung/Kontext: ${sTranslation}`
                   : isSpanishUI
@@ -5220,7 +5202,7 @@ Return JSON ONLY:
   const nextLabel =
     t("practice_next_question") ||
     (userLanguage === "pt"
-      ? "Proxima pergunta"
+      ? "Próxima pergunta"
       : userLanguage === "ar"
         ? "السؤال التالي"
         : userLanguage === "es"
@@ -5297,7 +5279,6 @@ Return JSON ONLY:
       const player = await getTTSPlayer({
         text,
         langTag: TTS_LANG_TAG[targetLang] || TTS_LANG_TAG.es,
-        voice: getPreferredTTSVoice(),
         responseFormat: LOW_LATENCY_TTS_FORMAT,
         warmAudio,
       });
@@ -5306,8 +5287,6 @@ Return JSON ONLY:
         player.cleanup?.();
         return;
       }
-
-      speakAudioUrlRef.current = player.audioUrl;
 
       const audio = player.audio;
       const cleanup = () => {
@@ -5372,7 +5351,6 @@ Return JSON ONLY:
         const player = await getTTSPlayer({
           text: ttsText,
           langTag: TTS_LANG_TAG[lang] || TTS_LANG_TAG.es,
-          voice: getPreferredTTSVoice(),
           responseFormat: LOW_LATENCY_TTS_FORMAT,
           warmAudio,
         });
@@ -5382,7 +5360,6 @@ Return JSON ONLY:
           return;
         }
 
-        questionAudioUrlRef.current = player.audioUrl;
         const audio = player.audio;
         questionAudioRef.current = audio;
         const cleanup = () => {
@@ -5458,7 +5435,6 @@ Return JSON ONLY:
         const player = await getTTSPlayer({
           text: ttsText,
           langTag: TTS_LANG_TAG[targetLang] || TTS_LANG_TAG.es,
-          voice: getPreferredTTSVoice(),
           responseFormat: LOW_LATENCY_TTS_FORMAT,
           warmAudio,
         });
@@ -6498,7 +6474,7 @@ Return JSON ONLY:
                                 title:
                                   t("vocab_speak_unavailable") ||
                                   (userLanguage === "pt"
-                                    ? "Reconhecimento de voz indisponivel"
+                                    ? "Reconhecimento de voz indisponível"
                                     : userLanguage === "ar"
                                     ? "التعرّف على الصوت غير متاح"
                                     : userLanguage === "es"
@@ -7380,6 +7356,7 @@ Return JSON ONLY:
 }
 
 export default function Vocabulary(props) {
+  useSpeechReady();
   return <VocabularyLegacy {...props} />;
 }
 

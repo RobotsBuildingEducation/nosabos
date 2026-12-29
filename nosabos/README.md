@@ -32,6 +32,10 @@ Node version 20+ is required.
 1. `npm run build`
 2. `firebase deploy`
 
+Each deploy also keeps the files of recent builds online (`scripts/keepOldAssets.mjs`,
+saved in `.hosting-assets/`), so an installed app that hasn't updated yet keeps working.
+Deploy from the same computer, or copy that folder over, so none are lost.
+
 ### To deploy firebase functions
 
 1. `cd functions`

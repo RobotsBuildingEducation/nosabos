@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>Game Review · Scene preview</title>
+    <style>
+      body:has(.review-launcher) {
+        background: #fff5dc;
+        color: #221c37;
+        overflow: auto;
+        margin: 0;
+      }
+      .review-launcher {
+        width: min(860px, 92vw);
+        margin: 5vh auto 3rem;
+        font:
+          500 16px/1.4 "DM Sans",
+          sans-serif;
+      }
+      .review-launcher h1 {
+        font:
+          700 clamp(28px, 5vw, 44px) / 1.2 "DM Sans",
+          sans-serif;
+        letter-spacing: -0.05em;
+        margin: 0.4em 0;
+      }
+      .review-launcher form {
+        display: flex;
+        gap: 12px;
+        align-items: end;
+        flex-wrap: wrap;
+        margin: 20px 0;
+      }
+      .review-launcher label {
+        display: grid;
+        gap: 0.32rem;
+        font-weight: 700;
+      }
+      .review-launcher input,
+      .review-launcher select,
+      .review-launcher button,
+      .review-launcher a {
+        font: inherit;
+        background: #fffbee;
+        border: 2px solid #221c37;
+        padding: 10px 14px;
+        min-height: 46px;
+        border-radius: 10px;
+        color: #221c37;
+        box-shadow: 0 3px #221c37;
+      }
+      .review-launcher input {
+        width: 130px;
+        box-sizing: border-box;
+      }
+      .review-launcher button {
+        background: #ffcd50;
+        cursor: pointer;
+        font-weight: 700;
+      }
+      .review-launcher nav {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 16px;
+      }
+      .review-launcher a {
+        font-size: 18px;
+        font-weight: 700;
+        text-decoration: none;
+        padding: 0 0 12px;
+        overflow: hidden;
+        display: grid;
+        gap: 10px;
+      }
+      .review-launcher a span {
+        margin: 0 16px;
+      }
+      .review-launcher a:hover,
+      .review-launcher button:hover {
+        background: #ffdd88;
+        transform: translateY(-2px);
+      }
+      .review-launcher canvas {
+        display: block;
+        width: 100%;
+        aspect-ratio: 2.56;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import React from "react";
+      import { createRoot } from "react-dom/client";
+      import { ChakraProvider } from "@chakra-ui/react";
+      import { BrowserRouter } from "react-router-dom";
+      import { theme } from "/src/theme.js";
+      import "/src/index.css";
+      import "@fontsource/dm-sans/400.css";
+      import "@fontsource/dm-sans/700.css";
+      import GameRouter from "/src/components/RPGGame/GameRouter.jsx";
+      import { buildLegacyEpisodeScenario } from "/src/components/RPGGame/episodes/legacyScenario.js";
+      import {
+        EPISODE_MANIFESTS,
+        getEpisodeName,
+      } from "/src/components/RPGGame/episodes/manifests.js";
+
+      // Exercise the real renderer without needing a completed course unit.
+      // Use ?episode=marketRush&seed=1 to revisit a particular floor plan.
+      const params = new URLSearchParams(location.search);
+      const episode = params.get("episode");
+      const seed = Number(params.get("seed") || 1);
+      const lighting = ["sunrise", "noon", "dusk"].includes(
+        params.get("lighting"),
+      )
+        ? params.get("lighting")
+        : "";
+      const supportLang = params.get("support") || "en";
+      const targetLang = params.get("target") || "es";
+      const lesson = {
+        id: params.get("unit") || "unit-a1-1",
+        isGame: true,
+        content: { game: { cefrLevel: params.get("level") || "A1" } },
+      };
+      const root = createRoot(document.getElementById("root"));
+      const h = React.createElement;
+      const showEpisodes = () => {
+        params.delete("episode");
+        location.search = params;
+      };
+      if (Object.hasOwn(EPISODE_MANIFESTS, episode)) {
+        const initialScenario = buildLegacyEpisodeScenario({
+          lesson,
+          targetLang,
+          supportLang,
+          forcedEpisodeId: episode,
+          seed,
+        });
+        if (lighting) {
+          for (const map of initialScenario.maps) {
+            map.environment = { ...map.environment, lighting };
+          }
+        }
+        root.render(
+          h(
+            ChakraProvider,
+            { theme },
+            h(
+              BrowserRouter,
+              {},
+              h(GameRouter, {
+                lessonContext: lesson,
+                targetLang,
+                supportLang,
+                initialScenario,
+                onComplete: showEpisodes,
+                onGameComplete: showEpisodes,
+              }),
+            ),
+          ),
+        );
+      } else {
+        const { artDirection, board } = await import(
+          "/src/components/RPGGame/ink/studio.js"
+        );
+        const { horizon } = await import(
+          "/src/components/RPGGame/ink/valley.js"
+        );
+        const { elevation } = await import(
+          "/src/components/RPGGame/ink/walls.js"
+        );
+        const { planBackWall } = await import(
+          "/src/components/RPGGame/pixelArtCanvas.js"
+        );
+        const { furniture } = await import(
+          "/src/components/RPGGame/ink/furniture.js"
+        );
+        function paintPreview(canvas, entry, layout, lighting) {
+          const outside = entry.map.layout === "plaza";
+          const style = artDirection(
+            { id: entry.map.blueprint, place: entry.map.place, lighting },
+            outside,
+          );
+          const scene = outside
+            ? horizon(style, 12, layout)
+            : elevation(style, layout, planBackWall(12, layout));
+          canvas.width = 600;
+          canvas.height = 234;
+          const ctx = canvas.getContext("2d");
+          if (outside) {
+            ctx.drawImage(scene, 270, 280, 900, 351, 0, 0, 600, 234);
+          } else {
+            ctx.drawImage(
+              scene,
+              (scene.width - 860) / 2,
+              6,
+              860,
+              336,
+              0,
+              0,
+              600,
+              234,
+            );
+            const props = entry.map.stations;
+            for (const [i, x] of [
+              [0, 12],
+              [1, 452],
+            ]) {
+              const prop = board(100, 100, layout, style);
+              furniture(prop, props[i].type, i);
+              ctx.shadowBlur = 7;
+              ctx.shadowOffsetY = 5;
+              ctx.shadowColor = "#22163388";
+              ctx.drawImage(prop.ctx.canvas, x, 85, 138, 145);
+            }
+          }
+        }
+        function Launcher() {
+          const [layout, setSeed] = React.useState(seed);
+          const [light, setLighting] = React.useState(lighting);
+          const changeSeed = (e) => setSeed(e.target.value);
+          return h(
+            "main",
+            { className: "review-launcher" },
+            h("h1", {}, "Game Review"),
+            h(
+              "form",
+              { onSubmit: (e) => e.preventDefault() },
+              h(
+                "label",
+                {},
+                "Map seed",
+                h("input", {
+                  type: "number",
+                  value: layout,
+                  min: 1,
+                  onChange: changeSeed,
+                }),
+              ),
+              h(
+                "label",
+                {},
+                "Lighting",
+                h(
+                  "select",
+                  {
+                    value: light,
+                    onChange: (e) => setLighting(e.target.value),
+                  },
+                  [
+                    ["", "Episode default"],
+                    ["sunrise", "Sunrise"],
+                    ["noon", "Noon"],
+                    ["dusk", "Dusk"],
+                  ].map(([key, name]) =>
+                    h("option", { key, value: key }, name),
+                  ),
+                ),
+              ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  onClick: () => setSeed(Math.floor(Math.random() * 99998) + 1),
+                },
+                "Shuffle map",
+              ),
+            ),
+            h(
+              "nav",
+              { "aria-label": "Episodes" },
+              Object.values(EPISODE_MANIFESTS).map((entry) => {
+                const query = new URLSearchParams(params);
+                query.set("episode", entry.id);
+                query.set("seed", Number(layout) || 1);
+                if (light) query.set("lighting", light);
+                else query.delete("lighting");
+                return h(
+                  "a",
+                  { key: entry.id, href: "?" + query },
+                  h("canvas", {
+                    "aria-hidden": true,
+                    ref: (el) =>
+                      el && paintPreview(el, entry, Number(layout) || 1, light),
+                  }),
+                  h("span", {}, getEpisodeName(entry, supportLang)),
+                );
+              }),
+            ),
+          );
+        }
+        root.render(h(Launcher));
+      }
+    </script>
+  </body>
+</html>

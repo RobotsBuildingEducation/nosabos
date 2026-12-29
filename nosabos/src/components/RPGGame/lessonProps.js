@@ -366,7 +366,7 @@ export function createSpriteCanvas(type, seed) {
     ? [144, 144]
     : (dimensions[type] || [16, 16]).map((n) => n * 3);
   return furniture(
-    brush(surface(w, h, 2), "#4a303a", 2.1),
+    brush(surface(w, h, 3), "#4a303a", 2.1),
     type,
     w,
     h,

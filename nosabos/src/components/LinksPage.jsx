@@ -11,7 +11,6 @@ import {
   Divider,
   Heading,
   HStack,
-  Image,
   Input,
   Link,
   Menu,
@@ -49,7 +48,7 @@ import PrivacyPolicyFooter from "./PrivacyPolicy";
 
 import CitizenshipIcon from "./CitizenshipIcon/CitizenshipIcon";
 import { usePublicIdentity } from "../features/publicStartup/usePublicIdentity.jsx";
-import { recallLinksAccount, signOutForApp } from "../features/publicStartup/linksAccount.js";
+import { isSetUpInApp, recallLinksAccount, signOutForApp } from "../features/publicStartup/linksAccount.js";
 import { usePublicWallet } from "../features/publicStartup/usePublicWallet.js";
 import { afterPublicPaint } from "../features/publicStartup/afterPublicPaint.js";
 import { recordPublicEvent } from "../features/publicStartup/firebase.js";
@@ -1348,7 +1347,7 @@ function LinksHero({
       label: "Patreon",
       icon: <SiPatreon size={16} />,
       bg: "#111111",
-      url: "https://subscribe.piyali.app/",
+      url: "https://subscribe.piyali.app/membership",
     },
   ];
 
@@ -2472,7 +2471,7 @@ function MangaCover({
       label: "Patreon",
       icon: <SiPatreon size={16} />,
       bg: "#111111",
-      url: "https://subscribe.piyali.app/",
+      url: "https://subscribe.piyali.app/membership",
     },
   ];
 
@@ -3766,10 +3765,8 @@ export default function LinksPage() {
     return heroCharacters[Math.floor(Math.random() * heroCharacters.length)];
   });
   const [noSabosOrbState] = useState(pickRandomVoiceOrbState);
-  // The app the secret key step is for ("piyali" or "robots"), and how copying
-  // went: "", "copied" or "failed".
-  const [keyStepApp, setKeyStepApp] = useState("piyali");
-  const [keyCopyResult, setKeyCopyResult] = useState("");
+  // Robots Building Education is another site, so people take their key there.
+  const [isKeyCopied, setIsKeyCopied] = useState(false);
 
   // Wallet state
   const [walletHydrating, setWalletHydrating] = useState(true);
@@ -3793,8 +3790,7 @@ export default function LinksPage() {
   } = useDisclosure();
   const toast = useToast();
   const {
-    displayName, usernameInput, setUsernameInput, profilePicture,
-    profilePictureUrlInput, setProfilePictureUrlInput, nsecInput, setNsecInput,
+    displayName, usernameInput, setUsernameInput, nsecInput, setNsecInput,
     isSaving, isSwitching, handleSaveProfile, handleCopySecretKey, handleSwitchAccount,
   } = usePublicProfile(identity, translations, onClose);
   const playSound = useSoundSettings((s) => s.playSound);
@@ -3879,6 +3875,7 @@ export default function LinksPage() {
   // Prepare identity and then hydrate the wallet after the public page paints
   // and the hero entrance animation settles (or immediately if the profile modal opens).
   const walletHydrationStartedRef = useRef(false);
+  const openedAppRef = useRef(false);
   useEffect(() => {
     if (walletHydrationStartedRef.current) return undefined;
     let alive = true;
@@ -3890,6 +3887,8 @@ export default function LinksPage() {
       void (async () => {
         try {
           await generateNostrKeys("");
+          // The app was opened while the account was still being made.
+          if (openedAppRef.current && !isSetUpInApp()) signOutForApp();
           if (!alive) return;
           const connected = await walletInit();
           if (connected) {
@@ -3927,25 +3926,10 @@ export default function LinksPage() {
   const piyaliUrl = isLocalhost()
     ? `${window.location.origin}/`
     : "https://piyali.app";
-  const openKeyStep = useCallback(
-    (app) => {
-      setKeyStepApp(app);
-      setKeyCopyResult("");
-      onKeyStepOpen();
-    },
-    [onKeyStepOpen],
-  );
-  const handleRbeOpen = useCallback(() => openKeyStep("robots"), [openKeyStep]);
-  const handlePiyaliOpen = useCallback(() => {
-    // Browser-extension accounts have no key to copy.
-    if (localStorage.getItem("nip07_signer") === "true") {
-      if (!isLocalhost())
-        recordPublicEvent("links_launch_app", { app: "nosabos_app" });
-      window.open(piyaliUrl, "_blank", "noopener,noreferrer");
-      return;
-    }
-    openKeyStep("piyali");
-  }, [openKeyStep, piyaliUrl]);
+  const handleRbeOpen = useCallback(() => {
+    setIsKeyCopied(false);
+    onKeyStepOpen();
+  }, [onKeyStepOpen]);
   const handleSelectSound = useCallback(() => {
     playSound(selectSound);
   }, [playSound]);
@@ -3985,10 +3969,9 @@ export default function LinksPage() {
   const handleLaunchEvent = useCallback(
     (link) => {
       if (link.analyticsName === "nosabos_app") {
-        // The next click copies the key, so have it ready.
-        void generateNostrKeys("").catch((error) =>
-          console.warn("Could not prepare account", error),
-        );
+        // New people start on the app's landing page.
+        openedAppRef.current = true;
+        if (!isSetUpInApp()) signOutForApp();
       } else {
         // Other pages on this site read the account as they open.
         recallLinksAccount();
@@ -3999,7 +3982,7 @@ export default function LinksPage() {
         });
       }
     },
-    [generateNostrKeys],
+    [],
   );
 
   // Wallet handlers
@@ -4089,7 +4072,6 @@ export default function LinksPage() {
         description: translations.noSabosDescription,
         href: piyaliUrl,
         analyticsName: "nosabos_app",
-        onLaunch: handlePiyaliOpen,
         visual: (
           <Suspense fallback={null}>
             <PiyaliGlobeArt orbState={noSabosOrbState} dark={!isLightTheme} />
@@ -4175,7 +4157,7 @@ export default function LinksPage() {
       {
         title: translations.patreonTitle,
         description: translations.patreonDescription,
-        href: "https://subscribe.piyali.app/",
+        href: "https://subscribe.piyali.app/membership",
         analyticsName: "patreon",
         visual: (
           <Box
@@ -4206,7 +4188,6 @@ export default function LinksPage() {
       translations,
       noSabosOrbState,
       piyaliUrl,
-      handlePiyaliOpen,
       isLightTheme,
       rbeUrl,
       handleRbeOpen,
@@ -4277,13 +4258,13 @@ export default function LinksPage() {
         directionalTextAlign={directionalTextAlign}
         pageDirection={pageDirection}
         primaryAccent={primaryAccent}
-        profilePicture={profilePicture}
         randomCharacterKey={randomCharacterKey}
         welcomeText={getWelcomeText()}
         editProfileText={profileHeroCopy.editProfile}
         onProfileOpen={handleProfileOpen}
         onAboutOpen={handleAboutOpen}
         onSocialClick={handleSocialClick}
+        onSelectSound={handleSelectSound}
         languageControl={languageControl}
         themeControl={themeControl}
         onLaunchSound={handleSubmitActionSound}
@@ -4293,8 +4274,7 @@ export default function LinksPage() {
 
       <PrivacyPolicyFooter language={language} isLightTheme={isLightTheme} />
 
-      {/* Copy your secret key, then sign in with it (Piyali and Robots Building
-          Education) */}
+      {/* Copy your secret key, then sign in with it on Robots Building Education */}
       <Modal
         isOpen={isKeyStepOpen}
         onClose={onKeyStepClose}
@@ -4337,9 +4317,7 @@ export default function LinksPage() {
             color={modalHeadingColor}
             textAlign={directionalTextAlign}
           >
-            {keyStepApp === "piyali"
-              ? translations.noSabosTitle
-              : translations.rbeModalTitle}
+            {translations.rbeModalTitle}
           </ModalHeader>
           <ChakraModalCloseButton
             top={2}
@@ -4377,11 +4355,11 @@ export default function LinksPage() {
                 textAlign={directionalTextAlign}
                 sx={{ unicodeBidi: "plaintext" }}
               >
-                {keyCopyResult === "copied"
+                {isKeyCopied
                   ? translations.secretKeyCopied
                   : translations.rbeModalDescription}
               </Text>
-              {keyCopyResult === "copied" && (
+              {isKeyCopied && (
                 <Text
                   fontSize="sm"
                   fontWeight="bold"
@@ -4391,11 +4369,10 @@ export default function LinksPage() {
                   {translations.rbeReadyToSignIn}
                 </Text>
               )}
-              {keyCopyResult === "copied" ||
-              (keyCopyResult === "failed" && keyStepApp === "piyali") ? (
+              {isKeyCopied ? (
                 <ChakraButton
                   as="a"
-                  href={keyStepApp === "piyali" ? piyaliUrl : rbeUrl}
+                  href={rbeUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   bg={modalBorderColor}
@@ -4431,16 +4408,9 @@ export default function LinksPage() {
                     handleSubmitActionSound();
                     if (!isLocalhost()) {
                       recordPublicEvent("links_launch_app", {
-                        app:
-                          keyStepApp === "piyali"
-                            ? "nosabos_app"
-                            : "robots_building_education",
+                        app: "robots_building_education",
                       });
                     }
-                    // Only once the key is copied: without it, a browser that
-                    // blocks copying would lock people out of their account.
-                    if (keyStepApp === "piyali" && keyCopyResult === "copied")
-                      signOutForApp();
                     onKeyStepClose();
                   }}
                 >
@@ -4450,10 +4420,9 @@ export default function LinksPage() {
                 <ChakraButton
                   onClick={async () => {
                     handleSelectSound();
-                    const copied = await handleCopySecretKey({
-                      showSuccessToast: false,
-                    });
-                    setKeyCopyResult(copied ? "copied" : "failed");
+                    setIsKeyCopied(
+                      await handleCopySecretKey({ showSuccessToast: false }),
+                    );
                   }}
                   bg={modalBorderColor}
                   w="100%"
@@ -4569,34 +4538,6 @@ export default function LinksPage() {
             sx={modalScrollSx}
           >
             <VStack spacing={6} align="stretch">
-              {/* Profile Avatar with 50% border radius */}
-              {(profilePictureUrlInput || profilePicture) && (
-                <Box display="flex" justifyContent="center" mb={1} mt={-1}>
-                  <Box
-                    w={{ base: "88px", md: "96px" }}
-                    h={{ base: "88px", md: "96px" }}
-                    borderRadius="50%"
-                    overflow="hidden"
-                    border="3.5px solid"
-                    borderColor={modalBorderColor}
-                    boxShadow={`4px 5px 0 ${modalShadowColor}`}
-                    bg={modalBg}
-                    display="flex"
-                    alignItems="center"
-                    justifyContent="center"
-                  >
-                    <Image
-                      src={profilePictureUrlInput || profilePicture}
-                      alt="Profile Avatar"
-                      w="100%"
-                      h="100%"
-                      objectFit="cover"
-                      fallbackSrc=""
-                    />
-                  </Box>
-                </Box>
-              )}
-
               {/* Username Section */}
               <Box>
                 <Text
@@ -4612,35 +4553,6 @@ export default function LinksPage() {
                   value={usernameInput}
                   onChange={(e) => setUsernameInput(e.target.value)}
                   placeholder={translations.enterUsername}
-                  bg={inputBg}
-                  border="1px solid"
-                  borderColor={inputBorderColor}
-                  color={isLightTheme ? APP_TEXT_PRIMARY : undefined}
-                  _placeholder={{ color: helperColor }}
-                  _focus={{
-                    borderColor: primaryAccent,
-                    boxShadow: isLightTheme
-                      ? "0 0 0 3px rgba(15, 118, 110, 0.12)"
-                      : "0 0 10px rgba(0, 255, 255, 0.3)",
-                  }}
-                />
-              </Box>
-
-              {/* Profile Picture Section */}
-              <Box>
-                <Text
-                  fontSize="sm"
-                  color={labelColor}
-                  mb={2}
-                  textAlign={directionalTextAlign}
-                >
-                  {translations.profilePictureUrl}
-                </Text>
-                <Input
-                  dir="ltr"
-                  value={profilePictureUrlInput}
-                  onChange={(e) => setProfilePictureUrlInput(e.target.value)}
-                  placeholder={translations.profilePicturePlaceholder}
                   bg={inputBg}
                   border="1px solid"
                   borderColor={inputBorderColor}

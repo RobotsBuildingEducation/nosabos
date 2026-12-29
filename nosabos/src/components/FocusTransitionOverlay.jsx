@@ -285,7 +285,10 @@ export default function FocusTransitionOverlay({
           allowedTools: ["advance_to_next_course", "pause_or_end_voice_mode"],
           handlers: {
             advanceCourse: async () => {
-              await Promise.resolve(onContinue?.());
+              // The save-your-key window can come first: the voice stays for it.
+              if (await onContinue?.()) {
+                return { ok: true, message: "One more window comes first." };
+              }
               if (isCleared) {
                 setTimeout(() => {
                   void useHandsFreeVoiceStore.getState().stopSession();
@@ -357,6 +360,7 @@ export default function FocusTransitionOverlay({
             exit={reduceMotion ? { opacity: 0 } : { opacity: 0 }}
             transition={{ duration: reduceMotion ? 0.01 : 0.22, ease: "easeOut" }}
             role="dialog"
+            data-modal-surface=""
             aria-modal="true"
             aria-label={
               isCleared

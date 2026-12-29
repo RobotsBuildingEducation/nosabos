@@ -52,11 +52,11 @@ export default function ConversationAccountDrawer({
           }
         : lang === "fr"
           ? {
-              title: "Parametres de conversation",
+              title: "Paramètres de conversation",
             }
           : lang === "pt"
             ? {
-                title: "Configuracoes da conversa",
+                title: "Configurações da conversa",
               }
             : lang === "it"
               ? {

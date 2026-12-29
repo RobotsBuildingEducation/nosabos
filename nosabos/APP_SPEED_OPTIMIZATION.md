@@ -98,13 +98,13 @@ them.
 
 - A mode may be absent before its first visit.
 - On first visit, load and mount it.
-- After the first visit, retain the current keep-alive behavior unless it is
-  proven safe to change.
-- Never unmount Tutor or Conversations while connecting or connected.
-- Switching away from an active voice session must preserve the connection,
-  transcript, current lesson, audio state, and return experience.
-- On iOS/WebKit, retain the existing special handling unless device testing
-  proves a replacement is safer.
+- Product decision, 2026-12-25: leaving a mode closes it on every device. This
+  replaces the earlier keep-alive rule, which left calls running with a live
+  microphone after the learner had moved to another mode.
+- Only the open mode is mounted. Never hide a mode with CSS to keep it warm.
+- Leaving Tutor or Conversations while connecting or connected hangs up and
+  releases the microphone. Tutor keeps its saved lesson context for the next
+  call; a Conversations transcript is not kept.
 
 Desired lifecycle:
 
@@ -119,12 +119,11 @@ User opens Tutor
   Tutor chunk loads
   Tutor mounts
 
-User switches away while connected
-  Tutor remains mounted and connected
+User switches away, connected or not
+  Tutor hangs up, releases the microphone, and unmounts
 
-User disconnects and leaves
-  Initial implementation still keeps Tutor mounted
-  A later measured phase may consider unmounting it
+User returns
+  Tutor mounts again from the already loaded chunk
 ```
 
 ### Data correctness
@@ -226,8 +225,8 @@ Before changing lifecycle behavior, add or document automated coverage for:
 
 - Initial Daily Plate selection.
 - First visit and revisit for each mode.
-- Tutor connection surviving a mode switch.
-- Conversation connection surviving a mode switch.
+- Tutor hanging up on a mode switch.
+- Conversation hanging up on a mode switch.
 - Lesson start, progress, completion, XP, and return to Path.
 - Flashcard answer, review scheduling, XP, and refresh.
 - Language and CEFR-level switching.
@@ -284,10 +283,7 @@ Conversations, Tutor, lesson modules, and optional modal-heavy features.
   - Real-time lesson surface
   - Help Chat
   - Large optional drawers/modals where appropriate
-- Track `visitedModes` separately from `pathMode`.
-- Render a mode only when it is active or has previously been visited.
-- Once visited, preserve existing keep-alive behavior.
-- Retain the existing `isActive` signal for connection/audio work.
+- Render a mode only while it is open, and unmount it when it is left.
 - Do not render `SkillTree` at all while the initial mode is `plate` and no
   Skill Tree-owned mode has been visited.
 - Add retryable feature error boundaries.
@@ -309,8 +305,8 @@ component. The mount gate must happen outside the lazy component.
   Conversations, Flashcards, or Skill Tree feature chunk.
 - React Profiler shows none of those feature trees mounted.
 - First visit displays the expected loading treatment.
-- Revisit matches the current instant/keep-alive behavior.
-- Active voice sessions survive switching modes.
+- Revisit shows the mode without reloading its chunk.
+- Active voice sessions end when their mode is left.
 - Back navigation and modal sequencing remain unchanged.
 
 ### Rollback trigger
@@ -600,7 +596,7 @@ Use React Profiler to confirm:
 - XP changes do not rerender unrelated drawers and screens.
 - The minute task tick does not rerender App.
 - Opening a modal does not walk the complete learning surface.
-- Mode switches preserve state and modal ordering.
+- Mode switches preserve saved progress and modal ordering.
 
 ---
 
@@ -697,8 +693,8 @@ lesson, inaccessible node, or modal-position regression requires rollback.
 | Optimization | Risk | Main failure mode | Required safeguard |
 |---|---:|---|---|
 | Lazy feature imports | Medium | blank screen/chunk failure | Suspense + retryable error boundary |
-| Mount on first visit | Medium | state differs on first switch | visited-mode tests; keep alive afterward |
-| Fully unmount hidden modes | High | voice/session loss | deferred; never while connected |
+| Mount on first visit | Medium | state differs on first switch | first-visit tests |
+| Fully unmount hidden modes | Medium | call left running, or lesson context lost | done 2026-12-25; `modeLifecycle.test.js` |
 | Per-language curriculum | Medium | missing/wrong data | old-vs-new equivalence tests |
 | Lazy Firebase initialization | Medium | initialization races | singleton promises + integration tests |
 | Lazy Tone initialization | Medium | first sound blocked on iOS | synchronous gesture unlock testing |
@@ -735,10 +731,10 @@ Run after every phase that touches the relevant area.
 ### Voice modes
 
 - First Tutor open.
-- Tutor connects, switch mode, return while connected.
+- Tutor connects, switch mode: call ends, mic off; return and restart.
 - Tutor disconnects and reconnects.
 - First Conversations open.
-- Conversations connects, switch mode, return while connected.
+- Conversations connects, switch mode: call ends, mic off; return and restart.
 - Microphone permission accepted and denied.
 - First sound on iPhone Safari.
 
@@ -798,8 +794,8 @@ not permission to break behavior.
 | Hidden unvisited mode trees on initial Plate | 4 | 0 | 0 |
 | Full four-read hydration after flashcard review | 1/action | 0 | 0 |
 
-Feature-first-open time should improve without making revisits slower than the
-current keep-alive experience.
+Feature-first-open time should improve. Revisits remount the mode, so they
+should stay under 150ms on a normal desktop.
 
 ## Per-phase validation commands
 
@@ -862,8 +858,7 @@ The optimization program is complete when:
 - Daily Plate initially downloads and mounts only what it needs.
 - Unvisited learning modes are absent from the initial bundle waterfall and
   React tree.
-- Active Tutor and Conversation sessions survive mode switches exactly as
-  before.
+- Active Tutor and Conversation sessions end when their mode is left.
 - Only the selected language/level curriculum loads initially.
 - The landing page does not eagerly load optional Firebase, Nostr, wallet, AI,
   messaging, or audio capabilities.

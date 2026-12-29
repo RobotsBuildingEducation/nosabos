@@ -1,11 +1,11 @@
-import { getTTSPlayer, createWarmTTSAudio, setTTSConnectionWarmupEnabled } from "/src/utils/tts.js";
+// Compares Worker endpoints for the OpenAI Realtime player. Delete with VITE_TTS_PROVIDER.
+import { getTTSPlayer, createWarmTTSAudio } from "/src/utils/tts.js";
 
 if (!import.meta.env.DEV) throw new Error("This comparison page is development-only");
-setTTSConnectionWarmupEnabled(false);
 
 const $ = (id) => document.getElementById(id);
 $("endpoint-a").value = import.meta.env.VITE_REALTIME_URL || "";
-$("configuration").textContent = `Model: ${import.meta.env.VITE_REALTIME_MODEL || "gpt-realtime-2.1-mini"}; language: es-MX. Firebase server authentication is unknown unless its response reports it. If a live Worker requires App Check, configure VITE_REALTIME_URL to that Worker and register the localhost App Check debug token first.`;
+$("configuration").textContent = `Model: ${import.meta.env.VITE_REALTIME_MODEL || "gpt-realtime-2.1-mini"}; language: es-MX. If a live Worker requires App Check, configure VITE_REALTIME_URL to that Worker and register the localhost App Check debug token first.`;
 const measurements = [];
 let activePlayer;
 let cancelled = false;
@@ -96,7 +96,7 @@ async function runTrial(label, endpoint, text, voice) {
     log("audio-unlocked", { contextState: context.state, outputLatency: context.outputLatency ?? null });
     activePlayer = await getTTSPlayer({
       text, voice, langTag: "es-MX", warmAudio, disableCache: true,
-      usePreparedConnection: false, benchmarkEndpoint: endpoint,
+      provider: "openai", benchmarkEndpoint: endpoint,
       onDiagnostic: ({ phase, stream, ...details }) => {
         log(phase, details);
         if (stream) observeStream(stream);

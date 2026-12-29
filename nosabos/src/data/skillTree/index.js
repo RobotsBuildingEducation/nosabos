@@ -3,7 +3,7 @@
  *
  * The aggregate skillTreeData.js remains the authoring source of truth.
  * Generated raw-level modules let the app download and transform only the
- * selected CEFR level and target-language curriculum.
+ * selected CEFR level, its lesson text and the target-language curriculum.
  */
 
 import { CEFR_LEVELS } from "../flashcards/constants.js";
@@ -46,6 +46,16 @@ const levelLoaders = {
   C2: () => import("./baseLevels/c2.js"),
 };
 
+const lessonTextLoaders = {
+  "Pre-A1": () => import("./text/pre-a1.js"),
+  A1: () => import("./text/a1.js"),
+  A2: () => import("./text/a2.js"),
+  B1: () => import("./text/b1.js"),
+  B2: () => import("./text/b2.js"),
+  C1: () => import("./text/c1.js"),
+  C2: () => import("./text/c2.js"),
+};
+
 const learningPathCache = new Map();
 
 function normalizeTargetLang(targetLang) {
@@ -57,8 +67,8 @@ function normalizeTargetLang(targetLang) {
 
 /**
  * Load the learning path for a specific target language and level.
- * Raw units and authored practice-language curriculum are separate dynamic
- * chunks. The transformed result is cached by language + level.
+ * Raw units, lesson text and authored practice-language curriculum are
+ * separate dynamic chunks. The transformed result is cached by language + level.
  */
 export async function loadLearningPath(targetLang, level) {
   const loader = levelLoaders[level];
@@ -74,13 +84,15 @@ export async function loadLearningPath(targetLang, level) {
     loader(),
     import("../skillTreeLevelBuilder.js"),
     loadTargetCurriculum(languageKey),
+    lessonTextLoaders[level](),
   ])
-    .then(([rawModule, builderModule, authoredCurriculum]) =>
+    .then(([rawModule, builderModule, authoredCurriculum, textModule]) =>
       builderModule.buildLearningPathLevel({
         rawUnits: rawModule.default,
         level,
         targetLang: languageKey,
         authoredCurriculum,
+        lessonText: textModule.default,
       }),
     )
     .catch((error) => {

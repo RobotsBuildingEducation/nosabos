@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  DEFAULT_STORY_VOICE,
   RPG_STORY_CHARACTERS,
+  isStoryCastMember,
   isUserCharacter,
   getStoryCharacter,
   getStoryCharacterVoice,
@@ -14,27 +16,32 @@ import {
 test("RPG_STORY_CHARACTERS contains Sheilfer, Jiraiya, Yoruichi, Neko, and Yachiru with correct voices and portraits", () => {
   const sheilfer = RPG_STORY_CHARACTERS.find((c) => c.name === "Sheilfer");
   assert.ok(sheilfer);
-  assert.equal(sheilfer.voice, "echo");
+  assert.equal(sheilfer.voice, "es-419-commercial-1");
+  assert.ok(sheilfer.personality);
   assert.equal(sheilfer.portraitIndex, "33");
 
   const jiraiya = RPG_STORY_CHARACTERS.find((c) => c.name === "Jiraiya");
   assert.ok(jiraiya);
-  assert.equal(jiraiya.voice, "ash");
+  assert.equal(jiraiya.voice, "ja-jp-assistant-11");
+  assert.ok(jiraiya.personality);
   assert.equal(jiraiya.portraitIndex, "29");
 
   const yoruichi = RPG_STORY_CHARACTERS.find((c) => c.name === "Yoruichi");
   assert.ok(yoruichi);
-  assert.equal(yoruichi.voice, "marin");
+  assert.equal(yoruichi.voice, "ja-jp-storyteller-3");
+  assert.ok(yoruichi.personality);
   assert.equal(yoruichi.portraitIndex, "31");
 
   const neko = RPG_STORY_CHARACTERS.find((c) => c.name === "Neko");
   assert.ok(neko);
-  assert.equal(neko.voice, "sage");
+  assert.equal(neko.voice, "pt-br-assistant-1");
+  assert.ok(neko.personality);
   assert.equal(neko.portraitIndex, "40");
 
   const yachiru = RPG_STORY_CHARACTERS.find((c) => c.name === "Yachiru");
   assert.ok(yachiru);
-  assert.equal(yachiru.voice, "shimmer");
+  assert.equal(yachiru.voice, "ja-jp-assistant-8");
+  assert.ok(yachiru.personality);
   assert.equal(yachiru.portraitIndex, "18");
   assert.deepEqual(yachiru.portraitPool, ["18", "20", "21", "23", "27", "30", "35"]);
 });
@@ -47,14 +54,36 @@ test("isUserCharacter detects You and user display names", () => {
   assert.equal(isUserCharacter("Sheilfer"), false);
 });
 
-test("getStoryCharacterVoice resolves RPG character voices and user preference", () => {
-  assert.equal(getStoryCharacterVoice("Sheilfer"), "echo");
-  assert.equal(getStoryCharacterVoice("Jiraiya"), "ash");
-  assert.equal(getStoryCharacterVoice("Yoruichi"), "marin");
-  assert.equal(getStoryCharacterVoice("Neko"), "sage");
-  assert.equal(getStoryCharacterVoice("Yachiru"), "shimmer");
-  assert.equal(getStoryCharacterVoice("You", { progress: { voice: "shimmer" } }), "shimmer");
-  assert.equal(getStoryCharacterVoice("You"), "ash");
+test("getStoryCharacterVoice resolves RPG character voices and the learner's tutor voice", () => {
+  assert.equal(getStoryCharacterVoice("Sheilfer"), "es-419-commercial-1");
+  assert.equal(getStoryCharacterVoice("Jiraiya"), "ja-jp-assistant-11");
+  assert.equal(getStoryCharacterVoice("Yoruichi"), "ja-jp-storyteller-3");
+  assert.equal(getStoryCharacterVoice("Neko"), "pt-br-assistant-1");
+  assert.equal(getStoryCharacterVoice("Yachiru"), "ja-jp-assistant-8");
+  assert.equal(getStoryCharacterVoice("Someone new"), DEFAULT_STORY_VOICE);
+
+  // "You" is the learner's tutor voice for the language of the story.
+  const learner = {
+    progress: {
+      targetLang: "es",
+      voice: "shimmer",
+      tutorVoice: "Charon",
+      tutorVoiceByLang: { es: "es-419-commercial-1", fr: "fr-ca-advisor-3" },
+    },
+  };
+  assert.equal(getStoryCharacterVoice("You", learner), "es-419-commercial-1");
+  assert.equal(getStoryCharacterVoice("You", learner, "fr"), "fr-ca-advisor-3");
+  assert.equal(getStoryCharacterVoice("You", learner, "nah"), "Charon");
+  assert.equal(getStoryCharacterVoice("You"), "Vindemiatrix");
+});
+
+test("isStoryCastMember knows the cast and the learner from made-up characters", () => {
+  for (const name of ["Sheilfer", "yoruichi", " Neko ", "frog", "You", "Tú"]) {
+    assert.equal(isStoryCastMember(name), true, name);
+  }
+  assert.equal(isStoryCastMember("Alex", { name: "Alex" }), true);
+  assert.equal(isStoryCastMember("Marisol"), false);
+  assert.equal(isStoryCastMember(""), false);
 });
 
 test("getStoryCharacterPortraitId maps character names to distinct portraits", () => {
@@ -73,14 +102,10 @@ test("getUserPetType defaults 'girl' to 'ghost'", () => {
   assert.equal(getUserPetType({ rpgCompanion: "girl" }), "ghost");
 });
 
-test("getUserPetType falls back to user pet when stored rpg companion is 'girl'", () => {
+test("getUserPetType is the app's companion, whatever the game once kept for itself", () => {
   const originalWindow = globalThis.window;
   try {
-    globalThis.window = {
-      localStorage: {
-        getItem: (key) => (key === "nosabos:rpg-companion:v2" ? "girl" : null),
-      },
-    };
+    globalThis.window = { localStorage: { getItem: () => "alien" } };
     assert.equal(getUserPetType({ dailyGoalPetType: "dog" }), "dog");
   } finally {
     globalThis.window = originalWindow;

@@ -1869,7 +1869,7 @@ const TARGET_FALLBACK_DATA = {
       audioText: "Il a acheté le pain.",
       options: ["Il a acheté le pain.", "Il achète le pain."],
       answerIndex: 0,
-      contrast: "a acheté = completed action · achète = present action",
+      contrast: "a acheté = completed action · achète = présent action",
       explanation: "The passé composé signals a completed past action.",
     },
     challenge: {

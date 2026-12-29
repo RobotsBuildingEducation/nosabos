@@ -236,14 +236,15 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
     release?.();
   }, []);
 
-  const getPlayer = useCallback((turn) => {
-    const voice = getStoryCharacterVoice(turn.speaker, user);
+  const getPlayer = useCallback((turn, options) => {
+    const voice = getStoryCharacterVoice(turn.speaker, user, targetLang);
     const personality = getStoryCharacterPersonality(turn.speaker);
     return services.getPlayer({
       text: turn.target,
       langTag: TTS_LANG_TAG[targetLang] || targetLang,
       voice,
       personality: personality || undefined,
+      ...options,
     });
   }, [services, targetLang, user]);
 
@@ -272,6 +273,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
 
   const audio = useMemo(() => createStoryAudio({
     getPlayer,
+    preloadPlayer: (turn) => getPlayer(turn, { preload: true }),
     onPlayer: setPlaybackElement,
     onState: (state, name, turn) => {
       speechTurnRef.current = state === "awaiting_speech" ? turn : null;

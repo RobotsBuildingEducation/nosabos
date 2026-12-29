@@ -237,10 +237,6 @@ import {
   loadMultiLevelLearningPath,
   SKILL_STATUS,
 } from "../data/skillTree/index.js";
-import { translateSkillTreeTextToArabic } from "../data/skillTree/arabicLocalizer";
-import { translateSkillTreeTextToChinese } from "../data/skillTree/chineseLocalizer";
-import { translateSkillTreeTextToHindi } from "../data/skillTree/hindiLocalizer";
-import { translateSkillTreeTextToJapanese } from "../data/skillTree/japaneseLocalizer";
 import { translations } from "../utils/translation";
 import {
   getLanguageDirection,
@@ -248,6 +244,7 @@ import {
 } from "../constants/languages";
 import { FiTarget } from "react-icons/fi";
 import { WaveBar } from "./WaveBar";
+import LessonObjectiveText from "./LessonObjectiveText.jsx";
 import {
   getAllLessonProgress,
   getAllFlashcardProgress,
@@ -264,6 +261,7 @@ import useModalStore from "../hooks/useModalStore";
 import { selectSound } from "../constants/sounds";
 import { buildGameReviewContext } from "../utils/gameReviewContext";
 import {
+  getAgendaExample,
   getLessonAgenda,
   getLocalizedAgendaLabel,
 } from "../utils/lessonCurriculum";
@@ -279,15 +277,19 @@ import {
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
 import FeatureErrorBoundary from "./FeatureErrorBoundary.jsx";
+import { optionalComponent } from "../utils/optionalComponent.js";
 import LoadingEllipsis from "./LoadingEllipsis.jsx";
+import { PaperLoadingBar } from "./PaperNote";
 
-const LoadingMiniGame = lazy(() => import("./LoadingMiniGame"));
+const LoadingMiniGame = lazy(
+  optionalComponent(() => import("./LoadingMiniGame")),
+);
 const Conversations = lazy(() => import("./Conversations"));
 const FlashcardSkillTree = lazy(() => import("./FlashcardSkillTree"));
 const Tutor = lazy(() => import("./Tutor"));
-const KeepAliveConversations = memo(Conversations);
-const KeepAliveFlashcardSkillTree = memo(FlashcardSkillTree);
-const KeepAliveTutor = memo(Tutor);
+const ConversationsMode = memo(Conversations);
+const FlashcardsMode = memo(FlashcardSkillTree);
+const TutorMode = memo(Tutor);
 
 function SkillTreeModeFallback() {
   return (
@@ -342,7 +344,7 @@ const rgbToHex = ({ r, g, b }) => {
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 };
 
-const KEEP_ALIVE_PATH_MODES = [
+const PATH_MODES = [
   "path",
   "flashcards",
   "conversations",
@@ -351,10 +353,7 @@ const KEEP_ALIVE_PATH_MODES = [
   // by App.jsx) but must normalize to itself so no other mode shows through.
   "plate",
 ];
-const normalizeKeepAlivePathMode = (mode) =>
-  KEEP_ALIVE_PATH_MODES.includes(mode) ? mode : "path";
-const isKeepAliveModeVisible = (pathMode, mode) =>
-  normalizeKeepAlivePathMode(pathMode) === mode;
+const normalizePathMode = (mode) => (PATH_MODES.includes(mode) ? mode : "path");
 
 function detectTouchWebKit() {
   if (typeof navigator === "undefined") return false;
@@ -373,9 +372,28 @@ function detectCoarsePointer() {
   );
 }
 
-const SHOULD_KEEP_ALIVE_MODES = !detectTouchWebKit();
+const SHOULD_ANIMATE_MODE_ENTRY = !detectTouchWebKit();
 const SHOULD_RENDER_DECORATIVE_FILTERS =
   !detectTouchWebKit() && !detectCoarsePointer();
+
+const MODE_ENTRY_SX = {
+  animation: "focusStageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+  "@keyframes focusStageEnter": {
+    from: { opacity: 0, transform: "translateY(8px)" },
+    to: { opacity: 1, transform: "translateY(0)" },
+  },
+  "@media (prefers-reduced-motion: reduce)": {
+    animation: "none",
+  },
+};
+
+function ModeStage({ children }) {
+  return SHOULD_ANIMATE_MODE_ENTRY ? (
+    <Box sx={MODE_ENTRY_SX}>{children}</Box>
+  ) : (
+    children
+  );
+}
 
 const mixHexColors = (baseHex, mixHex, amount = 0.5) => {
   const base = hexToRgb(baseHex);
@@ -409,18 +427,6 @@ const getDisplayText = (textObj, supportLang = "en") => {
     }
     return en || es || fallback;
   }
-  if (supportLang === "ja" && !textObj.ja) {
-    return translateSkillTreeTextToJapanese(fallback);
-  }
-  if (supportLang === "hi" && !textObj.hi) {
-    return translateSkillTreeTextToHindi(fallback);
-  }
-  if (supportLang === "ar" && !textObj.ar) {
-    return translateSkillTreeTextToArabic(fallback);
-  }
-  if (supportLang === "zh" && !textObj.zh) {
-    return translateSkillTreeTextToChinese(fallback);
-  }
   return textObj[supportLang] || fallback;
 };
 
@@ -438,18 +444,6 @@ const getUIDisplayText = (textObj) => {
   if (typeof textObj === "string") return textObj;
   const lang = getAppLanguage();
   const fallback = textObj.en || textObj.es || Object.values(textObj)[0] || "";
-  if (lang === "ja" && !textObj.ja) {
-    return translateSkillTreeTextToJapanese(fallback);
-  }
-  if (lang === "hi" && !textObj.hi) {
-    return translateSkillTreeTextToHindi(fallback);
-  }
-  if (lang === "ar" && !textObj.ar) {
-    return translateSkillTreeTextToArabic(fallback);
-  }
-  if (lang === "zh" && !textObj.zh) {
-    return translateSkillTreeTextToChinese(fallback);
-  }
   return textObj[lang] || fallback;
 };
 
@@ -1790,6 +1784,11 @@ export function LessonDetailModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, prepareScope]);
 
+  // Have the waiting game at hand before Start is pressed.
+  useEffect(() => {
+    if (isOpen && lesson?.isGame) import("./LoadingMiniGame").catch(() => {});
+  }, [isOpen, lesson?.isGame]);
+
   const isTransitioningToLesson = gameLoading || lessonLoading;
   const blockModalClose = useCallback(() => undefined, []);
   const resolvedSupportLang = normalizeSupportLanguage(supportLang);
@@ -2113,53 +2112,11 @@ export function LessonDetailModal({
         {gameLoading ? (
           /* ── Interactive mini-map while game generates ── */
           <Box display="flex" flexDirection="column" h="100%" overflow="hidden">
-            <Box
-              position="absolute"
-              top={0}
-              left={0}
-              right={0}
-              zIndex={2}
-              px={{ base: 3, md: 4 }}
-              py={{ base: 3, md: 4 }}
-              bgGradient="linear(to-b, rgba(10, 13, 27, 0.96), rgba(10, 13, 27, 0.72), transparent)"
-            >
-              <Flex align="center" justify="space-between" gap={3}>
-                <Text
-                  flex="1"
-                  fontSize={{ base: "sm", md: "md" }}
-                  color="blue.100"
-                  minH="24px"
-                  key={loadingMsgIdx}
-                  fontFamily="monospace"
-                  sx={{
-                    animation: "fadeIn 0.4s ease-in-out",
-                    "@keyframes fadeIn": {
-                      "0%": { opacity: 0, transform: "translateY(-4px)" },
-                      "100%": { opacity: 1, transform: "translateY(0)" },
-                    },
-                  }}
-                >
-                  {loadingMessages[loadingMsgIdx]}
-                </Text>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  color="#FFFFFF"
-                  onClick={handleCancelGameLoading}
-                  flexShrink={0}
-                  _hover={{
-                    bg: "rgba(255, 255, 255, 0.16)",
-                    color: "#FFFFFF",
-                  }}
-                  _active={{
-                    bg: "rgba(255, 255, 255, 0.24)",
-                    color: "#FFFFFF",
-                  }}
-                >
-                  {t("common_cancel")}
-                </Button>
-              </Flex>
-            </Box>
+            <PaperLoadingBar
+              text={loadingMessages[loadingMsgIdx]}
+              action={t("common_cancel")}
+              onAction={handleCancelGameLoading}
+            />
             <Box flex="1" overflow="hidden" position="relative">
               <Suspense fallback={null}>
                 <LoadingMiniGame supportLang={supportLang} />
@@ -2374,20 +2331,22 @@ export function LessonDetailModal({
                                 mt="2px"
                                 flexShrink={0}
                               />
-                              <Text
-                                fontSize="sm"
-                                lineHeight="1.45"
+                              <LessonObjectiveText
+                                label={getLocalizedAgendaLabel(
+                                  item,
+                                  resolvedSupportLang,
+                                )}
+                                example={getAgendaExample(
+                                  item,
+                                  resolvedSupportLang,
+                                )}
+                                targetLang={targetLang}
                                 color={
                                   isLightTheme
                                     ? "var(--app-text-secondary)"
                                     : "gray.300"
                                 }
-                              >
-                                {getLocalizedAgendaLabel(
-                                  item,
-                                  resolvedSupportLang,
-                                )}
-                              </Text>
+                              />
                             </HStack>
                           ))}
                         </VStack>
@@ -2652,21 +2611,7 @@ export default function SkillTree({
       ? `${s.focus.npub}:${s.focus.blueprint.goalId}:${s.focus.blueprint.dayKey}:${s.focus.surface}:${s.focus.blueprint.mode}`
       : "curriculum",
   );
-  const isModeVisible = (mode) => isKeepAliveModeVisible(pathMode, mode);
-  const [visitedModes, setVisitedModes] = useState(
-    () => new Set([normalizeKeepAlivePathMode(pathMode)]),
-  );
-  useEffect(() => {
-    const mode = normalizeKeepAlivePathMode(pathMode);
-    setVisitedModes((current) => {
-      if (current.has(mode)) return current;
-      const next = new Set(current);
-      next.add(mode);
-      return next;
-    });
-  }, [pathMode]);
-  const shouldMountMode = (mode) =>
-    isModeVisible(mode) || visitedModes.has(mode);
+  const openMode = normalizePathMode(pathMode);
 
   // Sound settings
   const playSound = useSoundSettings((s) => s.playSound);
@@ -2810,7 +2755,6 @@ export default function SkillTree({
   }, [currentLessonLevel, currentFlashcardLevel, tutorUnlockedLevel]);
 
   const bgColor = "gray.950";
-  const shouldKeepAliveModes = SHOULD_KEEP_ALIVE_MODES;
   const shouldRenderDecorativeFilters = SHOULD_RENDER_DECORATIVE_FILTERS;
 
   const handleLessonClick = useCallback(
@@ -3267,211 +3211,72 @@ export default function SkillTree({
             percentage={(pathMode === "path" ? getAllLessonProgress(userProgress, targetLang) : getAllFlashcardProgress(userProgress, targetLang))[effectiveActiveLevel].percentage} />
         )}
 
-        {/* Desktop keeps these modes mounted for fast switching. On iOS WebKit,
-            keeping the hidden tutor/flashcard/conversation surfaces alive makes
-            fixed top-bar overlays repaint the entire hidden tree. */}
-        {shouldKeepAliveModes ? (
-          <>
-            <Box
-              display={isModeVisible("path") ? "block" : "none"}
-              aria-hidden={!isModeVisible("path")}
-              sx={
-                isModeVisible("path")
-                  ? {
-                      animation: "focusStageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1)",
-                      "@keyframes focusStageEnter": {
-                        from: { opacity: 0, transform: "translateY(8px)" },
-                        to: { opacity: 1, transform: "translateY(0)" },
-                      },
-                      "@media (prefers-reduced-motion: reduce)": {
-                        animation: "none",
-                      },
-                    }
-                  : undefined
-              }
-            >
-              {pathModeContent}
-            </Box>
-
-            {shouldMountMode("flashcards") ? (
-              <Box
-                display={isModeVisible("flashcards") ? "block" : "none"}
-                aria-hidden={!isModeVisible("flashcards")}
-                sx={
-                  isModeVisible("flashcards")
-                    ? {
-                        animation: "focusStageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1)",
-                        "@keyframes focusStageEnter": {
-                          from: { opacity: 0, transform: "translateY(8px)" },
-                          to: { opacity: 1, transform: "translateY(0)" },
-                        },
-                        "@media (prefers-reduced-motion: reduce)": {
-                          animation: "none",
-                        },
-                      }
-                    : undefined
-                }
-              >
-                <FeatureErrorBoundary>
-                  <Suspense fallback={<SkillTreeModeFallback />}>
-                    <KeepAliveFlashcardSkillTree key={goalSessionKey}
-                      userProgress={userProgress}
-                      dailyPlateSnapshot={dailyPlateSnapshot}
-                      plateSessionActive={plateSessionActive}
-                      onStartFlashcard={handleFlashcardComplete}
-                      onRandomPractice={handleRandomPractice}
-                      targetLang={targetLang}
-                      supportLang={supportLang}
-                      activeCEFRLevel={effectiveActiveLevel}
-                      placementLevel={placementLevel}
-                      pauseMs={pauseMs}
-                      isActive={isModeVisible("flashcards")}
-                      isProgressReady={isFlashcardProgressReady}
-                    />
-                  </Suspense>
-                </FeatureErrorBoundary>
-              </Box>
-            ) : null}
-
-            {shouldMountMode("conversations") ? (
-              <Box
-                display={isModeVisible("conversations") ? "block" : "none"}
-                aria-hidden={!isModeVisible("conversations")}
-                sx={
-                  isModeVisible("conversations")
-                    ? {
-                        animation: "focusStageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1)",
-                        "@keyframes focusStageEnter": {
-                          from: { opacity: 0, transform: "translateY(8px)" },
-                          to: { opacity: 1, transform: "translateY(0)" },
-                        },
-                        "@media (prefers-reduced-motion: reduce)": {
-                          animation: "none",
-                        },
-                      }
-                    : undefined
-                }
-              >
-                <FeatureErrorBoundary>
-                  <Suspense fallback={<SkillTreeModeFallback />}>
-                    <KeepAliveConversations key="conversations"
-                      autoStartOnEntry={autoStartConversations}
-                      activeNpub={activeNpub}
-                      targetLang={targetLang}
-                      supportLang={supportLang}
-                      pauseMs={pauseMs}
-                      maxProficiencyLevel={maxProficiencyLevel}
-                      isActive={isModeVisible("conversations")}
-                      bottomActionBarMinimized={bottomActionBarMinimized}
-                      onConnectionStatusChange={
-                        handleConversationsConnectionStatusChange
-                      }
-                    />
-                  </Suspense>
-                </FeatureErrorBoundary>
-              </Box>
-            ) : null}
-
-            {shouldMountMode("tutor") ? (
-              <Box
-                display={isModeVisible("tutor") ? "block" : "none"}
-                aria-hidden={!isModeVisible("tutor")}
-                sx={
-                  isModeVisible("tutor")
-                    ? {
-                        animation: "focusStageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1)",
-                        "@keyframes focusStageEnter": {
-                          from: { opacity: 0, transform: "translateY(8px)" },
-                          to: { opacity: 1, transform: "translateY(0)" },
-                        },
-                        "@media (prefers-reduced-motion: reduce)": {
-                          animation: "none",
-                        },
-                      }
-                    : undefined
-                }
-              >
-                <FeatureErrorBoundary>
-                  <Suspense fallback={<SkillTreeModeFallback />}>
-                    <KeepAliveTutor key={goalSessionKey}
-                      activeNpub={activeNpub}
-                      targetLang={targetLang}
-                      supportLang={supportLang}
-                      pauseMs={pauseMs}
-                      maxProficiencyLevel={maxProficiencyLevel}
-                      onFirstLessonComplete={onTutorFirstLessonComplete}
-                      onDailyGoalCelebration={onTutorDailyGoalCelebration}
-                      isActive={isModeVisible("tutor")}
-                      plateSessionActive={plateSessionActive}
-                      bottomActionBarMinimized={bottomActionBarMinimized}
-                      onConnectionStatusChange={handleTutorConnectionStatusChange}
-                    />
-                  </Suspense>
-                </FeatureErrorBoundary>
-              </Box>
-            ) : null}
-          </>
-        ) : (
-          <>
-            {isModeVisible("path") && pathModeContent}
-            {isModeVisible("flashcards") && (
-              <FeatureErrorBoundary>
-                <Suspense fallback={<SkillTreeModeFallback />}>
-                  <KeepAliveFlashcardSkillTree key={goalSessionKey}
-                    userProgress={userProgress}
-                    dailyPlateSnapshot={dailyPlateSnapshot}
-                    plateSessionActive={plateSessionActive}
-                    onStartFlashcard={handleFlashcardComplete}
-                    onRandomPractice={handleRandomPractice}
-                    targetLang={targetLang}
-                    supportLang={supportLang}
-                    activeCEFRLevel={effectiveActiveLevel}
-                    pauseMs={pauseMs}
-                    isActive
-                    isProgressReady={isFlashcardProgressReady}
-                  />
-                </Suspense>
-              </FeatureErrorBoundary>
-            )}
-            {isModeVisible("conversations") && (
-              <FeatureErrorBoundary>
-                <Suspense fallback={<SkillTreeModeFallback />}>
-                  <KeepAliveConversations key="conversations"
-                    autoStartOnEntry={autoStartConversations}
-                    activeNpub={activeNpub}
-                    targetLang={targetLang}
-                    supportLang={supportLang}
-                    pauseMs={pauseMs}
-                    maxProficiencyLevel={maxProficiencyLevel}
-                    isActive
-                    bottomActionBarMinimized={bottomActionBarMinimized}
-                    onConnectionStatusChange={
-                      handleConversationsConnectionStatusChange
-                    }
-                  />
-                </Suspense>
-              </FeatureErrorBoundary>
-            )}
-            {isModeVisible("tutor") && (
-              <FeatureErrorBoundary>
-                <Suspense fallback={<SkillTreeModeFallback />}>
-                  <KeepAliveTutor key={goalSessionKey}
-                    activeNpub={activeNpub}
-                    targetLang={targetLang}
-                    supportLang={supportLang}
-                    pauseMs={pauseMs}
-                    maxProficiencyLevel={maxProficiencyLevel}
-                    onFirstLessonComplete={onTutorFirstLessonComplete}
-                    onDailyGoalCelebration={onTutorDailyGoalCelebration}
-                    isActive
-                    plateSessionActive={plateSessionActive}
-                    bottomActionBarMinimized={bottomActionBarMinimized}
-                    onConnectionStatusChange={handleTutorConnectionStatusChange}
-                  />
-                </Suspense>
-              </FeatureErrorBoundary>
-            )}
-          </>
+        {/* Only the open mode is mounted. Leaving one closes it for good: its
+            call hangs up, its mic turns off, and it stops redrawing on every
+            progress update. Never hide a mode with CSS instead. */}
+        {openMode === "path" && (
+          <ModeStage key="path">{pathModeContent}</ModeStage>
+        )}
+        {openMode === "flashcards" && (
+          <ModeStage key="flashcards">
+            <FeatureErrorBoundary>
+              <Suspense fallback={<SkillTreeModeFallback />}>
+                <FlashcardsMode key={goalSessionKey}
+                  userProgress={userProgress}
+                  dailyPlateSnapshot={dailyPlateSnapshot}
+                  plateSessionActive={plateSessionActive}
+                  onStartFlashcard={handleFlashcardComplete}
+                  onRandomPractice={handleRandomPractice}
+                  targetLang={targetLang}
+                  supportLang={supportLang}
+                  activeCEFRLevel={effectiveActiveLevel}
+                  placementLevel={placementLevel}
+                  pauseMs={pauseMs}
+                  isProgressReady={isFlashcardProgressReady}
+                />
+              </Suspense>
+            </FeatureErrorBoundary>
+          </ModeStage>
+        )}
+        {openMode === "conversations" && (
+          <ModeStage key="conversations">
+            <FeatureErrorBoundary>
+              <Suspense fallback={<SkillTreeModeFallback />}>
+                <ConversationsMode
+                  autoStartOnEntry={autoStartConversations}
+                  activeNpub={activeNpub}
+                  targetLang={targetLang}
+                  supportLang={supportLang}
+                  pauseMs={pauseMs}
+                  maxProficiencyLevel={maxProficiencyLevel}
+                  bottomActionBarMinimized={bottomActionBarMinimized}
+                  onConnectionStatusChange={
+                    handleConversationsConnectionStatusChange
+                  }
+                />
+              </Suspense>
+            </FeatureErrorBoundary>
+          </ModeStage>
+        )}
+        {openMode === "tutor" && (
+          <ModeStage key="tutor">
+            <FeatureErrorBoundary>
+              <Suspense fallback={<SkillTreeModeFallback />}>
+                <TutorMode key={goalSessionKey}
+                  activeNpub={activeNpub}
+                  targetLang={targetLang}
+                  supportLang={supportLang}
+                  pauseMs={pauseMs}
+                  maxProficiencyLevel={maxProficiencyLevel}
+                  onFirstLessonComplete={onTutorFirstLessonComplete}
+                  onDailyGoalCelebration={onTutorDailyGoalCelebration}
+                  plateSessionActive={plateSessionActive}
+                  bottomActionBarMinimized={bottomActionBarMinimized}
+                  onConnectionStatusChange={handleTutorConnectionStatusChange}
+                />
+              </Suspense>
+            </FeatureErrorBoundary>
+          </ModeStage>
         )}
 
         {/* Lesson Detail Modal — rendered via a Gate that subscribes to

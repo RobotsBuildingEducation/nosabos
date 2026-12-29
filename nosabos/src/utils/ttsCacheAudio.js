@@ -89,6 +89,87 @@ export function encodeTTSWav(buffer, startFrame = 0, endFrame = buffer.length) {
   return new Blob([bytes], { type: "audio/wav" });
 }
 
+// Lead-in and lead-out silence trimmed, ready to save. null when it's silent.
+function trimToWav(buffer) {
+  if (!isAudibleSpeech(buffer)) return null;
+  const startFrame = findTTSStartFrame(buffer);
+  const endFrame = findTTSEndFrame(buffer);
+  return {
+    blob: encodeTTSWav(buffer, startFrame, endFrame),
+    seconds: (endFrame - startFrame) / buffer.sampleRate,
+  };
+}
+
+// Han characters and kana carry a syllable or more each, and a digit is read
+// as a word or two. Any other character is about one sound.
+const DENSE_SCRIPT = /[぀-ヿ㐀-鿿]/u;
+const DIGIT = /\p{Nd}/u;
+const TAKE_BASE_SECONDS = 3;
+const TAKE_SECONDS_PER_SOUND = 0.15;
+
+function countSounds(text) {
+  let sounds = 0;
+  for (const char of String(text)) {
+    sounds += DENSE_SCRIPT.test(char) ? 2.4 : DIGIT.test(char) ? 5 : 1;
+  }
+  return sounds;
+}
+
+// Whether a recording runs far longer than its text could, even read slowly:
+// the voice read its instructions aloud or added words of its own.
+export function isTTSTakeTooLong(seconds, text) {
+  return seconds > TAKE_BASE_SECONDS + TAKE_SECONDS_PER_SOUND * countSounds(text);
+}
+
+const TAKE_LEAST_SECONDS_PER_SOUND = 0.04;
+
+// Whether a recording is over far sooner than its text could be: words were
+// left out.
+function isTTSTakeTooShort(seconds, text) {
+  return seconds < TAKE_LEAST_SECONDS_PER_SOUND * countSounds(text);
+}
+
+const plainWords = (text) =>
+  String(text)
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+const STRAY_WORDS = 3;
+
+// Whether what the voice is saying (its own transcript, so far) has left the
+// line: three words in a row that aren't in it, as when it announces how it
+// will read. The transcript can be missing, start late or join words up, so
+// only words it does have count.
+export function isStrayNarration(said, text) {
+  const line = plainWords(text);
+  const known = new Set(line);
+  const joined = line.join("");
+  // A number can be spelled out in several words.
+  const allowed = STRAY_WORDS + 4 * line.filter((word) => DIGIT.test(word)).length;
+  let run = 0;
+  return plainWords(said).some((word) => {
+    const inLine = known.has(word) || ((word.length > 3 || DENSE_SCRIPT.test(word)) && joined.includes(word));
+    run = inLine ? 0 : run + 1;
+    return run >= allowed;
+  });
+}
+
+// A finished live narration (raw mono samples) as a clip worth keeping: a
+// trimmed WAV, or null when it's silent or says more or less than its text.
+export function prepareTTSRecording(samples, sampleRate, text) {
+  const wav = trimToWav({
+    length: samples.length,
+    sampleRate,
+    numberOfChannels: 1,
+    getChannelData: () => samples,
+  });
+  return wav && !isTTSTakeTooLong(wav.seconds, text) && !isTTSTakeTooShort(wav.seconds, text)
+    ? wav.blob
+    : null;
+}
+
 export async function prepareTTSCacheAudio(blob) {
   const OfflineContext = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
   if (!OfflineContext) return { blob, prepared: false };
@@ -97,14 +178,9 @@ export async function prepareTTSCacheAudio(blob) {
     // speech output and keeps PCM cache size lower than device-rate (48 kHz) WAV.
     const context = new OfflineContext(1, 1, 24000);
     const decoded = await context.decodeAudioData(await blob.arrayBuffer());
-    if (!isAudibleSpeech(decoded)) {
-      return { blob: null, prepared: false, isSilent: true };
-    }
-    const startFrame = findTTSStartFrame(decoded);
-    const endFrame = findTTSEndFrame(decoded);
-    // Trim leading silence and trailing silence, returning a clean WAV.
-    const wav = encodeTTSWav(decoded, startFrame, endFrame);
-    return { blob: wav, prepared: true, isSilent: false };
+    const wav = trimToWav(decoded);
+    if (!wav) return { blob: null, prepared: false, isSilent: true };
+    return { blob: wav.blob, prepared: true, isSilent: false };
   } catch {
     // Decode/format failures on mock or unsupported environments preserve the blob
     // so playback is not broken, but prepared is marked false.

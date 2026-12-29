@@ -77,7 +77,6 @@ import {
 } from "../constants/languages";
 import {
   TTS_LANG_TAG,
-  getPreferredTTSVoice,
   getTTSPlayer,
   stopAllTTSPlayback,
 } from "../utils/tts";
@@ -3581,7 +3580,7 @@ export default function DelightQuestionLab({
     targetText: speechTargetText,
     targetLang,
     onResult: handleSpeechPracticeResult,
-    timeoutMs: 2000,
+    pauseMs: 2000,
   });
   const cancelQuestionSpeech = useCallback(() => {
     pendingSpeechSubmissionRef.current = null;
@@ -4051,7 +4050,6 @@ export default function DelightQuestionLab({
           const player = await getTTSPlayer({
             text: textToPlay,
             langTag: TTS_LANG_TAG[targetLang] || TTS_LANG_TAG.es,
-            voice: getPreferredTTSVoice(),
           });
 
           if (requestId !== audioRequestRef.current) {

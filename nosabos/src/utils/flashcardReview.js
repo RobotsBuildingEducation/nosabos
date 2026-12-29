@@ -869,9 +869,9 @@ export function formatRelativeReviewTime(
   const lang = normalizeSupportLanguage(language, DEFAULT_SUPPORT_LANGUAGE);
   if (!reviewDate) {
     if (lang === "es") return "Sin programar";
-    if (lang === "pt") return "Nao agendado";
+    if (lang === "pt") return "Não agendado";
     if (lang === "it") return "Non programmato";
-    if (lang === "fr") return "Non programme";
+    if (lang === "fr") return "Non programmé";
     if (lang === "de") return "Nicht geplant";
     if (lang === "hi") return "निर्धारित नहीं";
     if (lang === "ja") return "未スケジュール";
@@ -916,9 +916,9 @@ export function formatAbsoluteReviewTime(
   const lang = normalizeSupportLanguage(language, DEFAULT_SUPPORT_LANGUAGE);
   if (!reviewDate) {
     if (lang === "es") return "Sin programar";
-    if (lang === "pt") return "Nao agendado";
+    if (lang === "pt") return "Não agendado";
     if (lang === "it") return "Non programmato";
-    if (lang === "fr") return "Non programme";
+    if (lang === "fr") return "Non programmé";
     if (lang === "de") return "Nicht geplant";
     if (lang === "hi") return "निर्धारित नहीं";
     if (lang === "ja") return "未スケジュール";

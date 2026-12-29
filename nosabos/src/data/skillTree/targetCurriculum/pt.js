@@ -1998,7 +1998,7 @@ export default {
       examples: ["As pessoas viverão mais no futuro."],
     },
     "vocabulary-irregular-stems-tendre-hare-podre-saldre-2": {
-      concept: "raízes irregulares are limited; fazer→farei, dizer→direi, trazer→trarei",
+      concept: "raízes irregulares: fazer→farei, dizer→direi, trazer→trarei",
       examples: ["Farei isso amanhã."],
     },
     "vocabulary-markers-manana-el-ano-que-viene-pronto-3": {

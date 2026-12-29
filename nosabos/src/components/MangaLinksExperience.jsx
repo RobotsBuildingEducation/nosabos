@@ -315,7 +315,7 @@ function MangaToolbar({
       label: "Patreon",
       icon: <SiPatreon size={15} />,
       bg: "#111111",
-      url: "https://subscribe.piyali.app/",
+      url: "https://subscribe.piyali.app/membership",
     },
   ];
 
@@ -591,19 +591,24 @@ function MangaCornerBrackets({ ink, size = 12, stroke = 2.5, offset = 7 }) {
   );
 }
 
+// Scripts whose letters join up or need their full width: tight spacing breaks
+// them.
+const UNTIGHTENED_LANGUAGES = new Set(["ar", "hi", "ja", "zh"]);
+
 function MangaCover({
   heroCopy,
+  language,
   translations,
   isLightTheme,
   isRtl,
   directionalTextAlign,
   primaryAccent,
-  profilePicture,
   randomCharacterKey,
   welcomeText,
   editProfileText,
   onProfileOpen,
   onAboutOpen,
+  onSelectSound,
   animate = true,
 }) {
   const headerRef = useRef(null);
@@ -625,7 +630,6 @@ function MangaCover({
   const ink = isLightTheme ? "#17171a" : "#f5f0e8";
   const paper = isLightTheme ? "#fffcf4" : "#0c0c0f";
   const panel = isLightTheme ? "#f3efe5" : "#151519";
-  const muted = isLightTheme ? "#71717a" : "#a1a1aa";
   const focusAreas = [
     heroCopy.nahuaStoryFocus || "NAHUATL\nSTORY GAME",
     ...(heroCopy.focusAreas || [
@@ -635,6 +639,9 @@ function MangaCover({
       "INVESTING & BUSINESS",
     ]),
   ];
+  // The tiles are raised buttons like the others on this page: their own
+  // outline and a solid shadow down and to the right.
+  const tileFace = isLightTheme ? "#ffffff" : "#2b2b32";
 
   return (
     <Box
@@ -676,9 +683,9 @@ function MangaCover({
             w="100%"
             maxW="100%"
             fontFamily="'DM Sans', sans-serif"
-            fontSize={{ base: "clamp(2.65rem, 11.8vw, 5rem)", md: "clamp(5.8rem, 8.4vw, 8.8rem)" }}
-            lineHeight="0.79"
-            letterSpacing="-0.078em"
+            fontSize={{ base: "clamp(2.3rem, 10.6vw, 4.6rem)", md: "clamp(5rem, 7.6vw, 8rem)" }}
+            lineHeight="1.02"
+            letterSpacing={UNTIGHTENED_LANGUAGES.has(language) ? "normal" : "-0.045em"}
             fontWeight="900"
             color={ink}
             overflowWrap="normal"
@@ -687,27 +694,17 @@ function MangaCover({
             <Text as="span" display="block">
               {heroCopy.titleLead}
             </Text>
+            {/* A solid caption box: the message reads at a glance. */}
             <Text
               as="span"
-              display="block"
+              display="inline-block"
+              maxW="100%"
+              mt="0.14em"
+              px="0.16em"
+              pt="0.04em"
+              pb="0.12em"
+              bg={ink}
               color={paper}
-              fontFamily="'Arial Black', Arial, sans-serif"
-              fontWeight="900"
-              letterSpacing="-0.055em"
-              sx={{ WebkitTextStroke: { base: `1.5px ${ink}`, md: `2.25px ${ink}` } }}
-              position="relative"
-              pb="0.08em"
-              mb="0.06em"
-              _after={{
-                content: '""',
-                position: "absolute",
-                left: 0,
-                right: "8%",
-                bottom: "-0.02em",
-                h: "0.08em",
-                bg: ink,
-                zIndex: -1,
-              }}
             >
               {heroCopy.titleAccent}
             </Text>
@@ -1059,12 +1056,12 @@ function MangaCover({
             gridColumn="2"
             gridRow="1"
             position="relative"
-            overflow="hidden"
-            bg={panel}
-            border="4px solid"
-            borderColor={ink}
             display="flex"
             flexDirection="column"
+            // Room for the shadows, so they end level with the panel below.
+            gap={{ base: "14px", md: "16px" }}
+            pr="5px"
+            pb="6px"
             animation={
               animate
                 ? `${sidePanelEntrance} 820ms cubic-bezier(.16,.86,.24,1.15) 400ms both`
@@ -1073,43 +1070,67 @@ function MangaCover({
             willChange={animate ? "transform, opacity" : undefined}
             sx={animate ? reducedHeroMotion : undefined}
           >
-            <Screentone ink={ink} opacity={0.14} size="10px" />
             {focusAreas.map((area, index) => (
               <Box
                 key={area}
+                as="button"
+                type="button"
+                onClick={() => {
+                  onSelectSound?.();
+                  scrollToChapter(index);
+                }}
                 flex="1"
-                minH={0}
-                position="relative"
-                zIndex={1}
+                w="100%"
                 display="flex"
                 flexDirection="column"
+                alignItems="stretch"
                 justifyContent="space-between"
-                px={{ base: 3.5, md: 5 }}
-                py={{ base: 3, md: 4 }}
-                bg={index === 0 ? ink : "transparent"}
-                color={index === 0 ? paper : ink}
-                borderBottom={index === focusAreas.length - 1 ? "0" : "3px solid"}
-                borderColor={ink}
+                gap={1}
+                px={{ base: "9px", md: "14px" }}
+                py={{ base: "9px", md: 3 }}
+                bg={tileFace}
+                color={ink}
+                border={`3px solid ${ink}`}
+                borderRadius="0"
+                boxShadow={`5px 6px 0 ${ink}`}
+                cursor="pointer"
+                transition="transform 0.1s ease, box-shadow 0.1s ease"
+                _active={{
+                  transform: "translate(4px, 5px)",
+                  boxShadow: `1px 1px 0 ${ink}`,
+                }}
+                _focusVisible={{
+                  outline: "3px solid",
+                  outlineColor: ink,
+                  outlineOffset: "-9px",
+                }}
                 animation={
                   animate
                     ? `${focusBlockEntrance} 520ms cubic-bezier(.2,.82,.24,1) ${
                         570 + index * 95
-                      }ms both`
+                      }ms backwards`
                     : undefined
                 }
                 willChange={animate ? "transform, opacity" : undefined}
                 sx={animate ? reducedHeroMotion : undefined}
               >
                 <Text
+                  as="span"
+                  aria-hidden="true"
+                  display="block"
+                  textAlign={isRtl ? "right" : "left"}
                   fontFamily="monospace"
                   fontSize={{ base: "clamp(9px, 2.5vw, 11px)", md: "xs" }}
                   fontWeight="900"
-                  color={index === 0 ? paper : muted}
+                  lineHeight="1.2"
+                  opacity={0.7}
                   letterSpacing="0.08em"
                 >
                   {String(index + 1).padStart(2, "0")}
                 </Text>
                 <Text
+                  as="span"
+                  display="block"
                   fontFamily="'DM Sans', sans-serif"
                   fontSize={{ base: "clamp(10px, 2.7vw, 12px)", md: "md" }}
                   fontWeight="900"
@@ -1176,6 +1197,24 @@ function MangaCover({
   );
 }
 
+// The cover's tiles and the stories below share one order, so tile n opens
+// story n.
+const chapterId = (index) => `chapter-${index + 1}`;
+
+function scrollToChapter(index) {
+  const chapter = document.getElementById(chapterId(index));
+  if (!chapter) return;
+  const reduceMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)",
+  ).matches;
+  chapter.scrollIntoView({
+    behavior: reduceMotion ? "auto" : "smooth",
+    block: "start",
+  });
+  // Keyboard and screen reader users carry on from the story, not the tile.
+  chapter.focus({ preventScroll: true });
+}
+
 const CHAPTERS = [
   {
     number: "01",
@@ -1217,9 +1256,8 @@ const NAHUASTORY_CHAPTER = {
 };
 
 function nahuaStoryLink(heroCopy, language) {
-  const free = (heroCopy.nahuaStoryFree || "Free").toLocaleLowerCase();
   return {
-    title: `NahuaStory (${free})`,
+    title: "NahuaStory",
     description: heroCopy.nahuaStoryDescription,
     analyticsName: "nahuastory",
     onLaunch: () => window.location.assign("/nahuatl"),
@@ -1259,11 +1297,6 @@ function MangaChapter({
   const titleText = "#0c0c0f";
   const reverse = index % 2 === 1;
   const chapter = chapterData || CHAPTERS[index];
-  // "(100% free)" / "(free)" drops to its own line under the name.
-  const citizenshipTitleParts =
-    link.analyticsName === "citizenship" || link.analyticsName === "nahuastory"
-      ? link.title.match(/^(.*?)(\s*[(（][^()（）]+[)）])$/u)
-      : null;
   const stackedBrandTitle =
     link.analyticsName === "robots_building_education"
       ? link.title.trim().split(/\s+/)
@@ -1328,7 +1361,9 @@ function MangaChapter({
     <Box
       ref={sectionRef}
       as="article"
-      id={`chapter-${index + 1}`}
+      id={chapterId(index)}
+      tabIndex={-1}
+      _focus={{ outline: "none" }}
       h={{ base: "100svh", md: "auto" }}
       minH="100svh"
       display="flex"
@@ -1587,13 +1622,6 @@ function MangaChapter({
                     {word}
                   </Box>
                 ))
-              ) : citizenshipTitleParts ? (
-                <>
-                  {citizenshipTitleParts[1].trim()}
-                  <Box as="span" display="block">
-                    {citizenshipTitleParts[2].trim()}
-                  </Box>
-                </>
               ) : (
                 link.title
               )}
@@ -1737,13 +1765,13 @@ const MangaLinksExperience = React.memo(function MangaLinksExperience({
   directionalTextAlign,
   pageDirection,
   primaryAccent,
-  profilePicture,
   randomCharacterKey,
   welcomeText,
   editProfileText,
   onProfileOpen,
   onAboutOpen,
   onSocialClick,
+  onSelectSound,
   languageControl,
   themeControl,
   onLaunchSound,
@@ -1775,17 +1803,18 @@ const MangaLinksExperience = React.memo(function MangaLinksExperience({
       />
       <MangaCover
         heroCopy={heroCopy}
+        language={language}
         translations={translations}
         isLightTheme={isLightTheme}
         isRtl={isRtl}
         directionalTextAlign={directionalTextAlign}
         primaryAccent={primaryAccent}
-        profilePicture={profilePicture}
         randomCharacterKey={randomCharacterKey}
         welcomeText={welcomeText}
         editProfileText={editProfileText}
         onProfileOpen={onProfileOpen}
         onAboutOpen={onAboutOpen}
+        onSelectSound={onSelectSound}
         animate={animateHero}
       />
       <MangaStories

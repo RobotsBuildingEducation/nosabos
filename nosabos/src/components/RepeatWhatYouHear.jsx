@@ -308,9 +308,9 @@ export default function RepeatWhatYouHear({
         : isChineseUI
         ? "这是“重复你听到的内容”练习。请使用给出的词库，按听到的句子作答。"
         : isFrenchUI
-        ? "Exercice \"Repete ce que tu entends\". Reponds avec la phrase telle qu'elle a ete entendue en utilisant la banque de mots."
+        ? "Exercice \"Répète ce que tu entends\". Réponds avec la phrase telle qu'elle a été entendue en utilisant la banque de mots."
         : isPortugueseUI
-        ? "Exercicio de repetir o que voce ouve. Responda com a frase exatamente como foi dita usando o banco de palavras."
+        ? "Exercício de repetir o que você ouve. Responda com a frase exatamente como foi dita usando o banco de palavras."
         : isGermanUI
         ? "Übung \"Wiederhole, was du hörst\". Antworte mit dem Satz genau so, wie er gesprochen wurde, und nutze die Wortbank."
         : isSpanishUI
@@ -324,7 +324,7 @@ export default function RepeatWhatYouHear({
           : isChineseUI
           ? `听到的句子：${sourceSentence}`
           : isFrenchUI
-          ? `Phrase prononcee : ${sourceSentence}`
+          ? `Phrase prononcée : ${sourceSentence}`
           : isPortugueseUI
           ? `Frase falada: ${sourceSentence}`
           : isGermanUI

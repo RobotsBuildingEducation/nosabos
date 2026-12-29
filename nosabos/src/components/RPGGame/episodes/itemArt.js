@@ -310,42 +310,42 @@ const DRAWERS = {
 
 // names: natural citation form per language (with article where one is heard).
 export const ITEM_CATALOG = {
-  apple: { names: { en: "the apple", es: "la manzana", pt: "a maçã", it: "la mela", fr: "la pomme", de: "der Apfel", ja: "りんご", hi: "सेब", ar: "التفاحة", zh: "苹果" }, categories: ["food"] },
-  bread: { names: { en: "the bread", es: "el pan", pt: "o pão", it: "il pane", fr: "le pain", de: "das Brot", ja: "パン", hi: "रोटी", ar: "الخبز", zh: "面包" }, categories: ["food"] },
-  cheese: { names: { en: "the cheese", es: "el queso", pt: "o queijo", it: "il formaggio", fr: "le fromage", de: "der Käse", ja: "チーズ", hi: "पनीर", ar: "الجبن", zh: "奶酪" }, categories: ["food"] },
-  fish: { names: { en: "the fish", es: "el pescado", pt: "o peixe", it: "il pesce", fr: "le poisson", de: "der Fisch", ja: "魚", hi: "मछली", ar: "السمك", zh: "鱼" }, categories: ["food"] },
-  milk: { names: { en: "the milk", es: "la leche", pt: "o leite", it: "il latte", fr: "le lait", de: "die Milch", ja: "牛乳", hi: "दूध", ar: "الحليب", zh: "牛奶" }, categories: ["food"] },
-  egg: { names: { en: "the egg", es: "el huevo", pt: "o ovo", it: "l'uovo", fr: "l'œuf", de: "das Ei", ja: "卵", hi: "अंडा", ar: "البيضة", zh: "鸡蛋" }, categories: ["food"] },
-  tomato: { names: { en: "the tomato", es: "el tomate", pt: "o tomate", it: "il pomodoro", fr: "la tomate", de: "die Tomate", ja: "トマト", hi: "टमाटर", ar: "الطماطم", zh: "西红柿" }, categories: ["food"] },
-  flower: { names: { en: "the flower", es: "la flor", pt: "a flor", it: "il fiore", fr: "la fleur", de: "die Blume", ja: "花", hi: "फूल", ar: "الزهرة", zh: "花" }, categories: ["nature", "shopping"] },
-  coffee: { names: { en: "the coffee", es: "el café", pt: "o café", it: "il caffè", fr: "le café", de: "der Kaffee", ja: "コーヒー", hi: "कॉफ़ी", ar: "القهوة", zh: "咖啡" }, categories: ["food", "restaurant"] },
-  tea: { names: { en: "the tea", es: "el té", pt: "o chá", it: "il tè", fr: "le thé", de: "der Tee", ja: "お茶", hi: "चाय", ar: "الشاي", zh: "茶" }, categories: ["food", "restaurant"] },
-  cake: { names: { en: "the cake", es: "el pastel", pt: "o bolo", it: "la torta", fr: "le gâteau", de: "der Kuchen", ja: "ケーキ", hi: "केक", ar: "الكعكة", zh: "蛋糕" }, categories: ["food", "restaurant"] },
-  sandwich: { names: { en: "the sandwich", es: "el sándwich", pt: "o sanduíche", it: "il panino", fr: "le sandwich", de: "das Sandwich", ja: "サンドイッチ", hi: "सैंडविच", ar: "الساندويتش", zh: "三明治" }, categories: ["food", "restaurant"] },
-  juice: { names: { en: "the juice", es: "el jugo", pt: "o suco", it: "il succo", fr: "le jus", de: "der Saft", ja: "ジュース", hi: "जूस", ar: "العصير", zh: "果汁" }, categories: ["food", "restaurant"] },
-  box: { names: { en: "the box", es: "la caja", pt: "a caixa", it: "la scatola", fr: "la boîte", de: "die Kiste", ja: "箱", hi: "डिब्बा", ar: "الصندوق", zh: "箱子" }, categories: ["house"] },
-  lamp: { names: { en: "the lamp", es: "la lámpara", pt: "a lâmpada", it: "la lampada", fr: "la lampe", de: "die Lampe", ja: "ランプ", hi: "लैंप", ar: "المصباح", zh: "台灯" }, categories: ["house"] },
-  pillow: { names: { en: "the pillow", es: "la almohada", pt: "o travesseiro", it: "il cuscino", fr: "l'oreiller", de: "das Kissen", ja: "枕", hi: "तकिया", ar: "الوسادة", zh: "枕头" }, categories: ["house"] },
-  mirror: { names: { en: "the mirror", es: "el espejo", pt: "o espelho", it: "lo specchio", fr: "le miroir", de: "der Spiegel", ja: "鏡", hi: "आईना", ar: "المرآة", zh: "镜子" }, categories: ["house"] },
-  key: { names: { en: "the key", es: "la llave", pt: "a chave", it: "la chiave", fr: "la clé", de: "der Schlüssel", ja: "鍵", hi: "चाबी", ar: "المفتاح", zh: "钥匙" }, categories: ["personal", "house"] },
-  phone: { names: { en: "the phone", es: "el teléfono", pt: "o telefone", it: "il telefono", fr: "le téléphone", de: "das Handy", ja: "電話", hi: "फ़ोन", ar: "الهاتف", zh: "手机" }, categories: ["personal", "technology"] },
-  umbrella: { names: { en: "the umbrella", es: "el paraguas", pt: "o guarda-chuva", it: "l'ombrello", fr: "le parapluie", de: "der Regenschirm", ja: "傘", hi: "छाता", ar: "المظلة", zh: "雨伞" }, categories: ["personal", "weather"] },
-  wallet: { names: { en: "the wallet", es: "la cartera", pt: "a carteira", it: "il portafoglio", fr: "le portefeuille", de: "die Geldbörse", ja: "財布", hi: "बटुआ", ar: "المحفظة", zh: "钱包" }, categories: ["personal"] },
-  glasses: { names: { en: "the glasses", es: "las gafas", pt: "os óculos", it: "gli occhiali", fr: "les lunettes", de: "die Brille", ja: "眼鏡", hi: "चश्मा", ar: "النظارة", zh: "眼镜" }, categories: ["personal"] },
-  suitcase: { names: { en: "the suitcase", es: "la maleta", pt: "a mala", it: "la valigia", fr: "la valise", de: "der Koffer", ja: "スーツケース", hi: "सूटकेस", ar: "الحقيبة", zh: "行李箱" }, categories: ["travel"] },
-  camera: { names: { en: "the camera", es: "la cámara", pt: "a câmera", it: "la macchina fotografica", fr: "l'appareil photo", de: "die Kamera", ja: "カメラ", hi: "कैमरा", ar: "الكاميرا", zh: "相机" }, categories: ["travel", "technology"] },
-  ticket: { names: { en: "the ticket", es: "el boleto", pt: "o bilhete", it: "il biglietto", fr: "le billet", de: "die Fahrkarte", ja: "切符", hi: "टिकट", ar: "التذكرة", zh: "车票" }, categories: ["travel"] },
-  map: { names: { en: "the map", es: "el mapa", pt: "o mapa", it: "la mappa", fr: "la carte", de: "die Karte", ja: "地図", hi: "नक्शा", ar: "الخريطة", zh: "地图" }, categories: ["travel"] },
-  medicine: { names: { en: "the medicine", es: "la medicina", pt: "o remédio", it: "la medicina", fr: "le médicament", de: "das Medikament", ja: "薬", hi: "दवा", ar: "الدواء", zh: "药" }, categories: ["health"] },
-  bandage: { names: { en: "the bandage", es: "la venda", pt: "a atadura", it: "la benda", fr: "le bandage", de: "der Verband", ja: "包帯", hi: "पट्टी", ar: "الضمادة", zh: "绷带" }, categories: ["health"] },
-  thermometer: { names: { en: "the thermometer", es: "el termómetro", pt: "o termômetro", it: "il termometro", fr: "le thermomètre", de: "das Thermometer", ja: "体温計", hi: "थर्मामीटर", ar: "الترمومتر", zh: "体温计" }, categories: ["health"] },
-  gift: { names: { en: "the gift", es: "el regalo", pt: "o presente", it: "il regalo", fr: "le cadeau", de: "das Geschenk", ja: "プレゼント", hi: "उपहार", ar: "الهدية", zh: "礼物" }, categories: ["social", "shopping"] },
-  candle: { names: { en: "the candle", es: "la vela", pt: "a vela", it: "la candela", fr: "la bougie", de: "die Kerze", ja: "ろうそく", hi: "मोमबत्ती", ar: "الشمعة", zh: "蜡烛" }, categories: ["house", "social"] },
-  guitar: { names: { en: "the guitar", es: "la guitarra", pt: "o violão", it: "la chitarra", fr: "la guitare", de: "die Gitarre", ja: "ギター", hi: "गिटार", ar: "الجيتار", zh: "吉他" }, categories: ["hobbies", "social"] },
-  letter: { names: { en: "the letter", es: "la carta", pt: "a carta", it: "la lettera", fr: "la lettre", de: "der Brief", ja: "手紙", hi: "पत्र", ar: "الرسالة", zh: "信" }, categories: ["personal"] },
-  coin: { names: { en: "the coin", es: "la moneda", pt: "a moeda", it: "la moneta", fr: "la pièce", de: "die Münze", ja: "コイン", hi: "सिक्का", ar: "العملة", zh: "硬币" }, categories: ["shopping", "numbers"] },
-  watch: { names: { en: "the watch", es: "el reloj", pt: "o relógio", it: "l'orologio", fr: "la montre", de: "die Uhr", ja: "腕時計", hi: "घड़ी", ar: "الساعة", zh: "手表" }, categories: ["personal", "time"] },
-  notebook: { names: { en: "the notebook", es: "el cuaderno", pt: "o caderno", it: "il quaderno", fr: "le cahier", de: "das Heft", ja: "ノート", hi: "कॉपी", ar: "الدفتر", zh: "笔记本" }, categories: ["personal", "academic"] },
+  apple: { names: { en: "the apple", es: "la manzana", pt: "a maçã", it: "la mela", fr: "la pomme", de: "der Apfel", ja: "りんご", hi: "सेब", ar: "التفاحة", zh: "苹果", nl: "de appel", ru: "яблоко", pl: "jabłko", el: "το μήλο", ga: "an t-úll" }, categories: ["food"] },
+  bread: { names: { en: "the bread", es: "el pan", pt: "o pão", it: "il pane", fr: "le pain", de: "das Brot", ja: "パン", hi: "रोटी", ar: "الخبز", zh: "面包", nl: "het brood", ru: "хлеб", pl: "chleb", el: "το ψωμί", ga: "an t-arán" }, categories: ["food"] },
+  cheese: { names: { en: "the cheese", es: "el queso", pt: "o queijo", it: "il formaggio", fr: "le fromage", de: "der Käse", ja: "チーズ", hi: "पनीर", ar: "الجبن", zh: "奶酪", nl: "de kaas", ru: "сыр", pl: "ser", el: "το τυρί", ga: "an cháis" }, categories: ["food"] },
+  fish: { names: { en: "the fish", es: "el pescado", pt: "o peixe", it: "il pesce", fr: "le poisson", de: "der Fisch", ja: "魚", hi: "मछली", ar: "السمك", zh: "鱼", nl: "de vis", ru: "рыба", pl: "ryba", el: "το ψάρι", ga: "an t-iasc" }, categories: ["food"] },
+  milk: { names: { en: "the milk", es: "la leche", pt: "o leite", it: "il latte", fr: "le lait", de: "die Milch", ja: "牛乳", hi: "दूध", ar: "الحليب", zh: "牛奶", nl: "de melk", ru: "молоко", pl: "mleko", el: "το γάλα", ga: "an bainne" }, categories: ["food"] },
+  egg: { names: { en: "the egg", es: "el huevo", pt: "o ovo", it: "l'uovo", fr: "l'œuf", de: "das Ei", ja: "卵", hi: "अंडा", ar: "البيضة", zh: "鸡蛋", nl: "het ei", ru: "яйцо", pl: "jajko", el: "το αυγό", ga: "an ubh" }, categories: ["food"] },
+  tomato: { names: { en: "the tomato", es: "el tomate", pt: "o tomate", it: "il pomodoro", fr: "la tomate", de: "die Tomate", ja: "トマト", hi: "टमाटर", ar: "الطماطم", zh: "西红柿", nl: "de tomaat", ru: "помидор", pl: "pomidor", el: "η ντομάτα", ga: "an tráta" }, categories: ["food"] },
+  flower: { names: { en: "the flower", es: "la flor", pt: "a flor", it: "il fiore", fr: "la fleur", de: "die Blume", ja: "花", hi: "फूल", ar: "الزهرة", zh: "花", nl: "de bloem", ru: "цветок", pl: "kwiat", el: "το λουλούδι", ga: "an bláth" }, categories: ["nature", "shopping"] },
+  coffee: { names: { en: "the coffee", es: "el café", pt: "o café", it: "il caffè", fr: "le café", de: "der Kaffee", ja: "コーヒー", hi: "कॉफ़ी", ar: "القهوة", zh: "咖啡", nl: "de koffie", ru: "кофе", pl: "kawa", el: "ο καφές", ga: "an caife" }, categories: ["food", "restaurant"] },
+  tea: { names: { en: "the tea", es: "el té", pt: "o chá", it: "il tè", fr: "le thé", de: "der Tee", ja: "お茶", hi: "चाय", ar: "الشاي", zh: "茶", nl: "de thee", ru: "чай", pl: "herbata", el: "το τσάι", ga: "an tae" }, categories: ["food", "restaurant"] },
+  cake: { names: { en: "the cake", es: "el pastel", pt: "o bolo", it: "la torta", fr: "le gâteau", de: "der Kuchen", ja: "ケーキ", hi: "केक", ar: "الكعكة", zh: "蛋糕", nl: "de taart", ru: "торт", pl: "tort", el: "η τούρτα", ga: "an cáca" }, categories: ["food", "restaurant"] },
+  sandwich: { names: { en: "the sandwich", es: "el sándwich", pt: "o sanduíche", it: "il panino", fr: "le sandwich", de: "das Sandwich", ja: "サンドイッチ", hi: "सैंडविच", ar: "الساندويتش", zh: "三明治", nl: "de sandwich", ru: "бутерброд", pl: "kanapka", el: "το σάντουιτς", ga: "an ceapaire" }, categories: ["food", "restaurant"] },
+  juice: { names: { en: "the juice", es: "el jugo", pt: "o suco", it: "il succo", fr: "le jus", de: "der Saft", ja: "ジュース", hi: "जूस", ar: "العصير", zh: "果汁", nl: "het sap", ru: "сок", pl: "sok", el: "ο χυμός", ga: "an sú" }, categories: ["food", "restaurant"] },
+  box: { names: { en: "the box", es: "la caja", pt: "a caixa", it: "la scatola", fr: "la boîte", de: "die Kiste", ja: "箱", hi: "डिब्बा", ar: "الصندوق", zh: "箱子", nl: "de doos", ru: "коробка", pl: "pudełko", el: "το κουτί", ga: "an bosca" }, categories: ["house"] },
+  lamp: { names: { en: "the lamp", es: "la lámpara", pt: "a lâmpada", it: "la lampada", fr: "la lampe", de: "die Lampe", ja: "ランプ", hi: "लैंप", ar: "المصباح", zh: "台灯", nl: "de lamp", ru: "лампа", pl: "lampa", el: "η λάμπα", ga: "an lampa" }, categories: ["house"] },
+  pillow: { names: { en: "the pillow", es: "la almohada", pt: "o travesseiro", it: "il cuscino", fr: "l'oreiller", de: "das Kissen", ja: "枕", hi: "तकिया", ar: "الوسادة", zh: "枕头", nl: "het kussen", ru: "подушка", pl: "poduszka", el: "το μαξιλάρι", ga: "an piliúr" }, categories: ["house"] },
+  mirror: { names: { en: "the mirror", es: "el espejo", pt: "o espelho", it: "lo specchio", fr: "le miroir", de: "der Spiegel", ja: "鏡", hi: "आईना", ar: "المرآة", zh: "镜子", nl: "de spiegel", ru: "зеркало", pl: "lustro", el: "ο καθρέφτης", ga: "an scáthán" }, categories: ["house"] },
+  key: { names: { en: "the key", es: "la llave", pt: "a chave", it: "la chiave", fr: "la clé", de: "der Schlüssel", ja: "鍵", hi: "चाबी", ar: "المفتاح", zh: "钥匙", nl: "de sleutel", ru: "ключ", pl: "klucz", el: "το κλειδί", ga: "an eochair" }, categories: ["personal", "house"] },
+  phone: { names: { en: "the phone", es: "el teléfono", pt: "o telefone", it: "il telefono", fr: "le téléphone", de: "das Handy", ja: "電話", hi: "फ़ोन", ar: "الهاتف", zh: "手机", nl: "de telefoon", ru: "телефон", pl: "telefon", el: "το τηλέφωνο", ga: "an fón" }, categories: ["personal", "technology"] },
+  umbrella: { names: { en: "the umbrella", es: "el paraguas", pt: "o guarda-chuva", it: "l'ombrello", fr: "le parapluie", de: "der Regenschirm", ja: "傘", hi: "छाता", ar: "المظلة", zh: "雨伞", nl: "de paraplu", ru: "зонт", pl: "parasol", el: "η ομπρέλα", ga: "an scáth fearthainne" }, categories: ["personal", "weather"] },
+  wallet: { names: { en: "the wallet", es: "la cartera", pt: "a carteira", it: "il portafoglio", fr: "le portefeuille", de: "die Geldbörse", ja: "財布", hi: "बटुआ", ar: "المحفظة", zh: "钱包", nl: "de portemonnee", ru: "кошелёк", pl: "portfel", el: "το πορτοφόλι", ga: "an sparán" }, categories: ["personal"] },
+  glasses: { names: { en: "the glasses", es: "las gafas", pt: "os óculos", it: "gli occhiali", fr: "les lunettes", de: "die Brille", ja: "眼鏡", hi: "चश्मा", ar: "النظارة", zh: "眼镜", nl: "de bril", ru: "очки", pl: "okulary", el: "τα γυαλιά", ga: "na spéaclaí" }, categories: ["personal"] },
+  suitcase: { names: { en: "the suitcase", es: "la maleta", pt: "a mala", it: "la valigia", fr: "la valise", de: "der Koffer", ja: "スーツケース", hi: "सूटकेस", ar: "الحقيبة", zh: "行李箱", nl: "de koffer", ru: "чемодан", pl: "walizka", el: "η βαλίτσα", ga: "an mála taistil" }, categories: ["travel"] },
+  camera: { names: { en: "the camera", es: "la cámara", pt: "a câmera", it: "la macchina fotografica", fr: "l'appareil photo", de: "die Kamera", ja: "カメラ", hi: "कैमरा", ar: "الكاميرا", zh: "相机", nl: "de camera", ru: "фотоаппарат", pl: "aparat", el: "η φωτογραφική μηχανή", ga: "an ceamara" }, categories: ["travel", "technology"] },
+  ticket: { names: { en: "the ticket", es: "el boleto", pt: "o bilhete", it: "il biglietto", fr: "le billet", de: "die Fahrkarte", ja: "切符", hi: "टिकट", ar: "التذكرة", zh: "车票", nl: "het kaartje", ru: "билет", pl: "bilet", el: "το εισιτήριο", ga: "an ticéad" }, categories: ["travel"] },
+  map: { names: { en: "the map", es: "el mapa", pt: "o mapa", it: "la mappa", fr: "la carte", de: "die Karte", ja: "地図", hi: "नक्शा", ar: "الخريطة", zh: "地图", nl: "de kaart", ru: "карта", pl: "mapa", el: "ο χάρτης", ga: "an léarscáil" }, categories: ["travel"] },
+  medicine: { names: { en: "the medicine", es: "la medicina", pt: "o remédio", it: "la medicina", fr: "le médicament", de: "das Medikament", ja: "薬", hi: "दवा", ar: "الدواء", zh: "药", nl: "het medicijn", ru: "лекарство", pl: "lekarstwo", el: "το φάρμακο", ga: "an leigheas" }, categories: ["health"] },
+  bandage: { names: { en: "the bandage", es: "la venda", pt: "a atadura", it: "la benda", fr: "le bandage", de: "der Verband", ja: "包帯", hi: "पट्टी", ar: "الضمادة", zh: "绷带", nl: "het verband", ru: "бинт", pl: "bandaż", el: "ο επίδεσμος", ga: "an bindealán" }, categories: ["health"] },
+  thermometer: { names: { en: "the thermometer", es: "el termómetro", pt: "o termômetro", it: "il termometro", fr: "le thermomètre", de: "das Thermometer", ja: "体温計", hi: "थर्मामीटर", ar: "الترمومتر", zh: "体温计", nl: "de thermometer", ru: "градусник", pl: "termometr", el: "το θερμόμετρο", ga: "an teirmiméadar" }, categories: ["health"] },
+  gift: { names: { en: "the gift", es: "el regalo", pt: "o presente", it: "il regalo", fr: "le cadeau", de: "das Geschenk", ja: "プレゼント", hi: "उपहार", ar: "الهدية", zh: "礼物", nl: "het cadeau", ru: "подарок", pl: "prezent", el: "το δώρο", ga: "an bronntanas" }, categories: ["social", "shopping"] },
+  candle: { names: { en: "the candle", es: "la vela", pt: "a vela", it: "la candela", fr: "la bougie", de: "die Kerze", ja: "ろうそく", hi: "मोमबत्ती", ar: "الشمعة", zh: "蜡烛", nl: "de kaars", ru: "свеча", pl: "świeczka", el: "το κερί", ga: "an choinneal" }, categories: ["house", "social"] },
+  guitar: { names: { en: "the guitar", es: "la guitarra", pt: "o violão", it: "la chitarra", fr: "la guitare", de: "die Gitarre", ja: "ギター", hi: "गिटार", ar: "الجيتار", zh: "吉他", nl: "de gitaar", ru: "гитара", pl: "gitara", el: "η κιθάρα", ga: "an giotár" }, categories: ["hobbies", "social"] },
+  letter: { names: { en: "the letter", es: "la carta", pt: "a carta", it: "la lettera", fr: "la lettre", de: "der Brief", ja: "手紙", hi: "पत्र", ar: "الرسالة", zh: "信", nl: "de brief", ru: "письмо", pl: "list", el: "το γράμμα", ga: "an litir" }, categories: ["personal"] },
+  coin: { names: { en: "the coin", es: "la moneda", pt: "a moeda", it: "la moneta", fr: "la pièce", de: "die Münze", ja: "コイン", hi: "सिक्का", ar: "العملة", zh: "硬币", nl: "de munt", ru: "монета", pl: "moneta", el: "το κέρμα", ga: "an bonn" }, categories: ["shopping", "numbers"] },
+  watch: { names: { en: "the watch", es: "el reloj", pt: "o relógio", it: "l'orologio", fr: "la montre", de: "die Uhr", ja: "腕時計", hi: "घड़ी", ar: "الساعة", zh: "手表", nl: "het horloge", ru: "часы", pl: "zegarek", el: "το ρολόι", ga: "an t-uaireadóir" }, categories: ["personal", "time"] },
+  notebook: { names: { en: "the notebook", es: "el cuaderno", pt: "o caderno", it: "il quaderno", fr: "le cahier", de: "das Heft", ja: "ノート", hi: "कॉपी", ar: "الدفتر", zh: "笔记本", nl: "het schrift", ru: "тетрадь", pl: "zeszyt", el: "το τετράδιο", ga: "an leabhar nótaí" }, categories: ["personal", "academic"] },
 };
 
 export const ITEM_IDS = Object.keys(ITEM_CATALOG);
@@ -354,6 +354,17 @@ export function getItemName(itemId, lang = "en") {
   const entry = ITEM_CATALOG[itemId];
   if (!entry) return itemId;
   return entry.names[lang] || entry.names.en || itemId;
+}
+
+// The same thing after "bring me", where a language changes the word for that.
+const ASKED_FOR = {
+  ru: { fish: "рыбу", box: "коробку", lamp: "лампу", pillow: "подушку", map: "карту", candle: "свечу", guitar: "гитару", coin: "монету" },
+  pl: { fish: "rybę", tomato: "pomidora", coffee: "kawę", tea: "herbatę", sandwich: "kanapkę", lamp: "lampę", pillow: "poduszkę", suitcase: "walizkę", map: "mapę", candle: "świeczkę", guitar: "gitarę", coin: "monetę" },
+  el: { tomato: "την ντομάτα", coffee: "τον καφέ", cake: "την τούρτα", juice: "τον χυμό", lamp: "τη λάμπα", mirror: "τον καθρέφτη", umbrella: "την ομπρέλα", suitcase: "τη βαλίτσα", camera: "τη φωτογραφική μηχανή", map: "τον χάρτη", bandage: "τον επίδεσμο", guitar: "την κιθάρα" },
+};
+
+export function getAskedItemName(itemId, lang = "en") {
+  return ASKED_FOR[lang]?.[itemId] || getItemName(itemId, lang);
 }
 
 /**

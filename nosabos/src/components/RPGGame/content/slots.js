@@ -4,18 +4,21 @@
 // authored frame lines — never the answers.
 
 import { getCefrProfile } from "../episodes/profile";
-import { ITEM_CATALOG, ITEM_IDS, getItemName } from "../episodes/itemArt";
+import { ITEM_CATALOG, ITEM_IDS, getAskedItemName, getItemName } from "../episodes/itemArt";
 import {
   buildTranslationCheck,
+  cardsIn,
   conceptText,
   getDistractorCards,
   getTermCards,
   mulberry32,
   seededShuffle,
 } from "./terms";
-import { FLASHCARD_DATA } from "../../../data/flashcardData";
 
 // ─── Authored framing lines (tier-1 voice of every episode) ─────────────────
+// "der Kaffee", but "Bringst du mir den Kaffee?"
+const den = (item) => item.replace(/^der /, "den ");
+
 const FRAMES = {
   en: {
     request: (item) => `Could you bring me ${item}, please?`,
@@ -40,7 +43,7 @@ const FRAMES = {
   pt: {
     request: (item) => `Você me traz ${item}, por favor?`,
     handOver: (item) => `Aqui está — ${item}.`,
-    listenNeed: (item) => `Eu preciso de ${item}.`,
+    listenNeed: (item) => `Eu quero ${item}.`,
     ask: (concept) => `Como se diz "${concept}"?`,
     formIntro: () => "Me ajude a preencher isto:",
     mismatchIntro: () => "Uma destas está errada:",
@@ -50,7 +53,7 @@ const FRAMES = {
   it: {
     request: (item) => `Mi porti ${item}, per favore?`,
     handOver: (item) => `Ecco qui — ${item}.`,
-    listenNeed: (item) => `Ho bisogno di ${item}.`,
+    listenNeed: (item) => `Vorrei ${item}.`,
     ask: (concept) => `Come si dice "${concept}"?`,
     formIntro: () => "Aiutami a completare questo:",
     mismatchIntro: () => "Una di queste è sbagliata:",
@@ -60,7 +63,7 @@ const FRAMES = {
   fr: {
     request: (item) => `Tu peux m'apporter ${item}, s'il te plaît ?`,
     handOver: (item) => `Voilà — ${item}.`,
-    listenNeed: (item) => `J'ai besoin de ${item}.`,
+    listenNeed: (item) => `Il me faut ${item}.`,
     ask: (concept) => `Comment dit-on « ${concept} » ?`,
     formIntro: () => "Aide-moi à remplir ceci :",
     mismatchIntro: () => "L'une d'elles est fausse :",
@@ -68,9 +71,9 @@ const FRAMES = {
     wrong: () => "Hmm, ce n'est pas ça.",
   },
   de: {
-    request: (item) => `Bringst du mir bitte ${item}?`,
+    request: (item) => `Bringst du mir bitte ${den(item)}?`,
     handOver: (item) => `Bitte sehr — ${item}.`,
-    listenNeed: (item) => `Ich brauche ${item}.`,
+    listenNeed: (item) => `Ich brauche ${den(item)}.`,
     ask: (concept) => `Wie sagt man „${concept}"?`,
     formIntro: () => "Hilf mir, das auszufüllen:",
     mismatchIntro: () => "Eines davon ist falsch:",
@@ -117,6 +120,56 @@ const FRAMES = {
     right: () => "太好了，谢谢！",
     wrong: () => "嗯，不是这个。",
   },
+  nl: {
+    request: (item) => `Kun je me ${item} brengen, alsjeblieft?`,
+    handOver: (item) => `Alsjeblieft — ${item}.`,
+    listenNeed: (item) => `Ik heb ${item} nodig.`,
+    ask: (concept) => `Hoe zeg je "${concept}"?`,
+    formIntro: () => "Help me dit in te vullen:",
+    mismatchIntro: () => "Een van deze klopt niet:",
+    right: () => "Perfect, dank je wel!",
+    wrong: () => "Hmm, dat is het niet.",
+  },
+  ru: {
+    request: (item) => `Принеси мне, пожалуйста, ${item}.`,
+    handOver: (item) => `Вот, держи: ${item}.`,
+    listenNeed: (item) => `Я хочу ${item}.`,
+    ask: (concept) => `Как сказать «${concept}»?`,
+    formIntro: () => "Помоги мне это заполнить:",
+    mismatchIntro: () => "Здесь есть одна ошибка:",
+    right: () => "Отлично, спасибо!",
+    wrong: () => "Хм, это не то.",
+  },
+  pl: {
+    request: (item) => `Przynieś mi, proszę, ${item}.`,
+    handOver: (item) => `Proszę — ${item}.`,
+    listenNeed: (item) => `Chcę ${item}.`,
+    ask: (concept) => `Jak powiedzieć „${concept}”?`,
+    formIntro: () => "Pomóż mi to uzupełnić:",
+    mismatchIntro: () => "Jedno z nich jest błędne:",
+    right: () => "Świetnie, dziękuję!",
+    wrong: () => "Hmm, to nie to.",
+  },
+  el: {
+    request: (item) => `Μου φέρνεις ${item}, παρακαλώ;`,
+    handOver: (item) => `Ορίστε — ${item}.`,
+    listenNeed: (item) => `Χρειάζομαι ${item}.`,
+    ask: (concept) => `Πώς λένε «${concept}»;`,
+    formIntro: () => "Βοήθησέ με να το συμπληρώσω:",
+    mismatchIntro: () => "Ένα από αυτά είναι λάθος:",
+    right: () => "Τέλεια, ευχαριστώ!",
+    wrong: () => "Χμ, δεν είναι αυτό.",
+  },
+  ga: {
+    request: (item) => `An dtabharfá ${item} chugam, le do thoil?`,
+    handOver: (item) => `Seo duit — ${item}.`,
+    listenNeed: (item) => `Teastaíonn ${item} uaim.`,
+    ask: (concept) => `Conas a deirtear "${concept}"?`,
+    formIntro: () => "Cabhraigh liom é seo a líonadh:",
+    mismatchIntro: () => "Tá ceann amháin díobh seo mícheart:",
+    right: () => "Go hiontach, go raibh maith agat!",
+    wrong: () => "Hmm, ní hé sin é.",
+  },
 };
 
 function frames(lang) {
@@ -143,7 +196,7 @@ export function findCardsForConcepts(
     .filter((concept) => concept.length > 1);
   if (!wanted.length) return [];
   const ranked = [];
-  for (const card of FLASHCARD_DATA) {
+  for (const card of cardsIn(targetLang)) {
     const target = normalize(conceptText(card, targetLang));
     const english = normalize(conceptText(card, "en"));
     const exact = wanted.some(
@@ -253,22 +306,36 @@ function pickEpisodeItems(manifest, rng, count, excludeIds = new Set()) {
   return seededShuffle(pool, rng).slice(0, count);
 }
 
+const ARTICLES = new Set(
+  "the a an el la los las un una o os as um uma il lo i gli le l der die das de het ο η το οι τα na t".split(" "),
+);
+const wordsIn = (text) =>
+  String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+
+// The things a chapter is about that somebody could send the player for
+export function chapterItems(chapterWords, lang) {
+  const said = chapterWords.map((text) => ` ${wordsIn(text).join(" ")} `);
+  return ITEM_IDS.filter((id) => {
+    const name = wordsIn(getItemName(id, lang));
+    while (name.length > 1 && ARTICLES.has(name[0])) name.shift();
+    return said.some((text) => text.includes(` ${name.join(" ")} `));
+  });
+}
+
 function buildFetchBeat(ctx, spec, state) {
-  // A fetch beat only makes sense when the active unit actually supplies
-  // fetchable objects. Never swap in map/restaurant items for a unit such as
-  // Colors just to satisfy this mechanic.
-  if (state.strictUnitContent) return null;
   const { targetLang, supportLang, rng } = ctx;
-  const [answerId, decoyA, decoyB] = pickEpisodeItems(
-    ctx.manifest,
-    rng,
-    3,
-    state.usedItemIds,
-  );
+  // Nobody here can ask for anything in that language
+  if (!FRAMES[targetLang]) return null;
+  // Every game has one errand, whatever its chapter is about, and never a second
+  if (state.worldItems.length) return null;
+  const fromChapter = state.chapterItems.find((id) => !state.usedItemIds.has(id));
+  const [answerId, decoyA, decoyB] = fromChapter
+    ? [fromChapter, ...pickEpisodeItems(ctx.manifest, rng, 2, new Set([...state.usedItemIds, fromChapter]))]
+    : pickEpisodeItems(ctx.manifest, rng, 3, state.usedItemIds);
   if (!answerId) return null;
   [answerId, decoyA, decoyB].filter(Boolean).forEach((id) => state.usedItemIds.add(id));
   const itemName = getItemName(answerId, targetLang);
-  const supportName = getItemName(answerId, supportLang);
+  const request = frames(targetLang).request(getAskedItemName(answerId, targetLang));
   state.worldItems.push(
     { itemId: answerId },
     ...(decoyA ? [{ itemId: decoyA }] : []),
@@ -277,17 +344,15 @@ function buildFetchBeat(ctx, spec, state) {
   return {
     kind: "fetch",
     primitive: "fetch-serve",
-    promptTarget: frames(targetLang).request(itemName),
-    promptSupport: frames(supportLang).request
-      ? frames(supportLang).request(supportName)
-      : supportName,
+    promptTarget: request,
+    promptSupport: frames(supportLang).request(getAskedItemName(answerId, supportLang)),
     answerItemId: answerId,
     // decoys share the map with the answer when the fetch is played on foot
     decoyItemIds: [decoyA, decoyB].filter(Boolean),
     conceptLabel: itemName,
     expectedAnswer: itemName,
     sayAloudTarget: frames(targetLang).handOver(itemName),
-    ttsText: frames(targetLang).request(itemName),
+    ttsText: request,
   };
 }
 
@@ -302,17 +367,15 @@ function buildListenBeat(ctx, spec, state) {
     ? conceptText(preferred, targetLang)
     : getItemName(picked[0], targetLang);
   if (!answer) return null;
-  const support = preferred
-    ? conceptText(preferred, supportLang) || conceptText(preferred, "en")
-    : getItemName(picked[0], supportLang);
-  const ttsText = frames(targetLang).listenNeed(answer);
+  const itemId = preferred ? preferred.itemId : picked[0];
+  const asked = (lang) =>
+    itemId ? getAskedItemName(itemId, lang) : conceptText(preferred, lang);
+  const ttsText = frames(targetLang).listenNeed(asked(targetLang));
   return {
     kind: "listen",
     primitive: "listen-and-pick",
     promptTarget: ttsText,
-    promptSupport: frames(supportLang).listenNeed
-      ? frames(supportLang).listenNeed(support)
-      : support,
+    promptSupport: frames(supportLang).listenNeed(asked(supportLang)),
     ttsText,
     ttsFirst: true,
     options: [],
@@ -346,7 +409,9 @@ function buildCheckBeat(ctx, spec, state) {
       options,
     };
   }
-  if ((!check || check.options.length < 2) && !state.strictUnitContent) {
+  // A chapter with only a few words of its own runs out of them, and then the
+  // story's words fill up the seven steps
+  if (!check || check.options.length < 2) {
     check = buildTranslationCheck({
       targetLang,
       supportLang,
@@ -388,6 +453,7 @@ function buildMismatchBeat(ctx, spec, state) {
   const cards = state.strictUnitContent
     ? [state.preferredCards.shift(), state.preferredCards.shift()].filter(Boolean)
     : getTermCards({
+        lang: targetLang,
         level,
         categories: ctx.manifest.termCategories,
         count: 2,
@@ -502,6 +568,7 @@ export function dealRun({
   level = "A1",
   weakConcepts = [],
   unitConcepts = [],
+  chapterWords = unitConcepts,
   seed = 1,
 }) {
   const rng = mulberry32(seed);
@@ -516,6 +583,7 @@ export function dealRun({
     usedCardIds: new Set(),
     worldItems: [],
     strictUnitContent,
+    chapterItems: seededShuffle(chapterItems(chapterWords, targetLang), mulberry32(seed + 1)),
     preferredCards: [
       ...findCardsForConcepts(weakConcepts, targetLang).slice(0, 2),
       ...(strictUnitContent

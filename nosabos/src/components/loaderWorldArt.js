@@ -1,21 +1,19 @@
 // Loader mini-map art. The loading mini-game used to hand-draw its own tiles,
 // so it never looked like the RPG it was loading. Rooms now bake through the
 // SAME canvas painters the game uses (seamless ground layer, terrain
-// transitions, two-tile back walls, prop sprites) — imported from the
-// three.js-free pixelArtCanvas module so the loader chunk stays light.
+// transitions, two-tile back walls, props) — none of them import three.js, so
+// the loader chunk stays light.
 import {
   createGroundLayerCanvas,
+  createNPCIndicatorCanvas,
   createTileCanvas,
-  createSpriteCanvas,
   createWallUpperCanvas,
   createWindowLightCanvas,
-  createNPCIndicatorCanvas,
-  planBackWall,
-  GRID_SPRITE_TYPES,
-  gridSpriteTiles,
-} from "./RPGGame/pixelArtCanvas";
+} from "./RPGGame/lessonTerrain";
+import { createSpriteCanvas, propSize } from "./RPGGame/lessonProps";
+import { planBackWall } from "./RPGGame/pixelArtCanvas";
 
-const PX = 16; // texture pixels per tile (the loader scales this up)
+const PX = 96; // picture pixels per tile (the loader fits this to the screen)
 
 // Palettes mirror the game's world blueprints (worldGen.js) so outdoor and
 // indoor rooms read as the same world the game renders.
@@ -139,7 +137,7 @@ function buildLibrary(theme) {
 
 /**
  * Bake one loader room. `kinds` is a 2D array of semantic cell kinds (grass,
- * path, water, wall, tree, sign, …). Returns the static floor canvas (16px per
+ * path, water, wall, tree, sign, …). Returns the static floor canvas (PX per
  * tile, with `topRows` extra rows above the map for the back wall), the prop
  * sprites to depth-sort with the player each frame, and the cells that get
  * per-frame animation.
@@ -166,11 +164,13 @@ export function bakeLoaderRoom({ kinds, indoor, theme, seed }) {
   floor.width = w * PX;
   floor.height = (h + topRows) * PX;
   const ctx = floor.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
+  ctx.imageSmoothingQuality = "high";
   ctx.drawImage(
     createGroundLayerCanvas({ mapData, tiles: library, mapWidth: w, mapHeight: h, seed }),
     0,
     topRows * PX,
+    w * PX,
+    h * PX,
   );
 
   if (indoor) {
@@ -197,7 +197,7 @@ export function bakeLoaderRoom({ kinds, indoor, theme, seed }) {
           linkedLeft: at(x - 1, y) === 2,
           linkedRight: at(x + 1, y) === 2,
         };
-        ctx.drawImage(createTileCanvas(library[2], x, y, seed, edges), x * PX, (y + topRows) * PX);
+        ctx.drawImage(createTileCanvas(library[2], x, y, seed, edges), x * PX, (y + topRows) * PX, PX, PX);
       }
     }
     const plan = planBackWall(w, seed);
@@ -216,10 +216,10 @@ export function bakeLoaderRoom({ kinds, indoor, theme, seed }) {
             linkedLeft: true,
             linkedRight: true,
           });
-      ctx.drawImage(upper, x * PX, 0);
+      ctx.drawImage(upper, x * PX, 0, PX, PX);
       if (faceDown && plan[x]?.kind === "window" && plan[x].part === "left") {
         light = light || createWindowLightCanvas();
-        ctx.drawImage(light, x * PX + 1, (1 + topRows) * PX);
+        ctx.drawImage(light, (x + 1 / 16) * PX, (1 + topRows) * PX, 2.5 * PX, 2.75 * PX);
       }
     }
   }
@@ -238,15 +238,14 @@ export function bakeLoaderRoom({ kinds, indoor, theme, seed }) {
       if (!tableVisual) continue;
       const canvas = createSpriteCanvas(tableVisual.sprite, seed + x * 7 + y * 13);
       if (!canvas) continue;
-      // Same rule as the game: world-grid sprites at 16 texels per tile.
+      // Same sizes as in the game, standing slightly above the tile's edge.
       let visual = tableVisual;
-      if (GRID_SPRITE_TYPES.has(tableVisual.sprite)) {
-        const grid = gridSpriteTiles(canvas);
+      const size = propSize(tableVisual.sprite);
+      if (size) {
         visual = {
           ...tableVisual,
-          width: grid.width,
-          height: grid.height,
-          yOffset: grid.height / 2 + (tableVisual.sprite === "tree" ? -1 : 1) / 16,
+          ...size,
+          yOffset: size.height / 2 + (tableVisual.sprite === "tree" ? -1 : 1) / 16,
         };
       }
       // Soft contact shadow baked onto the floor under each prop.
@@ -254,7 +253,7 @@ export function bakeLoaderRoom({ kinds, indoor, theme, seed }) {
       ctx.beginPath();
       ctx.ellipse(
         (x + 0.5) * PX,
-        (y + topRows + 1 - 0.3) * PX,
+        (y + topRows + 1 - 0.12) * PX,
         (Math.max(0.65, visual.width * 0.82) * PX) / 2,
         PX * 0.17,
         0,

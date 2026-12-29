@@ -2,13 +2,6 @@
  * Common flashcard utilities and constants
  */
 
-import { translateFlashcardConceptToArabic } from "./arabicLocalizer.js";
-import { translateFlashcardConceptToJapanese } from "./japaneseLocalizer.js";
-import { translateFlashcardConceptToHindi } from "./hindiLocalizer.js";
-import { translateFlashcardConceptToPortuguese } from "./portugueseLocalizer.js";
-import { translateFlashcardConceptToChinese } from "./chineseLocalizer.js";
-import { translateFlashcardConceptToGerman } from "./germanLocalizer.js";
-
 export {
   CEFR_COLORS,
   CEFR_LEVELS,
@@ -16,72 +9,26 @@ export {
   TOTAL_FLASHCARDS,
 } from "./constants.js";
 
+// Every deck card carries its text in all ten support languages, so there is
+// nothing to translate at run time. Cards made for one learner (repairs, goals)
+// only have the languages they were made with, and fall back to English.
+const CARD_LANGUAGES = ["en", "es", "pt", "it", "fr", "de", "ja", "hi", "ar", "zh"];
+
 // Helper to get concept in the appropriate language
 export const getConceptText = (card, supportLang) => {
   if (typeof card.concept === "string") {
     return card.concept;
   }
 
-  // Handle bilingual mode - deterministically select language based on card ID
-  // This ensures the same card always shows the same language (no flickering)
+  // Bilingual mode picks the language from the card ID, so the same card always
+  // shows the same language (no flickering)
   if (supportLang === "bilingual") {
-    // Simple hash: sum of char codes in card.id
     const hash = (card.id || "")
       .split("")
       .reduce((sum, char) => sum + char.charCodeAt(0), 0);
-    const languages = ["en", "es", "pt", "it", "fr", "de", "ja", "hi", "ar", "zh"];
-    const selectedLang = languages[hash % languages.length];
-    if (selectedLang === "pt" && !card.concept.pt) {
-      return translateFlashcardConceptToPortuguese(
-        card.concept.en,
-        card.concept.es,
-      );
-    }
-    if (selectedLang === "ja" && !card.concept.ja) {
-      return translateFlashcardConceptToJapanese(card.concept.en);
-    }
-    if (selectedLang === "hi" && !card.concept.hi) {
-      return translateFlashcardConceptToHindi(card.concept.en || card.concept.es);
-    }
-    if (selectedLang === "ar" && !card.concept.ar) {
-      return translateFlashcardConceptToArabic(card.concept.en || card.concept.es);
-    }
-    if (selectedLang === "zh" && !card.concept.zh) {
-      return translateFlashcardConceptToChinese(card.concept.en || card.concept.es);
-    }
-    if (selectedLang === "de" && !card.concept.de) {
-      return translateFlashcardConceptToGerman(card.concept.en || card.concept.es);
-    }
+    const selectedLang = CARD_LANGUAGES[hash % CARD_LANGUAGES.length];
     return card.concept[selectedLang] || card.concept.en;
   }
 
-  if (supportLang === "pt" && !card.concept.pt) {
-    return translateFlashcardConceptToPortuguese(
-      card.concept.en,
-      card.concept.es,
-    );
-  }
-
-  if (supportLang === "ja" && !card.concept.ja) {
-    return translateFlashcardConceptToJapanese(card.concept.en);
-  }
-
-  if (supportLang === "hi" && !card.concept.hi) {
-    return translateFlashcardConceptToHindi(card.concept.en || card.concept.es);
-  }
-
-  if (supportLang === "ar" && !card.concept.ar) {
-    return translateFlashcardConceptToArabic(card.concept.en || card.concept.es);
-  }
-
-  if (supportLang === "zh" && !card.concept.zh) {
-    return translateFlashcardConceptToChinese(card.concept.en || card.concept.es);
-  }
-
-  if (supportLang === "de" && !card.concept.de) {
-    return translateFlashcardConceptToGerman(card.concept.en || card.concept.es);
-  }
-
-  // Otherwise use the specified language, fallback to English
   return card.concept[supportLang] || card.concept.en;
 };

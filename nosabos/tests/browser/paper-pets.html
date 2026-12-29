@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Paper pets</title>
+    <style>
+      :root { color-scheme: light; }
+      body { margin: 0; padding: 20px 16px 40px; font: 600 15px/1.4 ui-rounded, "Avenir Next", system-ui, sans-serif; background: #f6ecdc; color: #33203c; }
+      main { max-width: 1080px; margin: 0 auto; }
+      h1 { font-size: 26px; margin: 0 0 4px; }
+      h2 { font-size: 19px; margin: 28px 0 10px; }
+      p { margin: 0 0 8px; font-weight: 500; }
+      .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+      .moods { display: grid; grid-template-columns: repeat(6, minmax(96px, 1fr)); gap: 8px; overflow-x: auto; }
+      figure { margin: 0; padding: 10px 6px 8px; border-radius: 18px; text-align: center; background: #fffaf1; }
+      .dance figure:nth-child(3n + 1) { background: #cfeee5; }
+      .dance figure:nth-child(3n + 2) { background: #ffe0b8; }
+      .dance figure:nth-child(3n) { background: #e6dbfa; }
+      canvas { width: 100%; max-width: 168px; aspect-ratio: 1; display: block; margin: 0 auto; }
+      .moods canvas { max-width: 128px; }
+      figcaption { font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Paper pets</h1>
+      <p>Every pet the app shows, drawn the same way as the paper street.</p>
+      <h2>The dance</h2>
+      <div class="row dance" id="dance"></div>
+      <h2>Moods, from best to worst</h2>
+      <div class="moods" id="moods"></div>
+    </main>
+    <script type="module" src="./paper-pets.js"></script>
+  </body>
+</html>

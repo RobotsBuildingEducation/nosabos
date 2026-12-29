@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  getAgendaExample,
   applyAuthoredTargetCurriculum,
   buildLessonCurriculumAudit,
   buildLessonAgenda,
@@ -604,8 +605,15 @@ test("non-English support labels do not expose English curriculum scaffolding", 
   assert.deepEqual(
     agenda.map((item) => getLocalizedAgendaLabel(item, "it")),
     [
-      "Usa in una conversazione: Als ich ankam, hatte der Film schon begonnen.",
-      "Comprendi in una storia: Maya war ruhig, weil sie sich gut vorbereitet hatte.",
+      "Racconta che cosa era successo prima di un altro fatto",
+      "Leggi un racconto e nota che cosa era successo prima",
+    ],
+  );
+  assert.deepEqual(
+    agenda.map((item) => getAgendaExample(item, "it")),
+    [
+      "Als ich ankam, hatte der Film schon begonnen.",
+      "Maya war ruhig, weil sie sich gut vorbereitet hatte.",
     ],
   );
   agenda.forEach((item) => {
@@ -822,9 +830,9 @@ test("mixed English editor notes are removed from localized grammar objectives",
     "在语境中使用: mañana",
     "在语境中使用: el año que viene",
     "在语境中使用: pronto",
-    "准确使用: é/ás/á",
-    "准确使用: ¿qué hora será?",
-    "准确使用: 学习将来时的关键词汇",
+    "说说将会发生什么",
+    "推测很可能的情况",
+    "区分已定的计划和预测",
   ]);
   assert.equal(
     labels.some((label) =>

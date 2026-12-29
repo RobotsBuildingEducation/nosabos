@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Paper places</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe0e4; color: #1d1433; font-family: "DM Sans", system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+      #stage { position: fixed; inset: 0; }
+      #stage canvas { display: block; outline: none; }
+      [hidden] { display: none !important; }
+      /* The game's own notes make room for the test bar under them */
+      .ph { --low: calc(max(12px, env(safe-area-inset-bottom)) + 58px) !important; }
+      .silent :is(.pq-say, .pg-say, .pq-ear > button) { display: none !important; }
+      /* Only for trying things out: not part of the game */
+      #tools button, #tools select, #names button, #line-up button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      #places { position: fixed; z-index: 3; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; padding: 0 4px; }
+      #places button { min-height: 44px; font-weight: 700; }
+      .step { width: 44px; font-size: 24px; }
+      #place { padding: 0 4px; min-width: 168px; font-size: 15px; white-space: nowrap; }
+      #list { position: fixed; z-index: 3; left: 50%; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 58px); transform: translateX(-50%); width: min(440px, calc(100vw - 28px)); max-height: calc(100vh - 90px); overflow: auto; box-sizing: border-box; padding: 12px; }
+      #all-places { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
+      #list button { min-height: 44px; padding: 0 14px; border-radius: 14px; text-align: left; font-weight: 700; font-size: 16px; white-space: nowrap; }
+      #list button[aria-pressed="true"], #moves button[aria-pressed="true"] { background: #f3c15f; }
+      #more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 14px; margin-top: 8px; padding-top: 6px; border-top: 2px dashed #9c5e50; }
+      #more label { display: flex; align-items: center; gap: 8px; padding: 0 14px; font-weight: 700; font-size: 15px; }
+      #more select { min-height: 44px; padding: 0 8px; border-radius: 12px; background: #fff4e4; font-weight: 700; }
+      #names button { position: fixed; left: 0; top: 0; padding: 0 8px 1px; border-radius: 10px; background: #fff4e4; font-weight: 700; font-size: 14px; line-height: 20px; }
+      #line-up { position: fixed; z-index: 3; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(520px, calc(100vw - 28px)); box-sizing: border-box; padding: 10px 14px 14px; }
+      #line-up button { min-height: 44px; border-radius: 14px; font-weight: 700; font-size: 16px; }
+      #pick { display: flex; align-items: center; }
+      #which { min-width: 92px; text-align: center; font-weight: 700; font-size: 19px; }
+      #walk { margin-left: auto; padding: 0 10px; text-decoration: underline !important; text-underline-offset: 3px; }
+      #moves { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-top: 4px; }
+      #moves button { padding: 0; font-size: 15px; white-space: nowrap; }
+      button:focus-visible, select:focus-visible { outline: 3px solid #4a79b4; outline-offset: 4px; border-radius: 12px; }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div id="tools">
+      <div id="places" role="group" aria-label="Places">
+        <button class="step" id="back" aria-label="Previous place">‹</button>
+        <button id="place" aria-expanded="false" aria-controls="list"></button>
+        <button class="step" id="next" aria-label="Next place">›</button>
+      </div>
+      <div id="list" role="group" aria-label="For testing" hidden>
+        <div id="all-places"></div>
+        <div id="more"><button id="all">See everyone</button><label>Labels in <select id="ui"></select></label></div>
+      </div>
+    </div>
+    <div id="names" hidden></div>
+    <section id="line-up" aria-label="Look at the characters" hidden>
+      <div id="pick">
+        <button class="step" id="before" aria-label="Previous character">‹</button>
+        <span id="which" aria-live="polite">Everyone</span>
+        <button class="step" id="after" aria-label="Next character">›</button>
+        <button id="walk">Walk around</button>
+      </div>
+      <div id="moves" role="group" aria-label="What they do">
+        <button value="stand">Stand</button><button value="walk">Walk</button><button value="pace">Up/down</button><button value="wave">Wave</button><button value="laugh">Laugh</button>
+      </div>
+    </section>
+    <script type="module" src="./paper-street.js"></script>
+  </body>
+</html>

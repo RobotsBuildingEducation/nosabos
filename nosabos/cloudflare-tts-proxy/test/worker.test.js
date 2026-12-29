@@ -301,7 +301,7 @@ test("audio cache GET returns 404 on miss and PUT requires App Check", async () 
   // Missing key
   const missing = await worker.fetch(new Request("https://worker.test/audio/missing-key", { method: "GET" }), env);
   assert.equal(missing.status, 404);
-  assert.equal(missing.headers.get("Cache-Control"), "public, max-age=300");
+  assert.equal(missing.headers.get("Cache-Control"), "no-store");
 
   // PUT without token
   const putNoToken = await worker.fetch(new Request("https://worker.test/audio/v2::key", {
@@ -312,45 +312,53 @@ test("audio cache GET returns 404 on miss and PUT requires App Check", async () 
   assert.equal(putNoToken.status, 401);
 });
 
-test("audio cache GET negative-caches 404 responses at edge", async () => {
-  class MockCache {
-    constructor() { this.store = new Map(); }
-    async match(req) {
-      const key = typeof req === "string" ? req : req.url;
-      const res = this.store.get(key);
-      return res ? res.clone() : undefined;
-    }
-    async put(req, res) {
-      const key = typeof req === "string" ? req : req.url;
-      this.store.set(key, res.clone());
-    }
-  }
-  const cache = new MockCache();
-  let r2GetCount = 0;
-  const worker = createWorker({
-    getCache: () => cache,
+test("audio misses stay uncached and a recording uploaded elsewhere is immediately readable", async () => {
+  const { worker: uploader } = setup({ getCache: () => null });
+  const edge = new Map();
+  const { worker: reader } = setup({
+    getCache: () => ({
+      match: async (req) => edge.get(req.url)?.clone(),
+      put: async (req, res) => { edge.set(req.url, res.clone()); },
+    }),
   });
-  const testEnv = {
+  const objects = new Map();
+  const bindings = {
     ...env,
     AUDIO_CACHE: {
-      get: async () => {
-        r2GetCount++;
-        return null;
+      async get(key) { return objects.get(key); },
+      async put(key, body, { httpMetadata }) {
+        objects.set(key, { body, httpMetadata });
       },
     },
   };
+  const url = `https://worker.test/api/tts-proxy/audio/gemini-tts-v1-${"b".repeat(64)}`;
+  const read = (method = "GET") => reader.fetch(new Request(url, { method }), bindings);
 
-  // First request: misses cache, queries R2, returns 404 and caches it
-  const res1 = await worker.fetch(new Request("https://worker.test/audio/unrecorded-phrase", { method: "GET" }), testEnv);
-  assert.equal(res1.status, 404);
-  assert.equal(r2GetCount, 1);
-  assert.equal(res1.headers.get("Cache-Control"), "public, max-age=300");
+  for (const method of ["GET", "HEAD"]) {
+    const miss = await read(method);
+    assert.equal(miss.status, 404);
+    assert.equal(miss.headers.get("Cache-Control"), "no-store");
+    assert.equal(edge.size, 0);
+  }
 
-  // Second request: served from edge cache, does NOT call R2 again
-  const res2 = await worker.fetch(new Request("https://worker.test/audio/unrecorded-phrase", { method: "GET" }), testEnv);
-  assert.equal(res2.status, 404);
-  assert.equal(r2GetCount, 1); // R2 was not queried again!
-  assert.equal(res2.headers.get("X-TTS-Cache"), "HIT-EDGE");
+  // A previous Worker version may still have a five-minute 404 at this edge.
+  edge.set(url, new Response(null, { status: 404 }));
+  const audio = new Uint8Array([1, 2, 3]);
+  const upload = await uploader.fetch(new Request(url, {
+    method: "PUT",
+    headers: { "Content-Type": "audio/webm", "X-Firebase-AppCheck": "valid" },
+    body: audio,
+  }), bindings);
+  assert.equal(upload.status, 201);
+  const head = await read("HEAD");
+  assert.equal(head.status, 200);
+  assert.equal(head.body, null);
+  const hit = await read();
+  assert.equal(hit.status, 200);
+  assert.equal(hit.headers.get("X-TTS-Cache"), "HIT-R2");
+  assert.equal(hit.headers.get("Cache-Control"), "public, max-age=31536000, immutable");
+  assert.deepEqual(new Uint8Array(await hit.arrayBuffer()), audio);
+  assert.equal((await read()).headers.get("X-TTS-Cache"), "HIT-EDGE");
 });
 
 test("a cold village dialogue can be filled once and read from another edge immediately", async () => {
@@ -480,13 +488,15 @@ test("audio cache rejects unsupported MIME types, empty bodies, and oversized pa
   }), env);
   assert.equal(emptyBody.status, 400);
 
-  // Oversized (>512KB)
-  const hugeBody = await worker.fetch(new Request("https://worker.test/audio/test-key", {
+  // Size limits: 2 MB for narration, 512 KB for village dialogue
+  const putBytes = (key, size) => worker.fetch(new Request(`https://worker.test/audio/${key}`, {
     method: "PUT",
     headers: { "Content-Type": "audio/wav", "X-Firebase-AppCheck": "valid" },
-    body: new Uint8Array(512 * 1024 + 1),
+    body: new Uint8Array(size),
   }), env);
-  assert.equal(hugeBody.status, 413);
+  assert.equal((await putBytes("test-key", 2 * 1024 * 1024)).status, 201);
+  assert.equal((await putBytes("test-key", 2 * 1024 * 1024 + 1)).status, 413);
+  assert.equal((await putBytes(`nahuatl-dialogue-v1-${"a".repeat(64)}`, 512 * 1024 + 1)).status, 413);
 
   // Silent WAV payload rejection
   const silentWav = new Uint8Array(44 + 200);

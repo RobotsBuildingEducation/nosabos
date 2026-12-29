@@ -24,9 +24,10 @@ import {
   stopTTSPlayback,
   TTS_LANG_TAG,
   TTS_VOICE_OPTIONS,
-  warmRealtimeTTS,
 } from "../utils/tts";
 import { createGeminiLiveVoicePreviewPlayer } from "../utils/geminiLiveBridge";
+import { VOICE_SAMPLE_LINES } from "../utils/voiceSampleLines";
+import { createVoiceSample, loadVoiceSamples } from "../utils/voiceSamples";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
   DEFAULT_TARGET_LANGUAGE,
@@ -35,26 +36,7 @@ import {
 } from "../constants/languages";
 import { goalCopy } from "../utils/learningGoalCopy";
 
-const VOICE_PREVIEW_TEXT = {
-  ar: "أهلا، سنتدرب معا.",
-  de: "Hallo, wir ueben zusammen.",
-  el: "Γεια σου, ας εξασκηθούμε μαζί.",
-  en: "Hi, I am ready to practice with you.",
-  es: "Hola, vamos a practicar juntos.",
-  fr: "Bonjour, on va pratiquer ensemble.",
-  ga: "Dia duit, cleachtfaimid le cheile.",
-  hi: "नमस्ते, चलो साथ अभ्यास करें.",
-  it: "Ciao, pratichiamo insieme.",
-  ja: "こんにちは。一緒に練習しましょう。",
-  nah: "Hola, vamos a practicar juntos.",
-  nl: "Hallo, we oefenen samen.",
-  pl: "Czesc, pocwiczmy razem.",
-  pt: "Ola, vamos praticar juntos.",
-  ru: "Привет, давай потренируемся.",
-  yua: "Hola, vamos a practicar juntos.",
-  zh: "你好，我们一起练习吧。",
-};
-
+// The OpenAI voices each introduce themselves; the others say their sample line.
 const VOICE_PREVIEW_LINES = {
   alloy: {
     en: "I'll keep things clear and steady while you practice.",
@@ -73,7 +55,7 @@ const VOICE_PREVIEW_LINES = {
     es: "Le daré a cada práctica un toque brillante y amable.",
     pt: "Vou trazer um toque claro e amigável para cada prática.",
     it: "Porterò una scintilla vivace e amichevole a ogni pratica.",
-    fr: "J'apporte une touche claire et amicale a chaque pratique.",
+    fr: "J'apporte une touche claire et amicale à chaque pratique.",
     de: "Ich bringe eine helle, freundliche Note in jede Übung.",
     ja: "明るく親しみやすい声で練習を進めます。",
     hi: "मैं हर अभ्यास में चमकदार और दोस्ताना ऊर्जा लाऊँगी।",
@@ -85,7 +67,7 @@ const VOICE_PREVIEW_LINES = {
     es: "Iré con calma y te daré espacio para pensar.",
     pt: "Vou manter um ritmo calmo e dar espaço para você pensar.",
     it: "Terrò un ritmo calmo e ti darò spazio per pensare.",
-    fr: "Je garde un rythme calme pour te laisser reflechir.",
+    fr: "Je garde un rythme calme pour te laisser réfléchir.",
     de: "Ich halte ein ruhiges Tempo und lasse dir Zeit zum Denken.",
     ja: "落ち着いたペースで、考える時間を作ります。",
     hi: "मैं शांत गति रखूँगी और सोचने की जगह दूँगी।",
@@ -97,7 +79,7 @@ const VOICE_PREVIEW_LINES = {
     es: "Haré que todo se sienta ligero, animado y fácil de seguir.",
     pt: "Vou deixar tudo leve, animado e fácil de acompanhar.",
     it: "Renderò tutto leggero, allegro e facile da seguire.",
-    fr: "Je rends la pratique legere, dynamique et facile a suivre.",
+    fr: "Je rends la pratique légère, dynamique et facile à suivre.",
     de: "Ich halte alles leicht, lebendig und gut verständlich.",
     ja: "やわらかく軽快に、わかりやすく進めます。",
     hi: "मैं अभ्यास को हल्का, उत्साहित और आसान रखूँगी।",
@@ -109,7 +91,7 @@ const VOICE_PREVIEW_LINES = {
     es: "Le daré a tu práctica un ritmo fluido, como una historia.",
     pt: "Vou dar à sua prática um ritmo fluido, como uma história.",
     it: "Darò alla pratica un ritmo fluido, quasi narrativo.",
-    fr: "Je donne a ta pratique un rythme fluide, presque narratif.",
+    fr: "Je donne à ta pratique un rythme fluide, presque narratif.",
     de: "Ich gebe deinem Training einen weichen, erzählerischen Rhythmus.",
     ja: "物語のようになめらかなリズムで練習します。",
     hi: "मैं अभ्यास में कहानी जैसा मुलायम लय जोड़ूँगी।",
@@ -121,7 +103,7 @@ const VOICE_PREVIEW_LINES = {
     es: "Te guiaré con un tono cálido y reflexivo.",
     pt: "Vou guiar você com um tom acolhedor e cuidadoso.",
     it: "Ti guiderò con un tono caldo e riflessivo.",
-    fr: "Je te guide avec une voix chaleureuse et posee.",
+    fr: "Je te guide avec une voix chaleureuse et posée.",
     de: "Ich begleite dich mit einem warmen, bedachten Ton.",
     ja: "温かく落ち着いた声で丁寧に導きます。",
     hi: "मैं गर्मजोशी भरे और सोच-समझकर बोले गए स्वर में मार्गदर्शन करूँगी।",
@@ -133,7 +115,7 @@ const VOICE_PREVIEW_LINES = {
     es: "Mantendré la sesión firme con una voz profunda y estable.",
     pt: "Vou manter a sessão firme com uma voz profunda e estável.",
     it: "Terrò la sessione ben salda con una voce profonda e stabile.",
-    fr: "Je garde la session bien ancree avec une voix profonde et stable.",
+    fr: "Je garde la session bien ancrée avec une voix profonde et stable.",
     de: "Ich halte die Sitzung mit einer tiefen, festen Stimme geerdet.",
     ja: "深く安定した声で、練習をしっかり支えます。",
     hi: "मैं गहरी और स्थिर आवाज़ से सत्र को संभालूँगी।",
@@ -157,7 +139,7 @@ const VOICE_PREVIEW_LINES = {
     es: "Haré que la retroalimentación sea clara, enérgica y directa.",
     pt: "Vou deixar o feedback nítido, energético e direto.",
     it: "Darò feedback nitidi, energici e diretti.",
-    fr: "Je donne des retours nets, energiques et directs.",
+    fr: "Je donne des retours nets, énergiques et directs.",
     de: "Ich gebe klares, energiegeladenes und direktes Feedback.",
     ja: "歯切れよく、エネルギッシュにフィードバックします。",
     hi: "मैं प्रतिक्रिया को स्पष्ट, ऊर्जावान और सीधा रखूँगी।",
@@ -169,7 +151,7 @@ const VOICE_PREVIEW_LINES = {
     es: "Haré que cada frase sea expresiva, clara y fácil de repetir.",
     pt: "Vou deixar cada frase expressiva, clara e fácil de repetir.",
     it: "Renderò ogni frase espressiva, chiara e facile da ripetere.",
-    fr: "Je rends chaque phrase expressive, claire et facile a repeter.",
+    fr: "Je rends chaque phrase expressive, claire et facile à répéter.",
     de: "Ich mache jeden Satz ausdrucksstark, klar und leicht zu wiederholen.",
     ja: "表現豊かで明瞭に、繰り返しやすく話します。",
     hi: "मैं हर वाक्य को अभिव्यक्तिपूर्ण, साफ़ और दोहराने में आसान बनाऊँगी।",
@@ -183,9 +165,8 @@ function getVoicePreviewText(voiceValue, language, normalizeVoice = normalizeTTS
   const voiceLines = VOICE_PREVIEW_LINES[normalizedVoice];
   return (
     voiceLines?.[language] ||
-    voiceLines?.en ||
-    VOICE_PREVIEW_TEXT[language] ||
-    VOICE_PREVIEW_TEXT.en
+    VOICE_SAMPLE_LINES[language] ||
+    VOICE_SAMPLE_LINES.en
   );
 }
 
@@ -217,6 +198,7 @@ function VoiceMenu({
   onOpen,
   onSelect,
   menuListMotionProps,
+  hideLabel = false,
 }) {
   const selectedOptionRef = useRef(null);
   const menuListRef = useRef(null);
@@ -260,9 +242,11 @@ function VoiceMenu({
 
   return (
     <Box>
-      <Text fontSize="xs" fontWeight="semibold" color="gray.400" mb={1}>
-        {label}
-      </Text>
+      {!hideLabel && (
+        <Text fontSize="xs" fontWeight="semibold" color="gray.400" mb={1}>
+          {label}
+        </Text>
+      )}
       <Menu autoSelect={false} isLazy matchWidth onOpen={handleOpen}>
         <MenuButton
           as={Button}
@@ -275,6 +259,7 @@ function VoiceMenu({
           _active={{ bg: "gray.750" }}
           w="100%"
           textAlign="left"
+          title={hideLabel ? label : undefined}
           padding={5}
           onClick={handleOpen}
         >
@@ -363,22 +348,6 @@ function VoiceMenu({
   );
 }
 
-function getPreviewLanguage(targetLang, supportLang) {
-  const normalizedSupport = normalizeSupportLanguage(
-    supportLang,
-    DEFAULT_SUPPORT_LANGUAGE,
-  );
-  if (TTS_LANG_TAG[normalizedSupport]) return normalizedSupport;
-
-  const normalizedTarget = normalizePracticeLanguage(
-    targetLang,
-    DEFAULT_TARGET_LANGUAGE,
-  );
-  if (TTS_LANG_TAG[normalizedTarget]) return normalizedTarget;
-
-  return DEFAULT_TARGET_LANGUAGE;
-}
-
 function isExpectedPreviewInterruption(error) {
   const name = String(error?.name || "").toLowerCase();
   const message = String(error?.message || error || "").toLowerCase();
@@ -411,6 +380,8 @@ export default function VoicePreferenceField({
   previewProvider = "openai-realtime",
   voiceLabel,
   personaLabel,
+  // Only the voice, under its own heading: no personality box.
+  voiceOnly = false,
 }) {
   const toast = useToast();
   const [isTestingVoice, setIsTestingVoice] = useState(false);
@@ -440,9 +411,10 @@ export default function VoicePreferenceField({
   }, []);
 
   const selectedVoice = useMemo(() => getVoiceOption(voice), [getVoiceOption, voice]);
-  const previewLanguage = useMemo(
-    () => getPreviewLanguage(targetLang, supportLang),
-    [supportLang, targetLang],
+  // Voices are heard in the language they are picked for.
+  const previewLanguage = normalizePracticeLanguage(
+    targetLang,
+    DEFAULT_TARGET_LANGUAGE,
   );
   const resolvedVoiceLabel =
     voiceLabel || t.settings_voice || t.onboarding_voice_title || "Voice";
@@ -462,6 +434,10 @@ export default function VoicePreferenceField({
   useEffect(() => {
     personaDraftRef.current = voicePersona || "";
   }, [voicePersona]);
+
+  useEffect(() => {
+    loadVoiceSamples(voiceOptions.map((option) => option.value));
+  }, [voiceOptions]);
 
   const clearPreviewTimeout = useCallback(() => {
     if (!previewTimeoutRef.current) return;
@@ -484,9 +460,6 @@ export default function VoicePreferenceField({
 
   useEffect(() => {
     mountedRef.current = true;
-    if (previewProvider === "openai-realtime") {
-      void warmRealtimeTTS();
-    }
     return () => {
       mountedRef.current = false;
       if (personaSavedTimerRef.current) {
@@ -495,7 +468,7 @@ export default function VoicePreferenceField({
       }
       stopPreview();
     };
-  }, [previewProvider, stopPreview]);
+  }, [stopPreview]);
 
   const playVoicePreview = useCallback(async (voiceValue, personaValue) => {
     const requestId = previewRequestIdRef.current + 1;
@@ -522,8 +495,12 @@ export default function VoicePreferenceField({
         previewLanguage,
         normalizeVoice,
       );
-      const player =
-        previewProvider === "gemini-live"
+      // Recorded with the app. Only a voice without a recording is made live.
+      const sample =
+        previewProvider === "gemini-live" && createVoiceSample(previewVoice);
+      const player = sample
+        ? { audio: sample }
+        : previewProvider === "gemini-live"
           ? await createGeminiLiveVoicePreviewPlayer({
               text: previewText,
               voice: previewVoice,
@@ -531,6 +508,7 @@ export default function VoicePreferenceField({
               language: TTS_LANG_TAG[previewLanguage] || previewLanguage,
             })
           : await getTTSPlayer({
+              provider: "openai",
               text: previewText,
               voice: previewVoice,
               personality: previewPersona,
@@ -588,7 +566,8 @@ export default function VoicePreferenceField({
         toast({
           status: "error",
           title: t.tts_preview_failed || "Voice preview failed",
-          description: String(error?.message || error),
+          // New learners get the plain message without the technical details.
+          description: voiceOnly ? undefined : String(error?.message || error),
         });
       }
     }
@@ -600,6 +579,7 @@ export default function VoicePreferenceField({
     stopPreview,
     t,
     toast,
+    voiceOnly,
   ]);
 
   const handleVoiceSelect = useCallback(
@@ -608,7 +588,6 @@ export default function VoicePreferenceField({
       const nextPersona = String(personaDraftRef.current || "").slice(0, 240);
       onSelectSound?.();
       if (previewProvider === "openai-realtime") {
-        void warmRealtimeTTS();
         void primeTTSAudio();
       }
       onVoiceChange?.(nextVoice, nextPersona);
@@ -620,7 +599,6 @@ export default function VoicePreferenceField({
   const handleVoiceMenuOpen = useCallback(() => {
     onSelectSound?.();
     if (previewProvider === "openai-realtime") {
-      void warmRealtimeTTS();
       void primeTTSAudio();
     }
   }, [onSelectSound, previewProvider]);
@@ -673,28 +651,31 @@ export default function VoicePreferenceField({
           onOpen={handleVoiceMenuOpen}
           onSelect={handleVoiceSelect}
           menuListMotionProps={menuListMotionProps}
+          hideLabel={voiceOnly}
         />
 
-        <Box>
-          <HStack justify="space-between" align="center" mb={2}>
-            <Text fontSize="sm">{resolvedPersonaLabel}</Text>
-          </HStack>
-          <Textarea
-            value={voicePersona || ""}
-            onChange={handlePersonaChange}
-            bg="gray.700"
-            placeholder={personaPlaceholder}
-            rows={3}
-            resize="vertical"
-          />
-          <Box textAlign="right" minH="18px" mt={1}>
-            {(isPersonaSaved || showPersonaSaved) && (
-              <Text fontSize="xs" color="gray.400" role="status">
-                {savedPersonaLabel}
-              </Text>
-            )}
+        {!voiceOnly && (
+          <Box>
+            <HStack justify="space-between" align="center" mb={2}>
+              <Text fontSize="sm">{resolvedPersonaLabel}</Text>
+            </HStack>
+            <Textarea
+              value={voicePersona || ""}
+              onChange={handlePersonaChange}
+              bg="gray.700"
+              placeholder={personaPlaceholder}
+              rows={3}
+              resize="vertical"
+            />
+            <Box textAlign="right" minH="18px" mt={1}>
+              {(isPersonaSaved || showPersonaSaved) && (
+                <Text fontSize="xs" color="gray.400" role="status">
+                  {savedPersonaLabel}
+                </Text>
+              )}
+            </Box>
           </Box>
-        </Box>
+        )}
       </VStack>
     </Box>
   );

@@ -139,6 +139,8 @@ export default function DailyPlateHome({
   sessionActive = false,
   isStartingPractice = false,
   onStartPractice,
+  // Another window is about to open or is open: the voice hosts that one.
+  isVoiceHeld = false,
   onResetPlate,
   questKinds,
   onCompanionContinue,
@@ -677,6 +679,7 @@ export default function DailyPlateHome({
     id: "daily-plate-home",
     courseKind: "home",
     priority: 10,
+    ready: !isVoiceHeld,
     itemKey: `home:${isCleared ? "cleared" : tasksLocked ? "bubble" : "ready"}:${courses.map((c) => `${c.kind}:${c.count}/${c.target}`).join("|")}`,
     hostingStyle: isCleared
       ? tasksLocked

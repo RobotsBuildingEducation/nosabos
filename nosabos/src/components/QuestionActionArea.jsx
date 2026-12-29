@@ -6,11 +6,14 @@ import { useAchievementUnlock } from "../achievements/useAchievementUnlock.js";
 import { achievementText } from "../achievements/uiCopy.js";
 import ActivityActionRow from "./ActivityActionRow.jsx";
 
-const AchievementFeedback = lazy(() => import("../achievements/AchievementFeedback.jsx"));
+const AchievementFeedback = lazy(
+  optionalComponent(() => import("../achievements/AchievementFeedback.jsx")),
+);
 import useActionBarDimensions from "../hooks/useActionBarDimensions";
 import { APP_ACTION_BAR_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
 import GlassContainer from "./GlassContainer";
 import { useThemeStore } from "../useThemeStore";
+import { optionalComponent } from "../utils/optionalComponent.js";
 import {
   AnimatePresence,
   motion,

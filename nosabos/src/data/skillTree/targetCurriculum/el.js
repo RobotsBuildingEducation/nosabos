@@ -3892,8 +3892,8 @@ export default {
       examples: ["Έναν καφέ, παρακαλώ."],
     },
     "vocabulary-de-nada-4": {
-      concept: "παρακαλώ (you're welcome)",
-      examples: ["Παρακαλώ!"],
+      concept: "τίποτα",
+      examples: ["Τίποτα!"],
     },
     "vocabulary-gracias-2": {
       concept: "ευχαριστώ",

@@ -52,6 +52,7 @@ import React, {
   lazy,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -187,6 +188,7 @@ import useSoundSettings, {
 } from "./hooks/useSoundSettings";
 
 import LoadingEllipsis from "./components/LoadingEllipsis.jsx";
+import { PaperLoadingBar } from "./components/PaperNote";
 import FeatureErrorBoundary from "./components/FeatureErrorBoundary.jsx";
 import AccountLoadRetryScreen from "./components/AccountLoadRetryScreen.jsx";
 import { getBootLoadingStage } from "./utils/bootLoadingStage.js";
@@ -289,6 +291,9 @@ import {
   startPlateSession,
   writeQuestPlate,
 } from "./utils/dailyPlate";
+import { isSaveKeyDue, startsSaveKeyPrompt } from "./utils/saveKeyPrompt";
+import { SAVE_KEY_PRIORITY } from "./utils/saveKeyVoice";
+import { storedSecretKey } from "./components/useGuestPassSharing";
 import { needsIntroTutorial } from "./utils/introTutorial";
 import {
   buildEphemeralRepairLesson,
@@ -314,7 +319,11 @@ import {
   migrateUserToSchemaV2,
   USER_SCHEMA_VERSION,
 } from "./utils/userDataSchema";
-import { FREE_XP_LIMIT, hasEarnedStarterBefore } from "./utils/starterPassHistory";
+import {
+  FREE_XP_LIMIT,
+  hasCompletedFocus,
+  hasEarnedStarter,
+} from "./utils/starterPassHistory";
 import {
   startLesson,
   completeLesson,
@@ -350,6 +359,7 @@ import TutorialStepper from "./components/TutorialStepper";
 import AnimatedBackground from "./components/AnimatedBackground";
 import useAppUpdate from "./hooks/useAppUpdate";
 import AppUpdateTopBar from "./components/AppUpdateTopBar";
+import { optionalComponent } from "./utils/optionalComponent.js";
 import { useUpdateBlocker } from "./pwa/updateSafety";
 import GlassContainer from "./components/GlassContainer";
 import ThemeModeField from "./components/ThemeModeField";
@@ -364,10 +374,15 @@ import {
   classifyPatreonReplacementResponse,
   clearPatreonRestoreMiss,
   createPatreonRecheckGate,
+  forgetPatreonMember,
   hasFreshPatreonRestoreMiss,
+  isRememberedPatreonMember,
+  rememberPatreonMember,
   rememberPatreonRestoreMiss,
+  settlePatreonAnswer,
   shouldAttemptPatreonKeyRestore,
   shouldHoldForInitialPatreonStatus,
+  startPatreonRetryLoop,
 } from "./utils/patreonRecoveryState";
 import {
   beginPatreonDrawerReturn,
@@ -460,22 +475,20 @@ import { scheduleAfterNextPaint } from "./utils/afterPaint";
 import { fetchWithTimeout } from "./utils/fetchWithTimeout";
 import { isCommunityResourceLanguage } from "./data/communityLanguageResources";
 import {
-  getTutorVoiceOption,
   getTutorVoiceOptions,
-  getTutorVoicePreviewProvider,
   isOpenAITutorProvider,
   normalizeTutorVoice,
 } from "./utils/tutorRealtime";
-import { getActiveGeminiLiveModel } from "./utils/geminiLiveBridge";
+import {
+  tutorVoicePick,
+  tutorVoicePickerProps,
+  usesPracticeLanguageVoices,
+} from "./utils/tutorVoicePicker";
 import {
   findPracticeLanguageVoice,
-  geminiLiveModelSupportsLibraryVoices,
-  getPracticeLanguageVoiceOption,
   getPracticeLanguageVoiceOptions,
-  normalizeGeminiLiveVoice,
   normalizePracticeLanguageVoices,
   resolveGeminiLiveSessionVoices,
-  resolvePracticeLanguageVoice,
 } from "./utils/geminiLiveVoices";
 import { resolveConversationPersona } from "./utils/conversationVoicePreferences";
 import { isLegacyDefaultPersona } from "./utils/personaDefaults";
@@ -486,7 +499,9 @@ import { isLegacyDefaultPersona } from "./utils/personaDefaults";
 // screen until the game can paint directly — no Suspense fallback commits in
 // between. The cached promise resets on failure so a later attempt can retry.
 let rpgGameComponentPromise = null;
-const LoadingMiniGame = lazy(() => import("./components/LoadingMiniGame.jsx"));
+const LoadingMiniGame = lazy(
+  optionalComponent(() => import("./components/LoadingMiniGame.jsx")),
+);
 const SkillTree = lazy(() => import("./components/SkillTree"));
 const Onboarding = lazy(() => import("./components/Onboarding"));
 const IdentityPanel = lazy(() =>
@@ -512,6 +527,8 @@ const PaperPencilModal = lazy(() => import("./components/PaperPencilModal"));
 const GettingStartedModal = lazy(
   () => import("./components/GettingStartedModal"),
 );
+const loadSaveKeyModal = () => import("./components/SaveKeyModal");
+const SaveKeyModal = lazy(loadSaveKeyModal);
 const InviteRewardModal = lazy(() => import("./components/InviteRewardModal"));
 const InviteWelcomeCard = lazy(() => import("./components/InviteWelcomeCard"));
 const BitcoinSupportModal = lazy(
@@ -708,8 +725,9 @@ const REPAIR_MODE_TO_SURFACE = {
   flashcards: "flashcards",
 };
 
+// The "Task complete" overlay is not a Chakra modal, so it marks itself.
 const CHAKRA_MODAL_SURFACE_SELECTOR =
-  ".chakra-modal__content-container, .chakra-modal__overlay";
+  ".chakra-modal__content-container, .chakra-modal__overlay, [data-modal-surface]";
 
 function hasVisibleChakraModalSurface() {
   if (typeof document === "undefined" || typeof window === "undefined") {
@@ -838,67 +856,32 @@ function TutorialGameLoadingFallback({ supportLang = "en", onSkip }) {
   }, [messages]);
 
   return (
-    <>
-      <Box
-        position="relative"
-        w="100%"
-        h={{
-          base: "min(62vh, calc(100dvh - 220px))",
-          md: "min(70vh, calc(100dvh - 170px))",
-        }}
-        minH={{ base: "300px", md: "320px" }}
-        maxH="720px"
-        borderRadius="xl"
-        overflow="hidden"
-        mt={{ base: 2, md: 0 }}
-        display="flex"
-        flexDirection="column"
-      >
-        <Box
-          position="absolute"
-          top={0}
-          left={0}
-          right={0}
-          zIndex={2}
-          px={{ base: 3, md: 4 }}
-          py={{ base: 3, md: 4 }}
-          bgGradient="linear(to-b, rgba(10, 13, 27, 0.96), rgba(10, 13, 27, 0.72), transparent)"
-        >
-          <Text
-            fontSize={{ base: "sm", md: "md" }}
-            color="blue.100"
-            minH="24px"
-            key={messageIndex}
-            fontFamily="monospace"
-            sx={{
-              animation: "fadeIn 0.4s ease-in-out",
-              "@keyframes fadeIn": {
-                "0%": { opacity: 0, transform: "translateY(-4px)" },
-                "100%": { opacity: 1, transform: "translateY(0)" },
-              },
-            }}
-          >
-            {messages[messageIndex]}
-          </Text>
-        </Box>
-        <Box flex="1" overflow="hidden" position="relative">
-          <Suspense fallback={<GameLoadingFallback minH="100dvh" />}>
-            <LoadingMiniGame supportLang={supportLang} />
-          </Suspense>
-        </Box>
+    <Box
+      position="relative"
+      w="100%"
+      h={{
+        base: "min(62vh, calc(100dvh - 220px))",
+        md: "min(70vh, calc(100dvh - 170px))",
+      }}
+      minH={{ base: "300px", md: "320px" }}
+      maxH="720px"
+      borderRadius="xl"
+      overflow="hidden"
+      mt={{ base: 2, md: 0 }}
+      display="flex"
+      flexDirection="column"
+    >
+      <PaperLoadingBar
+        text={messages[messageIndex]}
+        skip={skipLabel}
+        onSkip={onSkip}
+      />
+      <Box flex="1" overflow="hidden" position="relative">
+        <Suspense fallback={<GameLoadingFallback minH="100dvh" />}>
+          <LoadingMiniGame supportLang={supportLang} />
+        </Suspense>
       </Box>
-      {onSkip && (
-        <QuestionActionArea
-          actions={
-            <ActivityActionRow>
-              <Button variant="ghost" onClick={onSkip}>
-                {skipLabel}
-              </Button>
-            </ActivityActionRow>
-          }
-        />
-      )}
-    </>
+    </Box>
   );
 }
 
@@ -910,16 +893,6 @@ const personaDefaultFor = (lang) =>
 
 // Hands-Free speaks as the same tutor the learner configured: the Tutor's
 // voice and personality, with the same fallbacks Tutor.jsx uses.
-// The voice picker offers the voices of the model sessions are on: the
-// practice language's Gemini 4 Live voices (saved per language), or the
-// classic voices (progress.tutorVoice, default Naomi) when sessions run on
-// 3.1 / 3.8 — e.g. after Gemini 4 Live failed to connect. Sessions always get
-// both and use whichever their model can play.
-const usesPracticeLanguageVoices = (targetLang) =>
-  !isOpenAITutorProvider() &&
-  getPracticeLanguageVoiceOptions(targetLang).length > 0 &&
-  geminiLiveModelSupportsLibraryVoices(getActiveGeminiLiveModel());
-
 // Hands-free host voices: the practice language's Gemini 4 Live voice
 // (progress.tutorVoiceByLang) plus the backup voice 3.1 / 3.8 use.
 const handsFreeVoicesFor = (progress, targetLang) =>
@@ -1516,6 +1489,7 @@ function TopBar({
   patreonStatusError = "",
   isPatreonBusy = false,
   onPatreonRefresh,
+  onPatreonRetry,
   onPatreonReconnect,
   onPatreonDisconnect,
   onPatreonCheckout,
@@ -1667,11 +1641,12 @@ function TopBar({
       es: "Más corta = más sensible; más larga = te deja terminar de hablar. 0.6 segundos es lo recomendado para una respuesta rápida.",
       pt: "Mais curta = mais responsiva; mais longa = dá tempo para terminar de falar. 0,6 segundos é o recomendado para uma resposta rápida.",
       it: "Più breve = più reattiva; più lunga = ti lascia finire di parlare. 0,6 secondi è consigliato per una risposta rapida.",
-      fr: "Plus court = plus reactif ; plus long = te laisse finir de parler. 0,6 seconde est recommande pour une reponse rapide.",
+      fr: "Plus court = plus réactif ; plus long = te laisse finir de parler. 0,6 seconde est recommandée pour une réponse rapide.",
       de: "Kürzer = reaktionsschneller; länger = gibt dir Zeit, auszusprechen. 0,6 Sekunden werden für eine schnelle Antwort empfohlen.",
       ja: "短いほど反応が速く、長いほど話し終える時間ができます。素早い応答には0.6秒がおすすめです。",
       ar: "الأقصر = استجابة أسرع؛ الأطول = يديك وقت تخلص كلامك. ٠٫٦ ثانية مناسب لرد سريع.",
       zh: "更短 = 反应更快；更长 = 给你更多时间说完。快速回应建议 0.6 秒。",
+      hi: "छोटा रखने पर जवाब जल्दी आता है; लंबा रखने पर आपको बात पूरी करने का समय मिलता है। जल्दी जवाब के लिए 0.6 सेकंड सही रहता है।",
     });
 
   // Japanese is visible for everyone (beta label applied in UI)
@@ -1766,6 +1741,10 @@ function TopBar({
             it: "Salvataggio non riuscito",
             ja: "保存に失敗しました",
             zh: "保存失败",
+            pt: "Não foi possível salvar",
+            fr: "Échec de l’enregistrement",
+            hi: "सहेजा नहीं जा सका",
+            ar: "ماقدرناش نحفظ",
           }),
           description: String(e?.message || e),
         });
@@ -1881,6 +1860,10 @@ function TopBar({
             it: "Salvataggio non riuscito",
             ja: "保存に失敗しました",
             zh: "保存失败",
+            pt: "Não foi possível salvar",
+            fr: "Échec de l’enregistrement",
+            hi: "सहेजा नहीं जा सका",
+            ar: "ماقدرناش نحفظ",
           }),
           description: String(e?.message || e),
         });
@@ -2073,7 +2056,7 @@ function TopBar({
   const dailyGoalLabel = uiCopy(appLanguage, {
     en: "Daily XP",
     es: "XP diaria",
-    pt: "XP diária",
+    pt: "XP diário",
     fr: "XP du jour",
     it: "XP giornaliera",
     de: "Tägliche XP",
@@ -2227,6 +2210,11 @@ function TopBar({
                       it: "Apri obiettivo giornaliero",
                       ja: "デイリー目標を開く",
                       zh: "打开每日目标",
+                      pt: "Abrir meta diária",
+                      fr: "Ouvrir l’objectif quotidien",
+                      de: "Tagesziel öffnen",
+                      hi: "दैनिक लक्ष्य खोलें",
+                      ar: "افتح الهدف اليومي",
                     })}
                     borderColor="transparent"
                     _hover={dailyDone ? { boxShadow: "none" } : undefined}
@@ -2262,6 +2250,11 @@ function TopBar({
                       it: "Apri timer",
                       ja: "タイマーを開く",
                       zh: "打开计时器",
+                      pt: "Abrir temporizador",
+                      fr: "Ouvrir le minuteur",
+                      de: "Timer öffnen",
+                      hi: "टाइमर खोलें",
+                      ar: "افتح المؤقت",
                     })}
                     _hover={isTimerRunning ? { boxShadow: "none" } : undefined}
                     _active={{ boxShadow: "none", transform: "none" }}
@@ -2991,6 +2984,7 @@ function TopBar({
                             hi: "प्रवीणता स्तर बदलें",
                             ar: "تغيير مستوى الكفاءة",
                             zh: "更改语言水平",
+                            de: "Sprachniveau ändern",
                           })}
                         </Button>
 
@@ -3002,63 +2996,35 @@ function TopBar({
 
                         <VoicePreferenceField
                           t={t}
-                          voice={
-                            usesPracticeLanguageVoices(targetLang)
-                              ? resolvePracticeLanguageVoice(
-                                  tutorVoiceByLang,
-                                  targetLang,
-                                )
-                              : tutorVoice
-                          }
+                          {...tutorVoicePickerProps({
+                            targetLang,
+                            voiceByLang: tutorVoiceByLang,
+                            tutorVoice,
+                          })}
                           voicePersona={voicePersona}
                           targetLang={targetLang}
                           supportLang={appLanguage}
                           appLanguage={appLanguage}
-                          voiceOptions={
-                            usesPracticeLanguageVoices(targetLang)
-                              ? getPracticeLanguageVoiceOptions(targetLang)
-                              : getTutorVoiceOptions()
-                          }
-                          normalizeVoice={
-                            usesPracticeLanguageVoices(targetLang)
-                              ? normalizeGeminiLiveVoice
-                              : normalizeTutorVoice
-                          }
-                          getVoiceOption={
-                            usesPracticeLanguageVoices(targetLang)
-                              ? (value) =>
-                                  getPracticeLanguageVoiceOption(
-                                    { [targetLang]: value },
-                                    targetLang,
-                                  )
-                              : getTutorVoiceOption
-                          }
-                          previewProvider={getTutorVoicePreviewProvider()}
                           onVoiceChange={(nextVoice, nextPersona) => {
                             const persona = String(
                               nextPersona ?? voicePersona ?? "",
                             ).slice(0, 240);
                             setVoicePersona(persona);
                             rememberTextDraft("voicePersona", persona);
-                            if (usesPracticeLanguageVoices(targetLang)) {
-                              // Saved for this practice language only.
-                              const picked = normalizePracticeLanguageVoices({
-                                [targetLang]: nextVoice,
-                              });
+                            const picked = tutorVoicePick(
+                              targetLang,
+                              nextVoice,
+                            );
+                            if (picked.tutorVoiceByLang) {
                               setTutorVoiceByLang((prev) => ({
                                 ...prev,
-                                ...picked,
+                                ...picked.tutorVoiceByLang,
                               }));
-                              persistSettingsAfterPaint({
-                                tutorVoiceByLang: picked,
-                                tutorVoicePersona: persona,
-                              });
-                              return;
+                            } else {
+                              setTutorVoice(picked.tutorVoice);
                             }
-                            const normalized = normalizeTutorVoice(nextVoice);
-                            setTutorVoice(normalized);
                             persistSettingsAfterPaint({
-                              tutorVoice: normalized,
+                              ...picked,
                               tutorVoicePersona: persona,
                             });
                           }}
@@ -3302,6 +3268,7 @@ function TopBar({
                         }
                         patreonResult={patreonResult}
                         onRefresh={onPatreonRefresh}
+                        onRetry={onPatreonRetry}
                         onReconnect={onPatreonReconnect}
                         onDisconnect={onPatreonDisconnect}
                         onCheckout={onPatreonCheckout}
@@ -3399,7 +3366,7 @@ const PATREON_KEY_STATUS_ENDPOINT = "/api/patreon/key-status";
 const PATREON_REPLACE_LINK_ENDPOINT = "/api/patreon/replace-link";
 const PATREON_CANCEL_REPLACEMENT_ENDPOINT = "/api/patreon/cancel-replacement";
 const PATREON_DISCONNECT_ENDPOINT = "/api/patreon/disconnect";
-const PATREON_CHECKOUT_URL = "https://subscribe.piyali.app/";
+const PATREON_CHECKOUT_URL = "https://subscribe.piyali.app/membership";
 
 export default function App() {
   const toast = useToast();
@@ -3962,6 +3929,8 @@ export default function App() {
   const [patreonStatusResolved, setPatreonStatusResolved] = useState(false);
   const [patreonAvailable, setPatreonAvailable] = useState(true);
   const [patreonStatusError, setPatreonStatusError] = useState("");
+  // The last check got no clear answer, so keep trying in the background.
+  const [patreonCheckFailed, setPatreonCheckFailed] = useState(false);
   const [patreonStatusPayload, setPatreonStatusPayload] = useState({
     authorized: false,
     linked: false,
@@ -3970,6 +3939,7 @@ export default function App() {
   const patreonCheckGenerationRef = useRef(0);
   const patreonCheckPromiseRef = useRef(null);
   const patreonLastCheckAtRef = useRef(0);
+  const patreonCheckSilentRef = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [subscriptionDrawerRequested, setSubscriptionDrawerRequested] =
     useState(false);
@@ -3988,17 +3958,55 @@ export default function App() {
     patreonResult === "awaiting_subscription" ||
     Boolean(patreonStatusPayload.checkoutRequired);
 
+  // Applies the result of a finished check. When there was no clear answer, a
+  // member this phone confirmed recently keeps their access.
+  const applyPatreonAnswer = useCallback(
+    (status, payload) => {
+      const { answer, verified } = settlePatreonAnswer({
+        npub: activeNpub,
+        status,
+        payload,
+      });
+      const isUnknown = answer === "unknown";
+      setPatreonStatusPayload((current) => {
+        if (!isUnknown) return payload;
+        return {
+          ...current,
+          ...payload,
+          authorized: false,
+          // Show a remembered member their membership, not the sales page.
+          linked: verified || Boolean(payload.linked),
+          error: payload.error || "patreon_unavailable",
+        };
+      });
+      setPatreonAvailable(payload.configured !== false);
+      setPatreonSubscriptionVerified(verified);
+      // A rate limit only means "too soon", so there is nothing to report.
+      const isFailure = isUnknown && status !== 429;
+      setPatreonStatusError(isFailure ? "unavailable" : "");
+      setPatreonCheckFailed(isFailure);
+      if (answer === "member") clearPatreonRestoreMiss({ npub: activeNpub });
+      return answer;
+    },
+    [activeNpub],
+  );
+
   const checkPatreonSubscription = useCallback(
-    ({ allowRestore = true } = {}) => {
+    ({ allowRestore = true, silent = false } = {}) => {
       if (patreonCheckPromiseRef.current) {
+        // Someone tapped while a background check was running: show progress.
+        if (!silent && patreonCheckSilentRef.current) {
+          patreonCheckSilentRef.current = false;
+          setIsCheckingPatreon(true);
+        }
         return patreonCheckPromiseRef.current;
       }
 
       const generation = ++patreonCheckGenerationRef.current;
       const isCurrent = () => patreonCheckGenerationRef.current === generation;
       patreonLastCheckAtRef.current = Date.now();
-      setIsCheckingPatreon(true);
-      setPatreonStatusError("");
+      patreonCheckSilentRef.current = silent;
+      if (!silent) setIsCheckingPatreon(true);
       const request = (async () => {
         try {
           const response = await fetchWithTimeout(PATREON_STATUS_ENDPOINT, {
@@ -4011,16 +4019,10 @@ export default function App() {
           });
           const payload = await response.json().catch(() => ({}));
           if (!isCurrent()) return;
-          setPatreonStatusPayload(payload);
-          setPatreonAvailable(payload.configured !== false);
-          if (payload.authorized) {
-            clearPatreonRestoreMiss({ npub: activeNpub });
-            setPatreonSubscriptionVerified(true);
-            return;
-          }
 
           if (
             allowRestore &&
+            payload.configured !== false &&
             shouldAttemptPatreonKeyRestore(payload) &&
             activeNpub &&
             canSilentlySignPatreonProof() &&
@@ -4047,47 +4049,31 @@ export default function App() {
               .json()
               .catch(() => ({}));
             if (!isCurrent()) return;
-            setPatreonStatusPayload(restorePayload);
-            setPatreonAvailable(restorePayload.configured !== false);
-            setPatreonSubscriptionVerified(Boolean(restorePayload.authorized));
-            if (restorePayload.authorized || restorePayload.linked) {
+            const answer = applyPatreonAnswer(
+              restoreResponse.status,
+              restorePayload,
+            );
+            if (restorePayload.linked) {
               clearPatreonRestoreMiss({ npub: activeNpub });
             } else if (
-              restoreResponse.ok &&
-              restorePayload.configured !== false &&
+              answer === "not-member" &&
               !restorePayload.replacementRequired &&
               !restorePayload.checkoutRequired
             ) {
               rememberPatreonRestoreMiss({ npub: activeNpub });
             }
-            if (
-              !restoreResponse.ok &&
-              restorePayload.error !== "invalid_nostr_proof"
-            ) {
-              setPatreonStatusError("unavailable");
-            }
             return;
           }
 
-          setPatreonSubscriptionVerified(false);
-          if (!response.ok && !payload.authorized) {
-            setPatreonStatusError("unavailable");
-          }
+          applyPatreonAnswer(response.status, payload);
         } catch (error) {
           if (!isCurrent()) return;
           console.warn("Unable to check Patreon subscription", error);
-          setPatreonAvailable(false);
-          setPatreonSubscriptionVerified(false);
-          setPatreonStatusError("unavailable");
-          setPatreonStatusPayload((current) => ({
-            ...current,
-            authorized: false,
-            error: "patreon_unavailable",
-          }));
+          applyPatreonAnswer(0, {});
         } finally {
           if (isCurrent()) {
             setPatreonStatusResolved(true);
-            setIsCheckingPatreon(false);
+            if (!patreonCheckSilentRef.current) setIsCheckingPatreon(false);
           }
           if (patreonCheckPromiseRef.current === request) {
             patreonCheckPromiseRef.current = null;
@@ -4097,7 +4083,7 @@ export default function App() {
       patreonCheckPromiseRef.current = request;
       return request;
     },
-    [activeNpub],
+    [activeNpub, applyPatreonAnswer],
   );
 
   useEffect(() => {
@@ -4108,6 +4094,7 @@ export default function App() {
     patreonLastCheckAtRef.current = 0;
     setPatreonSubscriptionVerified(false);
     setPatreonStatusResolved(false);
+    setPatreonCheckFailed(false);
     setPatreonStatusPayload({
       authorized: false,
       linked: false,
@@ -4118,6 +4105,34 @@ export default function App() {
   useEffect(() => {
     void checkPatreonSubscription({ allowRestore: true });
   }, [checkPatreonSubscription]);
+
+  useEffect(() => {
+    if (!patreonCheckFailed) return undefined;
+    const isVisible = () => document.visibilityState !== "hidden";
+    const retries = startPatreonRetryLoop({
+      isVisible,
+      check: () =>
+        checkPatreonSubscription({ allowRestore: true, silent: true }),
+    });
+    const handleOnline = () => void retries.retryNow();
+    const handleVisible = () => {
+      if (isVisible() && Date.now() - patreonLastCheckAtRef.current > 10_000) {
+        void retries.retryNow();
+      }
+    };
+    window.addEventListener("online", handleOnline);
+    document.addEventListener("visibilitychange", handleVisible);
+    return () => {
+      retries.stop();
+      window.removeEventListener("online", handleOnline);
+      document.removeEventListener("visibilitychange", handleVisible);
+    };
+  }, [checkPatreonSubscription, patreonCheckFailed]);
+
+  const handlePatreonRetry = useCallback(
+    () => checkPatreonSubscription({ allowRestore: true }),
+    [checkPatreonSubscription],
+  );
 
   const invitePasses = useInvitePasses(activeNpub);
   const { loadPasses: loadGuestPasses } = invitePasses;
@@ -4299,6 +4314,8 @@ export default function App() {
         }
         setPatreonStatusPayload(payload);
         setPatreonSubscriptionVerified(true);
+        setPatreonCheckFailed(false);
+        rememberPatreonMember({ npub: activeNpub });
         clearPatreonRestoreMiss({ npub: activeNpub });
         if (stayInDrawer) {
           setDrawerPatreonResult("");
@@ -4370,22 +4387,14 @@ export default function App() {
         },
       });
       const payload = await response.json().catch(() => ({}));
-      setPatreonStatusPayload(payload);
-      setPatreonSubscriptionVerified(Boolean(payload.authorized));
-      if (!response.ok && response.status !== 429) {
-        setPatreonStatusError("unavailable");
-      }
+      applyPatreonAnswer(response.status, payload);
     } catch (error) {
       console.warn("Unable to refresh Patreon status", error);
-      setPatreonStatusError("unavailable");
-      setPatreonStatusPayload((current) => ({
-        ...current,
-        error: "patreon_unavailable",
-      }));
+      applyPatreonAnswer(0, {});
     } finally {
       setIsCheckingPatreon(false);
     }
-  }, [activeNpub]);
+  }, [activeNpub, applyPatreonAnswer]);
 
   const handlePatreonDisconnect = useCallback(async () => {
     if (!activeNpub) return;
@@ -4415,6 +4424,8 @@ export default function App() {
         linked: false,
         subscription: null,
       });
+      setPatreonCheckFailed(false);
+      forgetPatreonMember({ npub: activeNpub });
       rememberPatreonRestoreMiss({ npub: activeNpub });
       navigate("/subscribe", { replace: true });
     } catch (error) {
@@ -4436,16 +4447,26 @@ export default function App() {
     subscriptionPasscode,
     user?.subscriptionPasscodeVerified,
   ]);
+  // Until this visit's first answer arrives, trust a recent "yes" from Patreon
+  // so members go straight in. The answer then decides, either way.
+  const isRememberedMember = useMemo(
+    () => isRememberedPatreonMember({ npub: activeNpub }),
+    [activeNpub],
+  );
   const subscriptionAccess = useMemo(
     () =>
       resolveSubscriptionAccess({
-        patreonVerified: patreonSubscriptionVerified,
+        patreonVerified:
+          patreonSubscriptionVerified ||
+          (!patreonStatusResolved && isRememberedMember),
         passcodeVerified: passcodeSubscriptionVerified,
         passVerified: invitePasses.verified,
       }),
     [
       invitePasses.verified,
+      isRememberedMember,
       passcodeSubscriptionVerified,
+      patreonStatusResolved,
       patreonSubscriptionVerified,
     ],
   );
@@ -5029,6 +5050,8 @@ export default function App() {
       : null;
 
   const lessonCompletionTriggeredRef = useRef(false);
+  // Names one finish of the open lesson, so a retried save never pays twice.
+  const lessonCompletionReceiptRef = useRef("");
   const activeLessonLanguageRef = useRef(resolvedTargetLang);
   const lastTargetLangRef = useRef(resolvedTargetLang);
   useEffect(() => {
@@ -5170,6 +5193,10 @@ export default function App() {
       it: "Mostra traduzione",
       fr: "Afficher la traduction",
       ja: "翻訳を表示",
+      pt: "Mostrar tradução",
+      hi: "अनुवाद दिखाएँ",
+      ar: "ورّي الترجمة",
+      zh: "显示翻译",
     });
     const template = translations[appLanguage]?.onboarding_translations_toggle;
     if (!template) return fallback;
@@ -6211,6 +6238,9 @@ export default function App() {
           fr: "Connecte ton compte pour utiliser cette fonction.",
           ja: "この機能を使うにはアカウントを接続してください。",
           zh: "请连接你的账户以使用此功能。",
+          pt: "Conecte sua conta para usar este recurso.",
+          hi: "इस सुविधा का उपयोग करने के लिए अपना खाता जोड़ें।",
+          ar: "اربط حسابك علشان تستخدم الميزة دي.",
         });
         throw new Error(message);
       }
@@ -6247,6 +6277,9 @@ export default function App() {
           fr: "Connecte ton compte pour utiliser cette fonction.",
           ja: "この機能を使うにはアカウントを接続してください。",
           zh: "请连接你的账户以使用此功能。",
+          pt: "Conecte sua conta para usar este recurso.",
+          hi: "इस सुविधा का उपयोग करने के लिए अपना खाता जोड़ें।",
+          ar: "اربط حسابك علشان تستخدم الميزة دي.",
         });
         throw new Error(message);
       }
@@ -6539,6 +6572,10 @@ export default function App() {
         supportLang: normalizedSupportLang,
         voice: "marin",
         tutorVoice: normalizeTutorVoice(payload.tutorVoice ?? payload.voice),
+        tutorVoiceByLang: normalizePracticeLanguageVoices({
+          ...(user?.progress?.tutorVoiceByLang || {}),
+          ...(payload.tutorVoiceByLang || {}),
+        }),
         tutorVoicePersona:
           personaForSupportLanguage(incomingPersona, normalizedSupportLang) ??
           personaDefaultFor(normalizedSupportLang),
@@ -6899,6 +6936,7 @@ export default function App() {
       const savedLessonData =
         freshProgressSource?.languageLessons?.[langKey]?.[enrichedLesson.id];
       lessonCompletionTriggeredRef.current = false; // Reset completion flag
+      lessonCompletionReceiptRef.current = "";
       console.log("[Lesson Start] Loaded lesson-owned progress:", {
         lessonId: enrichedLesson.id,
         lessonTitle: enrichedLesson.title.en,
@@ -6956,9 +6994,13 @@ export default function App() {
           en: "Failed to start lesson",
           es: "No se pudo iniciar la lección",
           it: "Impossibile avviare la lezione",
-          fr: "Impossible de demarrer la lecon",
+          fr: "Impossible de démarrer la leçon",
           ja: "レッスンを開始できませんでした",
           zh: "无法开始课程",
+          pt: "Não foi possível iniciar a lição",
+          de: "Lektion konnte nicht gestartet werden",
+          hi: "पाठ शुरू नहीं हो सका",
+          ar: "ماقدرناش نبدأ الدرس",
         }),
         status: "error",
         duration: 3000,
@@ -7160,6 +7202,10 @@ export default function App() {
             fr: "Impossible d'enregistrer la progression",
             ja: "進捗を保存できませんでした",
             zh: "无法保存进度",
+            pt: "Não foi possível salvar o progresso",
+            de: "Fortschritt konnte nicht gespeichert werden",
+            hi: "प्रगति सहेजी नहीं जा सकी",
+            ar: "ماقدرناش نحفظ تقدّمك",
           }),
           status: "error",
           duration: 3000,
@@ -7189,6 +7235,7 @@ export default function App() {
     setTutorialGamePreparationFailed(false);
     setTutorialGameRevealReady(false);
     lessonCompletionTriggeredRef.current = false;
+    lessonCompletionReceiptRef.current = "";
     activeLessonLanguageRef.current = resolvedTargetLang;
     // Reset tutorial state
     setIsTutorialMode(false);
@@ -7292,49 +7339,13 @@ export default function App() {
           return;
         }
 
-        // completeLesson marks the lesson complete (status tracking only, no XP)
         const completedLessonLevel =
           getLessonLevelFromId(activeLesson.id) ||
           activeLesson?.content?.game?.cefrLevel ||
           resolvedLevel;
-        await completeLesson(
-          npub,
-          activeLesson.id,
-          earnedXp,
-          lessonLang,
-          completedLessonLevel,
-        );
-
         const languageKey = String(lessonLang || "es").toLowerCase();
-        const latestUser = useUserStore.getState()?.user || {};
-        const latestProgress = latestUser.progress || {};
-        const languageLessons = latestProgress.languageLessons || {};
-        const lessonsForLanguage = languageLessons[languageKey] || {};
-        const priorLessonProgress = lessonsForLanguage[activeLesson.id] || {};
 
-        patchUser?.({
-          progress: {
-            ...latestProgress,
-            currentLesson: null,
-            languageLessons: {
-              ...languageLessons,
-              [languageKey]: {
-                ...lessonsForLanguage,
-                [activeLesson.id]: {
-                  ...priorLessonProgress,
-                  targetLang: languageKey,
-                  lessonId: activeLesson.id,
-                  cefrLevel: completedLessonLevel,
-                  status: "completed",
-                  xpEarned: earnedXp,
-                  earnedXp,
-                },
-              },
-            },
-            courseProgress: latestProgress.courseProgress,
-          },
-        });
-
+        // Decided before saving: the save itself counts today's Learn task.
         const deferToFocusFlow =
           Boolean(plateSessionActiveRef.current) &&
           !(activeLesson.isTutorial && !user?.tutorialBitcoinModalShown) &&
@@ -7356,8 +7367,51 @@ export default function App() {
           lessonCompletionSequenceActiveRef.current = false;
         }
 
+        // Saving can reach the daily goal. Hold that celebration until this
+        // lesson's own has been closed.
         deferDailyGoalCelebrationRef.current = true;
-        const xpAward = await awardXp(npub, earnedXp, lessonLang, "lesson");
+        lessonCompletionReceiptRef.current ||= `lesson:${activeLesson.id}:${globalThis.crypto.randomUUID()}`;
+        const xpAward = await completeLesson(
+          npub,
+          activeLesson.id,
+          earnedXp,
+          lessonLang,
+          completedLessonLevel,
+          {
+            receiptKey: lessonCompletionReceiptRef.current,
+            onSaved: () => {
+              const latestUser = useUserStore.getState()?.user || {};
+              const latestProgress = latestUser.progress || {};
+              const languageLessons = latestProgress.languageLessons || {};
+              const lessonsForLanguage = languageLessons[languageKey] || {};
+              const priorLessonProgress =
+                lessonsForLanguage[activeLesson.id] || {};
+
+              patchUser?.({
+                progress: {
+                  ...latestProgress,
+                  currentLesson: null,
+                  languageLessons: {
+                    ...languageLessons,
+                    [languageKey]: {
+                      ...lessonsForLanguage,
+                      [activeLesson.id]: {
+                        ...priorLessonProgress,
+                        targetLang: languageKey,
+                        lessonId: activeLesson.id,
+                        cefrLevel: completedLessonLevel,
+                        status: "completed",
+                        xpEarned: earnedXp,
+                        earnedXp,
+                      },
+                    },
+                  },
+                  courseProgress: latestProgress.courseProgress,
+                },
+              });
+            },
+          },
+        );
 
         if (!activeLesson.isGame && !activeLesson.isTutorial) {
           void warmUpcomingGameReview(
@@ -7404,6 +7458,9 @@ export default function App() {
         }
 
         setTimeout(() => {
+          // The last answer can reach the daily goal by itself. Closing that
+          // celebration opens this one, so leave it waiting until then.
+          if (plateCelebrationBlockersRef.current.celebrateOpen) return;
           if (pendingLessonCompletionRef.current) {
             setShowCompletionModal(true);
             pendingLessonCompletionRef.current = null;
@@ -7413,12 +7470,15 @@ export default function App() {
         console.error("Failed to complete lesson:", err);
         lessonCompletionTriggeredRef.current = false;
         lessonCompletionSequenceActiveRef.current = false;
+        // Nothing to celebrate, so stop holding back the daily goal.
+        openPendingDailyGoalCelebration();
       }
     },
     [
       activeLesson,
       appLanguage,
       handleReturnToSkillTree,
+      openPendingDailyGoalCelebration,
       pathMode,
       patchUser,
       resolveNpub,
@@ -7690,6 +7750,11 @@ export default function App() {
       setShowCompletionModal(true);
       pendingLessonCompletionRef.current = null;
     }
+
+    // The save-your-key window waited for this one, so that it comes last.
+    const openWaitingSaveKey = openSaveKeyAfterGoalRef.current;
+    openSaveKeyAfterGoalRef.current = null;
+    openWaitingSaveKey?.();
   };
 
   useEffect(() => {
@@ -7879,7 +7944,7 @@ export default function App() {
             en: "Analysis complete",
             es: "Análisis completado",
             it: "Analisi completata",
-            fr: "Analyse terminee",
+            fr: "Analyse terminée",
             ja: "分析が完了しました",
           });
         const successDescTemplate =
@@ -7888,7 +7953,7 @@ export default function App() {
             en: "Assigned level: {level}.",
             es: "Nivel asignado: {level}.",
             it: "Livello assegnato: {level}.",
-            fr: "Niveau attribue : {level}.",
+            fr: "Niveau attribué : {level}.",
             ja: "判定レベル: {level}",
           });
 
@@ -7914,8 +7979,8 @@ export default function App() {
           uiCopy(appLanguage, {
             en: "Please try again later.",
             es: "Vuelve a intentarlo más tarde.",
-            it: "Riprova piu tardi.",
-            fr: "Reessaie plus tard.",
+            it: "Riprova più tardi.",
+            fr: "Réessaie plus tard.",
             ja: "あとでもう一度試してください。",
           });
         setCefrError(errorDesc);
@@ -7987,9 +8052,12 @@ export default function App() {
               en: "Save failed",
               es: "Error al guardar",
               it: "Salvataggio non riuscito",
-              fr: "Echec de l'enregistrement",
+              fr: "Échec de l'enregistrement",
               ja: "保存に失敗しました",
               zh: "保存失败",
+              pt: "Não foi possível salvar",
+              hi: "सहेजा नहीं जा सका",
+              ar: "ماقدرناش نحفظ",
             }),
             description: uiCopy(appLanguage, {
               en: "Couldn't find the current user.",
@@ -7998,6 +8066,9 @@ export default function App() {
               fr: "Impossible de trouver l'utilisateur actuel.",
               ja: "現在のユーザーが見つかりませんでした。",
               zh: "找不到当前用户。",
+              pt: "Não encontramos o usuário atual.",
+              hi: "मौजूदा उपयोगकर्ता नहीं मिला।",
+              ar: "مالقيناش المستخدم الحالي.",
             }),
           });
           return;
@@ -8018,9 +8089,12 @@ export default function App() {
               en: "Save failed",
               es: "Error al guardar",
               it: "Salvataggio non riuscito",
-              fr: "Echec de l'enregistrement",
+              fr: "Échec de l'enregistrement",
               ja: "保存に失敗しました",
               zh: "保存失败",
+              pt: "Não foi possível salvar",
+              hi: "सहेजा नहीं जा सका",
+              ar: "ماقدرناش نحفظ",
             }),
             description: String(error?.message || error),
           });
@@ -8077,9 +8151,12 @@ export default function App() {
             en: "Save failed",
             es: "Error al guardar",
             it: "Salvataggio non riuscito",
-            fr: "Echec de l'enregistrement",
+            fr: "Échec de l'enregistrement",
             ja: "保存に失敗しました",
             zh: "保存失败",
+            pt: "Não foi possível salvar",
+            hi: "सहेजा नहीं जा सका",
+            ar: "ماقدرناش نحفظ",
           }),
           description: String(error?.message || error),
         });
@@ -8154,6 +8231,26 @@ export default function App() {
       }
     }
   }, [resolveNpub, patchUser]);
+
+  // The save-your-key window: when it became due and when it was shown.
+  const updateSaveKeyPrompt = useCallback(
+    async (changes) => {
+      const current = useUserStore.getState()?.user?.saveKeyPrompt;
+      patchUser?.({ saveKeyPrompt: { ...current, ...changes } });
+      const id = resolveNpub();
+      if (!id) return;
+      try {
+        await setDoc(
+          doc(database, "users", id),
+          { saveKeyPrompt: changes, updatedAt: new Date().toISOString() },
+          { merge: true },
+        );
+      } catch (e) {
+        console.warn("Failed to persist save key prompt:", e);
+      }
+    },
+    [resolveNpub, patchUser],
+  );
 
   // 3. Proficiency modal: mark as shown and persist to Firestore.
   const markProficiencyModalShown = useCallback(async () => {
@@ -8537,6 +8634,7 @@ export default function App() {
       patch.gettingStartedModalShown = data.gettingStartedModalShown;
     if (typeof data?.proficiencyModalShown === "boolean")
       patch.proficiencyModalShown = data.proficiencyModalShown;
+    if (data?.saveKeyPrompt) patch.saveKeyPrompt = data.saveKeyPrompt;
     if (typeof data?.proficiencyPlacement === "string")
       patch.proficiencyPlacement = data.proficiencyPlacement;
     if (
@@ -8643,7 +8741,7 @@ export default function App() {
             en: "Nice job!",
             es: "¡Buen trabajo!",
             it: "Ottimo lavoro!",
-            fr: "Bien joue !",
+            fr: "Bien joué !",
             ja: "よくできました！",
             zh: "做得好！",
           });
@@ -8653,7 +8751,7 @@ export default function App() {
             en: "You earned +{xp} XP.",
             es: "Ganaste +{xp} XP.",
             it: "Hai guadagnato +{xp} XP.",
-            fr: "Tu as gagne +{xp} XP.",
+            fr: "Tu as gagné +{xp} XP.",
             ja: "+{xp} XPを獲得しました。",
             zh: "你获得了 +{xp} XP。",
           });
@@ -8967,8 +9065,12 @@ export default function App() {
         es: "Principiante Total",
         pt: "Iniciante absoluto",
         it: "Principiante assoluto",
-        fr: "Grand debutant",
+        fr: "Grand débutant",
         zh: "零基础入门",
+        de: "Absoluter Anfänger",
+        ja: "入門",
+        hi: "बिल्कुल नए",
+        ar: "مبتدئ تمامًا",
       },
       color: "#8B5CF6",
       gradient: "linear(135deg, #A78BFA, #8B5CF6)",
@@ -8979,6 +9081,10 @@ export default function App() {
         it: "Prime parole e riconoscimento",
         fr: "Premiers mots et reconnaissance",
         zh: "最初的词语与识别",
+        de: "Erste Wörter und Wiedererkennen",
+        ja: "はじめての単語と認識",
+        hi: "पहले शब्द और पहचान",
+        ar: "أول الكلمات والتعرّف عليها",
       },
     },
     A1: {
@@ -8987,8 +9093,12 @@ export default function App() {
         es: "Principiante",
         pt: "Iniciante",
         it: "Principiante",
-        fr: "Debutant",
+        fr: "Débutant",
         zh: "初学者",
+        de: "Anfänger",
+        ja: "初級",
+        hi: "शुरुआती",
+        ar: "مبتدئ",
       },
       color: "#3B82F6",
       gradient: "linear(135deg, #60A5FA, #3B82F6)",
@@ -8999,6 +9109,10 @@ export default function App() {
         it: "Lingua essenziale di base",
         fr: "Langue essentielle de base",
         zh: "基础生存语言",
+        de: "Grundlegende Alltagssprache",
+        ja: "基本的なサバイバル表現",
+        hi: "रोज़मर्रा की ज़रूरी भाषा",
+        ar: "لغة أساسية لتدبير الأمور",
       },
     },
     A2: {
@@ -9007,8 +9121,12 @@ export default function App() {
         es: "Elemental",
         pt: "Elementar",
         it: "Elementare",
-        fr: "Elementaire",
+        fr: "Élémentaire",
         zh: "初级",
+        de: "Grundstufe",
+        ja: "初中級",
+        hi: "प्रारंभिक",
+        ar: "أساسي",
       },
       color: "#8B5CF6",
       gradient: "linear(135deg, #A78BFA, #8B5CF6)",
@@ -9019,6 +9137,10 @@ export default function App() {
         it: "Comunicazione quotidiana semplice",
         fr: "Communication simple du quotidien",
         zh: "简单日常交流",
+        de: "Einfache Alltagsgespräche",
+        ja: "簡単な日常会話",
+        hi: "रोज़मर्रा की आसान बातचीत",
+        ar: "تواصل يومي بسيط",
       },
     },
     B1: {
@@ -9027,8 +9149,12 @@ export default function App() {
         es: "Intermedio",
         pt: "Intermediário",
         it: "Intermedio",
-        fr: "Intermediaire",
+        fr: "Intermédiaire",
         zh: "中级",
+        de: "Mittelstufe",
+        ja: "中級",
+        hi: "मध्यम",
+        ar: "متوسط",
       },
       color: "#A855F7",
       gradient: "linear(135deg, #C084FC, #A855F7)",
@@ -9037,8 +9163,12 @@ export default function App() {
         es: "Manejo de situaciones cotidianas",
         pt: "Lidar com situações do dia a dia",
         it: "Gestire situazioni quotidiane",
-        fr: "Gerer les situations quotidiennes",
+        fr: "Gérer les situations quotidiennes",
         zh: "应对日常情境",
+        de: "Alltagssituationen meistern",
+        ja: "日常の場面に対応",
+        hi: "रोज़मर्रा की स्थितियाँ सँभालना",
+        ar: "التعامل مع المواقف اليومية",
       },
     },
     B2: {
@@ -9047,8 +9177,12 @@ export default function App() {
         es: "Intermedio Alto",
         pt: "Intermediário avançado",
         it: "Intermedio alto",
-        fr: "Intermediaire avance",
+        fr: "Intermédiaire avancé",
         zh: "中高级",
+        de: "Obere Mittelstufe",
+        ja: "中上級",
+        hi: "उच्च मध्यम",
+        ar: "متوسط أعلى",
       },
       color: "#F97316",
       gradient: "linear(135deg, #FB923C, #F97316)",
@@ -9059,6 +9193,10 @@ export default function App() {
         it: "Discussioni complesse",
         fr: "Discussions complexes",
         zh: "复杂讨论",
+        de: "Komplexe Diskussionen",
+        ja: "複雑な議論",
+        hi: "जटिल चर्चाएँ",
+        ar: "مناقشات معقّدة",
       },
     },
     C1: {
@@ -9067,8 +9205,12 @@ export default function App() {
         es: "Avanzado",
         pt: "Avançado",
         it: "Avanzato",
-        fr: "Avance",
+        fr: "Avancé",
         zh: "高级",
+        de: "Fortgeschritten",
+        ja: "上級",
+        hi: "उन्नत",
+        ar: "متقدم",
       },
       color: "#EF4444",
       gradient: "linear(135deg, #F87171, #EF4444)",
@@ -9077,8 +9219,12 @@ export default function App() {
         es: "Uso sofisticado del idioma",
         pt: "Uso sofisticado do idioma",
         it: "Uso sofisticato della lingua",
-        fr: "Usage sophistique de la langue",
+        fr: "Usage sophistiqué de la langue",
         zh: "成熟精细的语言运用",
+        de: "Anspruchsvoller Sprachgebrauch",
+        ja: "洗練された言葉づかい",
+        hi: "परिष्कृत भाषा प्रयोग",
+        ar: "استخدام راقي للغة",
       },
     },
     C2: {
@@ -9087,8 +9233,12 @@ export default function App() {
         es: "Maestría",
         pt: "Domínio",
         it: "Padronanza",
-        fr: "Maitrise",
+        fr: "Maîtrise",
         zh: "精通",
+        de: "Meisterschaft",
+        ja: "熟達",
+        hi: "महारत",
+        ar: "إتقان",
       },
       color: "#EC4899",
       gradient: "linear(135deg, #F472B6, #EC4899)",
@@ -9097,8 +9247,12 @@ export default function App() {
         es: "Competencia casi nativa",
         pt: "Proficiência quase nativa",
         it: "Competenza quasi nativa",
-        fr: "Competence quasi native",
+        fr: "Compétence quasi native",
         zh: "接近母语水平",
+        de: "Fast muttersprachliches Niveau",
+        ja: "ネイティブに近い運用力",
+        hi: "लगभग मातृभाषी जैसी दक्षता",
+        ar: "مستوى قريب من أهل اللغة",
       },
     },
   };
@@ -10313,19 +10467,15 @@ export default function App() {
   );
 
   // Guest Passes: redeem a friend's invite once setup is done, and collect the
-  // reward for the first Today's Focus task, a subscriber's gift, or what an
+  // reward for the first full Today's Focus, a subscriber's gift, or what an
   // older account already earned. All of it is read from saved progress, so a
   // dropped connection only delays it.
-  const hasCompletedFocusTask = plateSnapshot.courses.some(
-    (course) => course.done,
-  );
-  const hasEarnedStarter =
-    hasCompletedFocusTask ||
-    hasEarnedStarterBefore({
-      progress: user?.progress,
-      xp: subscriptionXp,
-      todayKey: plateSnapshot.dayKey,
-    });
+  const focusCompleted = hasCompletedFocus({ user, plate: plateSnapshot });
+  const starterEarned = hasEarnedStarter({
+    user,
+    plate: plateSnapshot,
+    xp: subscriptionXp,
+  });
   const passContext = useMemo(
     () => ({
       onboardingDone:
@@ -10333,16 +10483,16 @@ export default function App() {
         (user?.local_npub || user?.npub || user?.id) === activeNpub,
       patreonResolved: patreonStatusResolved,
       patreonVerified: patreonSubscriptionVerified,
-      hasCompletedFocusTask,
-      hasEarnedStarter,
+      hasCompletedFocus: focusCompleted,
+      hasEarnedStarter: starterEarned,
     }),
     [
       activeNpub,
-      hasCompletedFocusTask,
-      hasEarnedStarter,
+      focusCompleted,
       onboardingDone,
       patreonStatusResolved,
       patreonSubscriptionVerified,
+      starterEarned,
       user?.id,
       user?.local_npub,
       user?.npub,
@@ -11073,6 +11223,27 @@ export default function App() {
       useHandsFreeVoiceStore.getState().clearVoicePanelChoice(pathMode);
   }, [viewMode, pathMode]);
 
+  const isVoiceOverlayOpen = () => {
+    const modals = useModalStore.getState();
+    return Boolean(
+      teamsOpen ||
+        notesOpen ||
+        settingsOpen ||
+        modals.tutorLessonsOpen ||
+        modals.conversationSettingsOpen ||
+        helpChatDisclosure.isOpen ||
+        modals.dailyGoalOpen ||
+        modals.timerModalOpen,
+    );
+  };
+
+  // "Close this": a panel first, and the save-your-key window once it's on top.
+  const closeTopForVoice = async () => {
+    const isPanel = isVoiceOverlayOpen();
+    closeAllVoiceOverlays();
+    if (!isPanel) await handleSaveKeyContinue();
+  };
+
   const closeAllVoiceOverlays = () => {
     if (typeof window !== "undefined") {
       window.dispatchEvent(
@@ -11153,6 +11324,10 @@ export default function App() {
         useModalStore.getState().closeFlashcardPractice?.();
         setRepairModalOpen(false);
         setPlateCelebration(null);
+        leaveSaveKey();
+      } else if (destination === "menu" || destination === "modes") {
+        // The menu would open behind it.
+        leaveSaveKey();
       }
       switch (destination) {
         case "next_task": {
@@ -11544,7 +11719,7 @@ export default function App() {
             message: "Opened the Modes menu.",
           };
         case "close_overlays":
-          closeAllVoiceOverlays();
+          await closeTopForVoice();
           return {
             ok: true,
             destination: "close_overlays",
@@ -11558,16 +11733,7 @@ export default function App() {
           navigate("/citizenship");
           return { ok: true, destination: "citizenship" };
         case "back":
-          if (
-            teamsOpen ||
-            notesOpen ||
-            settingsOpen ||
-            useModalStore.getState().tutorLessonsOpen ||
-            useModalStore.getState().conversationSettingsOpen ||
-            helpChatDisclosure.isOpen ||
-            useModalStore.getState().dailyGoalOpen ||
-            useModalStore.getState().timerModalOpen
-          ) {
+          if (isVoiceOverlayOpen()) {
             closeAllVoiceOverlays();
             return {
               ok: true,
@@ -12440,7 +12606,7 @@ export default function App() {
           };
         }
         case "close_overlays": {
-          closeAllVoiceOverlays();
+          await closeTopForVoice();
           return {
             ok: true,
             action: "close_overlays",
@@ -13012,8 +13178,14 @@ export default function App() {
   const [inviteReward, setInviteReward] = useState({ kind: "", isOpen: false });
   // The celebration whose next step waits until the reward is closed.
   const inviteRewardResumeRef = useRef(null);
-  const hasEnteredAppRef = useRef(false);
+  // The account the app last opened for.
+  const enteredAppNpubRef = useRef(null);
   const [inviteHoldExpired, setInviteHoldExpired] = useState(false);
+  // Save your key: asked once, after the first finished task. nextCourse is
+  // where Today's Focus goes when it closes.
+  const [saveKey, setSaveKey] = useState({ isOpen: false, nextCourse: null });
+  const saveKeyResumeRef = useRef(null);
+  const openSaveKeyAfterGoalRef = useRef(null);
   const pendingPlateCelebrationRef = useRef(null);
   const plateCelebrationFlushTimerRef = useRef(null);
   const plateClearedCelebratedKeyRef = useRef("");
@@ -13029,11 +13201,27 @@ export default function App() {
     plateCelebrationOpen: Boolean(plateCelebration),
     proficiencyTestOpen,
     repairModalOpen,
+    saveKeyOpen: saveKey.isOpen,
     showCompletionModal,
     showProficiencyCompletionModal,
     showTutorialBitcoinModal,
     timeUpOpen,
   };
+
+  // Celebrations show one at a time: true while one is on screen or on its way.
+  const isCelebrationBusy = useCallback(() => {
+    const modalStore = useModalStore.getState();
+    return Boolean(
+      lessonCompletionSequenceActiveRef.current ||
+      isTutorCompletionSequencePending() ||
+      pendingLessonCompletionRef.current ||
+      pendingTutorialBitcoinModalRef.current ||
+      modalStore.dailyGoalOpen ||
+      modalStore.timerModalOpen ||
+      Object.values(plateCelebrationBlockersRef.current).some(Boolean) ||
+      hasVisibleChakraModalSurface(),
+    );
+  }, [isTutorCompletionSequencePending]);
 
   const flushCompanionUnlockWhenQuiet = useCallback(() => {
     if (companionUnlockFlushTimerRef.current) {
@@ -13048,20 +13236,13 @@ export default function App() {
     );
     const chain = { sawModal: false, quietChecks: 0 };
 
-    const hasModalSurface = () => {
-      if (hasVisibleChakraModalSurface()) return true;
-
-      const modalStore = useModalStore.getState();
-      return Boolean(
-        modalStore.dailyGoalOpen ||
-        modalStore.timerModalOpen ||
-        isTutorCompletionSequencePending() ||
+    // Companion unlocks come last, behind anything still queued.
+    const hasModalSurface = () =>
+      isCelebrationBusy() ||
+      Boolean(
         pendingDailyGoalCelebrationRef.current ||
-        pendingLessonCompletionRef.current ||
-        pendingTutorialBitcoinModalRef.current ||
         pendingPlateCelebrationRef.current,
       );
-    };
 
     const showQueued = () => {
       // Final gate at show time: the queue may hold items that snuck in before
@@ -13076,6 +13257,8 @@ export default function App() {
         }
       }
       if (!nextUnlock) return;
+      // Set now, not on the next render, so no other modal opens in between.
+      plateCelebrationBlockersRef.current.companionUnlockModalOpen = true;
       setCompanionUnlockModal((prev) => prev || nextUnlock);
       // Persist once-per-account the moment it renders, so a refresh (even
       // mid-modal) never replays this unlock celebration.
@@ -13117,9 +13300,9 @@ export default function App() {
     );
   }, [
     companionUnlockModal,
+    isCelebrationBusy,
     markCompanionUnlockCelebrated,
     isCompanionUnlockCelebrated,
-    isTutorCompletionSequencePending,
   ]);
 
   useEffect(() => {
@@ -13149,28 +13332,14 @@ export default function App() {
       const queued = pendingPlateCelebrationRef.current;
       pendingPlateCelebrationRef.current = null;
       if (!queued) return;
+      // Set now, not on the next render, so no other modal opens in between.
+      plateCelebrationBlockersRef.current.plateCelebrationOpen = true;
       setPlateCelebration((prev) => prev || queued);
       // Celebratory sound, timed to the modal's appearance: dedicated Tone.js
       // synths — a cute "ta-da" for a single objective, a grand flourish when
       // the whole daily is cleared. Played by name (not via the shared mp3->
       // tone map) so each is unique to the quest flow.
       playSound(queued.type === "cleared" ? "questCleared" : "questComplete");
-    };
-
-    const hasBlockingModalSurface = () => {
-      const blockers = plateCelebrationBlockersRef.current || {};
-      const modalStore = useModalStore.getState?.() || {};
-      return Boolean(
-        lessonCompletionSequenceActiveRef.current ||
-        isTutorCompletionSequencePending() ||
-        pendingLessonCompletionRef.current ||
-        pendingDailyGoalCelebrationRef.current ||
-        pendingTutorialBitcoinModalRef.current ||
-        modalStore.dailyGoalOpen ||
-        modalStore.timerModalOpen ||
-        Object.values(blockers).some(Boolean) ||
-        hasVisibleChakraModalSurface(),
-      );
     };
 
     const tick = () => {
@@ -13180,7 +13349,7 @@ export default function App() {
         showQueued();
         return;
       }
-      if (hasBlockingModalSurface()) {
+      if (isCelebrationBusy()) {
         chain.sawModal = true;
         chain.quietChecks = 0;
         plateCelebrationFlushTimerRef.current = setTimeout(tick, 120);
@@ -13200,6 +13369,17 @@ export default function App() {
         plateCelebrationFlushTimerRef.current = setTimeout(tick, 250);
         return;
       }
+      // A held daily goal normally opens as the lesson's own modal closes. In a
+      // guided session there is no such modal, so open it here, ahead of this
+      // one. Waiting for it instead would leave both stuck.
+      if (pendingDailyGoalCelebrationRef.current) {
+        plateCelebrationBlockersRef.current.celebrateOpen = true;
+        openPendingDailyGoalCelebration();
+        chain.sawModal = true;
+        chain.quietChecks = 0;
+        plateCelebrationFlushTimerRef.current = setTimeout(tick, 120);
+        return;
+      }
       showQueued();
     };
 
@@ -13207,7 +13387,7 @@ export default function App() {
       tick,
       expectsModal ? 400 : 100,
     );
-  }, [isTutorCompletionSequencePending, playSound]);
+  }, [isCelebrationBusy, openPendingDailyGoalCelebration, playSound]);
 
   const requestPlateCelebration = useCallback(
     (celebration) => {
@@ -13315,8 +13495,9 @@ export default function App() {
   // Quietly pre-warm the upcoming lesson's learning-path units AND first
   // question while the transition overlay is visible so advancing to Lessons
   // (by tap or voice) opens straight into the ready exercise with no pause.
+  const upcomingPlateCourse = plateCelebration?.next || saveKey.nextCourse;
   useEffect(() => {
-    if (plateCelebration?.next !== "learn") {
+    if (upcomingPlateCourse !== "learn") {
       const existing = platePreloadedLessonRef.current;
       if (existing?.session && !existing.session.started) {
         existing.session.dispose();
@@ -13412,7 +13593,7 @@ export default function App() {
       cancelled = true;
     };
   }, [
-    plateCelebration?.next,
+    upcomingPlateCourse,
     skillTreeInitialUnits.units,
     skillTreeInitialUnitsKey,
     resolvedTargetLang,
@@ -13474,11 +13655,43 @@ export default function App() {
     playSound("questCleared");
   };
 
+  const openSaveKey = (celebration = null) => {
+    // Set now, not on the next render, so no other modal opens in between.
+    plateCelebrationBlockersRef.current.saveKeyOpen = true;
+    saveKeyResumeRef.current = celebration;
+    setSaveKey({ isOpen: true, nextCourse: celebration?.next || null });
+    void updateSaveKeyPrompt({ shownAt: new Date().toISOString() });
+  };
+
+  // Last in the queue: a companion unlock makes it wait for a quiet moment at
+  // Today's Focus.
+  const canAskToSaveKey = () =>
+    isSaveKeyDue(useUserStore.getState()?.user) &&
+    Boolean(storedSecretKey()) &&
+    !companionUnlockQueueRef.current.length;
+
+  // Asking the voice for another screen leaves this window and its next step.
+  const leaveSaveKey = () => {
+    if (!saveKey.isOpen) return;
+    saveKeyResumeRef.current = null;
+    setSaveKey({ isOpen: false, nextCourse: null });
+  };
+
+  const handleSaveKeyContinue = async () => {
+    if (!saveKey.isOpen || isLaunchingPlateCourse) return;
+    const celebration = saveKeyResumeRef.current;
+    saveKeyResumeRef.current = null;
+    const close = () => setSaveKey({ isOpen: false, nextCourse: null });
+    if (celebration) await finishPlateCelebration(celebration, close);
+    else close();
+  };
+
+  // Resolves to true when another window opens before the learner moves on.
   const handlePlateCelebrationContinue = async ({ skipReward = false } = {}) => {
     const celebration = plateCelebration;
-    if (!celebration || isLaunchingPlateCourse) return;
+    if (!celebration || isLaunchingPlateCourse) return false;
 
-    // The first task also earns Guest Passes: show them before moving on. In
+    // The first full set also earns Guest Passes: show them before moving on. In
     // voice mode they wait for a quiet moment at Today's Focus instead.
     if (
       !skipReward &&
@@ -13489,10 +13702,23 @@ export default function App() {
     ) {
       openInviteReward(celebration);
       setPlateCelebration(null);
-      return;
+      return true;
+    }
+
+    if (!skipReward && canAskToSaveKey()) {
+      if (pendingDailyGoalCelebrationRef.current) {
+        // Closing this one opens the daily goal, and closing that opens the key.
+        openSaveKeyAfterGoalRef.current = () => openSaveKey(celebration);
+        setSaveKey({ isOpen: false, nextCourse: celebration.next || null });
+      } else {
+        openSaveKey(celebration);
+      }
+      setPlateCelebration(null);
+      return true;
     }
 
     await finishPlateCelebration(celebration, () => setPlateCelebration(null));
+    return false;
   };
 
   const handleInviteRewardContinue = async () => {
@@ -13502,6 +13728,11 @@ export default function App() {
     invitePasses.dismissReward();
     const close = () =>
       setInviteReward((current) => ({ ...current, isOpen: false }));
+    if (celebration && canAskToSaveKey()) {
+      openSaveKey(celebration);
+      close();
+      return;
+    }
     if (celebration) await finishPlateCelebration(celebration, close);
     else close();
   };
@@ -13523,13 +13754,20 @@ export default function App() {
 
   // A reward that missed its celebration (slow connection, voice mode, reload)
   // is shown at Today's Focus once nothing else is on screen.
+  const canOpenAtTodaysFocus = () =>
+    !isLaunchingPlateCourse &&
+    !useHandsFreeVoiceStore.getState().active &&
+    canPresentQuietModal();
   const inviteRewardGateRef = useRef({});
   inviteRewardGateRef.current = {
-    canOpen: () =>
-      !isLaunchingPlateCourse &&
-      !useHandsFreeVoiceStore.getState().active &&
-      canPresentQuietModal(),
+    canOpen: canOpenAtTodaysFocus,
     open: openInviteReward,
+  };
+  // So is the save-your-key window, which the voice can also run.
+  const saveKeyGateRef = useRef({});
+  saveKeyGateRef.current = {
+    canOpen: () => !isLaunchingPlateCourse && canPresentQuietModal(),
+    open: openSaveKey,
   };
 
   // Keep the quest celebration and the daily-goal celebration sequential.
@@ -13541,9 +13779,10 @@ export default function App() {
   // quest modal closes (button or backdrop, via handlePlateCelebrationContinue
   // -> setPlateCelebration(null)). If the goal modal opened first instead, the
   // flush's modal poll already waits behind it, so either order stays clean.
-  // The Guest Pass reward that can follow it holds the goal celebration too.
+  // The Guest Pass reward and the save-your-key window that can follow it hold
+  // the goal celebration too.
   const holdsDailyGoalCelebration =
-    Boolean(plateCelebration) || inviteReward.isOpen;
+    Boolean(plateCelebration) || inviteReward.isOpen || saveKey.isOpen;
   useEffect(() => {
     if (!holdsDailyGoalCelebration) return undefined;
     deferDailyGoalCelebrationRef.current = true;
@@ -13553,6 +13792,21 @@ export default function App() {
       openPendingDailyGoalCelebration();
     };
   }, [holdsDailyGoalCelebration, openPendingDailyGoalCelebration]);
+
+  // The first finished task, on Today's Focus or not, makes the save-your-key
+  // window due.
+  useEffect(() => {
+    if (isLoadingApp || !activeNpub || !storedSecretKey()) return;
+    if (!startsSaveKeyPrompt(user, plateSnapshot.dayKey)) return;
+    void updateSaveKeyPrompt({ dueAt: new Date().toISOString() });
+    void loadSaveKeyModal().catch(() => {});
+  }, [
+    activeNpub,
+    isLoadingApp,
+    plateSnapshot.dayKey,
+    updateSaveKeyPrompt,
+    user,
+  ]);
 
   // Celebrate when a quest course completes.
   //  • In a guided session: full flow — celebrate each course, advance via the
@@ -13653,11 +13907,10 @@ export default function App() {
         (justDone === "speak" && !reward)
       : justDone === "learn" || justDone === "speak";
 
-    // Live voice surfaces are keep-alive across mode switches, so finishing
-    // the Conversation or Tutor course would otherwise leave the session talking
-    // under the transition overlay and even after Continue navigates onward. In
-    // a guided session, tell the surface its course is done so it can hang up
-    // before the transition lands.
+    // The Conversation or Tutor screen stays open under the transition overlay,
+    // so finishing its course would otherwise leave the session talking until
+    // Continue navigates onward. In a guided session, tell the surface its
+    // course is done so it can hang up before the transition lands.
     if (plateSessionActive && typeof window !== "undefined") {
       window.dispatchEvent(
         new CustomEvent("plate:courseComplete", {
@@ -13836,20 +14089,24 @@ export default function App() {
   // A friend's gift is unlocked before the app first appears, so the welcome
   // comes ahead of the companion's intro. A slow connection never blocks entry.
   const isUnlockingInvite =
-    !hasEnteredAppRef.current &&
+    !enteredAppNpubRef.current &&
     !inviteHoldExpired &&
     !needsOnboarding &&
     invitePasses.isUnlockingInvite(passContext);
 
+  // The paywall only ever follows a real answer from this visit.
+  const isPaywallDue = needsSubscriptionPasscode && patreonStatusResolved;
   const isResolvingSubscription =
     !needsOnboarding &&
     (isUnlockingInvite ||
       shouldHoldForInitialPatreonStatus({
         isResolved: patreonStatusResolved,
-        isChecking: isCheckingPatreon,
+        needsSubscription: needsSubscriptionPasscode,
+        isSubscriptionRoute,
+        hasEntered: enteredAppNpubRef.current === activeNpub,
       }) ||
       // Only learners who would hit the paywall wait to hear about a free pass.
-      (needsSubscriptionPasscode && !invitePasses.resolved));
+      (isPaywallDue && !invitePasses.resolved));
   const bootLoadingStage = getBootLoadingStage({
     isLoadingApp,
     hasUser: Boolean(user),
@@ -13864,7 +14121,23 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [isUnlockingInvite]);
   useEffect(() => {
-    if (!isBootLoading && !needsOnboarding) hasEnteredAppRef.current = true;
+    if (!isBootLoading && !needsOnboarding) {
+      enteredAppNpubRef.current = activeNpub;
+    }
+  }, [activeNpub, isBootLoading, needsOnboarding]);
+
+  // The page behind the onboarding drawer can end up slightly scrolled (phone
+  // keyboard, address bar). The first screen after it always starts at the top.
+  const leavingOnboardingRef = useRef(false);
+  useLayoutEffect(() => {
+    if (isBootLoading) return;
+    if (needsOnboarding) {
+      leavingOnboardingRef.current = true;
+      return;
+    }
+    if (!leavingOnboardingRef.current) return;
+    leavingOnboardingRef.current = false;
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
   }, [isBootLoading, needsOnboarding]);
 
   // The welcome does not wait: it is the first thing a friend sees after setup.
@@ -13893,6 +14166,42 @@ export default function App() {
     check();
     return () => clearInterval(timer);
   }, [isInviteRewardWaiting, isInviteWelcome]);
+
+  const isSaveKeyWaiting =
+    isSaveKeyDue(user) &&
+    !invitePasses.reward &&
+    !saveKey.isOpen &&
+    !isBootLoading &&
+    viewMode === "skillTree" &&
+    pathMode === "plate";
+  useEffect(() => {
+    if (!isSaveKeyWaiting || !storedSecretKey()) return undefined;
+    let quietSince = 0;
+    const timer = setInterval(() => {
+      if (document.hidden || !saveKeyGateRef.current.canOpen()) {
+        quietSince = 0;
+        return;
+      }
+      if (!quietSince) quietSince = Date.now();
+      if (Date.now() - quietSince < 800) return;
+      clearInterval(timer);
+      saveKeyGateRef.current.open();
+    }, 200);
+    return () => clearInterval(timer);
+  }, [isSaveKeyWaiting]);
+  // The voice lets this window go first instead of describing Today's Focus and
+  // being interrupted by it. If it can't open soon, the voice stops waiting.
+  const [saveKeyHoldExpired, setSaveKeyHoldExpired] = useState(false);
+  useEffect(() => {
+    if (!isSaveKeyWaiting) return undefined;
+    const timer = setTimeout(() => setSaveKeyHoldExpired(true), 3000);
+    return () => {
+      clearTimeout(timer);
+      setSaveKeyHoldExpired(false);
+    };
+  }, [isSaveKeyWaiting]);
+  const isVoiceHeldForSaveKey =
+    saveKey.isOpen || (isSaveKeyWaiting && !saveKeyHoldExpired);
 
   useEffect(() => {
     if (hasCompletedInitialSkillTreeBoot) return;
@@ -13941,7 +14250,11 @@ export default function App() {
   const onboardingInitialDraft = {
     ...(user?.progress || {}),
     ...(user?.onboarding?.draft || {}),
-    displayName: user?.displayName || "",
+    // A name just typed on the landing page wins over an older saved one.
+    displayName:
+      (localStorage.getItem("displayName") || "").trim() ||
+      user?.displayName ||
+      "",
     tutorVolume:
       user?.onboarding?.draft?.tutorVolume ??
       user?.tutorVolume ??
@@ -14016,6 +14329,7 @@ export default function App() {
         patreonResult={patreonResult}
         patreonStatusError={patreonStatusError}
         onPatreonRefresh={handlePatreonRefresh}
+        onPatreonRetry={handlePatreonRetry}
         onPatreonCheckout={handlePatreonCheckout}
         isPatreonAwaiting={isPatreonAwaiting}
         isLegacyPasscodeMigration={requiresPatreonMigration}
@@ -14031,7 +14345,7 @@ export default function App() {
     );
   }
 
-  if (needsSubscriptionPasscode && !invitePasses.hasDueAction(passContext)) {
+  if (isPaywallDue && !invitePasses.hasDueAction(passContext)) {
     return <Navigate to="/subscribe" replace />;
   }
 
@@ -14128,6 +14442,7 @@ export default function App() {
           patreonStatusError={patreonStatusError}
           isPatreonBusy={isCheckingPatreon}
           onPatreonRefresh={handlePatreonRefresh}
+          onPatreonRetry={handlePatreonRetry}
           onPatreonReconnect={handlePatreonDrawerConnect}
           onPatreonDisconnect={handlePatreonDisconnect}
           onPatreonCheckout={handlePatreonDrawerCheckout}
@@ -14332,6 +14647,7 @@ export default function App() {
               sessionActive={plateSessionActive || storedPlateSessionActive}
               isStartingPractice={isLaunchingPlateCourse}
               onStartPractice={handleStartDailyPractice}
+              isVoiceHeld={isVoiceHeldForSaveKey}
               onResetPlate={handleResetQuestPlate}
               questKinds={questKinds}
               onCompanionContinue={handleCompanionContinue}
@@ -14367,9 +14683,9 @@ export default function App() {
             </FeatureErrorBoundary>
           ) : hasVisitedSkillTree ? (
             // Mount SkillTree only after the learner visits a non-plate mode
-            // (path, flashcards, conversations, tutor). Once visited, keep it
-            // mounted (display:none in plate mode) so keep-alive voice surfaces
-            // survive mode switches without contributing scroll height.
+            // (path, flashcards, conversations, tutor). Once visited, its shell
+            // stays mounted (display:none in plate mode) to keep the loaded
+            // units; the modes inside it unmount as soon as they are left.
             <Box
               display={pathMode === "plate" ? "none" : "block"}
               aria-hidden={pathMode === "plate"}
@@ -14918,6 +15234,8 @@ export default function App() {
                 de: `${pendingTimeUp.durationMinutes} Min. fertig`,
                 ja: `${pendingTimeUp.durationMinutes}分完了`,
                 zh: `已完成 ${pendingTimeUp.durationMinutes} 分钟`,
+                hi: `${pendingTimeUp.durationMinutes} मिनट पूरे`,
+                ar: `${pendingTimeUp.durationMinutes} دقيقة تركيز خلصت`,
               })}
             </Text>
             <Button
@@ -15075,6 +15393,8 @@ export default function App() {
                     hi: "दैनिक लक्ष्य पूरा हुआ!",
                     ar: "الهدف اليومي اكتمل!",
                     zh: "每日目标已完成！",
+                    pt: "Meta diária concluída!",
+                    de: "Tagesziel erreicht!",
                   })}
                 </Text>
                 <Text fontSize={{ base: "md", md: "lg" }} opacity={0.9}>
@@ -15087,6 +15407,8 @@ export default function App() {
                     hi: "आपने आज का XP लक्ष्य पूरा कर लिया।",
                     ar: "حققت هدف XP بتاع النهارده.",
                     zh: "你已达成今天的 XP 目标。",
+                    pt: "Você alcançou a meta de XP de hoje.",
+                    de: "Du hast dein heutiges XP-Ziel erreicht.",
                   })}
                 </Text>
               </VStack>
@@ -15113,6 +15435,7 @@ export default function App() {
                           hi: "लक्ष्य",
                           ar: "الهدف",
                           zh: "目标",
+                          pt: "Meta",
                         })}
                       </Text>
                       <Text fontSize="3xl" fontWeight="bold" color="yellow.200">
@@ -15125,11 +15448,13 @@ export default function App() {
                       en: "Keep the streak going and come back tomorrow for a new goal!",
                       es: "¡Sigue la racha y vuelve mañana para un nuevo objetivo!",
                       it: "Mantieni la serie e torna domani per un nuovo obiettivo!",
-                      fr: "Garde la serie et reviens demain pour un nouvel objectif !",
+                      fr: "Garde la série et reviens demain pour un nouvel objectif !",
                       ja: "連続記録を続けて、明日また新しい目標に挑戦しましょう！",
                       hi: "अपनी श्रृंखला बनाए रखें और नए लक्ष्य के लिए कल फिर आएँ!",
                       ar: "كمّل السلسلة وارجع بكرة لهدف جديد!",
                       zh: "保持连续学习，明天回来挑战新目标！",
+                      pt: "Mantenha a sequência e volte amanhã para uma nova meta!",
+                      de: "Halte deine Serie und komm morgen für ein neues Ziel zurück!",
                     })}
                   </Text>
                 </VStack>
@@ -15167,7 +15492,7 @@ export default function App() {
                   es: "Seguir practicando",
                   pt: "Continuar aprendendo",
                   it: "Continua ad imparare",
-                  fr: "Continuer a apprendre",
+                  fr: "Continuer à apprendre",
                   ja: "学習を続ける",
                   hi: "सीखना जारी रखें",
                   ar: "كمّل تعلّم",
@@ -15211,11 +15536,12 @@ export default function App() {
                     es: "¡Desbloqueaste {companion}!",
                     pt: "{companion} desbloqueado!",
                     it: "{companion} sbloccato!",
-                    fr: "{companion} debloque !",
+                    fr: "{companion} débloqué !",
                     ja: "{companion}をアンロック！",
                     hi: "{companion} अनलॉक हुआ!",
                     ar: "{companion} اتفتح!",
                     zh: "{companion} 已解锁！",
+                    de: "{companion} freigeschaltet!",
                   }).replace("{companion}", companionUnlockModal?.name || "")}
                 </Text>
                 <Text
@@ -15227,13 +15553,14 @@ export default function App() {
                   {uiCopy(appLanguage, {
                     en: "You reached Level {level}.\nThis companion can join you now.",
                     es: "Llegaste al nivel {level}.\nEste compañero ya puede acompañarte.",
-                    pt: "Voce chegou ao nivel {level}.\nEste companheiro ja pode ir com voce.",
-                    it: "Hai raggiunto il livello {level}.\nQuesto compagno ora puo unirsi a te.",
+                    pt: "Você chegou ao nível {level}.\nEste companheiro já pode ir com você.",
+                    it: "Hai raggiunto il livello {level}.\nQuesto compagno ora può unirsi a te.",
                     fr: "Tu as atteint le niveau {level}.\nCe compagnon peut maintenant te rejoindre.",
                     ja: "レベル{level}に到達しました。\nこの相棒を連れていけます。",
                     hi: "आप स्तर {level} पर पहुंच गए।\nयह साथी अब आपके साथ आ सकता है।",
                     ar: "وصلت للمستوى {level}.\nالرفيق ده يقدر ينضم لك دلوقتي.",
                     zh: "你达到了等级 {level}。\n这个伙伴现在可以加入你了。",
+                    de: "Du hast Level {level} erreicht.\nDieser Begleiter kann jetzt mitkommen.",
                   }).replace(
                     "{level}",
                     String(companionUnlockModal?.unlockLevel || companionLevel),
@@ -15278,11 +15605,12 @@ export default function App() {
                     es: "Equipar",
                     pt: "Equipar",
                     it: "Equipaggia",
-                    fr: "Equiper",
+                    fr: "Équiper",
                     ja: "設定する",
                     hi: "लगाएँ",
                     ar: "استخدمه",
                     zh: "装备",
+                    de: "Auswählen",
                   })}
                 </Button>
                 <Button
@@ -15303,6 +15631,7 @@ export default function App() {
                     hi: "मौजूदा रखें",
                     ar: "خليك على الحالي",
                     zh: "保留当前",
+                    de: "Aktuellen behalten",
                   })}
                 </Button>
               </VStack>
@@ -15376,7 +15705,7 @@ export default function App() {
                     es: "¡Lección Completada!",
                     pt: "Lição concluída!",
                     it: "Lezione Completata!",
-                    fr: "Lecon terminee !",
+                    fr: "Leçon terminée !",
                     ja: "レッスン完了！",
                     hi: "पाठ पूरा हुआ!",
                     ar: "الدرس اكتمل!",
@@ -15417,7 +15746,7 @@ export default function App() {
                       es: "XP Ganado",
                       pt: "XP ganho",
                       it: "XP Guadagnato",
-                      fr: "XP gagne",
+                      fr: "XP gagnés",
                       ja: "獲得XP",
                       hi: "प्राप्त XP",
                       ar: "XP المكتسبة",
@@ -15441,7 +15770,7 @@ export default function App() {
                       es: "Puntos de Experiencia",
                       pt: "Pontos de experiência",
                       it: "Punti Esperienza",
-                      fr: "Points d'experience",
+                      fr: "Points d'expérience",
                       ja: "経験値",
                       hi: "अनुभव अंक",
                       ar: "نقاط الخبرة",
@@ -15567,6 +15896,14 @@ export default function App() {
         </FeatureErrorBoundary>
       )}
 
+      <SaveKeyModalGate
+        isOpen={saveKey.isOpen}
+        onClose={handleSaveKeyContinue}
+        isContinuing={isLaunchingPlateCourse}
+        nextCourse={saveKey.nextCourse}
+        lang={appLanguage}
+      />
+
       {/* Proficiency Level Completion Celebration Modal */}
       <Modal
         isOpen={showProficiencyCompletionModal}
@@ -15609,10 +15946,13 @@ export default function App() {
                     en: "Level Complete!",
                     es: "¡Nivel Completado!",
                     it: "Livello completato!",
-                    fr: "Niveau termine !",
+                    fr: "Niveau terminé !",
                     ja: "レベル完了！",
                     hi: "स्तर पूरा हुआ!",
                     zh: "等级完成！",
+                    pt: "Nível concluído!",
+                    de: "Niveau abgeschlossen!",
+                    ar: "المستوى اكتمل!",
                   })}
                 </Text>
                 <Text fontSize="2xl" opacity={0.95} fontWeight="semibold">
@@ -15640,10 +15980,13 @@ export default function App() {
                       en: "Congratulations!",
                       es: "¡Felicitaciones!",
                       it: "Congratulazioni!",
-                      fr: "Felicitations !",
+                      fr: "Félicitations !",
                       ja: "おめでとうございます！",
                       hi: "बधाई हो!",
                       zh: "恭喜！",
+                      pt: "Parabéns!",
+                      de: "Glückwunsch!",
+                      ar: "مبروك!",
                     })}
                   </Text>
                   <Text fontSize="md" opacity={0.9}>
@@ -15653,20 +15996,24 @@ export default function App() {
                           es: `Has desbloqueado el nivel ${completedProficiencyData.nextLevel}`,
                           pt: `Você desbloqueou o nível ${completedProficiencyData.nextLevel}`,
                           it: `Hai sbloccato il livello ${completedProficiencyData.nextLevel}`,
-                          fr: `Tu as debloque le niveau ${completedProficiencyData.nextLevel}`,
+                          fr: `Tu as débloqué le niveau ${completedProficiencyData.nextLevel}`,
                           ja: `レベル${completedProficiencyData.nextLevel}が開放されました`,
                           hi: `आपने स्तर ${completedProficiencyData.nextLevel} खोल लिया है`,
                           zh: `你已解锁等级 ${completedProficiencyData.nextLevel}`,
+                          de: `Du hast Niveau ${completedProficiencyData.nextLevel} freigeschaltet`,
+                          ar: `فتحت المستوى ${completedProficiencyData.nextLevel}`,
                         })
                       : uiCopy(appLanguage, {
                           en: "You've completed all levels!",
                           es: "¡Has completado todos los niveles!",
                           pt: "Você concluiu todos os níveis!",
                           it: "Hai completato tutti i livelli!",
-                          fr: "Tu as termine tous les niveaux !",
+                          fr: "Tu as terminé tous les niveaux !",
                           ja: "すべてのレベルを完了しました！",
                           hi: "आपने सभी स्तर पूरे कर लिए हैं!",
                           zh: "你已完成所有等级！",
+                          de: "Du hast alle Niveaus abgeschlossen!",
+                          ar: "خلّصت كل المستويات!",
                         })}
                   </Text>
                 </VStack>
@@ -15700,6 +16047,8 @@ export default function App() {
                       ja: "次のレベルへ",
                       hi: "अगले स्तर पर जाएँ",
                       zh: "前往下一等级",
+                      de: "Zum nächsten Niveau",
+                      ar: "روح للمستوى الجاي",
                     })
                   : uiCopy(appLanguage, {
                       en: "Continue",
@@ -15710,6 +16059,7 @@ export default function App() {
                       ja: "続ける",
                       hi: "जारी रखें",
                       zh: "继续",
+                      ar: "كمّل",
                     })}
               </Button>
             </VStack>
@@ -15879,6 +16229,26 @@ function GettingStartedModalSharedBackdropWrapper({
           useSharedBackdrop={isOpen || appChainOpen}
           {...props}
         />
+      </Suspense>
+    </FeatureErrorBoundary>
+  );
+}
+
+function SaveKeyModalGate({ isOpen, ...props }) {
+  // Until the window has loaded, the voice waits instead of describing what is
+  // behind it.
+  useHandsFreeVoiceAdapter(
+    isOpen
+      ? { id: "save-key-loading", priority: SAVE_KEY_PRIORITY - 1, ready: false }
+      : null,
+  );
+  const hasEverOpened = useRef(false);
+  if (isOpen) hasEverOpened.current = true;
+  if (!hasEverOpened.current) return null;
+  return (
+    <FeatureErrorBoundary>
+      <Suspense fallback={null}>
+        <SaveKeyModal isOpen={isOpen} {...props} />
       </Suspense>
     </FeatureErrorBoundary>
   );

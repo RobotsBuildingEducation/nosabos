@@ -25,8 +25,6 @@ import {
   Stack,
   Input,
   SlideFade,
-  Grid,
-  GridItem,
   Spinner,
 } from "@chakra-ui/react";
 import {
@@ -40,6 +38,7 @@ import { MdKeyboard, MdMenuBook } from "react-icons/md";
 import { FiArrowRight, FiHelpCircle } from "react-icons/fi";
 import useUserStore from "../hooks/useUserStore";
 import { createReadingSpeechRecorder } from "../utils/readingSpeechRecorder";
+import { canRecordSpeech, transcribeAnswer } from "../utils/spokenAnswer";
 import { getSpeechPracticeErrorFeedback } from "../utils/speechPracticeFeedback";
 import { WaveBar } from "./WaveBar";
 import VirtualKeyboard from "./VirtualKeyboard";
@@ -56,16 +55,17 @@ import {
   simplemodel,
   readingModel,
   gradingModel,
+  speechAnswerModel,
 } from "../firebaseResources/firebaseResources"; // ✅ Gemini streaming
 import { extractCEFRLevel, getCEFRPromptHint } from "../utils/cefrUtils";
 import { getUserProficiencyLevel } from "../utils/cefrProgress";
 import {
   LOW_LATENCY_TTS_FORMAT,
-  getPreferredTTSVoice,
   getTTSPlayer,
   stopAllTTSPlayback,
   TTS_LANG_TAG,
 } from "../utils/tts";
+import useSpeechReady from "../hooks/useSpeechReady";
 import { getResponsesUrl } from "../utils/proxyEndpoints";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useHandsFreeVoiceStore, {
@@ -102,6 +102,7 @@ import {
   isSupportedPracticeLanguage,
   normalizePracticeLanguage,
   normalizeSupportLanguage,
+  getLanguagePromptName,
 } from "../constants/languages";
 import { buildCurriculumPromptContext } from "../utils/lessonCurriculum";
 import {
@@ -114,6 +115,7 @@ import {
 } from "../utils/readingHistoryStore";
 import { READING_WRITER_INSTRUCTION } from "../utils/readingGeneration";
 import { questionSquircleStyle } from "./questionUiStyles";
+import ScoreReport from "./ScoreReport";
 import { getRandomHistoryXp } from "../utils/historyXp";
 
 const renderSpeakerIcon = (loading) =>
@@ -460,7 +462,6 @@ function useSharedProgress(preparation = null) {
     targetLang: "es",
     supportLang: initialSupportLang,
     showTranslations: true,
-    voice: getPreferredTTSVoice(),
     ...(preparation ? { ...preparation.user?.progress, targetLang: preparation.targetLang, supportLang: preparation.supportLang } : {}),
   }));
   const [isLoading, setIsLoading] = useState(!preparation);
@@ -487,7 +488,6 @@ function useSharedProgress(preparation = null) {
           : normalizeSupportLanguage(p.supportLang, supportFallback),
       showTranslations:
         typeof p.showTranslations === "boolean" ? p.showTranslations : true,
-      voice: getPreferredTTSVoice(),
     });
     setIsLoading(false);
   }, [hasStoreProgress, user?.progress, user?.appLanguage]);
@@ -523,7 +523,6 @@ function useSharedProgress(preparation = null) {
             : normalizeSupportLanguage(p.supportLang, supportFallback),
         showTranslations:
           typeof p.showTranslations === "boolean" ? p.showTranslations : true,
-        voice: getPreferredTTSVoice(),
       });
       setIsLoading(false);
     });
@@ -913,20 +912,13 @@ function buildStreamingPrompt({
    Speech format grading helpers
 --------------------------- */
 const SPEECH_CRITERIA = [
-  { key: "accuracy", en: "Accuracy", es: "Precisión", it: "Precisione", fr: "Precision", de: "Genauigkeit", ja: "正確さ", hi: "शुद्धता", ar: "الدقة", zh: "准确性" },
-  { key: "completeness", en: "Completeness", es: "Completitud", it: "Completezza", fr: "Completude", de: "Vollständigkeit", ja: "完全性", hi: "पूर्णता", ar: "الاكتمال", zh: "完整性" },
-  { key: "pronunciation", en: "Pronunciation", es: "Pronunciación", it: "Pronuncia", fr: "Prononciation", de: "Aussprache", ja: "発音", hi: "उच्चारण", ar: "النطق", zh: "发音" },
-  { key: "fluency", en: "Fluency", es: "Fluidez", it: "Fluidità", fr: "Fluidite", de: "Flüssigkeit", ja: "流暢さ", hi: "प्रवाह", ar: "الطلاقة", zh: "流利度" },
-  { key: "confidence", en: "Confidence", es: "Confianza", it: "Sicurezza", fr: "Confiance", de: "Sicherheit", ja: "自信", hi: "आत्मविश्वास", ar: "الثقة", zh: "自信度" },
-  { key: "comprehension", en: "Comprehension", es: "Comprensión", it: "Comprensione", fr: "Comprehension", de: "Verständnis", ja: "理解", hi: "समझ", ar: "الفهم", zh: "理解力" },
+  { key: "accuracy", en: "Accuracy", es: "Precisión", it: "Precisione", fr: "Précision", de: "Genauigkeit", ja: "正確さ", hi: "शुद्धता", ar: "الدقة", zh: "准确性", pt: "Precisão" },
+  { key: "completeness", en: "Completeness", es: "Completitud", it: "Completezza", fr: "Complétude", de: "Vollständigkeit", ja: "完全性", hi: "पूर्णता", ar: "الاكتمال", zh: "完整性", pt: "Completude" },
+  { key: "pronunciation", en: "Pronunciation", es: "Pronunciación", it: "Pronuncia", fr: "Prononciation", de: "Aussprache", ja: "発音", hi: "उच्चारण", ar: "النطق", zh: "发音", pt: "Pronúncia" },
+  { key: "fluency", en: "Fluency", es: "Fluidez", it: "Fluidità", fr: "Fluidité", de: "Flüssigkeit", ja: "流暢さ", hi: "प्रवाह", ar: "الطلاقة", zh: "流利度", pt: "Fluência" },
+  { key: "confidence", en: "Confidence", es: "Confianza", it: "Sicurezza", fr: "Confiance", de: "Sicherheit", ja: "自信", hi: "आत्मविश्वास", ar: "الثقة", zh: "自信度", pt: "Confiança" },
+  { key: "comprehension", en: "Comprehension", es: "Comprensión", it: "Comprensione", fr: "Compréhension", de: "Verständnis", ja: "理解", hi: "समझ", ar: "الفهم", zh: "理解力", pt: "Compreensão" },
 ];
-
-function speechScoreColor(score) {
-  if (score >= 8) return "green";
-  if (score >= 6) return "teal";
-  if (score >= 4) return "yellow";
-  return "purple";
-}
 
 /* ---------------------------
    Component
@@ -938,6 +930,7 @@ export default function History({
   onSkip = null,
   lessonEarnedXp = 0,
 }) {
+  useSpeechReady();
   const uiLang = useMemo(
     () => resolveHistoryUiLanguage(userLanguage),
     [userLanguage],
@@ -952,27 +945,10 @@ export default function History({
   const paperHeading = "#5a4736";
   const paperMuted = "#7c6955";
   const paperPanelBg = "rgba(255, 250, 241, 0.96)";
-  const paperPanelBgSoft = "rgba(242, 234, 220, 0.9)";
-  const paperPanelBgRaised = "rgba(247, 240, 229, 0.98)";
-  const paperPanelBorder = "rgba(185, 156, 118, 0.34)";
   const paperPanelShadow = "0 16px 34px rgba(97, 74, 47, 0.14)";
   const paperSecondaryButtonHoverBg = "rgba(245, 236, 222, 0.98)";
   const paperSuccessBg =
     "linear-gradient(135deg, rgba(231, 246, 233, 0.96), rgba(249, 243, 233, 0.95))";
-  const speechAccentMap = isLightTheme
-    ? {
-        green: "#358f67",
-        teal: "#2f8f88",
-        yellow: "#a87318",
-        purple: "#8d63c7",
-      }
-    : {
-        green: "#48BB78",
-        teal: "#38B2AC",
-        yellow: "#ECC94B",
-        purple: "#B794F4",
-      };
-
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
   }, []);
@@ -1115,10 +1091,7 @@ export default function History({
     }
   }, []);
 
-  // Browser SpeechRecognition support
-  const hasSpeechRecognition =
-    typeof window !== "undefined" &&
-    !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  const canReadAloud = canRecordSpeech();
 
   // Voice mode: while the screen's own mic records the learner reading, the
   // voice stays quiet and deaf (it must not answer the reading as talk).
@@ -1130,28 +1103,20 @@ export default function History({
   }
 
   function startListening() {
-    const SpeechRec =
-      window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRec) return;
+    if (!canReadAloud) return;
     stopSpeech();
     noteHandsFreeAudioTap("Start mic");
     releaseVoiceMicHold();
     speechRecRef.current?.dispose();
     setSpeechTranscript("");
     setSpeechRecordingError(null);
-    // SpeechRecognition also captures mic audio — ensure the audio session
-    // allows capture, otherwise mobile Safari rejects it under "playback".
-    try {
-      if (typeof navigator !== "undefined" && navigator.audioSession &&
-          navigator.audioSession.type !== "play-and-talk") {
-        navigator.audioSession.type = "play-and-talk";
-      }
-    } catch {
-      // Best-effort; recognition will surface real failures.
-    }
     const recorder = createReadingSpeechRecorder({
-      Recognition: SpeechRec,
-      singleUtterance: /Android/i.test(navigator.userAgent || ""),
+      transcribe: (chunks) =>
+        transcribeAnswer({
+          model: speechAnswerModel,
+          chunks,
+          language: getLanguagePromptName(targetLang) || targetLang,
+        }),
       onTranscript: setSpeechTranscript,
       onState: (state) => {
         setIsListening(state === "listening");
@@ -1161,7 +1126,7 @@ export default function History({
       onError: (error) => setSpeechRecordingError(getSpeechPracticeErrorFeedback(error, t)),
     });
     speechRecRef.current = recorder;
-    recorder.start(BCP47[targetLang]?.tts || "es-MX");
+    void recorder.start();
     // After start(): its internal reset reports "idle" before "listening".
     voiceMicHoldRef.current = holdHandsFreeMic();
   }
@@ -1435,7 +1400,7 @@ export default function History({
     const xpReason = "Immediate random 5–8 XP award.";
 
     const chosenReviewFormat =
-      hasSpeechRecognition && Math.random() < 0.5 ? "speech" : "question";
+      canReadAloud && Math.random() < 0.5 ? "speech" : "question";
 
     const payload = {
       title: cleanTitle,
@@ -1633,7 +1598,7 @@ export default function History({
         xpAward: getRandomHistoryXp(),
         xpReason: "Immediate random 5–8 XP award.",
         reviewFormat:
-          hasSpeechRecognition && Math.random() < 0.5 ? "speech" : "question",
+          canReadAloud && Math.random() < 0.5 ? "speech" : "question",
         reviewQuestion: normalizeReviewQuestion(
           bundledReviewQuestion,
           plannedReviewQuestionType,
@@ -1741,7 +1706,6 @@ export default function History({
       const player = await getTTSPlayer({
         text,
         langTag: langTag || TTS_LANG_TAG.es,
-        voice: getPreferredTTSVoice(),
         responseFormat: LOW_LATENCY_TTS_FORMAT,
       });
 
@@ -2062,10 +2026,13 @@ Return ONLY valid JSON:
           en: "Could not generate feedback. Keep practicing!",
           es: "No se pudo generar retroalimentación. ¡Sigue practicando!",
           it: "Impossibile generare il feedback. Continua a praticare!",
-          fr: "Impossible de generer un retour. Continue a pratiquer !",
+          fr: "Impossible de générer un retour. Continue à pratiquer !",
           ja: "フィードバックを生成できませんでした。練習を続けましょう！",
           ar: "مقدرناش نولّد تقييم. كمّل تدريب!",
           zh: "无法生成反馈。继续练习！",
+          pt: "Não foi possível gerar o feedback. Continue praticando!",
+          de: "Feedback konnte nicht erstellt werden. Übe weiter!",
+          hi: "फ़ीडबैक तैयार नहीं हो सका। अभ्यास जारी रखें!",
         }),
         scores: {},
       });
@@ -2129,7 +2096,7 @@ Return ONLY valid JSON:
     ) {
       const chosen =
         activeLecture?.reviewFormat ||
-        (hasSpeechRecognition && Math.random() < 0.5 ? "speech" : "question");
+        (canReadAloud && Math.random() < 0.5 ? "speech" : "question");
       setReviewFormat(chosen);
       if (!activeLecture?.reviewFormat && activeLecture?.id) {
         setLectures((prev) =>
@@ -2144,7 +2111,7 @@ Return ONLY valid JSON:
     activeLecture?.reviewFormat,
     activeLecture?.target,
     draftLecture,
-    hasSpeechRecognition,
+    canReadAloud,
     isGenerating,
     reviewFormat,
   ]); // eslint-disable-line
@@ -2677,12 +2644,16 @@ Return ONLY valid JSON:
                   fr: "Nous n'avons pas pu créer une nouvelle lecture. Réessayez.",
                   de: "Es konnte kein neuer Lesetext erstellt werden. Bitte versuche es erneut.",
                   ja: "新しい読解文を作成できませんでした。もう一度お試しください。",
+                  pt: "Não foi possível criar uma nova leitura. Tente de novo.",
+                  hi: "नया पाठ तैयार नहीं हो सका। फिर से कोशिश करें।",
+                  ar: "ماقدرناش نعمل نص جديد للقراءة. جرّب تاني.",
+                  zh: "无法生成新的阅读内容。请重试。",
                 })}</Text>
                 <Button onClick={() => {
                   noteHandsFreeHandAction("Try again");
                   generateNextLectureGeminiStream();
                 }}>{uiCopy(supportLang, {
-                  en: "Try again", es: "Intentar de nuevo", it: "Riprova", fr: "Réessayer", de: "Erneut versuchen", ja: "再試行",
+                  en: "Try again", es: "Intentar de nuevo", it: "Riprova", fr: "Réessayer", de: "Erneut versuchen", ja: "再試行", pt: "Tentar de novo", hi: "फिर से कोशिश करें", ar: "جرّب تاني", zh: "重试",
                 })}</Button>
               </VStack>
             ) : viewLecture ? (
@@ -3320,7 +3291,7 @@ Return ONLY valid JSON:
                     <Button
                       colorScheme={isListening ? "pink" : "teal"}
                       isLoading={isGradingSpeech || isSpeechFinalizing}
-                      isDisabled={!hasSpeechRecognition || isGradingSpeech || isSpeechFinalizing}
+                      isDisabled={!canReadAloud || isGradingSpeech || isSpeechFinalizing}
                       leftIcon={
                         !isListening && !speechTranscript.trim() ? (
                           <FaMicrophone />
@@ -3519,189 +3490,15 @@ Return ONLY valid JSON:
                     </VStack>
                   )}
 
-                  {/* Total score */}
-                  {speechFeedback.scores &&
-                    Object.keys(speechFeedback.scores).length > 0 &&
-                    (() => {
-                      let totalScore = 0;
-                      let count = 0;
-                      SPEECH_CRITERIA.forEach((c) => {
-                        const d = speechFeedback.scores[c.key];
-                        const s =
-                          typeof d?.score === "number"
-                            ? Math.max(1, Math.min(10, d.score))
-                            : typeof d === "number"
-                              ? Math.max(1, Math.min(10, d))
-                              : null;
-                        if (s !== null) {
-                          totalScore += s;
-                          count++;
-                        }
-                      });
-                      if (count === 0) return null;
-                      const avg = totalScore / count;
-                      const totalAccent =
-                        speechAccentMap[speechScoreColor(avg)] || "#A0AEC0";
-                      return (
-                        <Box
-                          bg={
-                            isLightTheme
-                              ? paperPanelBgSoft
-                              : "rgba(0,0,0,0.25)"
-                          }
-                          px={4}
-                          py={2.5}
-                          rounded="xl"
-                          style={questionSquircleStyle}
-                          borderWidth="1px"
-                          borderColor={totalAccent}
-                          textAlign="center"
-                          boxShadow={
-                            isLightTheme
-                              ? "inset 0 1px 0 rgba(255,255,255,0.28)"
-                              : undefined
-                          }
-                        >
-                          <Text
-                            fontWeight="semibold"
-                            fontSize="xs"
-                            color={isLightTheme ? paperMuted : undefined}
-                            opacity={isLightTheme ? 1 : 0.7}
-                            textTransform="uppercase"
-                            letterSpacing="0.05em"
-                            mb={0.5}
-                          >
-                            {t("history_speech_total_score")}
-                          </Text>
-                          <Text
-                            fontSize="2xl"
-                            fontWeight="bold"
-                            color={totalAccent}
-                            lineHeight="1"
-                          >
-                            {totalScore}
-                            <Text
-                              as="span"
-                              fontSize="sm"
-                              color={isLightTheme ? paperMuted : undefined}
-                              opacity={isLightTheme ? 1 : 0.5}
-                              fontWeight="normal"
-                            >
-                              /{count * 10}
-                            </Text>
-                          </Text>
-                        </Box>
-                      );
-                    })()}
-
-                  {/* Score breakdown grid */}
-                  {speechFeedback.scores &&
-                    Object.keys(speechFeedback.scores).length > 0 && (
-                      <Box>
-                        <Text
-                          fontWeight="semibold"
-                          fontSize="xs"
-                          mb={2}
-                          color={isLightTheme ? paperMuted : undefined}
-                          opacity={isLightTheme ? 1 : 0.7}
-                          textTransform="uppercase"
-                          letterSpacing="0.05em"
-                        >
-                          {t("history_speech_breakdown")}
-                        </Text>
-                        <Grid
-                          templateColumns={{ base: "1fr", sm: "repeat(2, 1fr)" }}
-                          gap={2}
-                        >
-                          {SPEECH_CRITERIA.map((criterion) => {
-                            const data = speechFeedback.scores[criterion.key];
-                            const score =
-                              typeof data?.score === "number"
-                                ? Math.max(1, Math.min(10, data.score))
-                                : typeof data === "number"
-                                  ? Math.max(1, Math.min(10, data))
-                                  : null;
-                            if (score === null) return null;
-                            const note =
-                              typeof data?.note === "string" ? data.note : "";
-                            const color = speechScoreColor(score);
-                            const accent =
-                              speechAccentMap[color] || "#A0AEC0";
-                            return (
-                              <GridItem key={criterion.key}>
-                                <Box
-                                  bg={
-                                    isLightTheme
-                                      ? paperPanelBgRaised
-                                      : "rgba(0,0,0,0.2)"
-                                  }
-                                  px={3}
-                                  py={2.5}
-                                  rounded="lg"
-                                  style={questionSquircleStyle}
-                                  borderLeft="3px solid"
-                                  borderColor={accent}
-                                  borderWidth={isLightTheme ? "1px" : undefined}
-                                  borderTopColor={
-                                    isLightTheme ? paperPanelBorder : undefined
-                                  }
-                                  borderRightColor={
-                                    isLightTheme ? paperPanelBorder : undefined
-                                  }
-                                  borderBottomColor={
-                                    isLightTheme ? paperPanelBorder : undefined
-                                  }
-                                  boxShadow={
-                                    isLightTheme
-                                      ? "0 6px 18px rgba(97, 74, 47, 0.08)"
-                                      : undefined
-                                  }
-                                  h="100%"
-                                >
-                                  <HStack
-                                    justify="space-between"
-                                    align="center"
-                                    mb={1}
-                                  >
-                                    <Text
-                                      fontSize="xs"
-                                      fontWeight="semibold"
-                                      color={
-                                        isLightTheme ? paperHeading : undefined
-                                      }
-                                      opacity={isLightTheme ? 1 : 0.85}
-                                    >
-                                      {criterion[supportLang] || criterion.en}
-                                    </Text>
-                                    <Text
-                                      fontSize="lg"
-                                      fontWeight="bold"
-                                      color={accent}
-                                      lineHeight="1"
-                                    >
-                                      {score}
-                                    </Text>
-                                  </HStack>
-                                  {note && (
-                                    <Text
-                                      fontSize="2xs"
-                                      color={
-                                        isLightTheme ? paperMuted : undefined
-                                      }
-                                      opacity={isLightTheme ? 1 : 0.55}
-                                      lineHeight="1.4"
-                                      noOfLines={3}
-                                    >
-                                      {note}
-                                    </Text>
-                                  )}
-                                </Box>
-                              </GridItem>
-                            );
-                          })}
-                        </Grid>
-                      </Box>
-                    )}
+                  <ScoreReport
+                    criteria={SPEECH_CRITERIA}
+                    scores={speechFeedback.scores}
+                    lang={supportLang}
+                    label={t("history_speech_breakdown")}
+                    totalLabel={t("history_speech_total_score")}
+                    lowTone="purple"
+                    plain
+                  />
                 </VStack>
               </Box>
             )

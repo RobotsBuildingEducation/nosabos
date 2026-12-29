@@ -32,7 +32,7 @@ for (const statement of ast.program.body) {
   if (statement.type !== "VariableDeclaration") continue;
   for (const declaration of statement.declarations) {
     if (declaration.id?.name !== "baseLearningPath") continue;
-    basePathObject = declaration.init?.arguments?.[0] || null;
+    basePathObject = declaration.init || null;
   }
 }
 
@@ -59,33 +59,32 @@ for (const property of basePathObject.properties) {
 }
 
 const importStart = source.indexOf("import ");
-const helperStart = source.indexOf("const withLocalizedSkillTreeText");
 const skillStatusStart = source.indexOf("export const SKILL_STATUS");
 const pipelineStart = source.indexOf("const LESSON_XP_RANGE");
 const pipelineEnd = source.indexOf("\nconst cefrAlignedLearningPath");
 
 if (
-  [importStart, helperStart, skillStatusStart, pipelineStart, pipelineEnd].some(
+  [importStart, skillStatusStart, pipelineStart, pipelineEnd].some(
     (index) => index < 0,
   )
 ) {
   throw new Error("Could not locate skill-tree builder source boundaries");
 }
 
+// The app loads the practice-language curriculum and the lesson text one file
+// at a time, so the builder takes them as arguments instead of importing all.
 const imports = source
-  .slice(importStart, helperStart)
+  .slice(importStart, skillStatusStart)
   .replace(
-    /import \{ TARGET_CURRICULUM \} from "\.\/skillTree\/targetCurriculum\/index\.js";\n/,
+    /import \{ (?:TARGET_CURRICULUM|LESSON_TEXT) \} from "[^"]+";\n/g,
     "",
   );
-const localizationHelper = source.slice(helperStart, skillStatusStart);
 const pipeline = source.slice(pipelineStart, pipelineEnd);
 
 const builder = `// Generated from skillTreeData.js by scripts/generateSplitSkillTreeModules.mjs.
 // Keep the transformation pipeline byte-for-byte aligned with the aggregate
 // curriculum while allowing the app to import one raw CEFR level at a time.
 ${imports}
-${localizationHelper}
 ${pipeline}
 
 export function buildLearningPathLevel({
@@ -93,12 +92,11 @@ export function buildLearningPathLevel({
   level,
   targetLang = "es",
   authoredCurriculum,
+  lessonText,
 } = {}) {
-  const baseLearningPath = withLocalizedSkillTreeText({
-    [level]: rawUnits,
-  });
-  const alignedPath = withLocalizedSkillTreeText(
-    applyCEFRScaffolding(baseLearningPath),
+  const alignedPath = applyLessonText(
+    applyCEFRScaffolding({ [level]: rawUnits }),
+    { [level]: lessonText },
   );
   const clonedPath = JSON.parse(JSON.stringify(alignedPath));
   const targetPath = applyAuthoredTargetCurriculum(

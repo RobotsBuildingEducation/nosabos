@@ -102,13 +102,18 @@ import {
 import {
   DEFAULT_TTS_VOICE,
   TTS_LANG_TAG,
-  getPreferredTTSVoice,
   getTTSPlayer,
   primeTTSAudio,
   startTTSPlayback,
 } from "../utils/tts";
 import { generateStarterPhrase, isFoundationStarterLevel } from "../utils/starterPhrase";
-import { REALTIME_PRACTICE_VOICE } from "../utils/realtimePracticeVoice";
+import { buildConversationTurnRules, buildLanguageRule } from "../utils/conversationRealtimePolicy";
+import { resolveConversationVoices } from "../utils/conversationVoicePreferences";
+import {
+  buildThinkingPauseInputConfig,
+  thinkingPauseMsForLevel,
+} from "../utils/geminiLiveBridge";
+import { openGeminiCall } from "../utils/geminiPracticeCall";
 import { extractCEFRLevel, getCEFRPromptHint } from "../utils/cefrUtils";
 import { getAdultBeginnerToneRule } from "../utils/adultBeginnerTone";
 import useSoundSettings from "../hooks/useSoundSettings";
@@ -130,6 +135,7 @@ import { APP_MESSAGE_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
   DEFAULT_TARGET_LANGUAGE,
+  LANGUAGE_LOCALES,
   getLanguagePromptName,
   normalizePracticeLanguage,
   normalizeSupportLanguage,
@@ -139,14 +145,10 @@ import {
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
 import { buildCurriculumPromptContext } from "../utils/lessonCurriculum";
-import { getRealtimeUrl, getResponsesUrl } from "../utils/proxyEndpoints";
-import { getReportedMicIssue, requestMicrophone } from "../utils/micAccess";
+import { getResponsesUrl } from "../utils/proxyEndpoints";
+import { getReportedMicIssue } from "../utils/micAccess";
 import { getMicAccessInlineText } from "../utils/micAccessCopy";
 
-const REALTIME_MODEL =
-  (import.meta.env.VITE_REALTIME_MODEL || "gpt-realtime-2.1-mini") + "";
-
-const REALTIME_URL = getRealtimeUrl(REALTIME_MODEL);
 const RESPONSES_URL = getResponsesUrl();
 const TRANSLATE_MODEL =
   import.meta.env.VITE_OPENAI_TRANSLATE_MODEL || "gpt-6-luna";
@@ -781,13 +783,8 @@ export default function RealTimeTest({
   const replayRidSetRef = useRef(new Set());
   const replayAudioRef = useRef(null);
 
-  // Guardrails
-  const guardrailItemIdsRef = useRef([]);
-  const pendingGuardrailTextRef = useRef("");
-
   // Idle gating
   const isIdleRef = useRef(true);
-  const idleWaitersRef = useRef([]);
   const assistantInputLockedRef = useRef(false);
 
   // Connection/UI state
@@ -815,9 +812,6 @@ export default function RealTimeTest({
   // Learning prefs (now controlled globally; we still mirror them locally)
   const [level, setLevel] = useState("beginner");
   const [supportLang, setSupportLang] = useState(initialSupportLanguage);
-  const [voice, setVoice] = useState(() =>
-    getPreferredTTSVoice(REALTIME_PRACTICE_VOICE),
-  );
   const [targetLang, setTargetLang] = useState(initialTargetLanguage);
   const [showTranslations, setShowTranslations] = useState(true);
   const [practicePronunciation, setPracticePronunciation] = useState(
@@ -835,8 +829,16 @@ export default function RealTimeTest({
     [onConnectionStatusChange],
   );
 
+  // The saved Tutor volume applies here too, live during a call.
+  const tutorVolume = useSoundSettings((s) => s.tutorVolume);
+  useEffect(() => {
+    if (!starterTtsDuckRef.current) dcRef.current?.setOutputGain?.(tutorVolume);
+  }, [tutorVolume]);
+
   // live refs
-  const voiceRef = useRef(voice);
+  // Saved Tutor voice picks (tutorVoiceByLang, tutorVoice, voice): the partner
+  // speaks with the learner's own Tutor voice.
+  const voicePicksRef = useRef(user?.progress);
   const levelRef = useRef(level);
   const supportLangRef = useRef(supportLang);
   const goalLocalizationBusyRef = useRef(false);
@@ -846,9 +848,6 @@ export default function RealTimeTest({
   const cefrLevelRef = useRef(cefrLevel);
 
   // hydrate refs on changes
-  useEffect(() => {
-    voiceRef.current = voice;
-  }, [voice]);
   useEffect(() => {
     levelRef.current = level;
   }, [level]);
@@ -1024,9 +1023,7 @@ export default function RealTimeTest({
     try { cleanup?.(); } catch { /* Best effort playback cleanup. */ }
     const duck = starterTtsDuckRef.current;
     starterTtsDuckRef.current = null;
-    if (duck?.remote && duck.remote.srcObject === duck.remoteStream) {
-      duck.remote.muted = duck.remoteWasMuted;
-    }
+    if (duck) dcRef.current?.setOutputGain?.(useSoundSettings.getState().tutorVolume);
     duck?.micTracks.forEach((track) => {
       track.enabled = canEnableRealtimeInput({
         enabled: track.readyState === "live",
@@ -1048,16 +1045,10 @@ export default function RealTimeTest({
       .replace(/\s+([.,!?;:])/g, "$1").trim();
     if (!text) return;
     const requestId = ++starterTtsRequestRef.current;
-    const remote = audioRef.current;
     const micTracks = (localRef.current?.getAudioTracks?.() || [])
       .filter((track) => track.enabled);
-    starterTtsDuckRef.current = {
-      remote,
-      remoteStream: remote?.srcObject,
-      remoteWasMuted: remote?.muted,
-      micTracks,
-    };
-    if (remote?.srcObject) remote.muted = true;
+    starterTtsDuckRef.current = { micTracks };
+    dcRef.current?.setOutputGain?.(0);
     micTracks.forEach((track) => { track.enabled = false; });
     try {
       if (dcRef.current?.readyState === "open") {
@@ -1068,7 +1059,6 @@ export default function RealTimeTest({
     try {
       const player = await getTTSPlayer({
         text,
-        voice: getPreferredTTSVoice(voiceRef.current),
         langTag: TTS_LANG_TAG[targetLangRef.current] || TTS_LANG_TAG.es,
       });
       if (requestId !== starterTtsRequestRef.current) {
@@ -1319,6 +1309,7 @@ export default function RealTimeTest({
   useEffect(() => {
     const p = user?.progress;
     if (!p) return;
+    voicePicksRef.current = p;
     primeRefsFromPrefs(applyLanguagePropOverrides(p));
     scheduleSessionUpdate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1354,14 +1345,6 @@ export default function RealTimeTest({
     currentGoal?.title_en,
     hydrated,
   ]);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    scheduleProfileSave();
-    if (dcRef.current?.readyState === "open") {
-      applyVoiceNow({ speakProbe: true });
-    }
-  }, [voice, hydrated]);
 
   useEffect(() => {
     applyLanguagePolicyNow();
@@ -1470,13 +1453,6 @@ export default function RealTimeTest({
   /* ---------------------------
      Connect / Disconnect
   --------------------------- */
-  function waitUntilIdle(timeoutMs = 2000) {
-    if (isIdleRef.current) return Promise.resolve();
-    return new Promise((resolve) => {
-      idleWaitersRef.current.push(resolve);
-      setTimeout(resolve, timeoutMs);
-    });
-  }
   function isHandsFreeBargeInActive() {
     return Boolean(useHandsFreeVoiceStore.getState().active);
   }
@@ -1489,48 +1465,11 @@ export default function RealTimeTest({
     ) {
       return null;
     }
-    return {
-      type: "server_vad",
-      silence_duration_ms: pauseMsRef.current || 2000,
-      threshold: 0.35,
-      prefix_padding_ms: 120,
-      create_response: !allowBargeIn,
-      interrupt_response: allowBargeIn,
-    };
-  }
-  function buildRealtimeAudioSession({
-    instructions,
-    voice,
-    turnDetection,
-    transcription = false,
-    transcriptionLanguage,
-  } = {}) {
-    const input = { turn_detection: turnDetection };
-    if (transcription) {
-      input.transcription = {
-        model: "gpt-4o-mini-transcribe",
-        ...(transcriptionLanguage ? { language: transcriptionLanguage } : {}),
-      };
-    }
-
-    const output = { format: { type: "audio/pcm", rate: 24000 } };
-    if (voice) output.voice = voice;
-
-    const session = {
-      type: "realtime",
-      output_modalities: ["audio"],
-      audio: { input, output },
-    };
-    if (instructions) session.instructions = instructions;
-    return session;
+    // Gemini finds the end of a turn itself; this only opens its microphone.
+    return { type: "server_vad" };
   }
   function buildRealtimeVadSession(turnDetection) {
-    return {
-      type: "realtime",
-      audio: {
-        input: { turn_detection: turnDetection },
-      },
-    };
+    return { turn_detection: turnDetection };
   }
   function setLocalMicEnabled(enabled) {
     enabled = canEnableRealtimeInput({
@@ -1539,6 +1478,10 @@ export default function RealTimeTest({
       paused: isPausedRef.current,
       locked: assistantInputLockedRef.current && !isHandsFreeBargeInActive(),
     });
+    // Through the bridge too: closed means no billable audio is sent.
+    try {
+      dcRef.current?.setInputAudioEnabled?.(enabled);
+    } catch { /* the connection may already be closed */ }
     try {
       localRef.current?.getAudioTracks?.().forEach((track) => {
         track.enabled = enabled;
@@ -1676,7 +1619,7 @@ export default function RealTimeTest({
       resumeRealtimeSpeech({
         channel: dcRef.current,
         speech: pausedSpeechRef.current,
-        instructions: buildLanguageInstructionsFromRefs(),
+        instructions: buildTurnNotes(),
         onComplete: () => {
           if (connectionEpoch !== connectionEpochRef.current || isPausedRef.current) return;
           pausedSpeechRef.current = null;
@@ -1743,12 +1686,13 @@ export default function RealTimeTest({
     setErr("");
     if (!resume) setMessages([]);
     respToMsg.current.clear();
-    guardrailItemIdsRef.current = [];
-    pendingGuardrailTextRef.current = "";
     clearAllDebouncers();
     setStatus("connecting");
     setUiState("idle");
     try {
+      // Made during the learner's tap: phones keep a later one suspended.
+      const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      audioCtxRef.current = audioContext;
       if (useHandsFreeVoiceStore.getState().active) {
         await useHandsFreeVoiceStore
           .getState()
@@ -1762,174 +1706,66 @@ export default function RealTimeTest({
       if (npub) await ensureUserDoc(npub);
       if (connectionEpoch !== connectionEpochRef.current) return;
 
-      const pc = new RTCPeerConnection();
-      pcRef.current = pc;
-
-      const remote = new MediaStream();
-      if (audioRef.current) {
-        audioRef.current.srcObject = remote;
-        audioRef.current.autoplay = true;
-        audioRef.current.playsInline = true;
-      }
-      pc.ontrack = (e) => {
-        if (connectionEpoch !== connectionEpochRef.current) return;
-        e.streams[0].getTracks().forEach((t) => remote.addTrack(t));
-        if (!audioGraphReadyRef.current) {
-          try {
-            const Ctx = window.AudioContext || window.webkitAudioContext;
-            const ctx = new Ctx();
-            const srcNode = ctx.createMediaStreamSource(remote);
-            const analyser = ctx.createAnalyser();
-            analyser.fftSize = 2048;
-            analyser.smoothingTimeConstant = 0.15;
-            const dest = ctx.createMediaStreamDestination();
-            srcNode.connect(analyser);
-            srcNode.connect(dest);
-            audioCtxRef.current = ctx;
-            analyserRef.current = analyser;
-            floatBufRef.current = new Float32Array(analyser.fftSize);
-            captureOutRef.current = dest.stream;
-            // Analyse the microphone without routing it to the speakers.
-            const micSource = ctx.createMediaStreamSource(localRef.current);
-            const micAnalyser = ctx.createAnalyser();
-            micAnalyser.fftSize = 2048;
-            micSource.connect(micAnalyser);
-            micAnalyserRef.current = micAnalyser;
-            micFloatBufRef.current = new Float32Array(micAnalyser.fftSize);
-            void ctx.resume().catch(() => {});
-            audioGraphReadyRef.current = true;
-          } catch (e) {
-            console.warn(
-              "AudioContext init (ontrack) failed:",
-              e?.message || e,
-            );
-          }
-        }
-      };
-      pc.addTransceiver("audio", { direction: "recvonly" });
-
-      // Must precede getUserMedia: a "playback" audioSession (set by the TTS
-      // unlock) makes mobile Safari throw "AudioSession category not compatible
-      // with audio capture".
+      let savedPrefs = null;
       try {
-        if (typeof navigator !== "undefined" && navigator.audioSession &&
-            navigator.audioSession.type !== "play-and-talk") {
-          navigator.audioSession.type = "play-and-talk";
-        }
-      } catch {
-        // Best-effort; getUserMedia will surface real failures.
-      }
-      const local = await requestMicrophone({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
+        const snap = npub ? await getDoc(doc(database, "users", npub)) : null;
+        savedPrefs = snap?.exists() ? snap.data()?.progress || null : null;
+      } catch { /* The settings already on this screen still apply. */ }
+      if (connectionEpoch !== connectionEpochRef.current) return;
+      if (savedPrefs) voicePicksRef.current = savedPrefs;
+      const sessionPrefs = applyLanguagePropOverrides(savedPrefs || {});
+      primeRefsFromPrefs(sessionPrefs);
+
+      assistantInputLockedRef.current = resumeSpeech;
+      const call = await openGeminiCall({
+        audioContext,
+        audioElement: audioRef.current,
+        inputAudioEnabled: !resumeMuted && !resumeSpeech,
+        allowBargeIn: isHandsFreeBargeInActive(),
+        instructions: buildLanguageInstructions(sessionPrefs),
+        turnNotes: buildTurnNotes,
+        // Voice-Only Mode: the voice guide decides first (see below).
+        autoReply: () => !isHandsFreeBargeInActive(),
+        locales: [
+          LANGUAGE_LOCALES[normalizePracticeLanguage(targetLangRef.current)],
+          LANGUAGE_LOCALES[normalizeSupportLanguage(supportLangRef.current)],
+        ],
+        ...resolveConversationVoices(voicePicksRef.current, targetLangRef.current),
+        realtimeInputConfig: buildThinkingPauseInputConfig(
+          thinkingPauseMsForLevel(cefrLevelRef.current, pauseMsRef.current),
+        ),
+        volume: useSoundSettings.getState().tutorVolume,
+        onEvent: (event) => {
+          if (connectionEpoch !== connectionEpochRef.current || isPausedRef.current) return;
+          return handleRealtimeEventRef.current?.(event);
+        },
+        onError: (message) => {
+          if (connectionEpoch === connectionEpochRef.current) setErr((p) => p || message);
+        },
+        onAudioGraph: ({ analyser, floatBuffer, stream, micAnalyser, micFloatBuffer }) => {
+          if (connectionEpoch !== connectionEpochRef.current) return;
+          analyserRef.current = analyser;
+          floatBufRef.current = floatBuffer;
+          captureOutRef.current = stream;
+          micAnalyserRef.current = micAnalyser;
+          micFloatBufRef.current = micFloatBuffer;
+          audioGraphReadyRef.current = true;
         },
       });
       if (connectionEpoch !== connectionEpochRef.current) {
-        local.getTracks().forEach((track) => track.stop());
-        pc.close();
+        await call.close();
         return;
       }
-      localRef.current = local;
-      assistantInputLockedRef.current = resumeSpeech;
-      setLocalMicEnabled(true);
-      local.getTracks().forEach((track) => pc.addTrack(track, local));
-
-      const dc = pc.createDataChannel("oai-events");
-      dcRef.current = dc;
-
-      // 🛡️ Set session when DC opens
-      dc.onopen = async () => {
-        if (connectionEpoch !== connectionEpochRef.current) return;
-        let savedPrefs = null;
-        try {
-          const npub = currentNpub;
-          if (npub) {
-            const snap = await getDoc(doc(database, "users", npub));
-            savedPrefs = snap.exists() ? snap.data()?.progress || null : null;
-          }
-        } catch {}
-        if (connectionEpoch !== connectionEpochRef.current) return;
-        const sessionPrefs = applyLanguagePropOverrides(savedPrefs || {});
-        primeRefsFromPrefs(sessionPrefs);
-
-        const voiceName = getPreferredTTSVoice(voiceRef.current);
-        voiceRef.current = voiceName;
-        setVoice(voiceName);
-        const instructions = buildLanguageInstructions(sessionPrefs);
-        const tLang = sessionPrefs.targetLang || targetLangRef.current || "es";
-        const WHISPER_STT_LANG = {
-          ar: "ar",
-          zh: "zh",
-          en: "en",
-          es: "es",
-          pt: "pt",
-          fr: "fr",
-          it: "it",
-          ja: "ja",
-          nl: "nl",
-          ru: "ru",
-          de: "de",
-          el: "el",
-          pl: "pl",
-          ga: "ga",
-        };
-        const sttLang = WHISPER_STT_LANG[tLang];
-
-        dc.send(
-          JSON.stringify({
-            type: "session.update",
-            session: buildRealtimeAudioSession({
-              instructions,
-              voice: voiceName,
-              turnDetection: buildTurnDetectionConfig(),
-              transcription: true,
-              transcriptionLanguage: isHandsFreeBargeInActive() ? undefined : sttLang,
-            }),
-          }),
-        );
-
-        pendingGuardrailTextRef.current = instructions;
-        dc.send(
-          JSON.stringify({
-            type: "conversation.item.create",
-            item: {
-              type: "message",
-              role: "system",
-              content: [{ type: "input_text", text: instructions }],
-            },
-          }),
-        );
-
-        if (resumeSpeech) resumePausedSpeech(connectionEpoch);
-        setTimeout(() => {
-          if (connectionEpoch === connectionEpochRef.current && !isPausedRef.current) applyLanguagePolicyNow();
-        }, 60);
-      };
-
-      dc.onmessage = (event) => {
-        if (connectionEpoch !== connectionEpochRef.current || isPausedRef.current) return;
-        return handleRealtimeEvent(event);
-      };
-
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      const resp = await appCheckFetch(REALTIME_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/sdp" },
-        body: offer.sdp,
-      });
-      const answer = await resp.text();
-      if (!resp.ok) throw new Error(`SDP exchange failed: HTTP ${resp.status}`);
-      if (connectionEpoch !== connectionEpochRef.current) { pc.close(); return; }
-      await pc.setRemoteDescription({ type: "answer", sdp: answer });
-      if (connectionEpoch !== connectionEpochRef.current) { pc.close(); return; }
+      // One object is both the connection and the message channel.
+      dcRef.current = call;
+      pcRef.current = call;
+      localRef.current = call.mediaStream;
 
       setStatus("connected");
       aliveRef.current = true;
       setLocalMicEnabled(true);
       setUiState(resumeSpeech ? "thinking" : "listening");
+      if (resumeSpeech) resumePausedSpeech(connectionEpoch);
       scheduleAutoStop();
     } catch (e) {
       if (connectionEpoch !== connectionEpochRef.current) return;
@@ -1946,6 +1782,7 @@ export default function RealTimeTest({
     }
   }
 
+  const lastUserMessageIdRef = useRef(null);
   // The rid of a line the app is speaking through the call (not the partner).
   const appLineRidRef = useRef(null);
   const handsFreeVoiceActive = useHandsFreeVoiceStore((s) => s.active);
@@ -2085,7 +1922,7 @@ export default function RealTimeTest({
     } catch {}
     recMapRef.current.clear();
     recChunksRef.current.clear();
-    for (const id of recTailRef.current.values()) clearInterval(id);
+    for (const id of recTailRef.current.values()) clearTimeout(id);
     recTailRef.current.clear();
     replayRidSetRef.current.clear();
 
@@ -2094,14 +1931,7 @@ export default function RealTimeTest({
 
     clearAllDebouncers();
     respToMsg.current.clear();
-    guardrailItemIdsRef.current = [];
-    pendingGuardrailTextRef.current = "";
     isIdleRef.current = true;
-    idleWaitersRef.current.splice(0).forEach((fn) => {
-      try {
-        fn();
-      } catch {}
-    });
 
     await closingTransport;
     if (stopEpoch !== connectionEpochRef.current) return;
@@ -3215,51 +3045,7 @@ Return ONLY JSON:
     const successCriteria = goal?.successCriteria || "";
     const isTutorial = lessonContent?.topic === "tutorial";
 
-    let strict;
-    if (tLang === "nah") {
-      strict =
-        "Respond ONLY in Eastern Huasteca Nahuatl (Náhuatl Huasteco Oriental). Do not use Spanish or English.";
-    } else if (tLang === "es") {
-      strict = "Responde ÚNICAMENTE en español. No uses inglés ni náhuatl.";
-    } else if (tLang === "pt") {
-      strict =
-        "Responda APENAS em português brasileiro. Não use espanhol ou inglês.";
-    } else if (tLang === "fr") {
-      strict =
-        "Réponds UNIQUEMENT en français. N'utilise ni l'anglais ni l'espagnol.";
-    } else if (tLang === "it") {
-      strict = "Rispondi SOLO in italiano. Non usare inglese o spagnolo.";
-    } else if (tLang === "zh") {
-      strict =
-        "请只用普通话中文回答。不要使用英语或西班牙语。Respond ONLY in Mandarin Chinese.";
-    } else if (tLang === "nl") {
-      strict =
-        "Antwoord ALLEEN in het Nederlands. Gebruik geen Engels of Spaans.";
-    } else if (tLang === "ja") {
-      strict =
-        "日本語のみで応答してください。英語やスペイン語は使用しないでください。Respond ONLY in Japanese.";
-    } else if (tLang === "ru") {
-      strict =
-        "Отвечайте ТОЛЬКО на русском языке. Не используйте английский или испанский. Respond ONLY in Russian.";
-    } else if (tLang === "de") {
-      strict =
-        "Antworten Sie NUR auf Deutsch. Verwenden Sie kein Englisch oder Spanisch. Respond ONLY in German.";
-    } else if (tLang === "el") {
-      strict =
-        "Απαντήστε ΜΟΝΟ στα ελληνικά. Μην χρησιμοποιείτε αγγλικά ή ισπανικά. Respond ONLY in Greek.";
-    } else if (tLang === "pl") {
-      strict =
-        "Odpowiadaj TYLKO po polsku. Nie używaj angielskiego ani hiszpańskiego. Respond ONLY in Polish.";
-    } else if (tLang === "ga") {
-      strict =
-        "Freagair i nGaeilge AMHÁIN. Ná húsáid Béarla ná Spáinnis. Respond ONLY in Irish.";
-    } else if (tLang === "yua") {
-      strict =
-        "T'aanen tu'ux maaya t'aan. Ma' a ts'íibaj inglés wa español. Respond ONLY in Yucatec Maya.";
-    } else {
-      strict =
-        "Respond ONLY in English. Do not use Spanish or Eastern Huasteca Nahuatl.";
-    }
+    const strict = buildLanguageRule(tLang);
 
     const levelHint = lessonContentRef.current?.isGoal ? focusedLessonPrompt(lessonContentRef.current) : [getCEFRPromptHint(currentCefrLevel), focusedLessonPrompt(lessonContentRef.current)].filter(Boolean).join("\n");
     const adultBeginnerTone = getAdultBeginnerToneRule(
@@ -3312,8 +3098,17 @@ Return ONLY JSON:
       buildRealtimeResumeContext(pausedMessagesRef.current),
     ].filter(Boolean).join("\n\n");
   }
-  function buildLanguageInstructionsFromRefs() {
-    return buildLanguageInstructions(undefined);
+  /** What every reply must respect, as it stands right now. */
+  function buildTurnNotes() {
+    const goal = goalRef.current;
+    const activeGoal = goalTitleForTarget(goal);
+    return buildConversationTurnRules({
+      languageRule: buildLanguageRule(targetLangRef.current),
+      level: cefrLevelRef.current,
+      goal: activeGoal
+        ? `Quietly help the learner accomplish "${activeGoal}".${goal?.roleplayPrompt ? ` Your role: ${goal.roleplayPrompt}` : ""}`
+        : "",
+    });
   }
 
   function scheduleSessionUpdate() {
@@ -3336,128 +3131,27 @@ Return ONLY JSON:
   }
 
   function applyLanguagePolicyNow() {
-    if (!dcRef.current || dcRef.current.readyState !== "open") return;
     safeCancelActiveResponse();
-
-    const uniqIds = Array.from(new Set(guardrailItemIdsRef.current));
-    for (const id of uniqIds) {
-      try {
-        dcRef.current.send(
-          JSON.stringify({ type: "conversation.item.delete", item_id: id }),
-        );
-      } catch {}
-    }
-    guardrailItemIdsRef.current = [];
-
-    const voiceName = getPreferredTTSVoice(voiceRef.current);
-    const instructions = buildLanguageInstructionsFromRefs();
-
-    try {
-      dcRef.current.send(
-        JSON.stringify({
-          type: "session.update",
-          session: buildRealtimeAudioSession({
-            instructions,
-            voice: voiceName,
-            turnDetection: buildTurnDetectionConfig(),
-            transcription: true,
-          }),
-        }),
-      );
-    } catch {}
-
-    try {
-      pendingGuardrailTextRef.current = instructions;
-      dcRef.current.send(
-        JSON.stringify({
-          type: "conversation.item.create",
-          item: {
-            type: "message",
-            role: "system",
-            content: [{ type: "input_text", text: instructions }],
-          },
-        }),
-      );
-    } catch {}
+    sendSessionUpdate();
   }
 
-  async function applyVoiceNow({ speakProbe = false } = {}) {
-    if (!dcRef.current || dcRef.current.readyState !== "open") return;
-    safeCancelActiveResponse();
-    await waitUntilIdle();
-    const voiceName = getPreferredTTSVoice(voiceRef.current);
-    try {
-      dcRef.current.send(
-        JSON.stringify({
-          type: "session.update",
-          session: buildRealtimeAudioSession({
-            voice: voiceName,
-            turnDetection: buildTurnDetectionConfig(),
-            transcription: true,
-          }),
-        }),
-      );
-    } catch {}
-    await new Promise((r) => setTimeout(r, 40));
-    if (speakProbe) {
-      const probeText =
-        targetLangRef.current === "es"
-          ? "Voz actualizada."
-          : targetLangRef.current === "pt"
-            ? "Voz atualizada."
-            : targetLangRef.current === "fr"
-              ? "Voix mise à jour."
-              : targetLangRef.current === "it"
-                ? "Voce aggiornata."
-                : targetLangRef.current === "nl"
-                  ? "Stem bijgewerkt."
-                  : targetLangRef.current === "zh"
-                    ? "语音已更新。"
-                    : targetLangRef.current === "ja"
-                      ? "音声を更新しました。"
-                      : targetLangRef.current === "ru"
-                        ? "Голос обновлён."
-                        : targetLangRef.current === "de"
-                          ? "Stimme aktualisiert."
-                          : targetLangRef.current === "el"
-                            ? "Η φωνή ενημερώθηκε."
-                            : targetLangRef.current === "pl"
-                              ? "Głos zaktualizowany."
-                              : targetLangRef.current === "ga"
-                                ? "Guth nuashonraithe."
-                                : targetLangRef.current === "yua"
-                                  ? "T'aan ts'áaj."
-                                  : "Voice updated.";
-      try {
-        dcRef.current.send(
-          JSON.stringify({
-            type: "response.create",
-            response: {
-              output_modalities: ["audio"],
-              conversation: "none",
-              instructions: `Say exactly: "${probeText}"`,
-              metadata: { kind: "voice_probe" },
-            },
-          }),
-        );
-      } catch {}
-    }
-  }
-
+  // The policy and voice Gemini uses the next time it opens a session; until
+  // then each reply carries buildTurnNotes().
   function sendSessionUpdate() {
     if (!dcRef.current || dcRef.current.readyState !== "open") return;
-    const voiceName = getPreferredTTSVoice(voiceRef.current);
-    const instructions = buildLanguageInstructionsFromRefs();
+    const { voice, classicVoice } = resolveConversationVoices(
+      voicePicksRef.current,
+      targetLangRef.current,
+    );
     try {
       dcRef.current.send(
         JSON.stringify({
           type: "session.update",
-          session: buildRealtimeAudioSession({
-            instructions,
-            voice: voiceName,
-            turnDetection: buildTurnDetectionConfig(),
-            transcription: true,
-          }),
+          session: {
+            instructions: buildLanguageInstructions(),
+            voice,
+            classic_voice: classicVoice,
+          },
         }),
       );
     } catch {}
@@ -3478,21 +3172,6 @@ Return ONLY JSON:
       if (window.MediaRecorder?.isTypeSupported(mt)) return mt;
     return undefined;
   }
-  function getRMS() {
-    const analyser = analyserRef.current;
-    const buf = floatBufRef.current;
-    if (!analyser || !buf) return 0;
-    if (analyser.getFloatTimeDomainData) {
-      analyser.getFloatTimeDomainData(buf);
-    } else {
-      const tmp = new Uint8Array(analyser.fftSize);
-      analyser.getByteTimeDomainData(tmp);
-      for (let i = 0; i < tmp.length; i++) buf[i] = (tmp[i] - 128) / 128;
-    }
-    let sum = 0;
-    for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
-    return Math.sqrt(sum / buf.length);
-  }
   function startRecordingForRid(rid, mid) {
     try {
       const stream = captureOutRef.current || audioRef.current?.srcObject;
@@ -3508,7 +3187,7 @@ Return ONLY JSON:
           if (!chunks.length) return;
           const blob = new Blob(chunks, { type: mimeType });
           await idbPutClip(mid, blob, {
-            voice: getPreferredTTSVoice(voiceRef.current),
+            voice: resolveConversationVoices(voicePicksRef.current, targetLangRef.current).voice,
             mimeType,
           });
           audioCacheIndexRef.current.add(mid);
@@ -3527,36 +3206,14 @@ Return ONLY JSON:
       console.warn("Recorder start failed:", e?.message || e);
     }
   }
-  function stopRecorderAfterTail(
-    rid,
-    opts = { quietMs: 900, maxMs: 20000, armThresh: 0.006, minActiveMs: 900 },
-  ) {
+  // Gemini reports a reply as done once its audio has finished playing.
+  function finishRecordingForRid(rid) {
     if (recTailRef.current.has(rid)) return;
-    const { quietMs, maxMs, armThresh, minActiveMs } = opts;
-    const startedAt = Date.now();
-    let armed = false;
-    let firstVoiceAt = 0;
-    let lastLoudAt = Date.now();
-    const id = setInterval(() => {
-      const now = Date.now();
-      const rms = getRMS();
-      if (rms >= armThresh) {
-        if (!armed) {
-          armed = true;
-          firstVoiceAt = now;
-        }
-        lastLoudAt = now;
-      }
-      const longEnoughSinceVoice = armed && now - firstVoiceAt >= minActiveMs;
-      const quietLongEnough = armed && now - lastLoudAt >= quietMs;
-      const timedOut = now - startedAt >= maxMs;
-      if ((longEnoughSinceVoice && quietLongEnough) || timedOut) {
-        clearInterval(id);
-        recTailRef.current.delete(rid);
-        const rec = recMapRef.current.get(rid);
-        if (rec?.state === "recording") rec.stop();
-      }
-    }, 100);
+    const id = setTimeout(() => {
+      recTailRef.current.delete(rid);
+      const rec = recMapRef.current.get(rid);
+      if (rec?.state === "recording") rec.stop();
+    }, 150);
     recTailRef.current.set(rid, id);
   }
 
@@ -3568,15 +3225,6 @@ Return ONLY JSON:
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
-
-  function extractTextFromItem(item) {
-    const parts = Array.isArray(item?.content) ? item.content : [];
-    return parts
-      .map((p) => (typeof p?.text === "string" ? p.text : ""))
-      .filter(Boolean)
-      .join(" ")
-      .trim();
-  }
 
   function extractResponseOutputText(response) {
     const output = Array.isArray(response?.output) ? response.output : [];
@@ -3601,6 +3249,9 @@ Return ONLY JSON:
     } catch { /* connection is closing */ }
   }
 
+  // The call keeps one listener, so it must always reach this render's handler.
+  const handleRealtimeEventRef = useRef(null);
+  handleRealtimeEventRef.current = handleRealtimeEvent;
   async function handleRealtimeEvent(evt) {
     const eventEpoch = connectionEpochRef.current;
     if (isPausedRef.current) return;
@@ -3614,36 +3265,26 @@ Return ONLY JSON:
     const t = data?.type;
     const rid = data?.response_id || data?.response?.id || data?.id || null;
 
-    if (t === "conversation.item.created" && data?.item) {
-      if (data.item?.role === "system") {
-        const text = extractTextFromItem(data.item);
-        if (
-          text &&
-          pendingGuardrailTextRef.current &&
-          text === pendingGuardrailTextRef.current
-        ) {
-          guardrailItemIdsRef.current.push(data.item.id);
-          pendingGuardrailTextRef.current = "";
-        }
-      }
-      return;
-    }
-
+    // The learner is making sound: start the 15 quiet seconds over.
     if (
-      t === "input_audio_buffer.speech_started" ||
       t === "input_audio_buffer.local_speech_started" ||
       t === "input_audio_buffer.local_speech_active"
     ) {
+      scheduleAutoStop();
+      return;
+    }
+
+    // Voice-Only Mode: the learner spoke over the partner, who stopped.
+    if (t === "input_audio_buffer.barge_in") {
       clearAutoStopTimer();
-      if (
-        t === "input_audio_buffer.speech_started" &&
-        isHandsFreeBargeInActive() &&
-        assistantInputLockedRef.current
-      ) {
-        assistantInputLockedRef.current = false;
-        setUiState("listening");
-        setMood("neutral");
-      }
+      assistantInputLockedRef.current = false;
+      setUiState("listening");
+      setMood("neutral");
+      return;
+    }
+
+    if (t === "session.closed") {
+      void stop();
       return;
     }
 
@@ -3654,6 +3295,8 @@ Return ONLY JSON:
     ) {
       clearAutoStopTimer();
       disableVAD();
+      // A reply is on its way, so pausing now must bring it back later.
+      if (!isHandsFreeBargeInActive()) isIdleRef.current = false;
       return;
     }
 
@@ -3701,11 +3344,6 @@ Return ONLY JSON:
       return;
     }
 
-    if (t === "conversation.item.input_audio_transcription.failed" || t === "input_audio_transcription.failed") {
-      if (isHandsFreeBargeInActive()) requestHandsFreeChatReply();
-      return;
-    }
-
     if (t === "conversation.item.input_audio_transcription.completed" || t === "input_audio_transcription.completed") {
       const text = (data.transcript || data.text || "").trim();
       const voice = useHandsFreeVoiceStore.getState();
@@ -3734,6 +3372,15 @@ Return ONLY JSON:
         }
       }
       if (voice.active && !text) requestHandsFreeChatReply();
+      if (text && data.continues && lastUserMessageIdRef.current) {
+        // The end of a sentence can arrive after its reply was requested.
+        // It is one turn: finish that bubble instead of adding another.
+        updateMessage(lastUserMessageIdRef.current, (m) => ({
+          ...m,
+          textFinal: `${m.textFinal || ""} ${text}`.trim(),
+        }));
+        return;
+      }
       if (text) {
         const now = Date.now();
         if (
@@ -3744,15 +3391,10 @@ Return ONLY JSON:
         }
         lastTranscriptRef.current = { text, ts: now };
         if (voice.active) requestHandsFreeChatReply();
-        // Find the most recent AI message and set user timestamp BEFORE it
-        // This ensures proper display order (AI response appears after user message when sorted newest-first)
-        const msgs = messagesRef.current;
-        const recentAi = msgs
-          .filter((m) => m.role === "assistant")
-          .sort((a, b) => (b.ts || 0) - (a.ts || 0))[0];
-        const userTs = recentAi?.ts ? recentAi.ts - 1 : now;
+        const userMessageId = uid();
+        lastUserMessageIdRef.current = userMessageId;
         pushMessage({
-          id: uid(),
+          id: userMessageId,
           role: "user",
           lang: "en",
           textFinal: text,
@@ -3761,7 +3403,7 @@ Return ONLY JSON:
           translationLang: "",
           pairs: [],
           done: true,
-          ts: userTs,
+          ts: now,
         });
         await persistUserTurn(text, "en").catch(() => {});
       if (eventEpoch !== connectionEpochRef.current || isPausedRef.current) return;
@@ -3789,7 +3431,7 @@ Return ONLY JSON:
         t === "response.canceled"
       ) {
         enableVAD();
-        stopRecorderAfterTail(rid);
+        finishRecordingForRid(rid);
         replayRidSetRef.current.delete(rid);
       }
       return;
@@ -3840,13 +3482,8 @@ Return ONLY JSON:
       t === "response.canceled"
     ) {
       if (t === "response.canceled") setAssistantInputLocked(false);
-      stopRecorderAfterTail(rid);
+      finishRecordingForRid(rid);
       isIdleRef.current = true;
-      idleWaitersRef.current.splice(0).forEach((fn) => {
-        try {
-          fn();
-        } catch {}
-      });
       const mid = rid && respToMsg.current.get(rid);
       if (mid) {
         const buf = streamBuffersRef.current.get(mid) || "";

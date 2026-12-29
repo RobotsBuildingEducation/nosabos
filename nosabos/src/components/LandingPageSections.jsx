@@ -149,6 +149,7 @@ function CompanionCarousel({ copy, words, lang }) {
         <div key={type} className="lp-companion-character" aria-hidden="true">
           <CompanionRewardDance
             petType={type}
+            label={names[type]}
             prefersReducedMotion={prefersReducedMotion}
           />
         </div>
@@ -213,6 +214,7 @@ export default function LandingPageSections({
   lang,
   features,
   faqs,
+  asksForName,
   children,
 }) {
   const [activeTab, setActiveTab] = useState("speak");
@@ -426,7 +428,7 @@ export default function LandingPageSections({
               </>
             )}
           </h2>
-          <p>{words.signupIntro}</p>
+          {asksForName && <p>{words.signupIntro}</p>}
           <div className="lp-start-doodle" aria-hidden="true">
             <span>hola.</span>
             <span>hello.</span>

@@ -567,7 +567,7 @@ const SPEECH_REASON_MESSAGES = {
     "not-target-lang": (targetLabel) => `Tente falar em ${targetLabel}.`,
     "low-char-sim": "Aproxime-se mais do texto original.",
     "low-word-f1": "Inclua as palavras-chave do conteudo.",
-    "low-confidence": "Pronuncie com clareza e reduza o ruido de fundo.",
+    "low-confidence": "Pronuncie com clareza e reduza o ruído de fundo.",
   },
   it: {
     "speech-quality": "Parla un po' più forte e mantieni un ritmo regolare.",
@@ -598,11 +598,11 @@ const SPEECH_REASON_MESSAGES = {
     "low-confidence": "انطق بوضوح وقلل الضوضاء حواليك.",
   },
   fr: {
-    "speech-quality": "Parle un peu plus fort et garde un rythme regulier.",
+    "speech-quality": "Parle un peu plus fort et garde un rythme régulier.",
     "not-target-lang": (targetLabel) => `Essaie de parler en ${targetLabel}.`,
     "low-char-sim": "Rapproche-toi davantage du texte original.",
-    "low-word-f1": "Inclue les mots cles du contenu.",
-    "low-confidence": "Prononce clairement et reduis le bruit de fond.",
+    "low-word-f1": "Inclue les mots clés du contenu.",
+    "low-confidence": "Prononce clairement et réduis le bruit de fond.",
   },
   ja: {
     "speech-quality": "もう少し大きな声で、一定のペースで話してみましょう。",
@@ -668,7 +668,7 @@ export function speechReasonTips(reasons = [], { uiLang = "en", targetLabel } = 
           : lang === "zh"
             ? "请清楚地说，然后再试一次。"
           : lang === "fr"
-            ? "Reessaie en parlant clairement."
+            ? "Réessaie en parlant clairement."
           : lang === "ja"
               ? "はっきり話して、もう一度試してみましょう。"
               : lang === "ar"

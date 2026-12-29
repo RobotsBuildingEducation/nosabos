@@ -1,9 +1,15 @@
-// /links and the app are one site, so the app would open already signed in.
-// People sign in with their secret key instead (the same step as Robots Building
-// Education), so opening the app from /links signs this browser out first.
-// The account stays set aside for /links, which would otherwise create a second
-// one the next time it needs a key.
+// /links quietly prepares an account, and the app is on the same site, so the app
+// would open already signed in and skip its landing page. Opening it from /links
+// sets that account aside first. "Create account" on the landing page picks it up
+// again, so nobody ends up with two, and nobody has to copy a key to get in.
 const SET_ASIDE_KEY = "links:account";
+
+// Whether this browser's account has already been set up in the app (App.jsx
+// saves this when onboarding is done). It opens signed in.
+export function isSetUpInApp(storage = localStorage) {
+  const npub = storage.getItem("local_npub");
+  return Boolean(npub && storage.getItem(`onboardingCompleted:${npub}`));
+}
 
 export function signOutForApp(storage = localStorage) {
   const nsec = storage.getItem("local_nsec");
@@ -12,11 +18,16 @@ export function signOutForApp(storage = localStorage) {
   storage.setItem(SET_ASIDE_KEY, JSON.stringify({ nsec, npub }));
   for (const key of ["local_nsec", "local_npub", "uniqueId"])
     storage.removeItem(key);
+  try {
+    // It may have been used on another page since, so it is no longer brand new.
+    sessionStorage.removeItem("new_registration_npub");
+  } catch {
+    // No session storage: nothing to forget.
+  }
   return true;
 }
 
-// Brings that account back, unless someone has signed in since.
-export function recallLinksAccount(storage = localStorage) {
+function readLinksAccount(storage) {
   if (storage.getItem("local_nsec")) return null;
   let account = null;
   try {
@@ -24,7 +35,19 @@ export function recallLinksAccount(storage = localStorage) {
   } catch {
     // Unreadable: treat it as absent.
   }
-  if (!account?.nsec || !account?.npub) return null;
+  return account?.nsec && account?.npub ? account : null;
+}
+
+// Whether "Create account" has an account from /links to pick up. The landing
+// page then needs no name: it shows only the button.
+export function hasLinksAccount(storage = localStorage) {
+  return Boolean(readLinksAccount(storage));
+}
+
+// Brings that account back, unless someone has signed in since.
+export function recallLinksAccount(storage = localStorage) {
+  const account = readLinksAccount(storage);
+  if (!account) return null;
   storage.setItem("local_nsec", account.nsec);
   storage.setItem("local_npub", account.npub);
   storage.setItem("uniqueId", account.npub);

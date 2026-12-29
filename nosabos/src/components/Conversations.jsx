@@ -2,6 +2,7 @@ import {
   canEnableRealtimeInput,
   snapshotRealtimeMessages,
   buildRealtimeResumeContext,
+  buildRealtimeMemoryContext,
   captureRealtimeSpeech,
   resumeRealtimeSpeech,
   closeRealtimeTransport,
@@ -56,7 +57,6 @@ import ConversationAccountDrawer from "./ConversationAccountDrawer";
 
 import { doc, setDoc, getDoc, increment, updateDoc } from "firebase/firestore";
 import {
-  appCheckFetch,
   database,
   logAnalyticsEvent,
   simplemodel,
@@ -96,7 +96,6 @@ import {
 import {
   DEFAULT_TTS_VOICE,
   TTS_LANG_TAG,
-  getPreferredTTSVoice,
   getTTSPlayer,
   primeTTSAudio,
   startTTSPlayback,
@@ -104,12 +103,21 @@ import {
 import { buildVoicePersonaPolicy } from "../utils/voicePersonaPrompt";
 import {
   resolveConversationPersona,
-  resolveConversationVoice,
+  resolveConversationVoices,
 } from "../utils/conversationVoicePreferences";
 import {
   buildConversationResponseCreateEvent,
-  buildConversationTurnDetection,
+  buildConversationTurnRules,
+  buildLanguageRule,
 } from "../utils/conversationRealtimePolicy";
+import {
+  buildThinkingPauseInputConfig,
+  createGeminiLiveRealtimeBridge,
+  thinkingPauseMsForLevel,
+} from "../utils/geminiLiveBridge";
+import { watchForWords } from "../utils/geminiPracticeCall";
+import { hasUnexpectedTutorTranscriptScript } from "../utils/tutorSpeechPolicy";
+import { callResponses } from "../utils/llm";
 import { getCEFRPromptHint } from "../utils/cefrUtils";
 import { recordGradedOutcome } from "../utils/learningIntelligence";
 import { eloForUser, practiceLevelForElo, generationPerformanceContextFor, questionWorthForUser } from "../utils/performanceEloModel";
@@ -139,7 +147,9 @@ import { useThemeStore } from "../useThemeStore";
 import { APP_MESSAGE_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
+  LANGUAGE_LOCALES,
   getLanguagePromptName,
+  normalizePracticeLanguage,
   normalizeSupportLanguage,
 } from "../constants/languages";
 import {
@@ -147,18 +157,18 @@ import {
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
 
-import { getRealtimeUrl, getResponsesUrl } from "../utils/proxyEndpoints";
 import { generateStarterPhrase, isFoundationStarterLevel } from "../utils/starterPhrase";
-import { getReportedMicIssue, requestMicrophone } from "../utils/micAccess";
+import { getReportedMicIssue } from "../utils/micAccess";
 import { getMicAccessInlineText } from "../utils/micAccessCopy";
 
-const REALTIME_MODEL =
-  (import.meta.env.VITE_REALTIME_MODEL || "gpt-realtime-2.1-mini") + "";
-const REALTIME_URL = getRealtimeUrl(REALTIME_MODEL);
-const RESPONSES_URL = getResponsesUrl();
-const TRANSLATE_MODEL =
-  import.meta.env.VITE_OPENAI_TRANSLATE_MODEL || "gpt-6-luna";
 const AUTO_DISCONNECT_MS = 30000;
+// A beat after the partner's last word, so the mic doesn't hear its tail.
+const LISTEN_AFTER_REPLY_MS = 250;
+// Goal checks and next goals: one short JSON answer from Gemini.
+const GOAL_GENERATION_CONFIG = {
+  responseMimeType: "application/json",
+  thinkingConfig: { thinkingBudget: 0 },
+};
 const ARCHIVE_GLYPH_DURATION_MS = 680;
 
 const CONVERSATION_SUMMARY_COPY = {
@@ -1128,6 +1138,12 @@ export default function Conversations({
   const captureOutRef = useRef(null);
   const audioGraphReadyRef = useRef(false);
 
+  // The saved Tutor volume applies here too, live during a call.
+  const tutorVolume = useSoundSettings((s) => s.tutorVolume);
+  useEffect(() => {
+    if (!starterTtsDuckRef.current) dcRef.current?.setOutputGain?.(tutorVolume);
+  }, [tutorVolume]);
+
   // Cached-clip index
   const audioCacheIndexRef = useRef(new Set());
 
@@ -1143,6 +1159,10 @@ export default function Conversations({
   const idleWaitersRef = useRef([]);
   const assistantInputLockedRef = useRef(false);
   const manualResponseRequestedRef = useRef(false);
+  const replyEndTimerRef = useRef(null);
+  // True while a transcript is the late end of a turn already being answered.
+  const restOfTurnRef = useRef(false);
+  const lastUserMessageIdRef = useRef(null);
   const voicePanelQuestionRidRef = useRef(null);
 
   // Track when current response started (for proper user message ordering)
@@ -1156,6 +1176,9 @@ export default function Conversations({
   const isPausedRef = useRef(false);
   const pausedMessagesRef = useRef([]);
   const pausedSpeechRef = useRef(null);
+  // What was said in this call, for the fresh sessions Gemini opens during it.
+  const callMemoryRef = useRef([]);
+  const callStartedAtRef = useRef(0);
   const connectionEpochRef = useRef(0);
   const micSenderRef = useRef(null);
   const connectionTransitionRef = useRef(false);
@@ -1181,9 +1204,6 @@ export default function Conversations({
   );
 
   // Learning prefs
-  const [voice, setVoice] = useState(() =>
-    resolveConversationVoice(user?.progress),
-  );
   const [voicePersona, setVoicePersona] = useState(
     resolveConversationPersona(
       user?.progress,
@@ -1228,16 +1248,14 @@ export default function Conversations({
   }, []);
 
   // Live refs
-  const voiceRef = useRef(voice);
+  // Saved Tutor voice picks (tutorVoiceByLang, tutorVoice, voice).
+  const voicePicksRef = useRef(user?.progress);
   const voicePersonaRef = useRef(voicePersona);
   const targetLangRef = useRef(targetLang);
   const supportLangRef = useRef(supportLang);
   const pauseMsRef = useRef(pauseMs);
 
   // Hydrate refs on changes
-  useEffect(() => {
-    voiceRef.current = voice;
-  }, [voice]);
   useEffect(() => {
     voicePersonaRef.current = voicePersona;
     pushInstructionsNow();
@@ -1252,14 +1270,14 @@ export default function Conversations({
     pauseMsRef.current = pauseMs;
   }, [pauseMs]);
 
-  // Conversations keeps its Shimmer voice fixed, but still consumes the
-  // personality selected in the global Tutor settings.
+  // Conversations speaks with the voice and personality selected in the
+  // global Tutor settings, which can change while this screen is open.
   useEffect(() => {
-    const selectedVoice =
-      user?.progress?.tutorVoice || user?.progress?.voice || "";
-    if (selectedVoice) {
-      setVoice(resolveConversationVoice({ tutorVoice: selectedVoice }));
-    }
+    voicePicksRef.current = {
+      tutorVoice: user?.progress?.tutorVoice,
+      tutorVoiceByLang: user?.progress?.tutorVoiceByLang,
+      voice: user?.progress?.voice,
+    };
     const selectedPersona =
       user?.progress?.tutorVoicePersona ?? user?.progress?.voicePersona;
     if (typeof selectedPersona === "string" && selectedPersona.trim()) {
@@ -1267,6 +1285,7 @@ export default function Conversations({
     }
   }, [
     user?.progress?.tutorVoice,
+    user?.progress?.tutorVoiceByLang,
     user?.progress?.voice,
     user?.progress?.tutorVoicePersona,
     user?.progress?.voicePersona,
@@ -1407,8 +1426,8 @@ export default function Conversations({
   // Guided quest: when the plate's Conversation course completes, App
   // dispatches this event — end the live session gracefully so the
   // task-complete modal isn't talking over it, and navigation to the next
-  // task starts clean. (Voice surfaces are keep-alive across mode switches,
-  // so nothing else would ever stop it.)
+  // task starts clean. (The screen stays open under that modal, so leaving it
+  // hasn't hung up yet.)
   useEffect(() => {
     const handler = (event) => {
       if (event?.detail?.kind !== "conversation") return;
@@ -1922,8 +1941,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
   function startRecordingForRid(rid, mid) {
     if (!captureOutRef.current || !audioGraphReadyRef.current) return;
     try {
-      const dest = captureOutRef.current;
-      const recorder = new MediaRecorder(dest.stream, {
+      const recorder = new MediaRecorder(captureOutRef.current, {
         mimeType: "audio/webm;codecs=opus",
       });
       const chunks = [];
@@ -1945,54 +1963,16 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
     } catch {}
   }
 
-  function getRMS() {
-    const analyser = analyserRef.current;
-    const buf = floatBufRef.current;
-    if (!analyser || !buf) return 0;
-    if (analyser.getFloatTimeDomainData) {
-      analyser.getFloatTimeDomainData(buf);
-    } else {
-      const tmp = new Uint8Array(analyser.fftSize);
-      analyser.getByteTimeDomainData(tmp);
-      for (let i = 0; i < tmp.length; i++) buf[i] = (tmp[i] - 128) / 128;
-    }
-    let sum = 0;
-    for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
-    return Math.sqrt(sum / buf.length);
-  }
-
-  function stopRecorderAfterTail(
-    rid,
-    opts = { quietMs: 900, maxMs: 20000, armThresh: 0.006, minActiveMs: 900 },
-  ) {
+  // Gemini reports a reply as done once its audio has finished playing.
+  function finishRecordingForRid(rid) {
     if (recTailRef.current.has(rid)) return;
-    const { quietMs, maxMs, armThresh, minActiveMs } = opts;
-    const startedAt = Date.now();
-    let armed = false;
-    let firstVoiceAt = 0;
-    let lastLoudAt = Date.now();
-    const id = setInterval(() => {
-      const now = Date.now();
-      const rms = getRMS();
-      if (rms >= armThresh) {
-        if (!armed) {
-          armed = true;
-          firstVoiceAt = now;
-        }
-        lastLoudAt = now;
-      }
-      const longEnoughSinceVoice = armed && now - firstVoiceAt >= minActiveMs;
-      const quietLongEnough = armed && now - lastLoudAt >= quietMs;
-      const timedOut = now - startedAt >= maxMs;
-      if ((longEnoughSinceVoice && quietLongEnough) || timedOut) {
-        clearInterval(id);
-        recTailRef.current.delete(rid);
-        const rec = recMapRef.current.get(rid);
-        if (rec?.state === "recording") rec.stop();
-        recMapRef.current.delete(rid);
-        recChunksRef.current.delete(rid);
-      }
-    }, 100);
+    const id = setTimeout(() => {
+      recTailRef.current.delete(rid);
+      const rec = recMapRef.current.get(rid);
+      if (rec?.state === "recording") rec.stop();
+      recMapRef.current.delete(rid);
+      recChunksRef.current.delete(rid);
+    }, 150);
     recTailRef.current.set(rid, id);
   }
 
@@ -2011,9 +1991,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
           const data = snap.data() || {};
           const languageXp = getLanguageXp(data?.progress || {}, targetLang);
           if (Number.isFinite(languageXp)) setXp(languageXp);
-          if (data.progress?.tutorVoice || data.progress?.voice) {
-            setVoice(resolveConversationVoice(data.progress));
-          }
+          if (data.progress) voicePicksRef.current = data.progress;
           if (data.progress?.tutorVoicePersona || data.progress?.voicePersona) {
             setVoicePersona(
               data.progress.tutorVoicePersona || data.progress.voicePersona,
@@ -2053,14 +2031,15 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
     loadXp();
   }, [currentNpub, isActive, targetLang, maxProficiencyLevel]);
 
-  // Cleanup on unmount
-  useEffect(
-    () => () => {
+  // Leaving Conversations unmounts it: hang up and release the mic.
+  const unmountStopRef = useRef(null);
+  useEffect(() => {
+    unmountStopRef.current = null;
+    return () => {
       clearTimeout(conversationSubjectsClearTimerRef.current);
-      stop();
-    },
-    [],
-  );
+      unmountStopRef.current = stop();
+    };
+  }, []);
   useEffect(
     () => () => {
       stopReplayAudio();
@@ -2098,17 +2077,27 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
   }
 
   /* ---------------------------
-     WebRTC Start
+     Start the live call (Gemini Live)
   --------------------------- */
+  // The two languages the learner may speak: the practiced one, then their own.
+  function getInputLanguageCodes() {
+    return [
+      LANGUAGE_LOCALES[normalizePracticeLanguage(targetLangRef.current)],
+      LANGUAGE_LOCALES[normalizeSupportLanguage(supportLangRef.current)],
+    ].filter((locale, index, all) => locale && all.indexOf(locale) === index);
+  }
+
   async function start({ resume = false } = {}) {
     if (connectionTransitionRef.current) return;
     connectionTransitionRef.current = true;
     const connectionEpoch = ++connectionEpochRef.current;
     const resumeMuted = resume && isMutedRef.current;
     const resumeSpeech = resume && !!pausedSpeechRef.current;
+    callMemoryRef.current = [];
     if (!resume) {
       pausedMessagesRef.current = [];
       pausedSpeechRef.current = null;
+      callStartedAtRef.current = Date.now();
     }
     playSound(submitActionSound);
     closeSummary();
@@ -2136,99 +2125,65 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
           );
         if (connectionEpoch !== connectionEpochRef.current) return;
       }
-      // Must precede getUserMedia: a "playback" audioSession (set by the TTS
-      // unlock) makes mobile Safari throw "AudioSession category not compatible
-      // with audio capture".
-      try {
-        if (typeof navigator !== "undefined" && navigator.audioSession &&
-            navigator.audioSession.type !== "play-and-talk") {
-          navigator.audioSession.type = "play-and-talk";
-        }
-      } catch {
-        // Best-effort; getUserMedia will surface real failures.
-      }
-      const stream = await requestMicrophone({ audio: true });
-      if (connectionEpoch !== connectionEpochRef.current) {
-        stream.getTracks().forEach((track) => track.stop());
-
-        return;
-      }
-      localRef.current = stream;
       assistantInputLockedRef.current = resumeSpeech;
       manualResponseRequestedRef.current = false;
-      setLocalMicEnabled(true);
-
-      const pc = new RTCPeerConnection();
-      pcRef.current = pc;
-
-      pc.ontrack = (e) => {
-        if (connectionEpoch !== connectionEpochRef.current) return;
-        if (!audioRef.current) return;
-        audioRef.current.srcObject = e.streams[0];
-        audioRef.current.play().catch(() => {});
-
-        // Setup audio graph for recording
-        if (!audioGraphReadyRef.current) {
-          const ctx = new (window.AudioContext || window.webkitAudioContext)();
-          audioCtxRef.current = ctx;
-          const src = ctx.createMediaStreamSource(e.streams[0]);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 2048;
-          src.connect(analyser);
+      const inputLanguageCodes = getInputLanguageCodes();
+      const level = practiceLevelForElo(
+        eloForUser(useUserStore.getState().user, targetLangRef.current),
+      );
+      let heard = null;
+      const bridge = await createGeminiLiveRealtimeBridge({
+        audioElement: audioRef.current,
+        inputAudioEnabled: !resumeMuted && !resumeSpeech,
+        allowBargeIn: isHandsFreeBargeInActive(),
+        minimizeThinking: true,
+        initialInstructions: buildLanguageInstructions(),
+        ...resolveConversationVoices(voicePicksRef.current, targetLangRef.current),
+        inputLanguageCodes: inputLanguageCodes.length ? inputLanguageCodes : null,
+        // Beginners pause mid-sentence while finding words, and a learner can
+        // ask for a longer wait: don't answer over them.
+        realtimeInputConfig: buildThinkingPauseInputConfig(
+          thinkingPauseMsForLevel(level, pauseMsRef.current),
+        ),
+        onEvent: (event) => {
+          if (connectionEpoch !== connectionEpochRef.current || isPausedRef.current) return;
+          heard?.(JSON.parse(event.data).type);
+          return handleRealtimeEventRef.current?.(event);
+        },
+        onError: (message) => {
+          if (connectionEpoch === connectionEpochRef.current) setErr((p) => p || message);
+        },
+        onAudioGraph: ({ audioContext, analyser, floatBuffer, stream, micAnalyser, micFloatBuffer }) => {
+          if (connectionEpoch !== connectionEpochRef.current) return;
+          audioCtxRef.current = audioContext;
           analyserRef.current = analyser;
-          floatBufRef.current = new Float32Array(analyser.fftSize);
-          const dest = ctx.createMediaStreamDestination();
-          src.connect(dest);
-          captureOutRef.current = dest;
-          // Analyse the microphone without routing it to the speakers.
-          const micSource = ctx.createMediaStreamSource(localRef.current);
-          const micAnalyser = ctx.createAnalyser();
-          micAnalyser.fftSize = 2048;
-          micSource.connect(micAnalyser);
+          floatBufRef.current = floatBuffer;
+          captureOutRef.current = stream;
           micAnalyserRef.current = micAnalyser;
-          micFloatBufRef.current = new Float32Array(micAnalyser.fftSize);
-          void ctx.resume().catch(() => {});
+          micFloatBufRef.current = micFloatBuffer;
           audioGraphReadyRef.current = true;
-        }
-      };
-
-      stream.getTracks().forEach((t) => pc.addTrack(t, stream));
-
-      const dc = pc.createDataChannel("oai-events");
-      dcRef.current = dc;
-
-      dc.onopen = () => {
-        if (connectionEpoch !== connectionEpochRef.current) return;
-        setTimeout(() => {
-          if (connectionEpoch === connectionEpochRef.current && !isPausedRef.current) {
-            applyLanguagePolicyNow();
-            if (resumeSpeech) resumePausedSpeech(connectionEpoch);
-          }
-        }, 60);
-      };
-
-      dc.onmessage = (event) => {
-        if (connectionEpoch !== connectionEpochRef.current || isPausedRef.current) return;
-        return handleRealtimeEventRef.current?.(event);
-      };
-
-      const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
-      const resp = await appCheckFetch(REALTIME_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/sdp" },
-        body: offer.sdp,
+        },
       });
-      const answer = await resp.text();
-      if (!resp.ok) throw new Error(`SDP exchange failed: HTTP ${resp.status}`);
-      if (connectionEpoch !== connectionEpochRef.current) { pc.close(); return; }
-      await pc.setRemoteDescription({ type: "answer", sdp: answer });
-      if (connectionEpoch !== connectionEpochRef.current) { pc.close(); return; }
+      if (connectionEpoch !== connectionEpochRef.current) {
+        await bridge.close();
+        return;
+      }
+      // Sound restarts the 30 quiet seconds, so a TV would keep them from ending.
+      heard = watchForWords(bridge, () => {
+        if (connectionEpoch === connectionEpochRef.current) void stopRef.current?.();
+      });
+      // The bridge is both the connection and the message channel.
+      dcRef.current = bridge;
+      pcRef.current = bridge;
+      localRef.current = bridge.mediaStream;
+      bridge.setOutputGain?.(useSoundSettings.getState().tutorVolume);
 
       setStatus("connected");
       aliveRef.current = true;
       setLocalMicEnabled(true);
       setUiState(resumeSpeech ? "thinking" : "idle");
+      applyLanguagePolicyNow();
+      if (resumeSpeech) resumePausedSpeech(connectionEpoch);
       scheduleAutoStop();
     } catch (e) {
       if (connectionEpoch !== connectionEpochRef.current) return;
@@ -2292,17 +2247,10 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       },
     };
   }
-  // Declared before the hands-free effect so its cleanup runs first on
-  // unmount; the unmount effect above already stops the session then.
-  const handsFreeUnmountingRef = useRef(false);
-  useEffect(() => {
-    handsFreeUnmountingRef.current = false;
-    return () => {
-      handsFreeUnmountingRef.current = true;
-    };
-  }, []);
-  async function stopHiddenHandsFreeSession() {
-    if (handsFreeUnmountingRef.current) return;
+  // On unmount the effect above has already started hanging up: wait for that
+  // same stop, so the voice guide never reconnects while this call is open.
+  async function stopHandsFreeSession() {
+    if (unmountStopRef.current) return unmountStopRef.current;
     if (aliveRef.current || connectionTransitionRef.current || dcRef.current) {
       await handsFreeStopRef.current?.();
     }
@@ -2336,11 +2284,11 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
     }
     return () => {
       cancelled = true;
-      // Conversations stays mounted (hidden) when the learner taps to another
-      // mode: close its own live session before the orchestrator reconnects.
+      // Leaving Conversations or ending voice mode: close this live session
+      // before the orchestrator reconnects.
       void useHandsFreeVoiceStore
         .getState()
-        .leaveNativeVoiceSurface("conversations", stopHiddenHandsFreeSession);
+        .leaveNativeVoiceSurface("conversations", stopHandsFreeSession);
     };
     // Apply the entry policy only when Conversations becomes active in Voice-Only Mode.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2358,6 +2306,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
     setIsMuted(isMutedRef.current);
     setIsPaused(preservePause);
     clearAutoStopTimer();
+    clearReplyEndTimer();
     assistantInputLockedRef.current = false;
     manualResponseRequestedRef.current = false;
     setLocalMicEnabled(false);
@@ -2429,7 +2378,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
     } catch {}
     recMapRef.current.clear();
     recChunksRef.current.clear();
-    for (const id of recTailRef.current.values()) clearInterval(id);
+    for (const id of recTailRef.current.values()) clearTimeout(id);
     recTailRef.current.clear();
     replayRidSetRef.current.clear();
 
@@ -2451,6 +2400,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
     if (!preservePause) {
       pausedMessagesRef.current = [];
       pausedSpeechRef.current = null;
+      callMemoryRef.current = [];
     }
     setStatus(preservePause ? "paused" : "disconnected");
     setUiState("idle");
@@ -2482,6 +2432,23 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
   /* ---------------------------
      Language instructions with proficiency level
   --------------------------- */
+  function buildGoalNotes() {
+    // The goal shown in the UI. Without this the AI's own follow-up questions
+    // and the goal pull the learner in two different directions.
+    const activeGoal = currentGoalRef.current;
+    const activeGoalText =
+      (!activeGoal?.completed && activeGoal?.text?.en) || "";
+    const goalContext = activeGoalText
+      ? `LEARNER'S CURRENT GOAL: "${activeGoalText}". Quietly steer the conversation so your reply gives the learner a natural opening to do this. Never announce the goal, read it aloud, or quiz the learner on it. Your follow-up questions must serve this goal, not compete with it; if the goal asks the learner to ASK about something, invite that topic briefly and do not ask an unrelated question of your own.`
+      : "";
+
+    const shepherdNote =
+      activeGoalText && goalShepherdRef.current
+        ? `GOAL NOT YET MET: the learner's last attempt missed the goal (${goalShepherdRef.current}). In your next turn, re-open the goal's topic so they get another natural chance without mentioning any grading.`
+        : "";
+    return { goalContext, shepherdNote };
+  }
+
   function buildLanguageInstructionsBase() {
     const tLang = targetLangRef.current;
     const personaPolicy = buildVoicePersonaPolicy(
@@ -2496,51 +2463,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       currentSettings.practicePronunciation || false;
     const customSubjects = currentSettings.conversationSubjects || "";
 
-    let strict;
-    if (tLang === "nah") {
-      strict =
-        "Respond ONLY in Eastern Huasteca Nahuatl (Náhuatl Huasteco Oriental). Do not use Spanish or English.";
-    } else if (tLang === "es") {
-      strict = "Responde ÚNICAMENTE en español. No uses inglés ni náhuatl.";
-    } else if (tLang === "pt") {
-      strict =
-        "Responda APENAS em português brasileiro. Não use espanhol ou inglês.";
-    } else if (tLang === "fr") {
-      strict =
-        "Réponds UNIQUEMENT en français. N'utilise ni l'anglais ni l'espagnol.";
-    } else if (tLang === "it") {
-      strict = "Rispondi SOLO in italiano. Non usare inglese o spagnolo.";
-    } else if (tLang === "zh") {
-      strict =
-        "请只用普通话中文回答。不要使用英语或西班牙语。Respond ONLY in Mandarin Chinese.";
-    } else if (tLang === "nl") {
-      strict =
-        "Antwoord ALLEEN in het Nederlands. Gebruik geen Engels of Spaans.";
-    } else if (tLang === "ja") {
-      strict =
-        "日本語のみで応答してください。英語やスペイン語は使用しないでください。Respond ONLY in Japanese.";
-    } else if (tLang === "ru") {
-      strict =
-        "Отвечайте ТОЛЬКО на русском языке. Не используйте английский или испанский. Respond ONLY in Russian.";
-    } else if (tLang === "de") {
-      strict =
-        "Antworten Sie NUR auf Deutsch. Verwenden Sie kein Englisch oder Spanisch. Respond ONLY in German.";
-    } else if (tLang === "el") {
-      strict =
-        "Απαντήστε ΜΟΝΟ στα ελληνικά. Μην χρησιμοποιείτε αγγλικά ή ισπανικά. Respond ONLY in Greek.";
-    } else if (tLang === "pl") {
-      strict =
-        "Odpowiadaj TYLKO po polsku. Nie używaj angielskiego ani hiszpańskiego. Respond ONLY in Polish.";
-    } else if (tLang === "ga") {
-      strict =
-        "Freagair i nGaeilge AMHÁIN. Ná húsáid Béarla ná Spáinnis. Respond ONLY in Irish.";
-    } else if (tLang === "yua") {
-      strict =
-        "T'aanen tu'ux maaya t'aan. Ma' a ts'íibaj inglés wa español. Respond ONLY in Yucatec Maya.";
-    } else {
-      strict =
-        "Respond ONLY in English. Do not use Spanish or Eastern Huasteca Nahuatl.";
-    }
+    const strict = buildLanguageRule(tLang);
 
     const preA1ExampleHint =
       tLang === "es"
@@ -2575,19 +2498,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       ? `CUSTOM CONTEXT: The user wants to practice conversations related to: "${customSubjects}". Try to incorporate relevant vocabulary and scenarios from this context when appropriate.`
       : "";
 
-    // The goal shown in the UI. Without this the AI's own follow-up questions
-    // and the goal pull the learner in two different directions.
-    const activeGoal = currentGoalRef.current;
-    const activeGoalText =
-      (!activeGoal?.completed && activeGoal?.text?.en) || "";
-    const goalContext = activeGoalText
-      ? `LEARNER'S CURRENT GOAL: "${activeGoalText}". Quietly steer the conversation so your reply gives the learner a natural opening to do this. Never announce the goal, read it aloud, or quiz the learner on it. Your follow-up questions must serve this goal, not compete with it; if the goal asks the learner to ASK about something, invite that topic briefly and do not ask an unrelated question of your own.`
-      : "";
-
-    const shepherdNote =
-      activeGoalText && goalShepherdRef.current
-        ? `GOAL NOT YET MET: the learner's last attempt missed the goal (${goalShepherdRef.current}). In your next turn, re-open the goal's topic so they get another natural chance without mentioning any grading.`
-        : "";
+    const { goalContext, shepherdNote } = buildGoalNotes();
 
     return [
       "Act as a language practice partner for free-form conversation.",
@@ -2612,8 +2523,33 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
   function buildLanguageInstructions() {
     return [
       buildLanguageInstructionsBase(),
-      buildRealtimeResumeContext(pausedMessagesRef.current),
+      callMemoryRef.current.length
+        ? buildRealtimeMemoryContext(callMemoryRef.current)
+        : buildRealtimeResumeContext(pausedMessagesRef.current),
     ].filter(Boolean).join("\n\n");
+  }
+
+  /** What every reply must respect, as it stands right now. */
+  function getTurnRules() {
+    const tLang = targetLangRef.current;
+    const { goalContext, shepherdNote } = buildGoalNotes();
+    return {
+      languageRule: buildLanguageRule(tLang),
+      level: practiceLevelForElo(eloForUser(useUserStore.getState().user, tLang)),
+      goal: goalContext,
+      shepherdNote,
+      persona: voicePersonaRef.current,
+    };
+  }
+
+  /** Gemini moves to a fresh session every few replies: hand it everything
+      said in this call, so the partner never forgets or greets again. */
+  function rememberCallSoFar(finishedId) {
+    callMemoryRef.current = snapshotRealtimeMessages(
+      messagesRef.current.filter((m) => m.ts >= callStartedAtRef.current),
+      streamBuffersRef.current,
+    ).map((m) => (m.id === finishedId ? { ...m, interrupted: false } : m));
+    pushInstructionsNow();
   }
 
   function isHandsFreeBargeInActive() {
@@ -2629,40 +2565,12 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
     ) {
       return null;
     }
-    const base = buildConversationTurnDetection(pauseMsRef.current);
-    return allowBargeIn ? { ...base, interrupt_response: true } : base;
-  }
-
-  function buildRealtimeAudioSession({
-    instructions,
-    voice,
-    turnDetection,
-    transcription = false,
-  } = {}) {
-    const input = { turn_detection: turnDetection };
-    if (transcription) {
-      input.transcription = { model: "gpt-4o-mini-transcribe" };
-    }
-
-    const output = { format: { type: "audio/pcm", rate: 24000 } };
-    if (voice) output.voice = voice;
-
-    const session = {
-      type: "realtime",
-      output_modalities: ["audio"],
-      audio: { input, output },
-    };
-    if (instructions) session.instructions = instructions;
-    return session;
+    // Gemini finds the end of a turn itself; this only opens its microphone.
+    return { type: "server_vad" };
   }
 
   function buildRealtimeVadSession(turnDetection) {
-    return {
-      type: "realtime",
-      audio: {
-        input: { turn_detection: turnDetection },
-      },
-    };
+    return { turn_detection: turnDetection };
   }
 
   function setLocalMicEnabled(enabled) {
@@ -2672,6 +2580,10 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       paused: isPausedRef.current,
       locked: assistantInputLockedRef.current && !isHandsFreeBargeInActive(),
     });
+    // Through the bridge too: closed means no billable audio is sent.
+    try {
+      dcRef.current?.setInputAudioEnabled?.(enabled);
+    } catch { /* the connection may already be closed */ }
     try {
       localRef.current?.getAudioTracks?.().forEach((track) => {
         track.enabled = enabled;
@@ -2714,28 +2626,35 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
     if (!locked) setLocalMicEnabled(true);
   }
 
+  /** The instructions and voice Gemini uses the next time it opens a session. */
+  function buildSessionPolicy() {
+    const { voice, classicVoice } = resolveConversationVoices(
+      voicePicksRef.current,
+      targetLangRef.current,
+    );
+    return {
+      instructions: buildLanguageInstructions(),
+      voice,
+      classic_voice: classicVoice,
+    };
+  }
+
   function applyLanguagePolicyNow() {
     if (!dcRef.current || dcRef.current.readyState !== "open") return;
-
-    const voiceName = getPreferredTTSVoice(voiceRef.current);
-    const instructions = buildLanguageInstructions();
-
     try {
       dcRef.current.send(
         JSON.stringify({
           type: "session.update",
-          session: buildRealtimeAudioSession({
-            instructions,
-            voice: voiceName,
-            turnDetection: buildTurnDetectionConfig(),
-            transcription: true,
-          }),
+          session: {
+            ...buildSessionPolicy(),
+            ...buildRealtimeVadSession(buildTurnDetectionConfig()),
+          },
         }),
       );
     } catch {}
   }
 
-  /** Re-send only the instructions (goal changed mid-session). Deliberately
+  /** Re-send only the policy (goal changed mid-session). Deliberately
       narrow: touching turn_detection here could re-enable VAD while
       disableVAD()/enableVAD() own that field during AI speech. */
   function pushInstructionsNow() {
@@ -2744,10 +2663,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       dcRef.current.send(
         JSON.stringify({
           type: "session.update",
-          session: {
-            type: "realtime",
-            instructions: buildLanguageInstructions(),
-          },
+          session: buildSessionPolicy(),
         }),
       );
     } catch {}
@@ -2762,17 +2678,30 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
     try {
       dcRef.current.send(
         JSON.stringify(
-          buildConversationResponseCreateEvent({
-            sessionInstructions: buildLanguageInstructions(),
-            persona: voicePersonaRef.current,
-          }),
+          buildConversationResponseCreateEvent(getTurnRules()),
         ),
       );
       manualResponseRequestedRef.current = true;
     } catch {}
   }
 
+  function clearReplyEndTimer() {
+    clearTimeout(replyEndTimerRef.current);
+    replyEndTimerRef.current = null;
+  }
+
+  function listenAfterReply() {
+    clearReplyEndTimer();
+    const epoch = connectionEpochRef.current;
+    replyEndTimerRef.current = setTimeout(() => {
+      replyEndTimerRef.current = null;
+      if (epoch !== connectionEpochRef.current || !aliveRef.current || isPausedRef.current) return;
+      resumeConversationListening();
+    }, LISTEN_AFTER_REPLY_MS);
+  }
+
   function resumeConversationListening() {
+    clearReplyEndTimer();
     manualResponseRequestedRef.current = false;
     setAssistantInputLocked(false);
     enableVAD();
@@ -2861,7 +2790,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       resumeRealtimeSpeech({
         channel: dcRef.current,
         speech: pausedSpeechRef.current,
-        instructions: buildLanguageInstructions(),
+        instructions: buildConversationTurnRules(getTurnRules()),
         onComplete: () => {
           if (connectionEpoch !== connectionEpochRef.current || isPausedRef.current) return;
           pausedSpeechRef.current = null;
@@ -2990,34 +2919,16 @@ Also set goalStillFits (only meaningful when completed = false): true when the c
 
 Respond with ONLY a JSON object: {"completed": true/false, "reason": "...", "goalStillFits": true/false}`;
 
-      const body = {
-        model: TRANSLATE_MODEL,
-        text: { format: { type: "text" } },
+      const responseText = await callResponses({
         input: prompt,
-      };
-
-      const r = await appCheckFetch(RESPONSES_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        generationConfig: GOAL_GENERATION_CONFIG,
+        geminiOnly: true,
       });
 
-      if (!r.ok) {
+      if (!responseText.trim()) {
         goalCheckPendingRef.current = false;
         return "skipped";
       }
-
-      const payload = await r.json();
-      const responseText =
-        payload?.output_text ||
-        (Array.isArray(payload?.output) &&
-          payload.output
-            .map((it) =>
-              (it?.content || []).map((seg) => seg?.text || "").join(""),
-            )
-            .join(" ")
-            .trim()) ||
-        "";
 
       const parsed = safeParseJson(responseText);
       // Guard against a stale verdict: this grade was started for `goal`, but the
@@ -3185,19 +3096,13 @@ For Pre-A1/A1, simple does not mean childish: use adult-realistic goals and neut
 ${foundationGoalRules(selectedLevel)}
 Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": "goal in Spanish (max 15 words)", "pt": "goal in Portuguese (max 15 words)", "it": "goal in Italian (max 15 words)", "fr": "goal in French (max 15 words)", "de": "goal in German (max 15 words)", "ja": "goal in Japanese (max 15 words)", "hi": "goal in Hindi (max 15 words)", "ar": "goal in Egyptian Arabic (max 15 words)", "zh": "goal in Mandarin Chinese (max 15 words)"}`;
 
-      const body = {
-        model: TRANSLATE_MODEL,
-        text: { format: { type: "text" } },
+      const responseText = await callResponses({
         input: prompt,
-      };
-
-      const r = await appCheckFetch(RESPONSES_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        generationConfig: GOAL_GENERATION_CONFIG,
+        geminiOnly: true,
       });
 
-      if (!r.ok) {
+      if (!responseText.trim()) {
         // Fallback to default goal
         setCurrentGoal({
           text: getRandomFallbackTopic(selectedLevel),
@@ -3209,18 +3114,6 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
         setIsGeneratingGoal(false);
         return;
       }
-
-      const payload = await r.json();
-      const responseText =
-        payload?.output_text ||
-        (Array.isArray(payload?.output) &&
-          payload.output
-            .map((it) =>
-              (it?.content || []).map((seg) => seg?.text || "").join(""),
-            )
-            .join(" ")
-            .trim()) ||
-        "";
 
       const parsed = safeParseJson(responseText);
       if (parsed?.en || parsed?.[resolvedSupportLang]) {
@@ -3334,13 +3227,9 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
 
   function duckConversationForStarterTts() {
     if (starterTtsDuckRef.current) return;
-    const remote = audioRef.current;
     const micTracks = localRef.current?.getAudioTracks?.() || [];
-    const duck = {
-      remote: Boolean(remote?.srcObject && !remote.muted),
-      mic: micTracks.some((track) => track.enabled),
-    };
-    if (duck.remote && remote) remote.muted = true;
+    const duck = { mic: micTracks.some((track) => track.enabled) };
+    dcRef.current?.setOutputGain?.(0);
     if (duck.mic) setLocalMicEnabled(false);
     try {
       if (dcRef.current?.readyState === "open") {
@@ -3358,7 +3247,7 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
     const duck = starterTtsDuckRef.current;
     if (!duck) return;
     starterTtsDuckRef.current = null;
-    if (duck.remote && audioRef.current) audioRef.current.muted = false;
+    dcRef.current?.setOutputGain?.(useSoundSettings.getState().tutorVolume);
     if (duck.mic && !assistantInputLockedRef.current) setLocalMicEnabled(true);
   }
 
@@ -3388,8 +3277,7 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
     setStarterTts("idle");
   }
 
-  /** Pronounce the starter phrase (realtime-TTS narration via REALTIME_MODEL,
-      cached like every other speaker button). Tap toggles: playing/loading → stop. */
+  /** Pronounce the starter phrase (cached like every other speaker button). Tap toggles: playing/loading → stop. */
   async function playStarterTts() {
     if (starterTts !== "idle") {
       stopStarterTts();
@@ -3408,7 +3296,6 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
     try {
       const player = await getTTSPlayer({
         text,
-        voice: getPreferredTTSVoice(voiceRef.current),
         langTag: TTS_LANG_TAG[targetLangRef.current] || TTS_LANG_TAG.es,
       });
       if (requestId !== starterTtsRequestRef.current) {
@@ -3539,31 +3426,32 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
       return;
     }
 
+    // The learner is making sound: start the 30 quiet seconds over.
     if (
-      t === "input_audio_buffer.speech_started" ||
       t === "input_audio_buffer.local_speech_started" ||
       t === "input_audio_buffer.local_speech_active"
     ) {
+      scheduleAutoStop();
+      return;
+    }
+
+    // Voice-Only Mode: the learner spoke over the partner, who stopped.
+    if (t === "input_audio_buffer.barge_in") {
+      clearReplyEndTimer();
       clearAutoStopTimer();
+      assistantInputLockedRef.current = false;
       manualResponseRequestedRef.current = false;
-      responseStartTimeRef.current = null;
+      setUiState("listening");
+      setMood("neutral");
       return;
     }
 
-    if (t === "input_audio_buffer.speech_started") {
-      clearAutoStopTimer();
-      if (isHandsFreeBargeInActive() && assistantInputLockedRef.current) {
-        assistantInputLockedRef.current = false;
-        manualResponseRequestedRef.current = false;
-        setUiState("listening");
-        setMood("neutral");
-      }
-      return;
-    }
-
-    // Server VAD still owns speech boundaries, but response creation is
-    // manual so the current personality can be attached to this exact turn.
+    // Gemini decides when the learner has finished, but each reply is still
+    // requested here so the current goal and personality ride on that turn.
     if (t === "input_audio_buffer.speech_stopped") {
+      restOfTurnRef.current = manualResponseRequestedRef.current;
+      if (restOfTurnRef.current) return;
+      clearReplyEndTimer();
       clearAutoStopTimer();
       setLocalMicEnabled(false);
       setUiState("thinking");
@@ -3572,29 +3460,26 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
     }
 
     if (t === "input_audio_buffer.committed") {
-      clearAutoStopTimer();
       // Hands-free turns can be panel choices. Route the transcript before
       // asking the model to reply as a conversation partner.
       if (!isHandsFreeBargeInActive()) requestConversationResponse();
       return;
     }
 
-    if (t === "conversation.item.input_audio_transcription.failed" || t === "input_audio_transcription.failed") {
-      if (isHandsFreeBargeInActive()) requestConversationResponse();
+    // Sent once the reply has been heard in full, not just generated.
+    if (t === "response.output_audio.done") {
+      listenAfterReply();
       return;
     }
 
-    if (t === "response.output_audio.done" || t === "output_audio.done") {
-      return;
-    }
-
-    if (t === "output_audio_buffer.stopped") {
-      resumeConversationListening();
+    if (t === "session.closed") {
+      void stop();
       return;
     }
 
     if (t === "response.created") {
       isIdleRef.current = false;
+      clearReplyEndTimer();
       clearAutoStopTimer();
       disableVAD();
       // Record when this response started (user spoke before this)
@@ -3623,8 +3508,10 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
       return;
     }
 
-    if (t === "conversation.item.input_audio_transcription.completed" || t === "input_audio_transcription.completed") {
-      const text = (data.transcript || data.text || "").trim();
+    if (t === "conversation.item.input_audio_transcription.completed") {
+      const text = (data.transcript || "").trim();
+      const isRestOfTurn = restOfTurnRef.current;
+      restOfTurnRef.current = false;
       const voice = useHandsFreeVoiceStore.getState();
       if (text && voice.active) {
         // Voice-Only Mode: the voice guide decides what the learner meant
@@ -3650,6 +3537,23 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
           return;
         }
       }
+      if (text && hasUnexpectedTutorTranscriptScript(text, getInputLanguageCodes())) {
+        // Written in an alphabet neither language uses, so it was misheard.
+        // The partner heard the voice itself and still answers, but this text
+        // must not be shown or graded as the learner's words.
+        console.warn("[conversations] ignored a misheard transcript:", text);
+        if (voice.active) requestConversationResponse();
+        return;
+      }
+      if (text && isRestOfTurn && lastUserMessageIdRef.current) {
+        // The end of a sentence can arrive after its reply was requested.
+        // It is one turn: finish that bubble instead of adding another.
+        updateMessage(lastUserMessageIdRef.current, (m) => ({
+          ...m,
+          textFinal: `${m.textFinal || ""} ${text}`.trim(),
+        }));
+        return;
+      }
       if (text) {
         const now = Date.now();
         if (
@@ -3660,12 +3564,15 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
           return;
         }
         lastTranscriptRef.current = { text, ts: now };
-        // Use timestamp BEFORE the AI response started so user message appears first
-        const userTs = responseStartTimeRef.current
-          ? responseStartTimeRef.current - 1
-          : now;
+        // If a reply is already playing, the learner spoke before it started.
+        const userTs =
+          !isIdleRef.current && responseStartTimeRef.current
+            ? responseStartTimeRef.current - 1
+            : now;
+        const userMessageId = uid();
+        lastUserMessageIdRef.current = userMessageId;
         pushMessage({
-          id: uid(),
+          id: userMessageId,
           role: "user",
           lang: "en",
           textFinal: text,
@@ -3710,7 +3617,7 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
         t === "response.canceled"
       ) {
         enableVAD();
-        stopRecorderAfterTail(rid);
+        finishRecordingForRid(rid);
         replayRidSetRef.current.delete(rid);
       }
       return;
@@ -3760,11 +3667,9 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
       t === "response.done" ||
       t === "response.canceled"
     ) {
-      if (t === "response.canceled") {
-        manualResponseRequestedRef.current = false;
-        setAssistantInputLocked(false);
-      }
-      stopRecorderAfterTail(rid);
+      // Interrupted, or Gemini never answered: hand the turn back.
+      if (t === "response.canceled") resumeConversationListening();
+      finishRecordingForRid(rid);
       isIdleRef.current = true;
       idleWaitersRef.current.splice(0).forEach((fn) => {
         try {
@@ -3773,6 +3678,9 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
       });
       const mid = rid && respToMsg.current.get(rid);
       if (mid) {
+        // Before Gemini opens its next session, which happens right after this,
+        // and before the last words leave the buffer for the next render.
+        rememberCallSoFar(t === "response.canceled" ? null : mid);
         const buf = streamBuffersRef.current.get(mid) || "";
         if (buf) {
           streamBuffersRef.current.set(mid, "");
@@ -3913,55 +3821,11 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
           }
         }
       } catch (geminiErr) {
-        console.warn(
-          "Conversations Gemini translation stream failed, falling back to OpenAI:",
-          geminiErr,
-        );
+        console.warn("Conversations translation failed:", geminiErr);
       }
     }
 
-    if (!streamedText.trim()) {
-      const body = {
-        model: TRANSLATE_MODEL,
-        text: { format: { type: "text" } },
-        input: fullInput,
-      };
-
-      const r = await appCheckFetch(RESPONSES_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify(body),
-      });
-
-      const ct = r.headers.get("content-type") || "";
-      const payload = ct.includes("application/json")
-        ? await r.json()
-        : await r.text();
-      if (!r.ok) {
-        const msg =
-          payload?.error?.message ||
-          (typeof payload === "string" ? payload : JSON.stringify(payload));
-        throw new Error(msg || `Translate HTTP ${r.status}`);
-      }
-
-      const mergedText =
-        (typeof payload?.output_text === "string" && payload.output_text) ||
-        (Array.isArray(payload?.output) &&
-          payload.output
-            .map((it) =>
-              (it?.content || []).map((seg) => seg?.text || "").join(""),
-            )
-            .join(" ")
-            .trim()) ||
-        (Array.isArray(payload?.content) && payload.content[0]?.text) ||
-        (Array.isArray(payload?.choices) &&
-          (payload.choices[0]?.message?.content || "")) ||
-        "";
-      streamedText = mergedText;
-    }
+    if (!streamedText.trim()) throw new Error("The translation did not arrive.");
 
     let finalTranslation = streamedText.trim();
     if (

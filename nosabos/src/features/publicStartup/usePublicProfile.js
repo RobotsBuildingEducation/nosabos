@@ -19,26 +19,15 @@ export function usePublicProfile(identity, translations, onAccountSwitched, opti
   const [nsecInput, setNsecInput] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [isSwitching, setIsSwitching] = useState(false);
-  const [profilePicture, setProfilePicture] = useState(() => {
-    if (typeof window === "undefined") return "";
-    return (
-      localStorage.getItem("profilePicture") ||
-      localStorage.getItem("profilePictureUrl") ||
-      ""
-    );
-  });
-  const [profilePictureUrlInput, setProfilePictureUrlInput] = useState(() => {
-    if (typeof window === "undefined") return "";
-    return localStorage.getItem("profilePictureUrl") || "";
-  });
 
-  // Handle profile save (username and picture). Resolves to whether it saved.
+  // Handle profile save (the username). Resolves to whether it saved.
   // showSuccessToast: false saves quietly (problems still show).
   const handleSaveProfile = async ({ showSuccessToast = true } = {}) => {
-    if (!usernameInput.trim() && !profilePictureUrlInput.trim()) {
+    const username = usernameInput.trim();
+    if (!username) {
       toast({
         title: translations.noChanges,
-        description: translations.enterUsernameOrPicture,
+        description: translations.enterUsername,
         status: "warning",
         duration: 3000,
         isClosable: true,
@@ -48,44 +37,36 @@ export function usePublicProfile(identity, translations, onAccountSwitched, opti
 
     setIsSaving(true);
     try {
-      const trimmedProfilePictureUrl = profilePictureUrlInput.trim();
+      // Saving replaces the whole public profile, so a picture chosen earlier
+      // has to go along or it would be erased.
+      const savedPicture = (
+        localStorage.getItem("profilePictureUrl") ||
+        localStorage.getItem("profilePicture") ||
+        ""
+      ).trim();
 
       // Build metadata object
       const metadata = {
-        name: usernameInput.trim() || displayName || "",
+        name: username,
         about: "A student onboarded with Robots Building Education",
       };
 
-      // Add picture if provided
-      if (trimmedProfilePictureUrl) {
-        metadata.picture = trimmedProfilePictureUrl;
-        metadata.profilePictureUrl = trimmedProfilePictureUrl;
+      if (savedPicture) {
+        metadata.picture = savedPicture;
+        metadata.profilePictureUrl = savedPicture;
       }
 
       // Post kind 0 (metadata) event to update profile
       await postNostrContent(JSON.stringify(metadata), 0);
 
       // Save to localStorage and Firestore
-      if (usernameInput.trim()) {
-        localStorage.setItem("displayName", usernameInput.trim());
-        setDisplayName(usernameInput.trim());
+      localStorage.setItem("displayName", username);
+      setDisplayName(username);
 
-        // Also persist to user document in Firestore
-        const storedNpub = localStorage.getItem("local_npub");
-        if (storedNpub) {
-          await updatePublicUser(storedNpub, {
-            displayName: usernameInput.trim(),
-          });
-        }
-      }
-
-      if (trimmedProfilePictureUrl) {
-        localStorage.setItem("profilePicture", trimmedProfilePictureUrl);
-        localStorage.setItem("profilePictureUrl", trimmedProfilePictureUrl);
-      }
-
-      if (trimmedProfilePictureUrl) {
-        setProfilePicture(trimmedProfilePictureUrl);
+      // Also update the app's record of this account, if it has one yet
+      const storedNpub = localStorage.getItem("local_npub");
+      if (storedNpub) {
+        await updatePublicUser(storedNpub, { displayName: username });
       }
 
       if (showSuccessToast) {
@@ -234,13 +215,9 @@ export function usePublicProfile(identity, translations, onAccountSwitched, opti
         if (profile?.picture) {
           localStorage.setItem("profilePicture", profile.picture);
           localStorage.setItem("profilePictureUrl", profile.picture);
-          setProfilePicture(profile.picture);
-          setProfilePictureUrlInput(profile.picture);
         } else {
           localStorage.setItem("profilePicture", "");
           localStorage.setItem("profilePictureUrl", "");
-          setProfilePicture("");
-          setProfilePictureUrlInput("");
         }
 
         toast({
@@ -270,8 +247,7 @@ export function usePublicProfile(identity, translations, onAccountSwitched, opti
   };
 
   return {
-    displayName, usernameInput, setUsernameInput, profilePicture,
-    profilePictureUrlInput, setProfilePictureUrlInput, nsecInput, setNsecInput,
+    displayName, usernameInput, setUsernameInput, nsecInput, setNsecInput,
     isSaving, isSwitching, handleSaveProfile, handleCopySecretKey, handleSwitchAccount,
   };
 }

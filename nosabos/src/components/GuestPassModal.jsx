@@ -24,8 +24,10 @@ export default function GuestPassModal({
   title,
   subtitle,
   hero,
+  heroHeight = 150,
   footer,
   footerBottom = "20px",
+  closeOnOverlayClick = true,
   children,
 }) {
   const dir = getLanguageDirection(lang);
@@ -36,7 +38,7 @@ export default function GuestPassModal({
       onClose={onClose}
       isCentered
       closeOnEsc
-      closeOnOverlayClick
+      closeOnOverlayClick={closeOnOverlayClick}
       initialFocusRef={dialogRef}
       motionPreset="none"
       returnFocusOnClose={false}
@@ -76,12 +78,12 @@ export default function GuestPassModal({
               "@media (max-height: 860px)": {
                 transform: "scale(0.78)",
                 transformOrigin: "50% 0",
-                marginBottom: "-33px",
+                marginBottom: `${Math.round(heroHeight * -0.22)}px`,
               },
               "@media (max-height: 700px)": {
                 transform: "scale(0.7)",
                 transformOrigin: "50% 0",
-                marginBottom: "-46px",
+                marginBottom: `${Math.round(heroHeight * -0.305)}px`,
               },
               "@media (max-height: 600px)": { display: "none" },
             }}

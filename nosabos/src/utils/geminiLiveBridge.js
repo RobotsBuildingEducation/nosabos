@@ -87,7 +87,7 @@ export function getEffectiveGeminiLiveModel(model = "") {
 }
 
 const INPUT_SAMPLE_RATE = 16000;
-const OUTPUT_SAMPLE_RATE = 24000;
+export const OUTPUT_SAMPLE_RATE = 24000;
 export const DEFAULT_GEMINI_LIVE_SESSION_RESPONSE_LIMIT = 4;
 export const DEFAULT_GEMINI_LIVE_INPUT_RMS_THRESHOLD = 0.006;
 export const DEFAULT_GEMINI_LIVE_INPUT_SPEECH_HOLD_MS = 1200;
@@ -232,7 +232,7 @@ function uid() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
-function toBase64(arrayBuffer) {
+export function toBase64(arrayBuffer) {
   const bytes = new Uint8Array(arrayBuffer);
   let binary = "";
   const chunkSize = 0x8000;
@@ -240,6 +240,35 @@ function toBase64(arrayBuffer) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   }
   return btoa(binary);
+}
+
+// The live calls' 16 kHz microphone reader, for a recording outside a call.
+// Gives back a function that disconnects it.
+export async function openMicPcm(ctx, stream, onPcm) {
+  if (!registeredWorkletContexts.has(ctx)) {
+    const url = URL.createObjectURL(
+      new Blob([AUDIO_WORKLET_SOURCE], { type: "application/javascript" }),
+    );
+    try {
+      await ctx.audioWorklet.addModule(url);
+      registeredWorkletContexts.add(ctx);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  const source = ctx.createMediaStreamSource(stream);
+  const reader = new AudioWorkletNode(ctx, AUDIO_WORKLET_NAME, {
+    processorOptions: { targetSampleRate: INPUT_SAMPLE_RATE },
+  });
+  reader.port.onmessage = ({ data }) => {
+    if (data?.byteLength) onPcm(data);
+  };
+  source.connect(reader);
+  return () => {
+    reader.port.onmessage = null;
+    reader.disconnect();
+    source.disconnect();
+  };
 }
 
 function fromBase64(base64) {
@@ -875,12 +904,48 @@ async function fetchEphemeralLiveToken({
   };
 }
 
+// An access pass fetched before the learner taps a speech button, so the tap
+// doesn't wait for one. Only ever the pass: Google caps how many sessions the
+// whole app may have open and closes silent ones, so no connection is opened
+// ahead of time. One is kept, used once, and replaced only when asked.
+const PASS_FRESH_MS = 100 * 1000; // The Worker's passes last 2 minutes.
+const PASS_RETRY_MS = 30 * 1000;
+let sparePass = null; // { model, promise, until, failed }
+
+export function prepareGeminiLivePass() {
+  if (!GEMINI_LIVE_USES_EPHEMERAL) return;
+  const model = getEffectiveGeminiLiveModel(getActiveGeminiLiveModel());
+  if (sparePass?.model === model && Date.now() < sparePass.until) return;
+  const pass = {
+    model,
+    promise: fetchEphemeralLiveToken({ model }),
+    until: Date.now() + PASS_FRESH_MS,
+    failed: false,
+  };
+  pass.promise.catch(() => {
+    // Stays as a marker, so a failing endpoint isn't asked again on every tap.
+    pass.failed = true;
+    pass.until = Date.now() + PASS_RETRY_MS;
+  });
+  sparePass = pass;
+}
+
+function takeSparePass(model) {
+  const pass = sparePass;
+  if (!pass || pass.failed || pass.model !== model || Date.now() >= pass.until) {
+    return null;
+  }
+  sparePass = null;
+  return pass.promise;
+}
+
 async function connectEphemeralLiveSession({
   signal = null,
   configs = [],
   tools = null,
   systemInstruction = null,
   realtimeInputConfig = null,
+  useSparePass = false,
   model: requestedModel = GEMINI_LIVE_MODEL,
 } = {}) {
   let firstError = null;
@@ -888,11 +953,7 @@ async function connectEphemeralLiveSession({
     const config = configs[i];
     signal?.throwIfAborted();
 
-    const tryConnect = async (inputConfig) => {
-      const { token, model, wsUrl } = await fetchEphemeralLiveToken({
-        model: requestedModel,
-        signal,
-      });
+    const connectWithPass = async ({ token, model, wsUrl }, inputConfig) => {
       signal?.throwIfAborted();
       const setupMessage = buildEphemeralLiveSetupMessage({
         model,
@@ -913,6 +974,22 @@ async function connectEphemeralLiveSession({
         signal.throwIfAborted();
       }
       return session;
+    };
+    const tryConnect = async (inputConfig) => {
+      const spare = useSparePass ? takeSparePass(requestedModel) : null;
+      if (spare) {
+        try {
+          return await connectWithPass(await spare, inputConfig);
+        } catch {
+          // It may have expired on the way: a fresh one settles whether the
+          // setup itself is at fault.
+          signal?.throwIfAborted();
+        }
+      }
+      return connectWithPass(
+        await fetchEphemeralLiveToken({ model: requestedModel, signal }),
+        inputConfig,
+      );
     };
 
     try {
@@ -1066,6 +1143,7 @@ async function connectLiveSessionForModel({
   minimizeThinking = false,
   enableContextCompression = false,
   realtimeInputConfig = null,
+  useSparePass = false,
   model: requestedModel = GEMINI_LIVE_MODEL,
 } = {}) {
   signal?.throwIfAborted();
@@ -1167,6 +1245,7 @@ async function connectLiveSessionForModel({
       tools,
       systemInstruction,
       realtimeInputConfig,
+      useSparePass,
       model,
     });
   }
@@ -1225,6 +1304,15 @@ async function connectLiveSessionForModel({
   throw firstError || new Error("Could not connect to Gemini Live.");
 }
 
+// Gemini Live speaks in base64 16-bit PCM; Web Audio plays floats.
+function pcm16Base64ToFloat32(base64Audio) {
+  const bytes = fromBase64(base64Audio);
+  const pcm = new Int16Array(bytes, 0, Math.floor(bytes.byteLength / 2));
+  const samples = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i += 1) samples[i] = pcm[i] / 32768;
+  return samples;
+}
+
 function schedulePcmAudio({
   audioContext,
   destination,
@@ -1234,19 +1322,14 @@ function schedulePcmAudio({
   capturedChunks,
   play = true,
 }) {
-  const bytes = fromBase64(base64Audio);
-  const evenLength = bytes.byteLength - (bytes.byteLength % 2);
-  const samples = new Int16Array(bytes, 0, evenLength / 2);
+  const samples = pcm16Base64ToFloat32(base64Audio);
   const buffer = audioContext.createBuffer(
     1,
     samples.length,
     OUTPUT_SAMPLE_RATE,
   );
-  const channel = buffer.getChannelData(0);
-  for (let i = 0; i < samples.length; i += 1) {
-    channel[i] = samples[i] / 32768;
-  }
-  capturedChunks?.push(channel.slice());
+  buffer.getChannelData(0).set(samples);
+  capturedChunks?.push(samples);
   if (!play) return nextStartTime;
   const source = audioContext.createBufferSource();
   source.buffer = buffer;
@@ -1277,6 +1360,77 @@ function waitForAudioSchedule(audioContext, nextStartTime) {
     (nextStartTime - audioContext.currentTime) * 1000,
   );
   return new Promise((resolve) => setTimeout(resolve, delayMs + 120));
+}
+
+// One spoken line, one session. Connecting comes apart from speaking so a line
+// can connect while its saved recording is still being looked for: nothing is
+// said, or billed, until speak(). Aborting the signal hangs up at any point.
+//
+// Resolves with the model and voice that will speak (either can differ from
+// the request after a fallback). speak() hands each piece of speech to onAudio
+// as it arrives, and what is being said to onTranscript. It hangs up when the
+// turn is over, and resolves to { complete }: false if the line was cut short.
+export async function connectGeminiLiveNarration({
+  voice = DEFAULT_GEMINI_LIVE_VOICE,
+  classicVoice = DEFAULT_GEMINI_LIVE_VOICE,
+  systemInstruction = null,
+  signal = null,
+} = {}) {
+  const session = await connectLiveSession({
+    voice,
+    classicVoice,
+    // Never a stand-in voice under this one's name: the clip gets saved.
+    requireVoice: true,
+    includeTranscriptions: true,
+    minimizeThinking: true,
+    useSparePass: true,
+    systemInstruction,
+    signal,
+  });
+  const hangUp = () => {
+    signal?.removeEventListener("abort", hangUp);
+    void Promise.resolve(session.close?.()).catch(() => {});
+  };
+  signal?.addEventListener("abort", hangUp, { once: true });
+  if (signal?.aborted) {
+    hangUp();
+    signal.throwIfAborted();
+  }
+
+  const speak = async ({ text, onAudio, onTranscript }) => {
+    let interrupted = false;
+    try {
+      signal?.throwIfAborted();
+      await session.send(text, true);
+      for await (const message of session.receive()) {
+        if (signal?.aborted) break;
+        const serverContent = serverContentFromMessage(message);
+        if (!serverContent) continue;
+        if (serverContent.outputTranscription?.text) {
+          onTranscript?.(serverContent.outputTranscription.text);
+        }
+        interrupted ||= Boolean(serverContent.interrupted);
+        for (const inlineData of audioPartsFromModelTurn(
+          serverContent.modelTurn,
+        )) {
+          onAudio?.(pcm16Base64ToFloat32(inlineData.data));
+        }
+        if (serverContent.turnComplete) return { complete: !interrupted };
+      }
+      return { complete: false };
+    } finally {
+      hangUp();
+    }
+  };
+
+  const model = session.nosabosLiveModel || GEMINI_LIVE_MODEL;
+  return {
+    model,
+    voice: getGeminiLiveVoiceForModel(voice, model, classicVoice),
+    // False once either side has hung up. A lost network can go unnoticed.
+    isOpen: () => !session.isClosed,
+    speak,
+  };
 }
 
 export async function createGeminiLiveVoicePreviewPlayer({

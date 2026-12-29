@@ -75,6 +75,8 @@ node_modules/
 .dataconnect
 
 dist
+# Files from recent deploys, kept online for installed apps (scripts/keepOldAssets.mjs)
+.hosting-assets/
 dev-dist
 stats.html
 

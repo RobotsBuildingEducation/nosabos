@@ -106,6 +106,41 @@ export function getCefrProfile(level) {
   return CEFR_PROFILES[normalizeCefrKey(level)] || CEFR_PROFILES.A1;
 }
 
+// What a character may say to a learner at this level. Every prompt that
+// writes spoken lines carries it.
+export function spokenLevelRule(level, languageName) {
+  const key = normalizeCefrKey(level);
+  const { maxUtteranceWords, tenses } = CEFR_PROFILES[key];
+  return [
+    `LEVEL (the most important rule): the learner is at CEFR ${key}. In ${languageName}, every sentence has at most ${maxUtteranceWords} words and uses only ${tenses}. Nobody says more than two sentences at a time.`,
+    cefrLevelIndex(key) <= 2
+      ? "Use only the unit's own words and the most common everyday words, so that this learner understands every line. A simple line always beats a vivid one."
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function countWords(sentence, lang) {
+  if (typeof Intl.Segmenter !== "function") return sentence.split(/\s+/).filter(Boolean).length;
+  let words = 0;
+  for (const part of new Intl.Segmenter(lang, { granularity: "word" }).segment(sentence)) {
+    if (part.isWordLike) words += 1;
+  }
+  return words;
+}
+
+// Whether a line has a sentence clearly longer than the level allows. A word
+// or two over is fine. Japanese and Chinese are cut into smaller pieces, so
+// they get more of them.
+export function isTooLongForLevel(text, level, lang = "es") {
+  const { maxUtteranceWords } = getCefrProfile(level);
+  const most = maxUtteranceWords * (/^(ja|zh)/.test(lang) ? 1.8 : 1) + 2;
+  return String(text || "")
+    .split(/[.!?…。！？؟।]+/u)
+    .some((sentence) => countWords(sentence, lang) > most);
+}
+
 // ─── Scoring model (plan § "Scoring, XP, recap, capture") ────────────────────
 export const BEAT_COUNT = 6; // scored beats before the finale
 export const BEAT_MAX_POINTS = 100;

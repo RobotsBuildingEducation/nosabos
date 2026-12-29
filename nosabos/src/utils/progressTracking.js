@@ -28,6 +28,7 @@ import {
 } from "./tutorConversationDraft.js";
 import { isMasterUnlockActive } from "./masterUnlock.js";
 import { isContentUnlockedByPlacement } from "./proficiencyPlacement.js";
+import { awardXp } from "./utils.js";
 
 // Version the Tutor agenda checkpoint so full-XP records written before the
 // app-owned agenda gate can be migrated without weakening completion rules for
@@ -501,8 +502,9 @@ export async function completeTutorLesson(
 }
 
 /**
- * Complete a lesson - marks it complete but does NOT award XP.
- * Callers should use awardXp() separately to handle XP with proper daily goal tracking.
+ * Complete a lesson and award its XP in one save: both happen or neither does.
+ * Resolves to awardXp's result once saved. `receiptKey` identifies this finish,
+ * so retrying after a dropped connection never pays twice.
  */
 export async function completeLesson(
   npub,
@@ -510,12 +512,12 @@ export async function completeLesson(
   xpReward,
   targetLang = "es",
   cefrLevel = null,
+  { receiptKey = "", onSaved } = {},
 ) {
-  if (!npub || !lessonId || !xpReward) return;
+  if (!npub || !lessonId || !xpReward) return null;
 
   const languageKey = (targetLang || "es").toLowerCase();
 
-  const userRef = doc(database, "users", npub);
   const lessonProgressRef = doc(
     database,
     "users",
@@ -533,46 +535,50 @@ export async function completeLesson(
   );
 
   try {
-    await runTransaction(database, async (transaction) => {
-      const lessonSnapshot = await transaction.get(lessonProgressRef);
-      const wasCompleted =
-        lessonSnapshot.exists() &&
-        lessonSnapshot.data()?.status === SKILL_STATUS.COMPLETED;
-
-      transaction.update(userRef, {
-        "progress.currentLesson": null,
-        "progress.lastActiveAt": serverTimestamp(),
-      });
-      transaction.set(
-        lessonProgressRef,
-        {
-          targetLang: languageKey,
-          lessonId,
-          ...(lessonLevel ? { cefrLevel: lessonLevel } : {}),
-          status: SKILL_STATUS.COMPLETED,
-          completedAt: serverTimestamp(),
-          xpEarned: xpReward,
-          earnedXp: xpReward,
-          lessonStartXp: deleteField(),
-          updatedAt: serverTimestamp(),
+    return await awardXp(npub, xpReward, languageKey, {
+      source: "lesson",
+      lessonAttemptId: receiptKey,
+      alongside: {
+        progressFields: {
+          currentLesson: null,
+          lastActiveAt: serverTimestamp(),
         },
-        { merge: true },
-      );
-      if (lessonLevel) {
-        transaction.set(
-          summaryRef,
-          getCourseSummaryCompletionPatch(
-            languageKey,
-            "skillTree",
-            lessonLevel,
-            !wasCompleted,
-          ),
-          { merge: true },
-        );
-      }
+        read: (transaction) => transaction.get(lessonProgressRef),
+        write: (transaction, lessonSnapshot) => {
+          const wasCompleted =
+            lessonSnapshot.exists() &&
+            lessonSnapshot.data()?.status === SKILL_STATUS.COMPLETED;
+          transaction.set(
+            lessonProgressRef,
+            {
+              targetLang: languageKey,
+              lessonId,
+              ...(lessonLevel ? { cefrLevel: lessonLevel } : {}),
+              status: SKILL_STATUS.COMPLETED,
+              completedAt: serverTimestamp(),
+              xpEarned: xpReward,
+              earnedXp: xpReward,
+              lessonStartXp: deleteField(),
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true },
+          );
+          if (lessonLevel) {
+            transaction.set(
+              summaryRef,
+              getCourseSummaryCompletionPatch(
+                languageKey,
+                "skillTree",
+                lessonLevel,
+                !wasCompleted,
+              ),
+              { merge: true },
+            );
+          }
+        },
+        onSaved,
+      },
     });
-
-    return true;
   } catch (error) {
     console.error("Error completing lesson:", error);
     throw error;

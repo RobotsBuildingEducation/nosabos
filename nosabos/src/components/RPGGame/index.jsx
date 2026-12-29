@@ -1,3 +1,4 @@
+import { optionalComponent } from "../../utils/optionalComponent.js";
 import React, {
   useEffect,
   useRef,
@@ -13,7 +14,6 @@ import {
   Button,
   Badge,
   IconButton,
-  Progress,
   Wrap,
   WrapItem,
   useToast,
@@ -31,7 +31,7 @@ import {
 } from "@chakra-ui/react";
 import { ArrowBackIcon, CloseIcon } from "@chakra-ui/icons";
 import { useNavigate } from "react-router-dom";
-import { MdOutlineSupportAgent, MdUndo } from "react-icons/md";
+import { MdOutlineSupportAgent, MdTranslate, MdUndo } from "react-icons/md";
 import {
   FaCheckCircle,
   FaExclamationCircle,
@@ -49,22 +49,32 @@ import {
   generateScenarioWithAI,
 } from "./scenarios";
 import {
-  createTileTexture,
-  createGroundLayerTexture,
-  createSpriteTexture,
-  createNPCIndicatorTexture,
+  createArtMaterial,
+  createArtTexture,
+  createBlockedTileHintTexture,
+  createContactShadowTexture,
+  createForestTexture,
   createGroundDecalTexture,
+  createMoteTexture,
+  createNPCIndicatorTexture,
+  createTileTexture,
   createWallUpperTexture,
   createWindowLightTexture,
-  planBackWall,
-  GRID_SPRITE_TYPES,
-  gridSpriteTiles,
-} from "./pixelArt";
+  fadeArt,
+} from "./lessonTextures";
+import { planBackWall } from "./pixelArtCanvas";
+import { elevation } from "./ink/walls";
+import { stageLight, petals } from "./ink/light";
+import "./lessonHud.css";
+import { createScenery, castShadow } from "./lessonScenery";
+import { drawLessonIcon } from "./lessonIcons";
+import { drawLessonItem } from "./lessonItems";
 import {
-  drawRpgNpcFrame,
-  RPG_NPC_SPRITE,
-  rpgNpcIndicatorLift,
-} from "./npcSprites";
+  drawLessonNpc,
+  drawLessonNpcPortrait,
+  LESSON_NPC_CELL,
+  lessonNpcIndicatorLift,
+} from "./lessonNpcs";
 import useSoundSettings from "../../hooks/useSoundSettings";
 import {
   createWarmTTSAudio,
@@ -73,10 +83,9 @@ import {
   TTS_LANG_TAG,
   getCharacterVoice,
   getCharacterPersonality,
-  getPreferredTTSVoice,
 } from "../../utils/tts";
-import { callResponses } from "../../utils/llm";
-import { getAssetUrl } from "../../utils/proxyEndpoints";
+import useSpeechReady from "../../hooks/useSpeechReady";
+import { askGemini } from "./askGemini";
 import {
   splitDialogueSubtext,
   extractSpokenDialogue,
@@ -92,12 +101,23 @@ import useHandsFreeVoiceStore, {
 import { resolveVoiceChoiceIndex } from "../../utils/handsFreeVoice";
 import VoiceWaveIcon from "../VoiceWaveIcon";
 import { useUserStore } from "../../hooks/useUserStore";
+import useCompanionPet from "../../hooks/useCompanionPet";
+import { createVillageMusic } from "../../features/nahuatl/villageAudio";
+import {
+  readTranslatedLine,
+  splitIntoSentences,
+  translationPrompt,
+} from "./lineTranslation";
 import HelpChatFab from "../HelpChatFab";
 import VoiceOrb from "../VoiceOrbNext";
-const LoadingMiniGame = React.lazy(() => import("../LoadingMiniGame"));
-import RandomCharacter from "../RandomCharacter";
-import { drawGridPetFrame, GRID_PET_SPRITE } from "./gridPetSprites";
-import { createWorldItemCanvas, drawEpisodeItem } from "./episodes/itemArt";
+import { PaperLoadingBar } from "../PaperNote";
+const LoadingMiniGame = React.lazy(
+  optionalComponent(() => import("../LoadingMiniGame")),
+);
+import { drawLessonPet, LESSON_PET_CELL } from "./lessonPets";
+import PaperGame from "./paper/PaperGame";
+import { CHARACTERS, castFor, paperPlaceOf } from "./paper/roles";
+import { paperObjects, thingLabel } from "./paper/things";
 import { getCustomizeModalCopy } from "../companionCustomizeCopy";
 import {
   DEFAULT_PET_TYPE,
@@ -132,17 +152,22 @@ import {
 } from "../../utils/modalMotion";
 import {
   ATTEMPT_POINTS,
+  spokenLevelRule,
   starsForScore,
   xpForRun,
 } from "./episodes/profile";
+import {
+  markStoryPlayed,
+  pickMemoryStep,
+  rememberAnswer,
+  withMemory,
+} from "./episodes/storyWriter";
 
 // ─── Pixel-art drawing for gather-quest items (32×32 canvas, 2× scale) ────
 const GATHER_SPRITE_SIZE = 32;
 const GATHER_SPRITE_GRID = 16;
-const GAME_SPEECH_VAD_MS = 1200;
-const GAME_SPEECH_STOP_DELAY_MS = 900;
-const GAME_SPEECH_RESPONSE_DONE_DELAY_MS = 600;
-const RPG_MUSIC_VOLUME = 0.02;
+// How long the player may pause before their line counts as finished
+const GAME_SPEECH_PAUSE_MS = 1200;
 const RPG_MUSIC_PREF_VERSION = 2;
 const OBJECT_SEARCH_TEST_COPY = {
   en: {
@@ -159,15 +184,15 @@ const OBJECT_SEARCH_TEST_COPY = {
   },
   es: {
     intro: (itemName) =>
-      `Necesito ${itemName}. Revisa los objetos en cualquier cuarto de este mapa. Cada uno esconde un objeto. Traeme el correcto.`,
+      `Necesito ${itemName}. Revisa los objetos en cualquier cuarto de este mapa. Cada uno esconde un objeto. Tráeme el correcto.`,
     wrongItem: (wrongName, correctName) =>
-      `Eso es ${wrongName}. Todavia necesito ${correctName}. Sigue revisando los objetos.`,
+      `Eso es ${wrongName}. Todavía necesito ${correctName}. Sigue revisando los objetos.`,
     success: (itemName) =>
       `Perfecto. ${itemName} es exactamente lo que necesitaba.`,
     chooseItem: "Elige un objeto para entregar:",
     foundItem: (itemName) => `Encontraste: ${itemName}`,
     alreadyChecked: "Ya revisaste este objeto.",
-    nothingFound: "No hay nada util aqui.",
+    nothingFound: "No hay nada útil aquí.",
     continueSearching: "Seguir buscando",
   },
   it: {
@@ -187,14 +212,14 @@ const OBJECT_SEARCH_TEST_COPY = {
     intro: (itemName) =>
       `J'ai besoin de ${itemName}. Fouille les objets dans n'importe quelle salle de cette carte. Chacun cache un objet. Rapporte-moi le bon.`,
     wrongItem: (wrongName, correctName) =>
-      `C'est ${wrongName}. J'ai encore besoin de ${correctName}. Continue a verifier les objets.`,
+      `C'est ${wrongName}. J'ai encore besoin de ${correctName}. Continue à vérifier les objets.`,
     success: (itemName) =>
       `Parfait. ${itemName} est exactement ce qu'il me fallait.`,
-    chooseItem: "Choisis un objet a donner :",
-    foundItem: (itemName) => `Trouve : ${itemName}`,
-    alreadyChecked: "Tu as deja verifie cet objet.",
+    chooseItem: "Choisis un objet à donner :",
+    foundItem: (itemName) => `Trouvé : ${itemName}`,
+    alreadyChecked: "Tu as déjà vérifié cet objet.",
     nothingFound: "Rien d'utile ici.",
-    continueSearching: "Continuer a chercher",
+    continueSearching: "Continuer à chercher",
   },
   ja: {
     intro: (itemName) =>
@@ -242,16 +267,16 @@ const QUEST_LOG_COPY = {
     continueTask: (npcName) => `Talk to ${npcName} to continue.`,
   },
   es: {
-    title: "Registro de mision",
-    button: "Registro de mision",
+    title: "Registro de misión",
+    button: "Registro de misión",
     currentTask: "Tarea actual",
     progress: (done, total) => `Progreso: ${done}/${total}`,
-    complete: "Mision completada.",
+    complete: "Misión completada.",
     defaultTask: "Sigue explorando y habla con el siguiente personaje.",
     startObjectSearch: (npcName, itemName) =>
-      `Habla con ${npcName} para comenzar la busqueda de ${itemName}.`,
+      `Habla con ${npcName} para comenzar la búsqueda de ${itemName}.`,
     searchObjects: (itemName) =>
-      `Revisa los objetos examinables en cualquier cuarto para encontrar ${itemName}. Cada objeto esconde un item.`,
+      `Revisa los objetos examinables en cualquier cuarto para encontrar ${itemName}. Cada objeto esconde un ítem.`,
     returnItem: (itemName, npcName) =>
       `Lleva ${itemName} de regreso con ${npcName}.`,
     gatherSearch: (itemName) => `Busca ${itemName} en esta zona.`,
@@ -279,22 +304,22 @@ const QUEST_LOG_COPY = {
     continueTask: (npcName) => `Parla con ${npcName} per continuare.`,
   },
   fr: {
-    title: "Journal de quetes",
-    button: "Journal de quetes",
-    currentTask: "Tache actuelle",
-    progress: (done, total) => `Progres : ${done}/${total}`,
-    complete: "Quete terminee.",
-    defaultTask: "Continue a explorer et parle au prochain personnage.",
+    title: "Journal de quêtes",
+    button: "Journal de quêtes",
+    currentTask: "Tâche actuelle",
+    progress: (done, total) => `Progrès : ${done}/${total}`,
+    complete: "Quête terminée.",
+    defaultTask: "Continue à explorer et parle au prochain personnage.",
     startObjectSearch: (npcName, itemName) =>
-      `Parle a ${npcName} pour commencer la recherche de ${itemName}.`,
+      `Parle à ${npcName} pour commencer la recherche de ${itemName}.`,
     searchObjects: (itemName) =>
-      `Fouille les objets examinables dans n'importe quelle salle pour trouver ${itemName}. Chaque objet cache un element.`,
-    returnItem: (itemName, npcName) => `Rapporte ${itemName} a ${npcName}.`,
+      `Fouille les objets examinables dans n'importe quelle salle pour trouver ${itemName}. Chaque objet cache un élément.`,
+    returnItem: (itemName, npcName) => `Rapporte ${itemName} à ${npcName}.`,
     gatherSearch: (itemName) => `Cherche ${itemName} dans cette zone.`,
     gatherHint: (hint) => `Indice : ${hint}`,
-    choiceTask: (npcName) => `Parle a ${npcName} et choisis une reponse.`,
-    speechTask: (npcName) => `Parle a ${npcName} et reponds avec ta voix.`,
-    continueTask: (npcName) => `Parle a ${npcName} pour continuer.`,
+    choiceTask: (npcName) => `Parle à ${npcName} et choisis une réponse.`,
+    speechTask: (npcName) => `Parle à ${npcName} et réponds avec ta voix.`,
+    continueTask: (npcName) => `Parle à ${npcName} pour continuer.`,
   },
   ja: {
     title: "クエストログ",
@@ -460,8 +485,11 @@ QUEST_LOG_COPY.de = {
     `Sprich mit ${npcName}, um die Suche nach ${itemName} zu starten.`,
   searchObjects: (itemName) =>
     `Durchsuche untersuchbare Objekte in einem beliebigen Raum nach ${itemName}. Jedes Objekt versteckt einen Gegenstand.`,
-  returnItem: (itemName, npcName) => `Bring ${itemName} zurück zu ${npcName}.`,
-  gatherSearch: (itemName) => `Suche in diesem Bereich nach ${itemName}.`,
+  // "der Schlüssel", but "Suche den Schlüssel"
+  returnItem: (itemName, npcName) =>
+    `Bring ${itemName.replace(/^der /, "den ")} zurück zu ${npcName}.`,
+  gatherSearch: (itemName) =>
+    `Suche ${itemName.replace(/^der /, "den ")} in diesem Bereich.`,
   gatherHint: (hint) => `Hinweis: ${hint}`,
   choiceTask: (npcName) => `Sprich mit ${npcName} und wähle eine Antwort.`,
   speechTask: (npcName) =>
@@ -732,15 +760,39 @@ function isGatherItemActive(item, unlocked, currentStepIdx) {
   );
 }
 
+// Generated quests name their items differently from the authored episodes.
+const LEGACY_ITEM_ART = {
+  book: "notebook",
+  cup: "coffee",
+  cushion: "pillow",
+  frame: "mirror",
+  sunglasses: "glasses",
+};
+
+// One picture per item, for the floor, the backpack and the hand-over buttons.
+function createItemCanvas(itemOrSprite, size = 160) {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  const spriteId =
+    typeof itemOrSprite === "string" ? itemOrSprite : itemOrSprite?.sprite;
+  const artId =
+    itemOrSprite?.episodeItemId ||
+    (itemOrSprite?.visual ? null : LEGACY_ITEM_ART[spriteId] || spriteId);
+  if (artId && drawLessonItem(ctx, artId, size)) return canvas;
+
+  // Items only generated quests can invent keep their small drawn glyphs.
+  const glyph = document.createElement("canvas");
+  glyph.width = GATHER_SPRITE_SIZE;
+  glyph.height = GATHER_SPRITE_SIZE;
+  drawGatherItemSprite(glyph.getContext("2d"), itemOrSprite);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(glyph, 0, 0, size, size);
+  return canvas;
+}
+
 function drawGatherItemSprite(ctx, itemOrSprite) {
-  // Episode fetch items use the shared item art (16-unit grid, scaled to the
-  // canvas: native world texels at 16px, crisp 2× in UI icons at 32px).
-  if (
-    itemOrSprite?.episodeItemId &&
-    drawEpisodeItem(ctx, itemOrSprite.episodeItemId, ctx.canvas?.width || 32)
-  ) {
-    return;
-  }
   if (
     itemOrSprite &&
     typeof itemOrSprite === "object" &&
@@ -1333,386 +1385,49 @@ function drawGatherItemSprite(ctx, itemOrSprite) {
   }
 }
 
-function createBlockedTileHintTexture() {
-  const SIZE = 24;
-  const canvas = document.createElement("canvas");
-  canvas.width = SIZE;
-  canvas.height = SIZE;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-  ctx.clearRect(0, 0, SIZE, SIZE);
-
-  ctx.strokeStyle = "#C2410C";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(7, 7);
-  ctx.lineTo(17, 17);
-  ctx.moveTo(17, 7);
-  ctx.lineTo(7, 17);
-  ctx.stroke();
-
-  ctx.strokeStyle = "rgba(255, 245, 230, 0.9)";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(8, 7);
-  ctx.lineTo(17, 16);
-  ctx.moveTo(16, 7);
-  ctx.lineTo(7, 16);
-  ctx.stroke();
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestFilter;
-  return texture;
-}
-
-// ─── Pixel-art backpack icon (Three.js canvas sprite, JRPG style) ───────────
-function BackpackIcon({ size = 28 }) {
+function GameIcon({ icon, size = 38 }) {
   const canvasRef = useRef(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const RES = 64;
-    canvas.width = RES;
-    canvas.height = RES;
-
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: false,
-      alpha: true,
-    });
-    renderer.setSize(RES, RES);
-    renderer.setClearColor(0x000000, 0);
-
-    const scene = new THREE.Scene();
-    const half = RES / 2;
-    const camera = new THREE.OrthographicCamera(
-      -half,
-      half,
-      half,
-      -half,
-      0.1,
-      100,
+    const resolution = Math.round(
+      size * Math.max(2, window.devicePixelRatio || 1),
     );
-    camera.position.z = 10;
-
-    // 32×32 pixel-art canvas for a clear, chunky JRPG backpack
-    const texCanvas = document.createElement("canvas");
-    texCanvas.width = 32;
-    texCanvas.height = 32;
-    const ctx = texCanvas.getContext("2d");
-    const px = (x, y, c) => {
-      ctx.fillStyle = c;
-      ctx.fillRect(x, y, 1, 1);
-    };
-    const rect = (x, y, w, h, c) => {
-      ctx.fillStyle = c;
-      ctx.fillRect(x, y, w, h);
-    };
-
-    // ── Straps ──
-    rect(10, 1, 2, 4, "#6b3f1f"); // left strap
-    rect(20, 1, 2, 4, "#6b3f1f"); // right strap
-    px(10, 1, "#8b6040"); // strap highlights
-    px(20, 1, "#8b6040");
-
-    // ── Main body (rounded shape) ──
-    rect(9, 5, 14, 20, "#c07840"); // main fill
-    rect(8, 7, 1, 16, "#c07840"); // left round
-    rect(23, 7, 1, 16, "#c07840"); // right round
-    rect(10, 25, 12, 1, "#c07840"); // bottom round
-
-    // ── Dark outline / border ──
-    rect(9, 5, 14, 1, "#5a3018"); // top edge
-    rect(8, 6, 1, 1, "#5a3018"); // top-left corner
-    rect(23, 6, 1, 1, "#5a3018"); // top-right corner
-    rect(7, 7, 1, 16, "#5a3018"); // left edge
-    rect(24, 7, 1, 16, "#5a3018"); // right edge
-    rect(8, 23, 1, 1, "#5a3018"); // bottom-left corner
-    rect(23, 23, 1, 1, "#5a3018"); // bottom-right corner
-    rect(9, 24, 1, 1, "#5a3018");
-    rect(22, 24, 1, 1, "#5a3018");
-    rect(10, 25, 12, 1, "#5a3018"); // bottom edge
-
-    // ── Top flap ──
-    rect(9, 5, 14, 4, "#d89050");
-    rect(10, 4, 12, 1, "#d89050"); // flap peak
-    rect(10, 4, 12, 1, "#e0a060"); // flap highlight
-    rect(9, 5, 14, 1, "#e0a060"); // top highlight
-
-    // ── Gold buckle / clasp ──
-    rect(13, 8, 6, 3, "#ffd700");
-    rect(14, 9, 4, 1, "#5a3018"); // buckle hole
-    px(13, 8, "#ffec80"); // buckle shine
-    px(14, 8, "#ffec80");
-
-    // ── Front pocket ──
-    rect(10, 13, 12, 8, "#a86030"); // pocket body
-    rect(10, 13, 12, 1, "#b87040"); // pocket top highlight
-    rect(10, 13, 1, 8, "#904820"); // pocket left shadow
-    rect(21, 13, 1, 8, "#904820"); // pocket right shadow
-    rect(10, 20, 12, 1, "#904820"); // pocket bottom shadow
-
-    // ── Pocket buckle (small) ──
-    rect(14, 12, 4, 2, "#ffd700");
-    px(14, 12, "#ffec80");
-
-    // ── Body shading ──
-    rect(9, 6, 2, 4, "#d09858"); // left highlight
-    rect(21, 6, 2, 12, "#a06030"); // right shadow
-    rect(9, 22, 14, 2, "#a06030"); // bottom shadow
-
-    const texture = new THREE.CanvasTexture(texCanvas);
-    texture.magFilter = THREE.NearestFilter;
-    texture.minFilter = THREE.NearestFilter;
-
-    const geo = new THREE.PlaneGeometry(RES, RES);
-    const mat = new THREE.MeshBasicMaterial({
-      map: texture,
-      transparent: true,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    scene.add(mesh);
-    renderer.render(scene, camera);
-
-    return () => {
-      geo.dispose();
-      mat.dispose();
-      texture.dispose();
-      renderer.dispose();
-    };
-  }, []);
+    canvas.width = resolution;
+    canvas.height = resolution;
+    drawLessonIcon(canvas.getContext("2d"), icon, resolution);
+  }, [icon, size]);
 
   return (
     <canvas
       ref={canvasRef}
-      style={{
-        width: size,
-        height: size,
-        imageRendering: "pixelated",
-        display: "block",
-      }}
+      aria-hidden="true"
+      style={{ width: size, height: size, display: "block" }}
     />
   );
 }
 
-function QuestLogIcon({ size = 28 }) {
+// The speaker's face in the conversation box, painted like the figure on the map.
+function NpcPortrait({ npcId, size = 44, happy = false }) {
   const canvasRef = useRef(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const RES = 64;
-    canvas.width = RES;
-    canvas.height = RES;
-
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: false,
-      alpha: true,
-    });
-    renderer.setSize(RES, RES);
-    renderer.setClearColor(0x000000, 0);
-
-    const scene = new THREE.Scene();
-    const half = RES / 2;
-    const camera = new THREE.OrthographicCamera(
-      -half,
-      half,
-      half,
-      -half,
-      0.1,
-      100,
+    const resolution = Math.round(
+      size * Math.max(2, window.devicePixelRatio || 1),
     );
-    camera.position.z = 10;
-
-    const texCanvas = document.createElement("canvas");
-    texCanvas.width = 32;
-    texCanvas.height = 32;
-    const ctx = texCanvas.getContext("2d");
-    const px = (x, y, color) => {
-      ctx.fillStyle = color;
-      ctx.fillRect(x, y, 1, 1);
-    };
-    const rect = (x, y, w, h, color) => {
-      ctx.fillStyle = color;
-      ctx.fillRect(x, y, w, h);
-    };
-    // Folded treasure-map silhouette
-    rect(6, 7, 5, 16, "#ead7a6");
-    rect(11, 5, 5, 20, "#f6e8be");
-    rect(16, 7, 5, 16, "#ead7a6");
-    rect(21, 5, 5, 20, "#f6e8be");
-
-    // Outer outline
-    rect(6, 7, 1, 16, "#8d6338");
-    rect(10, 6, 1, 18, "#8d6338");
-    rect(15, 5, 1, 20, "#8d6338");
-    rect(20, 6, 1, 18, "#8d6338");
-    rect(25, 5, 1, 20, "#8d6338");
-    rect(7, 6, 3, 1, "#8d6338");
-    rect(11, 5, 4, 1, "#8d6338");
-    rect(16, 6, 4, 1, "#8d6338");
-    rect(21, 5, 4, 1, "#8d6338");
-    rect(7, 23, 3, 1, "#8d6338");
-    rect(11, 24, 4, 1, "#8d6338");
-    rect(16, 23, 4, 1, "#8d6338");
-    rect(21, 24, 4, 1, "#8d6338");
-
-    // Fold shadows/highlights
-    rect(8, 8, 1, 13, "#fff5d4");
-    rect(13, 7, 1, 16, "#dabb88");
-    rect(18, 8, 1, 13, "#fff5d4");
-    rect(23, 7, 1, 16, "#dabb88");
-
-    // Map path and landmark
-    rect(11, 12, 2, 2, "#5d8a58");
-    rect(18, 17, 2, 2, "#5d8a58");
-    rect(14, 15, 1, 1, "#6e90b9");
-    rect(16, 14, 1, 1, "#6e90b9");
-    rect(17, 13, 1, 1, "#6e90b9");
-    rect(18, 12, 1, 1, "#6e90b9");
-    rect(19, 11, 1, 1, "#6e90b9");
-    rect(20, 10, 1, 1, "#6e90b9");
-    rect(21, 10, 1, 1, "#6e90b9");
-    px(12, 17, "#c77d38");
-    px(13, 18, "#c77d38");
-    px(14, 19, "#c77d38");
-
-    // Quest marker with exclamation point
-    rect(20, 2, 7, 7, "#cf4f4a");
-    rect(21, 1, 5, 1, "#e56e68");
-    rect(21, 8, 5, 1, "#8d2d2d");
-    rect(19, 3, 1, 5, "#8d2d2d");
-    rect(27, 3, 1, 5, "#8d2d2d");
-    rect(23, 3, 1, 3, "#ffd84d");
-    px(23, 7, "#ffd84d");
-
-    const texture = new THREE.CanvasTexture(texCanvas);
-    texture.magFilter = THREE.NearestFilter;
-    texture.minFilter = THREE.NearestFilter;
-
-    const geo = new THREE.PlaneGeometry(RES, RES);
-    const mat = new THREE.MeshBasicMaterial({
-      map: texture,
-      transparent: true,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    scene.add(mesh);
-    renderer.render(scene, camera);
-
-    return () => {
-      geo.dispose();
-      mat.dispose();
-      texture.dispose();
-      renderer.dispose();
-    };
-  }, []);
+    canvas.width = resolution;
+    canvas.height = resolution;
+    drawLessonNpcPortrait(canvas.getContext("2d"), npcId, resolution, happy);
+  }, [npcId, size, happy]);
 
   return (
     <canvas
       ref={canvasRef}
-      style={{
-        width: size,
-        height: size,
-        imageRendering: "pixelated",
-        display: "block",
-      }}
-    />
-  );
-}
-
-function MusicToggleIcon({ size = 28, isEnabled = true }) {
-  const canvasRef = useRef(null);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const RES = 64;
-    canvas.width = RES;
-    canvas.height = RES;
-
-    const renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: false,
-      alpha: true,
-    });
-    renderer.setSize(RES, RES);
-    renderer.setClearColor(0x000000, 0);
-
-    const scene = new THREE.Scene();
-    const half = RES / 2;
-    const camera = new THREE.OrthographicCamera(
-      -half,
-      half,
-      half,
-      -half,
-      0.1,
-      100,
-    );
-    camera.position.z = 10;
-
-    const texCanvas = document.createElement("canvas");
-    texCanvas.width = 32;
-    texCanvas.height = 32;
-    const ctx = texCanvas.getContext("2d");
-    const rect = (x, y, w, h, color) => {
-      ctx.fillStyle = color;
-      ctx.fillRect(x, y, w, h);
-    };
-    const noteColor = "#111111";
-
-    // Single-shape eighth note
-    rect(11, 18, 5, 1, noteColor);
-    rect(9, 19, 9, 1, noteColor);
-    rect(8, 20, 10, 3, noteColor);
-    rect(9, 23, 8, 1, noteColor);
-    rect(10, 24, 5, 1, noteColor);
-
-    rect(16, 9, 3, 12, noteColor);
-    rect(16, 9, 8, 2, noteColor);
-    rect(20, 11, 3, 1, noteColor);
-
-    if (!isEnabled) {
-      rect(8, 9, 4, 2, "#cf4f4a");
-      rect(11, 11, 4, 2, "#cf4f4a");
-      rect(14, 13, 4, 2, "#cf4f4a");
-      rect(17, 15, 4, 2, "#cf4f4a");
-      rect(20, 17, 4, 2, "#cf4f4a");
-      rect(23, 19, 2, 2, "#cf4f4a");
-    }
-
-    const texture = new THREE.CanvasTexture(texCanvas);
-    texture.magFilter = THREE.NearestFilter;
-    texture.minFilter = THREE.NearestFilter;
-
-    const geo = new THREE.PlaneGeometry(RES, RES);
-    const mat = new THREE.MeshBasicMaterial({
-      map: texture,
-      transparent: true,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    scene.add(mesh);
-    renderer.render(scene, camera);
-
-    return () => {
-      geo.dispose();
-      mat.dispose();
-      texture.dispose();
-      renderer.dispose();
-    };
-  }, [isEnabled]);
-
-  return (
-    <canvas
-      ref={canvasRef}
-      style={{
-        width: size,
-        height: size,
-        imageRendering: "pixelated",
-        display: "block",
-      }}
+      aria-hidden="true"
+      style={{ width: size, height: size, display: "block" }}
     />
   );
 }
@@ -1860,34 +1575,34 @@ const UI_TEXT = {
   fr: {
     talkHint: "Appuie sur ESPACE ou touche pour parler",
     correct: "Correct !",
-    incorrect: "Reessaie !",
+    incorrect: "Réessaie !",
     completed:
-      "Felicitations ! Tu as repondu correctement a toutes les questions !",
+      "Félicitations ! Tu as répondu correctement à toutes les questions !",
     playAgain: "Rejouer",
     back: "Retour",
-    progress: "Progres",
+    progress: "Progrès",
     answeredOf: "sur",
-    moveHint: "Fleches ou WASD pour bouger",
+    moveHint: "Flèches ou WASD pour bouger",
     touchMove: "Touche pour bouger, touche un PNJ pour parler",
-    chooseScenario: "Choisis un scenario",
-    scenario: "Scenario",
+    chooseScenario: "Choisis un scénario",
+    scenario: "Scénario",
     newWorld: "Nouveau monde",
-    quest: "Quete",
+    quest: "Quête",
     lockedNpc: "Tu devrais commencer par",
-    response: "Reponse",
-    micStart: "Demarrer le micro",
-    micStop: "Arreter le micro",
+    response: "Réponse",
+    micStart: "Démarrer le micro",
+    micStop: "Arrêter le micro",
     heardYou: "J'ai entendu",
     speechUnavailable: "Voix indisponible dans ce navigateur",
-    noSpeechMatch: "Je n'ai pas compris. Reessaie.",
+    noSpeechMatch: "Je n'ai pas compris. Réessaie.",
     continue: "Continuer",
     skip: "Passer",
-    loadingTutorialScene: "Chargement de la scene tutoriel...",
-    loadingGeneratingGame: "Generation de ton jeu...",
+    loadingTutorialScene: "Chargement de la scène tutoriel...",
+    loadingGeneratingGame: "Génération de ton jeu...",
     enableMusic: "Activer la musique",
-    disableMusic: "Desactiver la musique",
-    musicOn: "Musique activee",
-    musicOff: "Musique desactivee",
+    disableMusic: "Désactiver la musique",
+    musicOn: "Musique activée",
+    musicOff: "Musique désactivée",
     help: "Aide",
     inventory: "Inventaire",
     noItems: "Aucun objet.",
@@ -1895,7 +1610,7 @@ const UI_TEXT = {
     wrongItem: "le mauvais objet",
     speechContinue: "Je comprends. Continuons.",
     speechIdea: "Tu pourrais dire",
-    thinking: "Reflexion...",
+    thinking: "Réflexion...",
     translateText: "Traduire le texte",
     undoTranslation: "Annuler la traduction",
     chooseCorrect: "Choisis la bonne option.",
@@ -2206,12 +1921,12 @@ const GAME_LOADING_MESSAGES = {
   fr: [
     "Construction de ton monde...",
     "Placement des PNJ...",
-    "Ecriture des dialogues de quete...",
-    "Generation des defis de vocabulaire...",
+    "Écriture des dialogues de quête...",
+    "Génération des défis de vocabulaire...",
     "Conception de la carte...",
-    "Preparation des enigmes linguistiques...",
-    "Mise en place de la scene...",
-    "Creation de ton aventure...",
+    "Préparation des énigmes linguistiques...",
+    "Mise en place de la scène...",
+    "Création de ton aventure...",
   ],
   ja: [
     "世界を組み立てています...",
@@ -2308,44 +2023,16 @@ const SCENARIO_OBJECT_VISUALS = {
   default: { width: 1.0, height: 1.0, yOffset: 0.5, z: 1.7 },
 };
 
-const RPG_COMPANION_STORAGE_KEY = "nosabos:rpg-companion:v2";
-const RPG_LEGACY_COMPANION_STORAGE_KEY = "nosabos:rpg-companion:v1";
-const RPG_DEFAULT_COMPANION = DEFAULT_PET_TYPE;
 const RPG_COMPANION_OPTIONS = [...PET_TYPES];
-// Companions are drawn on the world grid (16 texels per tile) as 1.5×1.5-tile
-// cells; the player plane is authored at 0.9×1.2 tiles, so pets scale it to
-// keep square pixels that match the floor, props and NPCs.
-const RPG_PET_PLANE_SCALE = {
-  x: GRID_PET_SPRITE.width / 16 / 0.9,
-  y: GRID_PET_SPRITE.height / 16 / 1.2,
-};
-// Pets whose loader art self-animates (float, hop, blink) even while idle;
-// dog and alien animate from the walk cycle only.
-const RPG_AMBIENT_PET_TYPES = new Set(["ghost", "robot", "slime", "axolotl"]);
-
-function createRpgPetTexture(petType, frame = 0, direction = "down") {
-  // Same world-grid pet art as the loading mini-map (gridPetSprites.js), so
-  // movement reads identically in both places.
-  const canvas = document.createElement("canvas");
-  canvas.width = GRID_PET_SPRITE.width;
-  canvas.height = GRID_PET_SPRITE.height;
-  const ctx = canvas.getContext("2d");
-  ctx.imageSmoothingEnabled = false;
-  drawGridPetFrame(ctx, normalizePetType(petType), direction, frame);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.magFilter = THREE.NearestFilter;
-  texture.minFilter = THREE.NearestFilter;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.generateMipmaps = false;
-  return texture;
-}
-
+const NO_PICKS = { wrong: [], right: null };
+const NO_ITEMS = [];
+// One beat of the companions' idle clock (breathing, blinking, floating).
+const PET_CLOCK_MS = 130;
 function findOpaqueBounds(source, width, height) {
   const probe = document.createElement("canvas");
   probe.width = width;
   probe.height = height;
   const ctx = probe.getContext("2d", { willReadFrequently: true });
-  ctx.imageSmoothingEnabled = false;
   ctx.drawImage(source, 0, 0);
   const data = ctx.getImageData(0, 0, width, height).data;
   let minX = width;
@@ -2366,68 +2053,62 @@ function findOpaqueBounds(source, width, height) {
   return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
 }
 
+// The part of the cell a companion ever covers in its idle cycle, in art
+// units, so every option fills its tile and nothing jumps while it moves.
+const companionFrames = new Map();
+function companionFrame(petType) {
+  if (!companionFrames.has(petType)) {
+    const probe = document.createElement("canvas");
+    const scale = 4;
+    probe.width = LESSON_PET_CELL.width * scale;
+    probe.height = LESSON_PET_CELL.height * scale;
+    const ctx = probe.getContext("2d");
+    ctx.scale(scale, scale);
+    for (let clock = 0; clock < 36; clock += 2) {
+      drawLessonPet(ctx, petType, "down", { clock });
+    }
+    const bounds = findOpaqueBounds(probe, probe.width, probe.height);
+    const side = Math.max(bounds.width, bounds.height) / scale;
+    companionFrames.set(petType, {
+      side,
+      x: (bounds.x + bounds.width / 2) / scale - side / 2,
+      y: (bounds.y + bounds.height) / scale - side,
+    });
+  }
+  return companionFrames.get(petType);
+}
+
 function RpgCompanionPreview({ companion, size = 56, animate = true }) {
   const canvasRef = useRef(null);
-  const [frame, setFrame] = useState(0);
 
-  // Keep the RPG picker previews in sync with the edit-companion modal: every
-  // character gets a small idle/walk cycle rather than reading as a static
-  // catalog card.
-  useEffect(() => {
-    if (!animate) {
-      setFrame(0);
-      return undefined;
-    }
-    const interval = window.setInterval(() => {
-      setFrame((current) => (current + 1) % 12);
-    }, 180);
-    return () => window.clearInterval(interval);
-  }, [animate]);
-
+  // Picker cards breathe, float and hop like the companion on the map.
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const DISPLAY = 48;
-    canvas.width = DISPLAY;
-    canvas.height = DISPLAY;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, DISPLAY, DISPLAY);
-
-    // Crop to the character's opaque bounds so every option fills the tile
-    // at the same visual weight regardless of source-cell padding.
-    const paintContained = (source, sourceWidth, sourceHeight) => {
-      if (canvasRef.current !== canvas) return;
-      const bounds = findOpaqueBounds(source, sourceWidth, sourceHeight);
-      if (!bounds) return;
-      const fit = Math.min(DISPLAY / bounds.width, DISPLAY / bounds.height);
-      // Whole-number upscales keep grid pixel art crisp.
-      const scale = fit >= 1 ? Math.floor(fit) : fit;
-      const drawWidth = Math.max(1, Math.floor(bounds.width * scale));
-      const drawHeight = Math.max(1, Math.floor(bounds.height * scale));
-      ctx.clearRect(0, 0, DISPLAY, DISPLAY);
-      ctx.drawImage(
-        source,
-        bounds.x,
-        bounds.y,
-        bounds.width,
-        bounds.height,
-        Math.floor((DISPLAY - drawWidth) / 2),
-        DISPLAY - drawHeight,
-        drawWidth,
-        drawHeight,
-      );
+    const ctx = canvas?.getContext("2d");
+    if (!ctx) return undefined;
+    const petType = normalizePetType(companion);
+    const resolution = Math.round(
+      size * Math.max(2, window.devicePixelRatio || 1),
+    );
+    canvas.width = resolution;
+    canvas.height = resolution;
+    const frame = companionFrame(petType);
+    const scale = resolution / frame.side;
+    const paint = (clock) => {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, resolution, resolution);
+      ctx.setTransform(scale, 0, 0, scale, -frame.x * scale, -frame.y * scale);
+      drawLessonPet(ctx, petType, "down", { clock });
     };
-
-    const cell = document.createElement("canvas");
-    cell.width = GRID_PET_SPRITE.width;
-    cell.height = GRID_PET_SPRITE.height;
-    const cellCtx = cell.getContext("2d");
-    cellCtx.imageSmoothingEnabled = false;
-    drawGridPetFrame(cellCtx, normalizePetType(companion), "down", frame);
-    paintContained(cell, cell.width, cell.height);
-  }, [companion, frame]);
+    paint(0);
+    if (!animate) return undefined;
+    const startedAt = performance.now();
+    const interval = window.setInterval(
+      () => paint((performance.now() - startedAt) / PET_CLOCK_MS),
+      40,
+    );
+    return () => window.clearInterval(interval);
+  }, [animate, companion, size]);
 
   return (
     <Box
@@ -2436,7 +2117,6 @@ function RpgCompanionPreview({ companion, size = 56, animate = true }) {
       aria-hidden="true"
       w={`${size}px`}
       h={`${size}px`}
-      sx={{ imageRendering: "pixelated" }}
     />
   );
 }
@@ -2518,25 +2198,25 @@ const OBJECT_EXAMINE_FALLBACK_LABELS = {
     object: "object",
   },
   es: {
-    tree: "arbol",
+    tree: "árbol",
     house: "casa",
     building: "edificio",
-    pavilion: "pabellon",
+    pavilion: "pabellón",
     greenhouse: "invernadero",
     doorway: "entrada",
-    bookshelf: "estanteria",
+    bookshelf: "estantería",
     shelf: "repisa",
     tv: "televisor",
-    sofa: "sofa",
+    sofa: "sofá",
     plant: "planta",
     table: "mesa",
-    lamp: "lampara",
+    lamp: "lámpara",
     sign: "letrero",
-    gate: "porton",
+    gate: "portón",
     speaker: "altavoz",
     balloons: "globos",
     desk: "escritorio",
-    suitcaseStack: "monton de maletas",
+    suitcaseStack: "montón de maletas",
     counter: "mostrador",
     stove: "estufa",
     fridge: "refrigerador",
@@ -2546,27 +2226,27 @@ const OBJECT_EXAMINE_FALLBACK_LABELS = {
     object: "objeto",
   },
   pt: {
-    tree: "arvore",
+    tree: "árvore",
     house: "casa",
-    building: "predio",
-    pavilion: "pavilhao",
+    building: "prédio",
+    pavilion: "pavilhão",
     greenhouse: "estufa",
     doorway: "entrada",
     bookshelf: "estante de livros",
     shelf: "prateleira",
-    tv: "televisao",
-    sofa: "sofa",
+    tv: "televisão",
+    sofa: "sofá",
     plant: "planta",
     table: "mesa",
-    lamp: "luminaria",
+    lamp: "luminária",
     sign: "placa",
-    gate: "portao",
+    gate: "portão",
     speaker: "caixa de som",
-    balloons: "baloes",
+    balloons: "balões",
     desk: "escrivaninha",
     suitcaseStack: "pilha de malas",
-    counter: "balcao",
-    stove: "fogao",
+    counter: "balcão",
+    stove: "fogão",
     fridge: "geladeira",
     bench: "banco",
     register: "caixa registradora",
@@ -2604,14 +2284,14 @@ const OBJECT_EXAMINE_FALLBACK_LABELS = {
   fr: {
     tree: "arbre",
     house: "maison",
-    building: "batiment",
+    building: "bâtiment",
     pavilion: "pavillon",
     greenhouse: "serre",
-    doorway: "entree",
-    bookshelf: "bibliotheque",
-    shelf: "etagere",
-    tv: "televiseur",
-    sofa: "canape",
+    doorway: "entrée",
+    bookshelf: "bibliothèque",
+    shelf: "étagère",
+    tv: "téléviseur",
+    sofa: "canapé",
     plant: "plante",
     table: "table",
     lamp: "lampe",
@@ -2622,11 +2302,11 @@ const OBJECT_EXAMINE_FALLBACK_LABELS = {
     desk: "bureau",
     suitcaseStack: "pile de valises",
     counter: "comptoir",
-    stove: "cuisiniere",
-    fridge: "refrigerateur",
+    stove: "cuisinière",
+    fridge: "réfrigérateur",
     bench: "banc",
     register: "caisse",
-    freezer: "congelateur",
+    freezer: "congélateur",
     object: "objet",
   },
   ja: {
@@ -2776,7 +2456,7 @@ OBJECT_EXAMINE_FALLBACK_LABELS.zh = {
 const OBJECT_EXAMINE_FALLBACK_SENTENCES = {
   en: (label) => `You notice ${label}.`,
   es: (label) => `Notas ${label}.`,
-  pt: (label) => `Voce percebe ${label}.`,
+  pt: (label) => `Você percebe ${label}.`,
   it: (label) => `Noti ${label}.`,
   fr: (label) => `Tu remarques ${label}.`,
   ja: (label) => `${label}に気づきます。`,
@@ -2794,22 +2474,26 @@ function getLocalizedObjectExamineLabel(type = "", lang = "en") {
     humanizeObjectType(rawType) || OBJECT_EXAMINE_FALLBACK_LABELS.en.object;
   return (
     OBJECT_EXAMINE_FALLBACK_LABELS[supportLang]?.[rawType] ||
+    thingLabel(rawType, supportLang) ||
     OBJECT_EXAMINE_FALLBACK_LABELS.en?.[rawType] ||
     fallbackLabel
   );
 }
 
-function buildFallbackObjectExamineText(object, lang = "en") {
+// Without the line about a thing there is only what it is called.
+function buildFallbackObjectExamineText(object, lang = "en", targetLang = "es") {
   const supportLang = normalizeSupportLanguage(lang, DEFAULT_SUPPORT_LANGUAGE);
-  const name = humanizeObjectType(object?.type) || "object";
   const supportName = getLocalizedObjectExamineLabel(object?.type, supportLang);
   const supportSentence =
     OBJECT_EXAMINE_FALLBACK_SENTENCES[supportLang] ||
     OBJECT_EXAMINE_FALLBACK_SENTENCES.en;
   return {
-    name,
+    name:
+      thingLabel(object?.type, targetLang) ||
+      OBJECT_EXAMINE_FALLBACK_LABELS[targetLang]?.[object?.type] ||
+      supportName,
     supportName,
-    text: `You notice ${name}.`,
+    text: "",
     supportText: supportSentence(supportName),
   };
 }
@@ -2877,25 +2561,8 @@ function findScenarioObjectAtTile(objects = [], tileX, tileY, options = {}) {
   return candidates[0]?.object || null;
 }
 
-const DIALOGUE_CHARACTER_POOLS = {
-  hamster: ["33", "26", "25", "22"],
-  frog: ["29", "32", "36"],
-  cat: ["40", "38", "37", "28", "24"],
-  "purple-girl": ["31", "39", "34"],
-  yachiru: ["18", "20", "21", "23", "27", "30", "35"],
-};
 
 // ─── Animated text: fade-in per character ────────────────────────────────────
-function splitIntoSentences(text) {
-  if (!text) return [];
-  const result = text.match(/[^.!?¡¿。！？]*[.!?。！？]+/g);
-  if (!result) return text.trim() ? [text.trim()] : [];
-  const joined = result.join("");
-  const remainder = text.slice(joined.length).trim();
-  if (remainder) result.push(remainder);
-  return result.map((s) => s.trim()).filter(Boolean);
-}
-
 function textFromChunk(chunk) {
   try {
     if (!chunk) return "";
@@ -2924,8 +2591,10 @@ function escapeRegExp(value = "") {
 
 function replaceWholeName(text, fromName, toName) {
   if (typeof text !== "string" || !fromName || !toName) return text;
+  // Japanese and Chinese put no space around a name, so only letters of the
+  // name's own kind can make it part of a longer word.
   const pattern = new RegExp(
-    `(^|[^\\p{L}\\p{N}_])(${escapeRegExp(fromName)})(?=$|[^\\p{L}\\p{N}_])`,
+    `(^|[^\\p{Script=Latin}\\p{N}_])(${escapeRegExp(fromName)})(?=$|[^\\p{Script=Latin}\\p{N}_])`,
     "gu",
   );
   return text.replace(pattern, (_, prefix = "") => `${prefix}${toName}`);
@@ -3011,6 +2680,7 @@ export default function RPGGame({
   targetLang: targetLangProp = null,
   supportLang: supportLangProp = null,
 }) {
+  useSpeechReady();
   const canvasRef = useRef(null);
   const navigate = useNavigate();
   const user = useUserStore((state) => state.user);
@@ -3100,6 +2770,10 @@ export default function RPGGame({
     initialScenario ? initialScenario.id || "generated" : null,
   );
   const [scenario, setScenario] = useState(initialScenario || null);
+  // Stories with a place of their own are played on paper (paper/PaperGame).
+  // Everything else about them stays here: this file decides, that one draws.
+  const [paperBroken, setPaperBroken] = useState(false);
+  const paperPlace = paperBroken ? null : paperPlaceOf(scenario);
   const [activeMapId, setActiveMapId] = useState(
     initialScenario?.startMapId || initialScenario?.id || null,
   );
@@ -3133,32 +2807,7 @@ export default function RPGGame({
   const [pickupBanner, setPickupBanner] = useState(null);
   const [inventory, setInventory] = useState([]);
   const [musicEnabled, setMusicEnabled] = useState(false);
-  const [rpgCompanion, setRpgCompanion] = useState(() => {
-    if (typeof window === "undefined") return RPG_DEFAULT_COMPANION;
-    const saved = window.localStorage.getItem(RPG_COMPANION_STORAGE_KEY);
-    if (RPG_COMPANION_OPTIONS.includes(saved)) return saved;
-
-    const legacySaved = window.localStorage.getItem(
-      RPG_LEGACY_COMPANION_STORAGE_KEY,
-    );
-    if (RPG_COMPANION_OPTIONS.includes(legacySaved)) return legacySaved;
-
-    const userPet = normalizePetType(
-      useUserStore.getState()?.user?.dailyGoalPetType,
-    );
-    if (userPet && RPG_COMPANION_OPTIONS.includes(userPet)) {
-      return userPet;
-    }
-
-    return RPG_DEFAULT_COMPANION;
-  });
-  const effectiveRpgCompanion = useMemo(
-    () =>
-      isPetTypeUnlocked(rpgCompanion, rpgCompanionLevel)
-        ? rpgCompanion
-        : RPG_DEFAULT_COMPANION,
-    [rpgCompanion, rpgCompanionLevel],
-  );
+  const rpgCompanion = useCompanionPet(targetLang);
   const [selectedInvItem, setSelectedInvItem] = useState(null);
   const [gatherUnlocked, setGatherUnlocked] = useState(false);
   const [startedObjectSearchStepKey, setStartedObjectSearchStepKey] =
@@ -3171,6 +2820,10 @@ export default function RPGGame({
   const conversationLogRef = useRef([]);
   const pendingBridgeRef = useRef(null);
   const pendingNpcGreetingRef = useRef(null);
+  // What the player said aloud, and the lines in which characters bring it up
+  // again, by step. A step whose line isn't ready keeps the prepared one.
+  const storyMemoryRef = useRef({ said: [], lines: {}, over: false });
+  const [rememberedEnding, setRememberedEnding] = useState(null);
   const inventoryModal = useDisclosure();
   const helpChat = useDisclosure();
   const questLogModal = useDisclosure();
@@ -3181,104 +2834,29 @@ export default function RPGGame({
   const ttsPlayerRef = useRef(null);
   const pendingSpeechReplyTokenRef = useRef(0);
   const preWarmedAudioRef = useRef(null);
-  const backgroundMusicRef = useRef(null);
-  const backgroundMusicLoadPromiseRef = useRef(null);
-  const backgroundMusicContextRef = useRef(null);
-  const backgroundMusicSourceRef = useRef(null);
-  const backgroundMusicGainRef = useRef(null);
+  const musicRef = useRef(null);
   const seededMusicPreferenceRef = useRef(false);
   const gatherSpritesRef = useRef([]);
-  const rpgCompanionRef = useRef(effectiveRpgCompanion);
-  const rpgCompanionTextureRef = useRef(null);
-  const rpgPetFrameKeyRef = useRef("");
-  const rpgPetClockRef = useRef(0);
-  const rpgPetClockMsRef = useRef(0);
+  const rpgCompanionRef = useRef(rpgCompanion);
   const toast = useToast();
 
-  // Swap the player material to the requested companion frame, skipping work
-  // when the (type, direction, frame) triple is unchanged so idle frames and
-  // ambient ticks never rebuild identical textures.
-  const applyRpgPetFrame = useCallback((dir, frame) => {
-    const type = rpgCompanionRef.current;
-    const sprite = playerSpriteRef.current;
-    if (!sprite?.material) return;
-    const key = `${type}:${dir}:${frame}`;
-    if (rpgPetFrameKeyRef.current === key) return;
-    rpgPetFrameKeyRef.current = key;
-    rpgCompanionTextureRef.current?.dispose();
-    const texture = createRpgPetTexture(type, frame, dir);
-    rpgCompanionTextureRef.current = texture;
-    sprite.material.map = texture;
-    sprite.material.needsUpdate = true;
-  }, []);
-
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const saved = window.localStorage.getItem(RPG_COMPANION_STORAGE_KEY);
-    if (!saved || !RPG_COMPANION_OPTIONS.includes(saved)) {
-      const userPet = normalizePetType(user?.dailyGoalPetType);
-      if (userPet && RPG_COMPANION_OPTIONS.includes(userPet)) {
-        setRpgCompanion(userPet);
-      }
-    }
-  }, [user?.dailyGoalPetType]);
-
-  useEffect(() => {
-    rpgCompanionRef.current = effectiveRpgCompanion;
-    try {
-      window.localStorage.setItem(RPG_COMPANION_STORAGE_KEY, rpgCompanion);
-    } catch {
-      // The selection remains available for the current game if storage fails.
-    }
-
-    const playerSprite = playerSpriteRef.current;
-    if (!playerSprite?.material) return;
-
-    if (rpgCompanionTextureRef.current) {
-      rpgCompanionTextureRef.current.dispose();
-      rpgCompanionTextureRef.current = null;
-    }
-    rpgPetFrameKeyRef.current = "";
-
-    // Grid pets are 1.5×1.5 tiles; scale the 0.9×1.2 player plane to fit.
-    playerSprite.scale.set(RPG_PET_PLANE_SCALE.x, RPG_PET_PLANE_SCALE.y, 1);
-    applyRpgPetFrame(
-      gameStateRef.current?.playerDir || "down",
-      RPG_AMBIENT_PET_TYPES.has(effectiveRpgCompanion)
-        ? rpgPetClockRef.current
-        : 0,
-    );
-  }, [applyRpgPetFrame, effectiveRpgCompanion, rpgCompanion]);
-  const rpgPanelBg = isLightTheme
-    ? "rgba(255, 250, 241, 0.98)"
-    : "rgba(250, 244, 232, 0.96)";
-  const rpgPanelBgSoft = isLightTheme
-    ? "rgba(249, 240, 221, 0.94)"
-    : "orange.50";
-  const rpgPanelBorder = isLightTheme
-    ? "rgba(224, 180, 116, 0.92)"
-    : "orange.200";
-  const rpgPanelBorderSoft = isLightTheme
-    ? "rgba(216, 183, 133, 0.52)"
-    : "orange.100";
-  const rpgPanelShadow = isLightTheme
-    ? "0 14px 28px rgba(84, 62, 36, 0.20)"
-    : "0 18px 38px rgba(0,0,0,0.52)";
-  const rpgTextPrimary = isLightTheme ? "#4b3726" : "gray.800";
-  const rpgTextSecondary = isLightTheme ? "#6b553f" : "gray.700";
-  const rpgTextMuted = isLightTheme ? "#8a745c" : "gray.600";
-  const rpgReplyText = isLightTheme ? "#9b5d2d" : "orange.700";
-  const rpgTranslationText = isLightTheme ? "#466f9a" : "blue.700";
-  const rpgChoiceBg = isLightTheme
-    ? "rgba(255, 253, 249, 0.98)"
-    : "rgba(255,255,255,0.92)";
-  const rpgChoiceHoverBg = isLightTheme ? "#f8f0e1" : "gray.100";
-  const rpgChoiceBorder = isLightTheme
-    ? "rgba(200, 173, 136, 0.86)"
-    : "blackAlpha.200";
-  const rpgChoiceShadow = isLightTheme
-    ? "0px 3px 0px #d2c1a9"
-    : "0px 4px 0px #a9a18c";
+    rpgCompanionRef.current = rpgCompanion;
+  }, [rpgCompanion]);
+  const rpgPanelBg = "#fffaed";
+  const rpgPanelBgSoft = "#ffe3a0";
+  const rpgPanelBorder = "#21182c";
+  const rpgPanelBorderSoft = "#d6b891";
+  const rpgPanelShadow = "0 4px #201931, 0 11px 24px #20193138";
+  const rpgTextPrimary = "#21182c";
+  const rpgTextSecondary = "#564354";
+  const rpgTextMuted = "#725766";
+  const rpgReplyText = "#9e3726";
+  const rpgTranslationText = "#185d77";
+  const rpgChoiceBg = "#fffdf6";
+  const rpgChoiceHoverBg = "#ffedb3";
+  const rpgChoiceBorder = "#372337";
+  const rpgChoiceShadow = "1px 3px 0 #372337";
   const transitionCooldownUntilRef = useRef(0);
   const mapEntrySpawnRef = useRef(null);
   const npcAssignmentsCacheRef = useRef(null);
@@ -3311,151 +2889,47 @@ export default function RPGGame({
     return (match || "").trim();
   }, [user?.id, user?.local_npub]);
 
+  // Picked here, it changes everywhere in the app
+  const chooseCompanion = useCallback(
+    (petType) => {
+      patchUser?.({ dailyGoalPetType: petType });
+      const id = resolveUserDocId();
+      if (!id) return;
+      setDoc(
+        doc(database, "users", id),
+        { dailyGoalPetType: petType, updatedAt: new Date().toISOString() },
+        { merge: true },
+      ).catch((error) => {
+        console.warn("Failed to save the companion:", error);
+      });
+    },
+    [patchUser, resolveUserDocId],
+  );
+
   useEffect(() => {
     setMusicEnabled(user?.rpgMusicEnabled === true);
   }, [user?.rpgMusicEnabled]);
 
-  const syncBackgroundMusicVolume = useCallback(async (audio = null) => {
-    const nextAudio = audio || backgroundMusicRef.current;
-    if (!nextAudio) return;
-
-    // Desktop/browser fallback.
-    nextAudio.volume = RPG_MUSIC_VOLUME;
-
-    if (typeof window === "undefined") return;
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-
-    try {
-      let audioContext = backgroundMusicContextRef.current;
-      if (!audioContext) {
-        audioContext = new AudioCtx();
-        backgroundMusicContextRef.current = audioContext;
-      }
-
-      if (!backgroundMusicGainRef.current) {
-        const sourceNode = audioContext.createMediaElementSource(nextAudio);
-        const gainNode = audioContext.createGain();
-        sourceNode.connect(gainNode);
-        gainNode.connect(audioContext.destination);
-        backgroundMusicSourceRef.current = sourceNode;
-        backgroundMusicGainRef.current = gainNode;
-      }
-
-      backgroundMusicGainRef.current.gain.value = RPG_MUSIC_VOLUME;
-
-      if (audioContext.state === "suspended") {
-        await audioContext.resume().catch(() => {});
-      }
-
-      // Mobile Safari can ignore HTMLMediaElement.volume, so use full element
-      // volume once the GainNode is controlling the level.
-      nextAudio.volume = 1;
-    } catch (error) {
-      console.warn("Failed to route RPG music through gain node:", error);
-    }
+  const musicWanted =
+    musicEnabled && Boolean(scenario && scenarioId) && !gameComplete;
+  const stopMusic = useCallback(() => {
+    musicRef.current?.destroy();
+    musicRef.current = null;
   }, []);
-
-  const pauseBackgroundMusic = useCallback((reset = false) => {
-    const audio = backgroundMusicRef.current;
-    if (!audio) return;
-    try {
-      audio.pause();
-      if (reset) audio.currentTime = 0;
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  const loadBackgroundMusic = useCallback(async () => {
-    if (typeof Audio === "undefined") return null;
-    if (backgroundMusicRef.current) return backgroundMusicRef.current;
-
-    if (!backgroundMusicLoadPromiseRef.current) {
-      backgroundMusicLoadPromiseRef.current = Promise.resolve().then(() => {
-        const trackUrl = getAssetUrl("audio/awalk.mp3");
-        const audio = new Audio(trackUrl);
-        audio.loop = true;
-        audio.preload = "none";
-        audio.volume = RPG_MUSIC_VOLUME;
-        audio.playsInline = true;
-        backgroundMusicRef.current = audio;
-        return audio;
-      }).catch((error) => {
-        backgroundMusicLoadPromiseRef.current = null;
-        console.warn("Failed to load RPG music track:", error);
-        return null;
-      });
-    }
-
-    return backgroundMusicLoadPromiseRef.current;
-  }, []);
+  // The village's own player. Its track is loaded in the one way that isn't
+  // silenced when it comes from another address, as it does outside piyali.app.
+  // Sound may be locked until the next tap, so every tap asks again.
+  const startMusic = useCallback(() => {
+    if (!musicWanted) return;
+    musicRef.current ??= createVillageMusic();
+    void musicRef.current.play();
+  }, [musicWanted]);
 
   useEffect(() => {
-    return () => {
-      const audio = backgroundMusicRef.current;
-      if (audio) {
-        try {
-          audio.pause();
-        } catch {
-          /* ignore */
-        }
-        audio.src = "";
-      }
-      backgroundMusicSourceRef.current?.disconnect?.();
-      backgroundMusicGainRef.current?.disconnect?.();
-      const audioContext = backgroundMusicContextRef.current;
-      if (audioContext?.close) {
-        audioContext.close().catch(() => {});
-      }
-      backgroundMusicRef.current = null;
-      backgroundMusicLoadPromiseRef.current = null;
-      backgroundMusicSourceRef.current = null;
-      backgroundMusicGainRef.current = null;
-      backgroundMusicContextRef.current = null;
-    };
-  }, []);
-
-  const ensureBackgroundMusicPlayback = useCallback(async () => {
-    const audio = await loadBackgroundMusic();
-    if (!audio || !musicEnabled || !scenario || !scenarioId || gameComplete) {
-      return;
-    }
-
-    audio.loop = true;
-    audio.preload = "auto";
-    await syncBackgroundMusicVolume(audio);
-    audio.muted = false;
-
-    try {
-      await audio.play();
-    } catch {
-      // Autoplay can be blocked until the next user gesture.
-    }
-  }, [
-    gameComplete,
-    loadBackgroundMusic,
-    musicEnabled,
-    scenario,
-    scenarioId,
-    syncBackgroundMusicVolume,
-  ]);
-
-  useEffect(() => {
-    if (!musicEnabled || !scenario || !scenarioId || gameComplete) {
-      pauseBackgroundMusic(!musicEnabled || gameComplete || !scenarioId);
-      return;
-    }
-
-    void ensureBackgroundMusicPlayback();
-  }, [
-    ensureBackgroundMusicPlayback,
-    gameComplete,
-    musicEnabled,
-    pauseBackgroundMusic,
-    scenario,
-    scenarioId,
-  ]);
+    if (musicWanted) startMusic();
+    else stopMusic();
+  }, [musicWanted, startMusic, stopMusic]);
+  useEffect(() => stopMusic, [stopMusic]);
 
   useEffect(() => {
     if (!user) {
@@ -3700,6 +3174,7 @@ export default function RPGGame({
       speechExample,
       storyIntro,
       historyContext,
+      level,
     }) =>
       [
         `You are ${npcName}, a character in a story-driven language-learning RPG${personality ? `. Your personality: ${personality}` : ""}.`,
@@ -3721,7 +3196,8 @@ export default function RPGGame({
         '- "miss": no meaning, entirely the wrong language, or it ignores the question',
         `Then reply as ${npcName} in ${targetLangName}, 1-2 short sentences, fully in character: react specifically to what the player actually said — their opinion, humor, hesitation, or refusal — and keep the shared story moving forward.`,
         "If the player refuses, jokes, complains, or goes off script, acknowledge that specifically in character and pull the story forward anyway.",
-        "Keep the reply vivid, specific, and conversational. Do not sound generic, robotic, or repetitive.",
+        "Keep the reply specific and conversational. Do not sound generic, robotic, or repetitive.",
+        spokenLevelRule(level, targetLangName),
         `The reply must be written ONLY in ${targetLangName}. Do not use Spanish, English, or any other language for it unless ${targetLangName} is that language.`,
         "Write ONLY direct spoken words in first person for 'reply'. NEVER include speaker tags, action descriptions, or stage directions (e.g. never write 'Yachiru says' or '*looks up*') because this is spoken by text-to-speech.",
         "Do not mention grades, lessons, grammar rules, CEFR, or being an AI. Do not introduce any new named character.",
@@ -3831,7 +3307,7 @@ export default function RPGGame({
 
       const loadPromise = (async () => {
         try {
-          const response = await callResponses({ input: prompt });
+          const response = await askGemini({ input: prompt });
           const parsed = parseLooseJSON(response);
           const entries = Array.isArray(parsed)
             ? parsed
@@ -3870,6 +3346,7 @@ export default function RPGGame({
             const fallback = buildFallbackObjectExamineText(
               object,
               supportLang,
+              targetLang,
             );
             const resolved = resolvedTexts.get(key);
             const text = resolved
@@ -3889,7 +3366,7 @@ export default function RPGGame({
             const key = getObjectExamineKey(map, object);
             objectExamineCacheRef.current.set(
               key,
-              buildFallbackObjectExamineText(object, supportLang),
+              buildFallbackObjectExamineText(object, supportLang, targetLang),
             );
           });
         } finally {
@@ -3935,13 +3412,17 @@ export default function RPGGame({
 
   const activeMap = useMemo(() => {
     if (!scenario) return null;
-    if (!Array.isArray(scenario.maps) || !scenario.maps.length) return scenario;
-    return (
-      scenario.maps.find((entry) => entry.id === activeMapId) ||
-      scenario.maps.find((entry) => entry.id === scenario.startMapId) ||
-      scenario.maps[0]
-    );
-  }, [activeMapId, scenario]);
+    const map =
+      !Array.isArray(scenario.maps) || !scenario.maps.length
+        ? scenario
+        : scenario.maps.find((entry) => entry.id === activeMapId) ||
+          scenario.maps.find((entry) => entry.id === scenario.startMapId) ||
+          scenario.maps[0];
+    // What there is to look at is whatever stands in the paper place
+    return paperPlace
+      ? { ...map, objects: paperObjects(paperPlace), environment: null }
+      : map;
+  }, [activeMapId, paperPlace, scenario]);
 
   const activeMapNpcIndices = useMemo(() => {
     if (!scenario?.npcs?.length || !activeMap) return [];
@@ -4006,7 +3487,13 @@ export default function RPGGame({
           if (tileDef?.solid) continue;
           if (!tileDef && tileType !== 0) continue;
 
-          const score = Math.abs(x - centerX) + Math.abs(y - centerY);
+          // Prefer an open sight line, especially in the orchard.
+          const front = tileDefs[mapData[(y + 1) * mapWidth + x]];
+          const behindTree = [y + 1, y + 2].some((row) =>
+            [-1, 0, 1].some((dx) => tileDefs[mapData[row * mapWidth + x + dx]]?.sprite === "tree"),
+          );
+          const score = Math.abs(x - centerX) + Math.abs(y - centerY) +
+            (front?.solid || behindTree ? 3 : 0);
           const tieBreaker = Math.hypot(x - centerX, y - centerY);
           if (
             score < bestScore ||
@@ -4198,7 +3685,7 @@ export default function RPGGame({
       dialogueActionTargets.length ? { ...nextActions } : null,
     );
 
-    let receivedCount = 0;
+    let nextEntry = 0;
     let lineBuffer = "";
 
     const syncTranslations = () => {
@@ -4212,13 +3699,14 @@ export default function RPGGame({
     };
 
     const applyLine = (rawLine) => {
-      if (receivedCount >= translationTargets.length) return;
-      const clean = String(rawLine || "")
-        .replace(/^\s*\d+[).:-]\s*/, "")
-        .trim();
-      if (!clean) return;
+      const { index, text: clean } = readTranslatedLine(
+        rawLine,
+        nextEntry,
+        translationTargets.length,
+      );
+      const target = translationTargets[index];
+      if (!clean || !target) return;
 
-      const target = translationTargets[receivedCount];
       if (target.kind === "line") {
         nextLines[target.index] = clean;
       } else if (target.kind === "choice") {
@@ -4226,27 +3714,16 @@ export default function RPGGame({
       } else if (target.kind === "action") {
         nextActions[target.key] = clean;
       }
-      receivedCount += 1;
+      nextEntry = index + 1;
       syncTranslations();
     };
 
     try {
-      const prompt = [
-        `Translate each entry below into ${supportLangName}.`,
-        buildCharacterRosterPrompt(),
-        "Preserve every character name exactly as written.",
-        "Output plain text only.",
-        `Return exactly ${translationTargets.length} line${
-          translationTargets.length > 1 ? "s" : ""
-        }.`,
-        "Each line must be only the translation for the matching entry index.",
-        "No numbering, labels, markdown, or commentary.",
-        "",
-        "Entries:",
-        ...translationTargets.map(
-          (entry, index) => `${index + 1}. ${entry.text}`,
-        ),
-      ].join("\n");
+      const prompt = translationPrompt(
+        translationTargets.map(({ text }) => text),
+        normalizeCharacterNameList(Object.values(npcNameMap || {})),
+        supportLangName,
+      );
 
       if (simplemodel) {
         const resp = await simplemodel.generateContentStream({
@@ -4262,7 +3739,7 @@ export default function RPGGame({
         }
         if (lineBuffer.trim()) applyLine(lineBuffer);
       } else {
-        const result = await callResponses({ input: prompt });
+        const result = await askGemini({ input: prompt });
         const resultLines = (result || "")
           .split(/\r?\n/)
           .filter((line) => line.trim());
@@ -4274,12 +3751,12 @@ export default function RPGGame({
       setIsTranslating(false);
     }
   }, [
-    buildCharacterRosterPrompt,
     clearDialogueTranslations,
     dialogueActionTargets,
     dialogueChoiceTexts,
     dialogueTextLines,
     hasDialogueTranslations,
+    npcNameMap,
     supportLangName,
   ]);
 
@@ -4287,17 +3764,26 @@ export default function RPGGame({
   const gameStateRef = useRef(null);
   const cameraRef = useRef(null);
   const rendererRef = useRef(null);
-  const playerSpriteRef = useRef(null);
   const npcSpritesRef = useRef([]);
   const npcIndicatorsRef = useRef([]);
-  const npcSheetFramesRef = useRef(new Map());
+  const questDirectionRef = useRef(null);
   const animFrameRef = useRef(null);
   const mapDataRef = useRef(null);
-  const walkFrameRef = useRef(0);
-  const walkTimerRef = useRef(0);
   const npcVariantAssignmentsRef = useRef([]);
   const npcCharacterNamesRef = useRef([]);
-  const npcDialogueCharactersRef = useRef(new Map());
+  const paperCast = useMemo(
+    () => (paperPlace ? castFor(paperPlace, scenario.npcs.length) : null),
+    [paperPlace, scenario],
+  );
+  useEffect(() => {
+    if (!paperCast) return;
+    const who = paperCast.map((id) => CHARACTERS[id]);
+    npcVariantAssignmentsRef.current = who.map(({ id }) => id);
+    npcCharacterNamesRef.current = who.map(({ name }) => name);
+    setNpcNameMap(
+      Object.fromEntries(scenario.npcs.map((npc, i) => [npc.name, who[i].name])),
+    );
+  }, [paperCast, scenario]);
   const blockedTileHintRef = useRef(null);
   const blockedTileHintUntilRef = useRef(0);
 
@@ -4348,6 +3834,15 @@ export default function RPGGame({
     [npcNameMap, scenario?.quest],
   );
   const questSteps = useMemo(() => quest?.steps || [], [quest]);
+  const storyIntro = useMemo(
+    () => applyNameMappingDeep(scenario?.storyIntro, npcNameMap),
+    [npcNameMap, scenario?.storyIntro],
+  );
+  const preparedEpilogue = useMemo(
+    () => applyNameMappingDeep(scenario?.storyEpilogue, npcNameMap),
+    [npcNameMap, scenario?.storyEpilogue],
+  );
+  const storyEpilogue = rememberedEnding || preparedEpilogue;
   const totalSteps = questSteps.length;
   const currentQuestStep = useMemo(
     () => questSteps[questProgress.currentStepIdx] || null,
@@ -4539,6 +4034,9 @@ export default function RPGGame({
     }
 
     if (currentQuestNode.responseMode === "gather") {
+      if (!gatherUnlocked) {
+        return { title: questLogCopy.title, progressText, items: [questLogCopy.continueTask(npcName)] };
+      }
       const gatherItemName = currentQuestNode.gatherItem?.name || "item";
       const hasCorrectGatherItem = inventory.some(
         (item) => item?.isCorrect && item?.name === gatherItemName,
@@ -4591,6 +4089,7 @@ export default function RPGGame({
     currentQuestNode,
     currentQuestNpcDisplayName,
     gameComplete,
+    gatherUnlocked,
     inventory,
     isObjectSearchQuestStarted,
     npcNameMap,
@@ -4621,33 +4120,21 @@ export default function RPGGame({
   const handleAudioGesture = useCallback(() => {
     Tone.start();
     void warmupAudio();
-    void ensureBackgroundMusicPlayback();
-  }, [ensureBackgroundMusicPlayback, warmupAudio]);
+    startMusic();
+  }, [startMusic, warmupAudio]);
 
   const toggleMusic = useCallback(async () => {
     playGameSound("select");
     const next = !musicEnabled;
     setMusicEnabled(next);
-
-    if (next) {
-      await ensureBackgroundMusicPlayback();
-    } else {
-      pauseBackgroundMusic();
-    }
-
     await persistMusicPreference(next);
-  }, [
-    ensureBackgroundMusicPlayback,
-    musicEnabled,
-    pauseBackgroundMusic,
-    persistMusicPreference,
-    playGameSound,
-  ]);
+  }, [musicEnabled, persistMusicPreference, playGameSound]);
 
   // Show a quick toast when picking up an item
   const showPickupToast = useCallback((item) => {
     setPickupBanner({
       itemLabel: getRpgItemCompactLabel(item),
+      item,
       openedAt: Date.now(),
     });
   }, []);
@@ -4658,7 +4145,7 @@ export default function RPGGame({
       const key = getObjectExamineKey(activeMap, object);
       const cachedEntry = objectExamineCacheRef.current.get(key);
       const fallbackEntry =
-        cachedEntry || buildFallbackObjectExamineText(object, supportLang);
+        cachedEntry || buildFallbackObjectExamineText(object, supportLang, targetLang);
       let lootText = "";
 
       if (isObjectSearchQuestStarted) {
@@ -4734,17 +4221,13 @@ export default function RPGGame({
       requestObjectExamineTexts,
       showPickupToast,
       supportLang,
+      targetLang,
     ],
   );
 
   // Generate a data URL for a gather item sprite (for UI display)
   const getItemSpriteDataURL = useCallback((itemOrSprite) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = GATHER_SPRITE_SIZE;
-    canvas.height = GATHER_SPRITE_SIZE;
-    const ctx = canvas.getContext("2d");
-    drawGatherItemSprite(ctx, itemOrSprite || "default");
-    return canvas.toDataURL();
+    return createItemCanvas(itemOrSprite || "default").toDataURL();
   }, []);
 
   const reopenObjectSearchSource = useCallback((item) => {
@@ -4763,17 +4246,10 @@ export default function RPGGame({
     });
   }, []);
 
-  const getDialogueCharacterForNPC = useCallback((npcIdx) => {
-    const existingCharacter = npcDialogueCharactersRef.current.get(npcIdx);
-    if (existingCharacter) return existingCharacter;
-
-    const variantId = npcVariantAssignmentsRef.current[npcIdx];
-    const pool =
-      DIALOGUE_CHARACTER_POOLS[variantId] || DIALOGUE_CHARACTER_POOLS.fallback;
-    const nextCharacter = pool[Math.floor(Math.random() * pool.length)] || "35";
-    npcDialogueCharactersRef.current.set(npcIdx, nextCharacter);
-    return nextCharacter;
-  }, []);
+  const getDialogueCharacterForNPC = useCallback(
+    (npcIdx) => npcVariantAssignmentsRef.current[npcIdx] || "hamster",
+    [],
+  );
 
   const openObjectSearchDialogue = useCallback(
     (npcIdx) => {
@@ -4842,6 +4318,10 @@ export default function RPGGame({
   const dialogueActionSignature = dialogueActionTargets
     .map((entry) => `${entry.key}:${entry.text}`)
     .join("\n");
+  const [paperPicks, setPaperPicks] = useState(NO_PICKS);
+  useEffect(() => {
+    setPaperPicks(NO_PICKS);
+  }, [dialogueNodeId]);
   useEffect(() => {
     clearDialogueTranslations();
   }, [
@@ -4876,18 +4356,13 @@ export default function RPGGame({
 
     const screenX = (anchorPoint.x * 0.5 + 0.5) * rect.width;
     const screenY = (-anchorPoint.y * 0.5 + 0.5) * rect.height;
-    const preferredRight = screenX < rect.width * 0.58;
-
-    const horizontalOffset = preferredRight ? 110 : -110;
+    const preferredRight = screenX < rect.width * 0.5;
     const margin = 16;
-    const nextLeft = Math.max(
-      margin,
-      Math.min(rect.width - margin, screenX + horizontalOffset),
-    );
-    const nextTop = Math.max(
-      margin,
-      Math.min(rect.height - margin, screenY - 36),
-    );
+    const bubbleWidth = Math.min(360, rect.width - 2 * margin);
+    const nextLeft = preferredRight
+      ? Math.min(rect.width - bubbleWidth - margin, screenX + 94)
+      : Math.max(margin + bubbleWidth, screenX - 94);
+    const nextTop = Math.min(rect.height*.66,Math.max(rect.height*.34,screenY+30));
 
     setDialogueBubblePosition((prev) => {
       if (
@@ -4908,7 +4383,7 @@ export default function RPGGame({
   ]);
 
   useEffect(() => {
-    if (!dialogue || isMobileDialogueLayout) {
+    if (!dialogue || isMobileDialogueLayout || paperPlace) {
       setDialogueBubblePosition(null);
       return undefined;
     }
@@ -4923,7 +4398,12 @@ export default function RPGGame({
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [dialogue, isMobileDialogueLayout, updateDialogueBubblePosition]);
+  }, [
+    dialogue,
+    isMobileDialogueLayout,
+    paperPlace,
+    updateDialogueBubblePosition,
+  ]);
 
   const stopNPCSpeech = useCallback(() => {
     pendingSpeechReplyTokenRef.current += 1;
@@ -4948,7 +4428,7 @@ export default function RPGGame({
       const cleanText = extractSpokenDialogue(text);
       if (!cleanText) return;
       // In Voice-Only Mode, Gemini Live acts out NPC lines cleanly so
-      // auto-played NPC OpenAI TTS never collides with the live tutor voice.
+      // auto-played NPC speech never collides with the live tutor voice.
       if (!explicitManual && useHandsFreeVoiceStore.getState().active) {
         return;
       }
@@ -4960,7 +4440,7 @@ export default function RPGGame({
           text: cleanText,
           voice: characterId
             ? getCharacterVoice(characterId)
-            : getPreferredTTSVoice(user?.progress?.voice),
+            : undefined, // the learner's tutor voice
           personality: characterId
             ? getCharacterPersonality(characterId)
             : undefined,
@@ -4974,7 +4454,7 @@ export default function RPGGame({
         // non-blocking
       }
     },
-    [stopNPCSpeech, targetLang, user?.progress?.voice],
+    [stopNPCSpeech, targetLang],
   );
 
   const handleSelectScenario = useCallback(
@@ -5115,16 +4595,16 @@ export default function RPGGame({
 
   // ─── Three.js setup (runs when scenario changes) ──────────────────────
   useEffect(() => {
-    if (!canvasRef.current || !scenario || !activeMap) return;
+    if (paperPlace || !canvasRef.current || !scenario || !activeMap) return;
 
-    const seed = Date.now();
+    const seed = activeMap.artSeed ?? Date.now();
     const TILE = activeMap.tileSize || scenario.tileSize;
-    // One world texel: the art is authored at 16 texels per tile, and the
-    // whole scene renders on that grid (see "Pixel-perfect output").
-    const TEXEL = TILE / 16;
-    const snapTexel = (value) => Math.round(value / TEXEL) * TEXEL;
+    // Characters and items are drawn in sixteenths of a tile.
+    const UNIT = TILE / 16;
     const MAP_W = activeMap.mapWidth;
     const MAP_H = activeMap.mapHeight;
+    const isOutdoorMap =
+      activeMap.environment?.area === "outdoor" || activeMap.id === "park";
     const currentMapNpcs = activeMapNpcs;
     const currentMapTiles = activeMap.tiles || scenario.tiles;
     const currentMapPortals = activeMap.portals || [];
@@ -5163,6 +4643,10 @@ export default function RPGGame({
       ambientSeed ^= ambientSeedKey.charCodeAt(i);
       ambientSeed = Math.imul(ambientSeed, 16777619);
     }
+    const artSeed = activeMap.artSeed ?? (ambientSeed >>> 0);
+    const scenery = createScenery(isOutdoorMap, activeMap.environment, artSeed);
+    const lighting = stageLight(scenery.style, MAP_W, MAP_H, TILE);
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const ambientRandom = () => {
       ambientSeed += 0x6d2b79f5;
       let value = ambientSeed;
@@ -5207,7 +4691,6 @@ export default function RPGGame({
       playerDir: preservedPlayerState?.playerDir || "down",
       keysDown: new Set(),
       moveTimer: 0,
-      idleHoldMs: 0,
       npcBobPhase: 0,
       getTile,
       isSolid,
@@ -5217,76 +4700,71 @@ export default function RPGGame({
 
     const width = canvasRef.current.clientWidth;
     const height = canvasRef.current.clientHeight;
-    const PLAYER_WIDTH_TILES = 0.9;
-    const PLAYER_HEIGHT_TILES = 1.2;
-    // Keeps the 1.5-tile pet cell's edges on whole texels.
-    const PLAYER_FOOT_MARGIN_TILES = 0.025;
-    const playerVerticalOffset =
-      TILE * ((PLAYER_HEIGHT_TILES - 1) / 2 + PLAYER_FOOT_MARGIN_TILES);
+    // The camera looks a little above the companion's feet.
+    let cameraLift;
+    const playerVerticalOffset = (LESSON_PET_CELL.height / 2 - 10) * UNIT;
 
     // Renderer
     const renderer = new THREE.WebGLRenderer({
       antialias: false,
       alpha: true,
     });
-    renderer.setPixelRatio(1);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // Art textures already hold screen colors (see lessonTextures.js).
+    renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     renderer.setClearColor(activeMap.ambientColor || scenario.ambientColor, 0);
-    // Centered so the whole-number upscale overflows evenly (container clips).
-    Object.assign(renderer.domElement.style, {
-      position: "absolute",
-      left: "50%",
-      top: "50%",
-      transform: "translate(-50%, -50%)",
-      imageRendering: "pixelated",
-    });
+    renderer.domElement.style.display = "block";
     canvasRef.current.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    // ── Pixel-perfect output ──────────────────────────────────────────────
-    // The world renders into a low-res target at exactly one pixel per world
-    // texel, then blits to the canvas at a whole-number scale. Tiles, props,
-    // NPCs and the companion share one crisp pixel grid and move in whole-
-    // pixel steps — the classic console look, not smoothly scaled art.
-    const pixelTarget = new THREE.WebGLRenderTarget(2, 2, {
-      minFilter: THREE.NearestFilter,
-      magFilter: THREE.NearestFilter,
-      type: THREE.HalfFloatType,
-      depthBuffer: true,
-    });
-    pixelTarget.texture.generateMipmaps = false;
-    const blitScene = new THREE.Scene();
-    const blitCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    const blitGeometry = new THREE.PlaneGeometry(2, 2);
-    const blitMaterial = new THREE.MeshBasicMaterial({
-      map: pixelTarget.texture,
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    blitScene.add(new THREE.Mesh(blitGeometry, blitMaterial));
-    // ~10.5 tiles tall; the scale is a whole number of screen px per texel.
-    const layoutPixelView = (cssW, cssH) => {
-      const scale = Math.max(1, Math.round(cssH / 168));
-      const targetW = Math.max(2, Math.ceil(cssW / scale / 2) * 2);
-      const targetH = Math.max(2, Math.ceil(cssH / scale / 2) * 2);
-      pixelTarget.setSize(targetW, targetH);
-      renderer.setSize(targetW * scale, targetH * scale);
-      return { viewW: targetW * TEXEL, viewH: targetH * TEXEL };
+    // Let portrait players see more of the street. Round in device pixels
+    // so the floor never shimmers as the camera moves.
+    let tilePixels = 1;
+    const layoutView = (cssW, cssH) => {
+      const ratio = Math.min(2, window.devicePixelRatio || 1);
+      renderer.setPixelRatio(ratio);
+      renderer.setSize(cssW, cssH);
+      const portrait = cssW < cssH * 0.8;
+      const rows = isOutdoorMap ? (portrait ? 13.5 : 13.25) : (portrait ? 13.4 : 12.28);
+      const across = MAP_W + (isOutdoorMap ? 3 : 0.6);
+      tilePixels = Math.max(16, Math.round(Math.max(cssH / rows, cssW / across) * ratio));
+      const visibleRows = renderer.domElement.height / tilePixels;
+      cameraLift = TILE * Math.min(isOutdoorMap ? 2.85 : 1.94, visibleRows * .217);
+      return {
+        viewW: (renderer.domElement.width / tilePixels) * TILE,
+        viewH: (renderer.domElement.height / tilePixels) * TILE,
+      };
     };
-    const initialView = layoutPixelView(width, height);
+    const initialView = layoutView(width, height);
+    // Character canvases match the size they appear at on this screen.
+    const figureScale = Math.min(16, Math.max(8, Math.ceil(tilePixels / 10)));
+    const createFigure = ({ width: cellW, height: cellH }) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = cellW * figureScale;
+      canvas.height = cellH * figureScale;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(figureScale, figureScale);
+      const texture = createArtTexture(canvas, { live: true });
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(cellW * UNIT, cellH * UNIT),
+        createArtMaterial(texture),
+      );
+      return {
+        mesh,
+        repaint(draw) {
+          ctx.clearRect(0, 0, cellW, cellH);
+          draw(ctx);
+          texture.needsUpdate = true;
+        },
+        dispose() {
+          mesh.geometry.dispose();
+          mesh.material.dispose();
+          texture.dispose();
+        },
+      };
+    };
 
     // Scene
     const scene = new THREE.Scene();
-
-    const fallbackPlayerTexture = createRpgPetTexture(
-      rpgCompanionRef.current,
-      0,
-      "down",
-    );
-    rpgCompanionTextureRef.current = fallbackPlayerTexture;
-    rpgPetFrameKeyRef.current = `${rpgCompanionRef.current}:down:0`;
 
     // Camera
     const { viewW, viewH } = initialView;
@@ -5302,11 +4780,11 @@ export default function RPGGame({
       resolvedEntrySpawn.x * TILE + TILE / 2,
       (MAP_H - 1 - resolvedEntrySpawn.y) * TILE +
         TILE / 2 +
-        playerVerticalOffset,
+        cameraLift,
       100,
     );
     cameraRef.current = camera;
-    // Smoothed follow position; the camera itself snaps to whole texels.
+    // Smoothed follow position; the camera itself rests on screen pixels.
     let camSmoothX = camera.position.x;
     let camSmoothY = camera.position.y;
 
@@ -5315,27 +4793,26 @@ export default function RPGGame({
     const spriteGroup = new THREE.Group();
     const decalGroup = new THREE.Group();
     const objectGroup = new THREE.Group();
-    const ambientLightGroup = new THREE.Group();
     const ambientMoteGroup = new THREE.Group();
     const ambientMotes = [];
     const animatedWorldProps = [];
-    const animatedAmbientPatches = [];
     const groupedPropShadows = [];
-    // Quads match their texels exactly on the pixel-perfect grid.
-    const TILE_OVERDRAW = 0;
+    const foreground = [];
     const WORLD_DEPTH_ORDER = 1000;
     const worldRenderOrder = (mapY, bias = 0) =>
       WORLD_DEPTH_ORDER + Number(mapY || 0) * 10 + bias;
     const prepareDepthSortedSprite = (mesh, mapY, bias = 0) => {
-      if (mesh?.material) {
-        mesh.material.depthTest = false;
-        mesh.material.depthWrite = false;
-      }
       mesh.renderOrder = worldRenderOrder(mapY, bias);
+      lighting.light(mesh);
+      tileGroup.add(castShadow(mesh, isOutdoorMap));
+      const { width, height } = mesh.geometry.parameters;
+      if (height > TILE) foreground.push({ mesh, mapY, width, height });
       return mesh;
     };
 
-    const mapDecorTheme = activeMap.environment?.decorKinds?.length
+    const mapDecorTheme = activeMap.environment?.id === "festival"
+      ? ["confetti"]
+      : activeMap.environment?.decorKinds?.length
       ? activeMap.environment.decorKinds
       : activeMap.id === "park"
         ? ["grass_tuft", "flower_patch", "stones"]
@@ -5349,22 +4826,49 @@ export default function RPGGame({
     // The entire walkable floor — field, paths, rugs, terrain transitions,
     // clutter, and baked contact shadows — renders as one seamless texture on
     // a single quad, so terrains blend instead of butting like grid cells.
-    const groundLayerTexture = createGroundLayerTexture({
+    const backWallPlan = planBackWall(MAP_W, artSeed);
+    const fullWall = !isOutdoorMap && MAP_W >= 8 && backWallPlan.every((_,x) =>
+      currentMapTiles[getTile(x,0)]?.detail === "wall"
+    );
+    const groundLayerTexture = scenery.ground({
+      windows: backWallPlan.flatMap((feature, x) =>
+        feature?.part === "left" && currentMapTiles[getTile(x,0)]?.detail === "wall" ? [x+1] : []
+      ),
       mapData,
       tiles: currentMapTiles,
       mapWidth: MAP_W,
       mapHeight: MAP_H,
-      seed,
+      seed: artSeed,
     });
     const groundLayerMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(MAP_W * TILE, MAP_H * TILE),
-      new THREE.MeshBasicMaterial({
-        map: groundLayerTexture,
-        transparent: true,
-      }),
+      createArtMaterial(groundLayerTexture),
     );
     groundLayerMesh.position.set((MAP_W * TILE) / 2, (MAP_H * TILE) / 2, 0);
+    lighting.light(groundLayerMesh, "floor");
     tileGroup.add(groundLayerMesh);
+
+    // The mountains recede behind the village and drift more slowly than
+    // the near trees. The full camera range includes a little overhang.
+    let mountains, wires, solidRim;
+    if (isOutdoorMap) {
+      const span = MAP_W + 4;
+      const addBackdrop = (texture, bottom, rows, order) => {
+        const mesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(span * TILE, rows * TILE),
+          createArtMaterial(texture),
+        );
+        mesh.position.set(MAP_W * TILE / 2, (bottom + rows / 2) * TILE, -1);
+        mesh.renderOrder = order;
+        tileGroup.add(mesh);
+        return mesh;
+      };
+      addBackdrop(createForestTexture(span, MAP_H + 2, artSeed), -2, MAP_H + 2, -20);
+      solidRim = mapData.length>=MAP_W && mapData.slice(0, MAP_W).every(id =>
+        ["treeline","facade","facade gap"].includes(currentMapTiles[id]?.name));
+      mountains = addBackdrop(scenery.horizon(span), MAP_H - 1, 6.5, solidRim ? 3 : -10);
+      if (!scenery.style.night) wires = addBackdrop(scenery.wires(span), MAP_H - 1, 6.5, solidRim ? 4 : -9);
+    }
 
     const isOpenFloor = (tx, ty) => {
       if (tx < 0 || tx >= MAP_W || ty < 0 || ty >= MAP_H) return false;
@@ -5385,7 +4889,12 @@ export default function RPGGame({
       isInteriorCell(tx, ty + 1) && getTile(tx, ty + 1) !== tileType;
     const tileEdges = (tx, ty, tileType) => {
       const faceDown = wallFacesDown(tx, ty, tileType);
+      // A hedge on the rim runs on out of sight instead of rounding off.
+      const isHedge = ["grass", "flower"].includes(
+        currentMapTiles[tileType]?.detail,
+      );
       return {
+        frame: scenery.style.place?.frame,
         exposedUp: isOpenFloor(tx, ty - 1),
         exposedDown: isOpenFloor(tx, ty + 1),
         exposedLeft: isOpenFloor(tx - 1, ty),
@@ -5397,8 +4906,10 @@ export default function RPGGame({
           ty === 0 && faceDown && isWallTileDef(currentMapTiles[tileType]),
         linkedUp: getTile(tx, ty - 1) === tileType,
         linkedDown: getTile(tx, ty + 1) === tileType,
-        linkedLeft: getTile(tx - 1, ty) === tileType,
-        linkedRight: getTile(tx + 1, ty) === tileType,
+        linkedLeft:
+          getTile(tx - 1, ty) === tileType || (isHedge && tx === 0),
+        linkedRight:
+          getTile(tx + 1, ty) === tileType || (isHedge && tx === MAP_W - 1),
       };
     };
     const touchesInterior = (tx, ty) => {
@@ -5411,12 +4922,9 @@ export default function RPGGame({
       return false;
     };
     const addSolidTileMesh = (x, y, tileDef, edges) => {
-      const tex = createTileTexture(tileDef, x, y, seed, edges);
-      const geo = new THREE.PlaneGeometry(
-        TILE + TILE_OVERDRAW,
-        TILE + TILE_OVERDRAW,
-      );
-      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true });
+      const tex = createTileTexture(tileDef, x, y, artSeed, edges);
+      const geo = new THREE.PlaneGeometry(TILE, TILE);
+      const mat = createArtMaterial(tex);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(
         x * TILE + TILE / 2,
@@ -5426,24 +4934,56 @@ export default function RPGGame({
       tileGroup.add(mesh);
     };
 
+    // Wall and border details belong to the stage, never to the list
+    // of interactive objects. Positions are measured down from the map top.
+    const trim = (name, x, y, w, h, order = 40) => {
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(TILE * w, TILE * h),
+        createArtMaterial(scenery.texture(name, artSeed + Math.floor(17*x + 31*y))),
+      );
+      mesh.position.set(x * TILE, (MAP_H - y) * TILE, 0.7);
+      mesh.renderOrder = order;
+      lighting.light(mesh);
+      tileGroup.add(mesh);
+    };
+
     // ── Upper back wall (row above the map) ─────────────────────────────
     // Wallpaper, crown molding, windows and wall decor over every top-row
     // wall face; the side walls' slabs continue up beside it. Windows also
-    // throw a stepped patch of sunlight onto the floor below them.
-    const backWallPlan = planBackWall(MAP_W, seed);
+    // throw a patch of sunlight onto the floor below them.
+
+    if (fullWall) {
+      const wallHeight=2.6875;
+      const wall=new THREE.Mesh(
+        new THREE.PlaneGeometry(MAP_W*TILE, wallHeight*TILE),
+        createArtMaterial(createArtTexture(elevation(scenery.style,artSeed,backWallPlan))),
+      );
+      wall.position.set(MAP_W*TILE/2,(MAP_H-1+wallHeight/2)*TILE,.8);
+      wall.renderOrder=45;
+      tileGroup.add(wall);
+    }
     let windowLightTexture = null;
-    for (let x = 0; x < MAP_W; x++) {
+    for (let x = 0; !fullWall && x < MAP_W; x++) {
       const tileType = getTile(x, 0);
       const tileDef = currentMapTiles[tileType];
       if (!isWallTileDef(tileDef)) continue;
       if (tileDef.void && !touchesInterior(x, 0)) continue;
       const edges = tileEdges(x, 0, tileType);
+      const feature = backWallPlan[x];
+      if (edges.tall && feature) {
+        if (feature.kind === "window") {
+          if (feature.part === "left") trim("window", x + 1, -0.02, 1.68, 1.55);
+        } else if (feature.kind === "clock" && Math.abs(x - MAP_W / 2) <= 1) {
+          trim("clock", MAP_W / 2, -0.04, 0.91, 1.02);
+        } else if (feature.kind === "frame") {
+          trim("frame", x + 0.5, -0.08, 1.28, 1.08);
+        } else {
+          trim("basket", x + 0.5, -0.1, 0.88, 1.44);
+        }
+      }
       const upperTex = edges.tall
-        ? createWallUpperTexture(tileDef, x, seed, backWallPlan[x], {
-            linkedLeft: wallFacesDown(x - 1, 0, getTile(x - 1, 0)),
-            linkedRight: wallFacesDown(x + 1, 0, getTile(x + 1, 0)),
-          })
-        : createTileTexture(tileDef, x, -1, seed, {
+        ? createWallUpperTexture(tileDef, x, artSeed, null)
+        : createTileTexture(tileDef, x, -1, artSeed, {
             faceDown: false,
             linkedUp: true,
             linkedDown: true,
@@ -5451,13 +4991,12 @@ export default function RPGGame({
             linkedRight: getTile(x + 1, 0) === tileType,
           });
       const upperMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(TILE + TILE_OVERDRAW, TILE + TILE_OVERDRAW),
-        new THREE.MeshBasicMaterial({ map: upperTex, transparent: true }),
+        new THREE.PlaneGeometry(TILE, TILE),
+        createArtMaterial(upperTex),
       );
       upperMesh.position.set(x * TILE + TILE / 2, MAP_H * TILE + TILE / 2, 0.5);
       tileGroup.add(upperMesh);
 
-      const feature = backWallPlan[x];
       if (
         edges.tall &&
         feature?.kind === "window" &&
@@ -5469,12 +5008,7 @@ export default function RPGGame({
         const lightH = (TILE * 44) / 16;
         const lightMesh = new THREE.Mesh(
           new THREE.PlaneGeometry(lightW, lightH),
-          new THREE.MeshBasicMaterial({
-            map: windowLightTexture,
-            transparent: true,
-            depthTest: false,
-            depthWrite: false,
-          }),
+          createArtMaterial(windowLightTexture),
         );
         lightMesh.position.set(
           x * TILE + TILE / 16 + lightW / 2,
@@ -5490,7 +5024,10 @@ export default function RPGGame({
       for (let x = 0; x < MAP_W; x++) {
         const tileType = getTile(x, y);
         const tileDef = currentMapTiles[tileType];
-        if (!tileDef) continue;
+        if (!tileDef || (fullWall && y === 0)) continue;
+        // The lookout uses the same solid rim as every other plaza.
+        // Its center section is a waist-high rail opening onto the valley.
+        if (solidRim && y === 0) continue;
         if (tileDef.void) {
           // Void border cells that touch the room interior render as its
           // wall — a lit back-wall face above floor or furniture, a dark
@@ -5522,16 +5059,13 @@ export default function RPGGame({
             if (visitedClusters.has(clusterKey)) continue;
             visitedClusters.add(clusterKey);
 
-            const spriteTex = createSpriteTexture(
+            const spriteTex = scenery.texture(
               "house",
-              seed + x * 7 + y * 13,
+              artSeed + x * 7 + y * 13,
             );
             if (spriteTex) {
               const sGeo = new THREE.PlaneGeometry(TILE * 3, TILE * 3);
-              const sMat = new THREE.MeshBasicMaterial({
-                map: spriteTex,
-                transparent: true,
-              });
+              const sMat = createArtMaterial(spriteTex);
               const sMesh = new THREE.Mesh(sGeo, sMat);
               // 2×2 house clusters stand on their lower row; a single row of
               // façades (outdoor plaza top edge) stands on that row itself.
@@ -5556,13 +5090,10 @@ export default function RPGGame({
             if (visitedClusters.has(clusterKey)) continue;
             visitedClusters.add(clusterKey);
 
-            const spriteTex = createSpriteTexture("fountain", seed + x + y);
+            const spriteTex = scenery.texture("fountain", artSeed + x + y);
             if (spriteTex) {
               const sGeo = new THREE.PlaneGeometry(TILE * 2, TILE * 2);
-              const sMat = new THREE.MeshBasicMaterial({
-                map: spriteTex,
-                transparent: true,
-              });
+              const sMat = createArtMaterial(spriteTex);
               const sMesh = new THREE.Mesh(sGeo, sMat);
               sMesh.position.set(
                 x * TILE + TILE,
@@ -5581,41 +5112,25 @@ export default function RPGGame({
             continue;
           }
 
-          const spriteTex = createSpriteTexture(
+          const spriteTex = scenery.texture(
             tileDef.sprite,
-            seed + x * 7 + y * 13,
+            artSeed + x * 7 + y * 13,
           );
           if (spriteTex) {
             const isTree = tileDef.sprite === "tree";
-            const isColumn = tileDef.sprite === "column";
-            // World-grid sprites keep square pixels: 16 texels per tile.
-            const grid =
-              GRID_SPRITE_TYPES.has(tileDef.sprite) && spriteTex.image
-                ? gridSpriteTiles(spriteTex.image)
-                : null;
-            const w = grid ? TILE * grid.width : isTree ? TILE * 1.3 : TILE;
-            const h = grid
-              ? TILE * grid.height
-              : isTree
-                ? TILE * 1.6
-                : isColumn
-                  ? TILE * 1.75
-                  : TILE;
-            const sGeo = new THREE.PlaneGeometry(w, h);
-            const sMat = new THREE.MeshBasicMaterial({
-              map: spriteTex,
-              transparent: true,
-            });
-            const sMesh = new THREE.Mesh(sGeo, sMat);
+            const size = scenery.size(tileDef.sprite) || { width: 1, height: 1 };
+            const borderTree = isTree && (x === 0 || x === MAP_W - 1);
+            const treeScale = borderTree ? .97 + ambientRandom()*.55 : 1;
+            const w = TILE * size.width * treeScale;
+            const h = TILE * size.height * treeScale;
+            const sMesh = new THREE.Mesh(
+              new THREE.PlaneGeometry(w, h),
+              createArtMaterial(spriteTex),
+            );
             sMesh.position.set(
-              x * TILE + TILE / 2,
-              (MAP_H - 1 - y) * TILE +
-                (grid
-                  ? h / 2 + (TILE * (isTree ? -1 : 1)) / 16
-                  : isTree
-                    ? TILE * 0.6
-                    : TILE / 2),
-              isTree || isColumn ? 2 : 1.5,
+              x * TILE + TILE / 2 + (borderTree ? (x===0?-1:1)*TILE*.43 : 0),
+              (MAP_H - 1 - y) * TILE + h / 2 + (isTree ? -1 : 1) * UNIT,
+              isTree || tileDef.sprite === "column" ? 2 : 1.5,
             );
             prepareDepthSortedSprite(sMesh, y);
             if (isTree) {
@@ -5631,38 +5146,88 @@ export default function RPGGame({
         }
       }
     }
+    if (solidRim || (fullWall && scenario.authoredEpisode)) {
+      if (solidRim) {
+        for(let i=0;i<MAP_W;i+=2) {
+          if (currentMapTiles[getTile(i,0)]?.solid) trim("rail",i+1,.14,2.02,1.7,74);
+        }
+        for (let x = 0; x < MAP_W; x++) {
+          if (currentMapTiles[getTile(x,MAP_H-1)]?.name === "hedge")
+            trim(x % 4 === 1 ? "azalea" : "hedge", x + .5, MAP_H - .49, 1.99,1.55, 64 + x);
+          const top = currentMapTiles[getTile(x,0)];
+          const distance=Math.abs(x+1-MAP_W/2);
+          if (top?.sprite==="house" && distance>3.2) {
+            const civic=scenery.style.theme==="civic";
+            const type=civic?"clockTower":scenery.style.night&&distance<6?"gateArch":"house";
+            const h=type==="gateArch"?3.9:2.94+ambientRandom()*.7;
+            trim(type,x+1,1-h/2,3.38,h,80+x);
+          }
+          if (top?.sprite==="tree" && Math.abs(x+.5-MAP_W/2)>3.05 && x%2===0)
+            trim("tree",x+.5,-.68,3.76,3.42,80+x);
+        }
+        for (const side of [-1,1]) {
+          const x=MAP_W/2 + side * (MAP_W*.32);
+          if (currentMapTiles[getTile(Math.floor(x),0)]?.solid)
+            trim(side===-1 ? "sakura" : "tree",x,-1.23,4.06,4.55,115);
+        }
+        for (const x of [0, MAP_W - 1]) {
+          for (let y = 1; y < MAP_H - 1; y++) {
+            if (currentMapTiles[getTile(x, y)]?.name === "hedge") {
+              const side = x ? 1 : -1;
+              trim(y % 5 === 2 ? "azalea" : "hedge", x + 0.5 + side * 0.19, y + 0.42,
+                2.58, 1.76 + ambientRandom() * 0.35, 64 + y);
+            }
+          }
+        }
+        for (let x = 2; x < MAP_W - 2; x++) {
+          for (let y = 2; y < MAP_H - 2; y++) {
+            if (currentMapTiles[getTile(x, y)]?.detail !== "flower") continue;
+            const meadow = currentMapTiles[0].detail === "grass";
+            if (meadow) {
+              const size = 0.5 + ambientRandom() * 0.42;
+              trim("daisies", x + 0.25 + ambientRandom() * 0.5, y + 0.24 + ambientRandom() * 0.55,
+                size, size * 0.66, 72);
+            }
+          }
+        }
+      } else {
+        const [tall, short] = scenery.style.place.sides;
+        for (const x of [0.5, MAP_W - 0.5]) {
+          for (let y = 1; y < MAP_H - 1; y += 4) {
+            trim(`side:${tall}`, x, y + 0.55, 0.87, 2.06, 55);
+            trim(`side:${short}`, x, y + 2.42, 0.97, 1.38, 55);
+          }
+        }
+        if (scenery.style.place.corner)
+          for (const x of [1.5, MAP_W - 1.5]) trim(scenery.style.place.corner, x, 0.75, 1.39, 0.88, 55);
+      }
+    }
+
     const addGroundDecor = (x, y, tileType) => {
+      if (scenario.authoredEpisode && (activeMap.environment?.id !== "festival" || !isOutdoorMap)) return;
       const tileDef = currentMapTiles[tileType];
       if (!tileDef || tileDef.solid || tileDef.sprite) return;
       const decorChance =
         activeMap.environment?.id === "festival"
           ? 0.2
-          : activeMap.environment?.area === "outdoor"
-            ? 0.16
-            : 0.035;
-      const decorSeed = (seed + x * 73856093 + y * 19349663) >>> 0;
+          : 0.012;
+      const decorSeed = (artSeed + x * 73856093 + y * 19349663) >>> 0;
       if ((decorSeed % 1000) / 1000 > decorChance) return;
 
       const decorKind =
         mapDecorTheme[decorSeed % mapDecorTheme.length];
       const decorTex = createGroundDecalTexture(
         decorKind,
-        seed + x * 113 + y * 197,
+        artSeed + x * 113 + y * 197,
       );
-      // One decal texel = one world texel (16 per tile), nudged by whole
-      // texels so specks stay on the shared pixel grid.
       const decorGeo = new THREE.PlaneGeometry(TILE, TILE);
-      const decorMat = new THREE.MeshBasicMaterial({
-        map: decorTex,
-        transparent: true,
-      });
+      const decorMat = createArtMaterial(decorTex);
       const decorMesh = new THREE.Mesh(decorGeo, decorMat);
-      const texel = TILE / 16;
       decorMesh.position.set(
-        x * TILE + TILE * 0.5 + (((decorSeed >>> 8) % 5) - 2) * texel,
+        x * TILE + TILE * 0.5 + (((decorSeed >>> 8) % 5) - 2) * UNIT,
         (MAP_H - 1 - y) * TILE +
           TILE * 0.5 +
-          (((decorSeed >>> 16) % 5) - 2) * texel,
+          (((decorSeed >>> 16) % 5) - 2) * UNIT,
         0.8,
       );
       decalGroup.add(decorMesh);
@@ -5674,56 +5239,22 @@ export default function RPGGame({
       }
     }
 
-    // Hard pixel drop shadow: a flat ellipse at texel resolution (no
-    // gradient); darkness comes from mesh opacity.
-    const makePixelShadowTexture = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = 16;
-      canvas.height = 6;
-      const ctx = canvas.getContext("2d");
-      ctx.fillStyle = "rgb(30, 20, 34)";
-      [[4, 11], [1, 14], [0, 15], [0, 15], [1, 14], [4, 11]].forEach(
-        ([x0, x1], y) => ctx.fillRect(x0, y, x1 - x0 + 1, 1),
-      );
-      const texture = new THREE.CanvasTexture(canvas);
-      texture.magFilter = THREE.NearestFilter;
-      texture.minFilter = THREE.NearestFilter;
-      texture.generateMipmaps = false;
-      return texture;
-    };
-    const contactShadowTexture = makePixelShadowTexture();
-    const isOutdoorMap =
-      activeMap.environment?.area === "outdoor" || activeMap.id === "park";
+    const contactShadowTexture = createContactShadowTexture();
 
-
-
-    // Single-texel dust/firefly specks on the pixel grid.
-    const moteCanvas = document.createElement("canvas");
-    moteCanvas.width = 1;
-    moteCanvas.height = 1;
-    const moteCtx = moteCanvas.getContext("2d");
-    moteCtx.fillStyle = "#ffffff";
-    moteCtx.fillRect(0, 0, 1, 1);
-    const moteTexture = new THREE.CanvasTexture(moteCanvas);
-    moteTexture.magFilter = THREE.NearestFilter;
-    moteTexture.minFilter = THREE.NearestFilter;
-    moteTexture.generateMipmaps = false;
-    const moteGeometry = new THREE.PlaneGeometry(TEXEL, TEXEL);
+    // Dust in the light indoors, fireflies outdoors.
+    const moteTexture = createMoteTexture(isOutdoorMap ? "#ffef9c" : "#fff1cf");
+    const moteGeometry = new THREE.PlaneGeometry(TILE * 0.17, TILE * 0.17);
     const moteCount = Math.min(
-      18,
-      Math.max(8, Math.round((MAP_W * MAP_H) / 40)),
+      30,
+      Math.max(14, Math.round((MAP_W * MAP_H) / 12)),
     );
     for (let i = 0; i < moteCount; i++) {
       const mapX = ambientRandom() * MAP_W;
       const mapY = ambientRandom() * MAP_H;
-      const material = new THREE.MeshBasicMaterial({
-        map: moteTexture,
-        color: isOutdoorMap ? 0xffef9c : 0xfff1cf,
-        transparent: true,
-        opacity: 0.25 + ambientRandom() * 0.3,
-        depthTest: false,
-        depthWrite: false,
-      });
+      const material = createArtMaterial(
+        moteTexture,
+        0.38 + ambientRandom() * 0.48,
+      );
       const mesh = new THREE.Mesh(moteGeometry, material);
       mesh.position.set(
         mapX * TILE,
@@ -5795,13 +5326,10 @@ export default function RPGGame({
           Math.max(TILE, (right - left) * TILE * 0.94),
           TILE * 0.4,
         );
-        const groupShadowMaterial = new THREE.MeshBasicMaterial({
-          map: contactShadowTexture,
-          transparent: true,
-          opacity: 0.22,
-          depthTest: false,
-          depthWrite: false,
-        });
+        const groupShadowMaterial = createArtMaterial(
+          contactShadowTexture,
+          0.34,
+        );
         const groupShadow = new THREE.Mesh(
           groupShadowGeometry,
           groupShadowMaterial,
@@ -5827,44 +5355,37 @@ export default function RPGGame({
     });
 
     worldObjects.forEach((object, idx) => {
-      const spriteTex = createSpriteTexture(
-        object.type,
-        seed + idx * 211 + object.tx * 17 + object.ty * 29,
+      const kind = scenery.kind(object, idx);
+      const spriteTex = scenery.texture(
+        kind,
+        artSeed + idx * 211 + object.tx * 17 + object.ty * 29,
+        object.stationId,
       );
       if (!spriteTex) return;
 
       const tableVisual =
         SCENARIO_OBJECT_VISUALS[object.type] || SCENARIO_OBJECT_VISUALS.default;
-      // World-grid props: exact canvas size at 16 texels per tile (square
-      // pixels), standing on their tile slightly above its bottom edge.
-      const grid =
-        GRID_SPRITE_TYPES.has(object.type) && spriteTex.image
-          ? gridSpriteTiles(spriteTex.image)
-          : null;
-      const visual = grid
+      // Props stand on their tile, slightly above its bottom edge.
+      const size = scenery.size(kind);
+      const visual = size
         ? {
             ...tableVisual,
-            width: grid.width,
-            height: grid.height,
-            yOffset: grid.height / 2 + (object.type === "tree" ? -1 : 1) / 16,
+            ...size,
+            yOffset: size.height / 2 + (object.type === "tree" ? -1 : 1) / 16,
           }
         : tableVisual;
-      const shadowTexels = Math.max(
-        10,
-        Math.round((visual.width * 0.82 * 16) / 2) * 2,
+      const shadowGeo = new THREE.PlaneGeometry(
+        Math.max(10 * UNIT, visual.width * 0.86 * TILE),
+        6 * UNIT,
       );
-      const shadowGeo = new THREE.PlaneGeometry(shadowTexels * TEXEL, 6 * TEXEL);
-      const shadowMat = new THREE.MeshBasicMaterial({
-        map: contactShadowTexture,
-        transparent: true,
-        opacity: clusteredObjectIndices.has(idx) ? 0.12 : 0.24,
-        depthTest: false,
-        depthWrite: false,
-      });
+      const shadowMat = createArtMaterial(
+        contactShadowTexture,
+        clusteredObjectIndices.has(idx) ? 0.2 : 0.4,
+      );
       const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
       shadowMesh.position.set(
         object.tx * TILE + TILE / 2,
-        (MAP_H - 1 - object.ty) * TILE + 2 * TEXEL,
+        (MAP_H - 1 - object.ty) * TILE + 2 * UNIT,
         1.08,
       );
       shadowMesh.renderOrder = 110;
@@ -5874,10 +5395,7 @@ export default function RPGGame({
         TILE * visual.width,
         TILE * visual.height,
       );
-      const sMat = new THREE.MeshBasicMaterial({
-        map: spriteTex,
-        transparent: true,
-      });
+      const sMat = createArtMaterial(spriteTex);
       const sMesh = new THREE.Mesh(sGeo, sMat);
       sMesh.position.set(
         object.tx * TILE + TILE / 2,
@@ -5885,10 +5403,10 @@ export default function RPGGame({
         visual.z,
       );
       prepareDepthSortedSprite(sMesh, object.ty);
-      if (["tree", "plant", "balloons"].includes(object.type)) {
+      if (["tree", "plant", "balloons"].includes(kind)) {
         animatedWorldProps.push({
           mesh: sMesh,
-          kind: object.type,
+          kind,
           baseY: sMesh.position.y,
           phase: ambientRandom() * Math.PI * 2,
         });
@@ -5897,39 +5415,27 @@ export default function RPGGame({
     });
 
     scene.add(tileGroup);
-    scene.add(ambientLightGroup);
     scene.add(decalGroup);
     scene.add(spriteGroup);
     scene.add(objectGroup);
     scene.add(ambientMoteGroup);
+    const breeze = isOutdoorMap && !reducedMotion ? petals(scenery.style, MAP_W, MAP_H, TILE,ambientRandom) : null;
+    if(breeze)scene.add(breeze.mesh);
 
     const blockedHintTex = createBlockedTileHintTexture();
     const blockedHintGeo = new THREE.PlaneGeometry(TILE * 0.7, TILE * 0.7);
-    const blockedHintMat = new THREE.MeshBasicMaterial({
-      map: blockedHintTex,
-      transparent: true,
-      depthWrite: false,
-      opacity: 0.95,
-    });
+    const blockedHintMat = createArtMaterial(blockedHintTex, 0.95);
     const blockedHintMesh = new THREE.Mesh(blockedHintGeo, blockedHintMat);
     blockedHintMesh.visible = false;
     blockedHintMesh.position.set(0, 0, 4.4);
+    // Above the prop or person standing on the blocked tile.
+    blockedHintMesh.renderOrder = 9000;
     scene.add(blockedHintMesh);
     blockedTileHintRef.current = blockedHintMesh;
 
     // ── Player sprite ─────────────────────────────────────────────────────
-    const playerTex = fallbackPlayerTexture;
-    const playerGeo = new THREE.PlaneGeometry(
-      TILE * PLAYER_WIDTH_TILES,
-      TILE * PLAYER_HEIGHT_TILES,
-    );
-    const playerMat = new THREE.MeshBasicMaterial({
-      map: playerTex,
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-    });
-    const playerSprite = new THREE.Mesh(playerGeo, playerMat);
+    const playerFigure = createFigure(LESSON_PET_CELL);
+    const playerSprite = playerFigure.mesh;
     playerSprite.position.set(
       resolvedEntrySpawn.x * TILE + TILE / 2,
       (MAP_H - 1 - resolvedEntrySpawn.y) * TILE +
@@ -5938,9 +5444,13 @@ export default function RPGGame({
       5,
     );
     playerSprite.renderOrder = worldRenderOrder(resolvedEntrySpawn.y, 4);
-    playerSprite.scale.set(RPG_PET_PLANE_SCALE.x, RPG_PET_PLANE_SCALE.y, 1);
+    lighting.light(playerSprite,"figure");
     scene.add(playerSprite);
-    playerSpriteRef.current = playerSprite;
+    const playerShade = castShadow(playerSprite, isOutdoorMap, 4 * UNIT);
+    scene.add(playerShade);
+    // How the companion moves: distance walked drives its legs, `moving` eases
+    // it between standing and walking.
+    const playerPose = { step: 0, moving: 0, dir: "", type: "", nextPaint: 0 };
 
     const scenarioNpcCount = scenario.npcs.length;
     const assignmentKey = [
@@ -5963,12 +5473,8 @@ export default function RPGGame({
         items: npcAssignments,
       };
     }
-    // NPCs are drawn on the world grid (16 texels per tile): 1.5×2.25 tiles.
-    const NPC_WIDTH_TILES = RPG_NPC_SPRITE.width / 16;
-    const NPC_HEIGHT_TILES = RPG_NPC_SPRITE.height / 16;
-    const NPC_FOOT_MARGIN_TILES = 1 / 16;
     const npcVerticalOffset =
-      TILE * ((NPC_HEIGHT_TILES - 1) / 2 + NPC_FOOT_MARGIN_TILES);
+      (LESSON_NPC_CELL.height / 2 - 8) * UNIT + UNIT;
 
     // ── NPC sprites ───────────────────────────────────────────────────────
     const npcSprites = Array(scenario.npcs.length).fill(null);
@@ -5988,44 +5494,25 @@ export default function RPGGame({
       }
     });
     setNpcNameMap(nameMapping);
-    npcDialogueCharactersRef.current.clear();
-    // Animated procedural NPCs (npcSprites.js): each keeps one canvas +
-    // texture that the game loop redraws when its facing, mood or animation
-    // frame changes — no more one-frame sticker cut from a sheet.
+    // Every NPC owns one canvas that the game loop repaints as it breathes,
+    // walks, waves and talks (lessonNpcs.js).
     const npcAnimators = Array(scenario.npcs.length).fill(null);
     activeMapNpcIndices.forEach((npcIdx) => {
       const npc = scenario.npcs[npcIdx];
       const npcId =
         npcAssignments[npcIdx % npcAssignments.length]?.id || "hamster";
-      const npcCanvas = document.createElement("canvas");
-      npcCanvas.width = RPG_NPC_SPRITE.width;
-      npcCanvas.height = RPG_NPC_SPRITE.height;
-      const npcCtx = npcCanvas.getContext("2d");
-      npcCtx.imageSmoothingEnabled = false;
-      drawRpgNpcFrame(npcCtx, npcId, { dir: "down", frame: npcIdx * 5 });
-      const npcTex = new THREE.CanvasTexture(npcCanvas);
-      npcTex.magFilter = THREE.NearestFilter;
-      npcTex.minFilter = THREE.NearestFilter;
-      npcTex.colorSpace = THREE.SRGBColorSpace;
-      npcTex.generateMipmaps = false;
-      const npcGeo = new THREE.PlaneGeometry(
-        TILE * NPC_WIDTH_TILES,
-        TILE * NPC_HEIGHT_TILES,
-      );
-      const npcMat = new THREE.MeshBasicMaterial({
-        map: npcTex,
-        transparent: true,
-        depthTest: false,
-        depthWrite: false,
-      });
-      const npcMesh = new THREE.Mesh(npcGeo, npcMat);
+      const figure = createFigure(LESSON_NPC_CELL);
+      const npcMesh = figure.mesh;
       npcMesh.position.set(
         npc.tx * TILE + TILE / 2,
         (MAP_H - 1 - npc.ty) * TILE + TILE / 2 + npcVerticalOffset,
         4,
       );
       npcMesh.renderOrder = worldRenderOrder(npc.ty, 3);
+      lighting.light(npcMesh,"figure");
       scene.add(npcMesh);
+      const shade = castShadow(npcMesh, isOutdoorMap, 3 * UNIT);
+      scene.add(shade);
       npcSprites[npcIdx] = npcMesh;
       // Home tile anchors wandering; npc.tx/ty is the live logical tile
       // (collision, talking and tap targets all read it).
@@ -6035,13 +5522,16 @@ export default function RPGGame({
       }
       npcAnimators[npcIdx] = {
         id: npcId,
-        canvas: npcCanvas,
-        ctx: npcCtx,
-        texture: npcTex,
-        key: "",
+        figure,
+        shade,
+        look: "",
+        nextPaint: 0,
         wasNear: false,
         waveUntil: 0,
-        phase: npcIdx * 5,
+        // Eased 0–1, so an arm swings up and a mouth opens instead of popping.
+        wave: 0,
+        talk: 0,
+        frame: npcIdx * 5,
         fromX: npc.tx,
         fromY: npc.ty,
         renderX: npc.tx,
@@ -6054,17 +5544,12 @@ export default function RPGGame({
 
       // Indicator
       const indTex = createNPCIndicatorTexture();
-      const indGeo = new THREE.PlaneGeometry(12 * TEXEL, 12 * TEXEL);
-      const indMat = new THREE.MeshBasicMaterial({
-        map: indTex,
-        transparent: true,
-        depthTest: false,
-        depthWrite: false,
-      });
+      const indGeo = new THREE.PlaneGeometry(14 * UNIT, 14 * UNIT);
+      const indMat = createArtMaterial(indTex);
       const indicator = new THREE.Mesh(indGeo, indMat);
       indicator.position.set(
         npc.tx * TILE + TILE / 2,
-        (MAP_H - 1 - npc.ty) * TILE + TILE * rpgNpcIndicatorLift(npcId),
+        (MAP_H - 1 - npc.ty) * TILE + TILE * lessonNpcIndicatorLift(npcId),
         6,
       );
       indicator.renderOrder = 10000;
@@ -6076,6 +5561,28 @@ export default function RPGGame({
     npcIndicatorsRef.current = npcIndicators;
 
     // ── Gather item sprites (correct + decoy, start hidden) ─────────────
+    // The item floats over a shadow that stays on the floor. The shadow is a
+    // child, so it appears and disappears with its item.
+    const itemShadowGeometry = new THREE.PlaneGeometry(10 * UNIT, 3 * UNIT);
+    const itemShadowMaterial = createArtMaterial(contactShadowTexture, 0.42);
+    const createItemMesh = (item, tx, ty) => {
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(TILE * 0.9, TILE * 0.9),
+        createArtMaterial(createArtTexture(createItemCanvas(item))),
+      );
+      const baseY = (MAP_H - 1 - ty) * TILE + TILE * 0.56;
+      mesh.position.set(tx * TILE + TILE / 2, baseY, 3);
+      mesh.userData.baseY = baseY;
+      mesh.renderOrder = worldRenderOrder(ty, 1);
+      const shadow = new THREE.Mesh(itemShadowGeometry, itemShadowMaterial);
+      shadow.renderOrder = 110;
+      mesh.add(shadow);
+      return mesh;
+    };
+    const floatItem = (mesh, height) => {
+      mesh.position.y = mesh.userData.baseY + height;
+      mesh.children[0].position.y = -TILE * 0.46 - height;
+    };
     const gatherData = scenario.quest?.gatherData;
     const allGatherItems = gatherData?.all || [];
     if (
@@ -6103,32 +5610,7 @@ export default function RPGGame({
 
       gatherSpritesRef.current.forEach((item) => {
         if ((item.mapId || activeMap.id) !== activeMap.id) return;
-        // Episode items are drawn natively at 16 texels = one tile, on the
-        // shared pixel grid; older scenario items keep their 32px art.
-        const isEpisodeItem = !!item.episodeItemId;
-        let canvas;
-        if (isEpisodeItem) {
-          canvas = createWorldItemCanvas(item.episodeItemId);
-        } else {
-          canvas = document.createElement("canvas");
-          canvas.width = GATHER_SPRITE_SIZE;
-          canvas.height = GATHER_SPRITE_SIZE;
-          drawGatherItemSprite(canvas.getContext("2d"), item);
-        }
-
-        const itemTex = new THREE.CanvasTexture(canvas);
-        itemTex.magFilter = THREE.NearestFilter;
-        itemTex.minFilter = THREE.NearestFilter;
-        const itemSize = isEpisodeItem ? TILE : TILE * 0.85;
-        const itemGeo = new THREE.PlaneGeometry(itemSize, itemSize);
-        const itemMat = new THREE.MeshBasicMaterial({
-          map: itemTex,
-          transparent: true,
-        });
-        const itemMesh = new THREE.Mesh(itemGeo, itemMat);
-        const baseY = (MAP_H - 1 - item.ty) * TILE + TILE / 2;
-        itemMesh.position.set(item.tx * TILE + TILE / 2, baseY, 3);
-        itemMesh.userData.baseY = baseY;
+        const itemMesh = createItemMesh(item, item.tx, item.ty);
         itemMesh.visible = isGatherItemActive(
           item,
           gatherUnlockedRef.current,
@@ -6158,26 +5640,7 @@ export default function RPGGame({
         );
         occupied.add(`${tx},${ty}`);
 
-        const canvas = document.createElement("canvas");
-        canvas.width = GATHER_SPRITE_SIZE;
-        canvas.height = GATHER_SPRITE_SIZE;
-        const ctx = canvas.getContext("2d");
-        drawGatherItemSprite(ctx, item);
-
-        const itemTex = new THREE.CanvasTexture(canvas);
-        itemTex.magFilter = THREE.NearestFilter;
-        itemTex.minFilter = THREE.NearestFilter;
-        const itemGeo = new THREE.PlaneGeometry(TILE * 0.85, TILE * 0.85);
-        const itemMat = new THREE.MeshBasicMaterial({
-          map: itemTex,
-          transparent: true,
-        });
-        const itemMesh = new THREE.Mesh(itemGeo, itemMat);
-        itemMesh.position.set(
-          tx * TILE + TILE / 2,
-          (MAP_H - 1 - ty) * TILE + TILE / 2,
-          3,
-        );
+        const itemMesh = createItemMesh(item, tx, ty);
         itemMesh.visible = gatherUnlockedRef.current && !item.collected;
         scene.add(itemMesh);
 
@@ -6199,14 +5662,19 @@ export default function RPGGame({
     // NPC wandering: max tiles from home (Chebyshev) and ms per step.
     const NPC_WANDER_RADIUS = 2;
     const NPC_STEP_MS = 420;
-    let npcClock = 0;
-    let npcClockMs = 0;
     const MOVE_COOLDOWN = 140;
-    const IDLE_DELAY_MS = 400;
+    // A hair slower than the steps themselves, so holding a direction glides
+    // from tile to tile without stopping on each one.
+    const PLAYER_GLIDE_MS = 150;
+    const approach = (value, target, amount) =>
+      value < target
+        ? Math.min(target, value + amount)
+        : Math.max(target, value - amount);
 
     function gameLoop(time) {
       animFrameRef.current = requestAnimationFrame(gameLoop);
-      const delta = time - lastTime;
+      // A tab coming back from the background picks up where it left off.
+      const delta = Math.min(100, time - lastTime);
       lastTime = time;
 
       const gs = gameStateRef.current;
@@ -6220,32 +5688,16 @@ export default function RPGGame({
           const pulse = 1 + progress * 0.18;
           blockedHint.visible = true;
           blockedHint.scale.set(pulse, pulse, 1);
-          blockedHint.material.opacity = Math.max(0.2, 0.95 - progress * 0.55);
+          fadeArt(blockedHint.material, Math.max(0.2, 0.95 - progress * 0.55));
         } else {
           blockedHint.visible = false;
         }
       }
 
-      // Ambient companion motion: ghost/robot/slime/axolotl self-animate on
-      // a steady clock (matching the loader), whether or not the player moves.
-      rpgPetClockMsRef.current += delta;
-      if (rpgPetClockMsRef.current >= 130) {
-        rpgPetClockMsRef.current = 0;
-        rpgPetClockRef.current = (rpgPetClockRef.current + 1) % 3600;
-        if (RPG_AMBIENT_PET_TYPES.has(rpgCompanionRef.current)) {
-          applyRpgPetFrame(gs.playerDir || "down", rpgPetClockRef.current);
-        }
-      }
-
-      // NPC life: a shared 150ms clock (offset per NPC) drives breathing,
-      // blinks and glances. NPCs turn toward a nearby player, wave when the
-      // player first walks up, and talk while their dialogue is open.
+      // NPC life: a running clock (offset per NPC) drives breathing, blinks
+      // and glances. NPCs turn toward a nearby player, wave when the player
+      // first walks up, and talk while their dialogue is open.
       gs.npcBobPhase += delta * 0.003;
-      npcClockMs += delta;
-      if (npcClockMs >= 150) {
-        npcClockMs %= 150;
-        npcClock += 1;
-      }
       const talkingNpcIdx = activeDialogueNpcRef.current;
       // NPCs wander a little around their home tile: one step every few
       // seconds onto free walkable tiles, never while the player is close or
@@ -6280,7 +5732,7 @@ export default function RPGGame({
           anim.stepProgress >= 1 &&
           !talking &&
           talkingNpcIdx == null &&
-          playerDistance > 2 &&
+          playerDistance > 3 &&
           time >= anim.nextWanderAt
         ) {
           anim.nextWanderAt = time + 2000 + ambientRandom() * 2500;
@@ -6318,11 +5770,11 @@ export default function RPGGame({
           anim.renderX = npc.tx;
           anim.renderY = npc.ty;
         }
-        sprite.position.x = snapTexel(anim.renderX * TILE + TILE / 2);
-        sprite.position.y = snapTexel(
-          (MAP_H - 1 - anim.renderY) * TILE + TILE / 2 + npcVerticalOffset,
-        );
+        sprite.position.x = anim.renderX * TILE + TILE / 2;
+        sprite.position.y =
+          (MAP_H - 1 - anim.renderY) * TILE + TILE / 2 + npcVerticalOffset;
         sprite.renderOrder = worldRenderOrder(anim.renderY, 3);
+        anim.shade.position.copy(sprite.position);
         const dx = gs.playerX - npc.tx;
         const dy = gs.playerY - npc.ty;
         const near = Math.abs(dx) + Math.abs(dy) <= 3;
@@ -6346,15 +5798,31 @@ export default function RPGGame({
             : time < anim.waveUntil
               ? "wave"
               : "idle";
-        const frame = walking
-          ? Math.floor(time / 110) + anim.phase
-          : npcClock + anim.phase;
-        const key = `${dir}:${mood}:${frame}`;
-        if (key === anim.key) return;
-        anim.key = key;
-        anim.ctx.clearRect(0, 0, anim.canvas.width, anim.canvas.height);
-        drawRpgNpcFrame(anim.ctx, anim.id, { dir, frame, mood });
-        anim.texture.needsUpdate = true;
+        anim.frame += delta / (walking ? 110 : 150);
+        anim.wave = approach(anim.wave, mood === "wave" ? 1 : 0, delta / 240);
+        anim.talk = approach(anim.talk, mood === "talk" ? 1 : 0, delta / 200);
+        const look = `${dir}:${mood}`;
+        if (look === anim.look && time < anim.nextPaint) return;
+        // Off-screen characters keep their last picture.
+        if (
+          Math.abs(sprite.position.x - camera.position.x) >
+            camera.right + TILE * 2 ||
+          Math.abs(sprite.position.y - camera.position.y) >
+            camera.top + TILE * 2
+        )
+          return;
+        anim.look = look;
+        const lively = mood !== "idle" || anim.wave > 0 || anim.talk > 0;
+        anim.nextPaint = time + (lively ? 30 : 60);
+        anim.figure.repaint((ctx) =>
+          drawLessonNpc(ctx, anim.id, {
+            dir,
+            mood,
+            frame: anim.frame,
+            wave: anim.wave * anim.wave * (3 - 2 * anim.wave),
+            talk: anim.talk,
+          }),
+        );
       });
       npcIndicators.forEach((ind, i) => {
         if (!ind) return;
@@ -6362,18 +5830,29 @@ export default function RPGGame({
         const anim = npcAnimators[i];
         const rx = anim ? anim.renderX : npc.tx;
         const ry = anim ? anim.renderY : npc.ty;
-        // Follows the NPC as it wanders; bobs by one whole texel.
-        ind.position.x = snapTexel(rx * TILE + TILE / 2);
+        // The portrait also points the way when the speaker is off screen.
+        if (ind.visible && questDirectionRef.current) {
+          const dx = rx - gs.renderX;
+          const dy = ry - gs.renderY;
+          const compass = questDirectionRef.current;
+          const nearby = Math.hypot(dx, dy) < 1.2;
+          if (compass.hidden !== nearby) compass.hidden = nearby;
+          const rotation = `rotate(${Math.round(Math.atan2(dx, -dy) * 180 / Math.PI)}deg)`;
+          if (compass.style.transform !== rotation) compass.style.transform = rotation;
+        }
+        // Follows the NPC as it wanders.
+        ind.position.x = rx * TILE + TILE / 2;
         ind.position.y =
-          snapTexel(
-            (MAP_H - 1 - ry) * TILE +
-              TILE * rpgNpcIndicatorLift(anim?.id),
-          ) + (Math.sin(gs.npcBobPhase * 2 + i) > 0 ? TEXEL : 0);
+          (MAP_H - 1 - ry) * TILE +
+          TILE * lessonNpcIndicatorLift(anim?.id) +
+          (0.5 + Math.sin(gs.npcBobPhase * 1.6 + i) * 0.7) * UNIT;
       });
 
       // Slow, low-amplitude environmental movement keeps the world alive
       // without competing with dialogue or changing any collision geometry.
-      const ambientTime = time * 0.001;
+      const ambientTime = reducedMotion ? 0 : time * 0.001;
+      lighting.update(ambientTime);
+      breeze?.update(ambientTime);
       ambientMotes.forEach((mote) => {
         mote.mesh.position.x =
           mote.startX + Math.sin(ambientTime * mote.speed + mote.phase) * TILE;
@@ -6383,16 +5862,11 @@ export default function RPGGame({
             TILE *
             0.7 +
           Math.sin(ambientTime * 0.18 + mote.phase) * mote.drift;
-        mote.mesh.material.opacity =
+        fadeArt(
+          mote.mesh.material,
           mote.baseOpacity *
-          (0.58 + Math.sin(ambientTime * 0.9 + mote.phase) * 0.22);
-      });
-      animatedAmbientPatches.forEach((patch) => {
-        const breath = 1 + Math.sin(ambientTime * 0.75 + patch.phase) * 0.04;
-        patch.mesh.scale.set(breath, breath, 1);
-        patch.mesh.material.opacity =
-          patch.baseOpacity *
-          (0.8 + Math.sin(ambientTime * 0.62 + patch.phase) * 0.08);
+            (0.58 + Math.sin(ambientTime * 0.9 + mote.phase) * 0.22),
+        );
       });
       animatedWorldProps.forEach((prop) => {
         if (prop.kind === "balloons") {
@@ -6442,20 +5916,6 @@ export default function RPGGame({
             gs.playerX = nx;
             gs.playerY = ny;
             gs.moveTimer = MOVE_COOLDOWN;
-            gs.idleHoldMs = IDLE_DELAY_MS;
-
-            // Walk animation frame
-            walkTimerRef.current++;
-            walkFrameRef.current = walkTimerRef.current % 6;
-
-            // Loader-matched directional art: dog/alien animate from the
-            // walk cycle, ambient pets keep their own float/hop clock.
-            applyRpgPetFrame(
-              gs.playerDir,
-              RPG_AMBIENT_PET_TYPES.has(rpgCompanionRef.current)
-                ? rpgPetClockRef.current
-                : walkFrameRef.current,
-            );
 
             playGameSound("rpgStep");
             const currentPortal = currentMapPortals.find(
@@ -6474,29 +5934,49 @@ export default function RPGGame({
           } else {
             flashBlockedTileHint(nx, ny);
           }
-        } else {
-          gs.idleHoldMs = Math.max(0, (gs.idleHoldMs || 0) - delta);
-          if (gs.idleHoldMs <= 0) {
-            if (!RPG_AMBIENT_PET_TYPES.has(rpgCompanionRef.current)) {
-              // Dog/alien settle into their standing pose; ambient pets keep
-              // floating/hopping via the clock below.
-              applyRpgPetFrame(gs.playerDir || "down", 0);
-            }
-          }
         }
       }
 
-      // Update player position with interpolation for smoother movement
-      gs.renderX += (gs.playerX - gs.renderX) * 0.35;
-      gs.renderY += (gs.playerY - gs.renderY) * 0.35;
+      // Glide toward the logical tile at walking speed, faster if far behind.
+      const gapX = gs.playerX - gs.renderX;
+      const gapY = gs.playerY - gs.renderY;
+      const gap = Math.hypot(gapX, gapY);
+      const glide = Math.min(gap, (delta / PLAYER_GLIDE_MS) * Math.max(1, gap));
+      if (gap > 0) {
+        gs.renderX += (gapX / gap) * glide;
+        gs.renderY += (gapY / gap) * glide;
+      }
       playerSprite.position.set(
-        snapTexel(gs.renderX * TILE + TILE / 2),
-        snapTexel(
-          (MAP_H - 1 - gs.renderY) * TILE + TILE / 2 + playerVerticalOffset,
-        ),
+        gs.renderX * TILE + TILE / 2,
+        (MAP_H - 1 - gs.renderY) * TILE + TILE / 2 + playerVerticalOffset,
         5,
       );
       playerSprite.renderOrder = worldRenderOrder(gs.renderY, 4);
+      playerShade.position.copy(playerSprite.position);
+
+      playerPose.step += glide * Math.PI;
+      playerPose.moving = approach(
+        playerPose.moving,
+        glide > 0 ? 1 : 0,
+        delta / 110,
+      );
+      const playerDir = gs.playerDir || "down";
+      if (
+        time >= playerPose.nextPaint ||
+        playerPose.dir !== playerDir ||
+        playerPose.type !== rpgCompanionRef.current
+      ) {
+        playerPose.dir = playerDir;
+        playerPose.type = rpgCompanionRef.current;
+        playerPose.nextPaint = time + (playerPose.moving > 0 ? 14 : 30);
+        playerFigure.repaint((ctx) =>
+          drawLessonPet(ctx, normalizePetType(playerPose.type), playerDir, {
+            clock: time / PET_CLOCK_MS,
+            step: playerPose.step,
+            moving: playerPose.moving,
+          }),
+        );
+      }
 
       // Check gather item pickup (only when gather quest is active)
       gatherSpritesRef.current.forEach((item) => {
@@ -6524,30 +6004,58 @@ export default function RPGGame({
         }
       });
 
-      // Visible gather items bob by one whole texel (pixel-grid friendly).
+      // Visible gather items float gently.
       gatherSpritesRef.current.forEach((item) => {
         if ((item.mapId || activeMap.id) !== activeMap.id) return;
         if (item.collected || !item.mesh?.visible) return;
-        const baseY = item.mesh.userData.baseY ?? item.mesh.position.y;
-        item.mesh.userData.baseY = baseY;
-        item.mesh.position.y =
-          baseY + (Math.sin(time * 0.005 + item.tx) > 0 ? TEXEL : 0);
+        floatItem(
+          item.mesh,
+          (0.6 + Math.sin(time * 0.003 + item.tx) * 0.6) * UNIT,
+        );
       });
 
-      // Camera follow (smooth)
-      const camTargetX = gs.renderX * TILE + TILE / 2;
-      const camTargetY =
-        (MAP_H - 1 - gs.renderY) * TILE + TILE / 2 + playerVerticalOffset;
-      camSmoothX += (camTargetX - camSmoothX) * 0.1;
-      camSmoothY += (camTargetY - camSmoothY) * 0.1;
-      camera.position.x = snapTexel(camSmoothX);
-      camera.position.y = snapTexel(camSmoothY);
+      // Tall scenery parts as someone passes behind it. Test only the
+      // foreground silhouette at head height, never change collision tiles.
+      const obscures = (prop, x, y) => {
+        const dy = prop.mapY - y;
+        return dy > 0.35 && dy < prop.height / TILE - 0.25 &&
+          Math.abs(prop.mesh.position.x - (x + 0.5) * TILE) < prop.width * 0.44;
+      };
+      for (const prop of foreground) {
+        const hidden = obscures(prop, gs.renderX, gs.renderY) ||
+          npcAnimators.some((npc) => npc && obscures(prop, npc.renderX, npc.renderY)) ||
+          gatherSpritesRef.current.some((item) => item.mesh?.visible && obscures(prop, item.tx, item.ty));
+        const mat = prop.mesh.material;
+        const opacity = hidden ? 0.22 : 1;
+        if (mat.opacity !== opacity) fadeArt(mat, approach(mat.opacity, opacity, delta / 145));
+      }
 
-      renderer.setRenderTarget(pixelTarget);
-      renderer.clear();
+      // Camera follow (smooth)
+      // Keep the view on the room near its edges. The village can pan
+      // beyond the buildings to reveal the mountains.
+      const side = isOutdoorMap ? 1.5 : 0.3;
+      const limit = (n, lo, hi) => lo < hi ? Math.min(hi, Math.max(lo, n)) : (hi + lo) / 2;
+      const camTargetX = limit((gs.renderX + 0.5) * TILE,
+        camera.right - side * TILE, (MAP_W + side) * TILE - camera.right);
+      // Leave both faces above the phone answer sheet while it is open.
+      const inConversation = talkingNpcIdx != null && canvasRef.current?.clientWidth < 768;
+      const cameraOffset = inConversation ? -TILE * 0.65 : cameraLift;
+      const camTargetY = limit((MAP_H - 0.5 - gs.renderY) * TILE + cameraOffset,
+        camera.top - (isOutdoorMap ? 1.25 : 0.3) * TILE,
+        (MAP_H + (isOutdoorMap ? 5 : fullWall ? 1.65 : 1)) * TILE - camera.top);
+      const follow = 1 - Math.exp(-delta / 160);
+      camSmoothX += (camTargetX - camSmoothX) * follow;
+      camSmoothY += (camTargetY - camSmoothY) * follow;
+      const screenPixel = TILE / tilePixels;
+      camera.position.x = Math.round(camSmoothX / screenPixel) * screenPixel;
+      camera.position.y = Math.round(camSmoothY / screenPixel) * screenPixel;
+
+      if (mountains) {
+        const center = MAP_W * TILE / 2;
+        mountains.position.x = center + (camera.position.x - center) * 0.68;
+        if (wires) wires.position.x = center + (camera.position.x - center) * 0.38;
+      }
       renderer.render(scene, camera);
-      renderer.setRenderTarget(null);
-      renderer.render(blitScene, blitCamera);
     }
 
     animFrameRef.current = requestAnimationFrame(gameLoop);
@@ -6572,7 +6080,7 @@ export default function RPGGame({
       const w = canvasRef.current?.clientWidth;
       const h = canvasRef.current?.clientHeight;
       if (!w || !h) return;
-      const { viewW: newViewW, viewH: newViewH } = layoutPixelView(w, h);
+      const { viewW: newViewW, viewH: newViewH } = layoutView(w, h);
       camera.left = -newViewW / 2;
       camera.right = newViewW / 2;
       camera.top = newViewH / 2;
@@ -6586,11 +6094,17 @@ export default function RPGGame({
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("resize", handleResize);
-      renderer.dispose();
-      fallbackPlayerTexture.dispose();
-      npcSheetFramesRef.current.forEach((frameSet) => frameSet.dispose());
-      npcSheetFramesRef.current.clear();
-      npcAnimators.forEach((anim) => anim?.texture?.dispose());
+      // Release every picture on the map now instead of whenever the browser
+      // gets to it; phones run out of graphics memory otherwise.
+      scene.traverse((node) => {
+        node.geometry?.dispose();
+        node.material?.map?.dispose();
+        node.material?.dispose();
+      });
+      playerFigure.dispose();
+      npcAnimators.forEach((anim) => anim?.figure.dispose());
+      itemShadowGeometry.dispose();
+      itemShadowMaterial.dispose();
       gatherSpritesRef.current.forEach((item) => {
         item.mesh?.geometry?.dispose();
         item.mesh?.material?.map?.dispose();
@@ -6609,10 +6123,6 @@ export default function RPGGame({
       blockedTileHintRef.current = null;
       blockedTileHintUntilRef.current = 0;
       ambientMotes.forEach((mote) => mote.mesh.material.dispose());
-      ambientLightGroup.children.forEach((pool) => {
-        pool.geometry?.dispose?.();
-        pool.material?.dispose?.();
-      });
       groupedPropShadows.forEach((shadow) => {
         shadow.geometry?.dispose?.();
         shadow.material?.dispose?.();
@@ -6620,9 +6130,9 @@ export default function RPGGame({
       moteGeometry.dispose();
       moteTexture.dispose();
       contactShadowTexture.dispose();
-      pixelTarget.dispose();
-      blitGeometry.dispose();
-      blitMaterial.dispose();
+      breeze?.mesh.dispose();
+      scenery.dispose();
+      renderer.dispose();
       if (
         canvasRef.current &&
         renderer.domElement.parentNode === canvasRef.current
@@ -6637,12 +6147,13 @@ export default function RPGGame({
     activeMap,
     activeMapNpcs,
     activeMapNpcIndices,
+    paperPlace,
     scenario,
   ]);
 
   // ─── Interact with NPCs ───────────────────────────────────────────────
   useEffect(() => {
-    if (!scenario || !activeMap) return;
+    if (paperPlace || !scenario || !activeMap) return;
 
     const handleInteract = () => {
       if (dialogue || gameComplete) return;
@@ -6686,7 +6197,10 @@ export default function RPGGame({
           if (!question) continue;
           const stepArc = questSteps[questProgress.currentStepIdx];
           const nodeId = questProgress.currentNodeId || stepArc?.nodes?.[0]?.id;
-          let node = stepArc?.nodes?.find((n) => n.id === nodeId);
+          let node = withMemory(
+            stepArc?.nodes?.find((n) => n.id === nodeId),
+            storyMemoryRef.current.lines[questProgress.currentStepIdx],
+          );
           // Inject contextual bridge and NPC greeting if available
           if (node?.playerLine && pendingBridgeRef.current) {
             node = { ...node, playerLine: pendingBridgeRef.current };
@@ -6807,7 +6321,6 @@ export default function RPGGame({
           moveCandidates.push(secondary);
         }
 
-        const playerSprite = playerSpriteRef.current;
         let blockedCandidate = null;
 
         for (const candidate of moveCandidates) {
@@ -6828,24 +6341,11 @@ export default function RPGGame({
           gs.playerX = stepX;
           gs.playerY = stepY;
           gs.moveTimer = 140;
-          gs.idleHoldMs = 400;
 
           if (candidate.dy < 0) gs.playerDir = "up";
           else if (candidate.dy > 0) gs.playerDir = "down";
           else if (candidate.dx < 0) gs.playerDir = "left";
           else if (candidate.dx > 0) gs.playerDir = "right";
-
-          walkTimerRef.current += 1;
-          walkFrameRef.current = walkTimerRef.current % 6;
-
-          if (playerSprite?.material) {
-            applyRpgPetFrame(
-              gs.playerDir,
-              RPG_AMBIENT_PET_TYPES.has(rpgCompanionRef.current)
-                ? rpgPetClockRef.current
-                : walkFrameRef.current,
-            );
-          }
 
           playGameSound("rpgStep");
           const currentPortal = (activeMap.portals || []).find(
@@ -6869,8 +6369,17 @@ export default function RPGGame({
         return false;
       };
 
+      // A person stands taller than the collision cell. Taps on their
+      // face or the floating quest balloon should also approach them.
+      const speaker = questSteps[questProgress.currentStepIdx]?.npcIdx;
+      const marker = npcIndicatorsRef.current[speaker];
+      const target = scenario.npcs[speaker];
+      const hitSpeaker = target && marker?.visible &&
+        Math.abs(worldX - marker.position.x) < TILE * 0.53 &&
+        worldY > (gs.mapH - target.ty - 1) * TILE &&
+        worldY < marker.position.y + TILE * 0.43;
       const clickedObject =
-        !dialogue &&
+        !hitSpeaker && !dialogue &&
         findScenarioObjectAtTile(activeMap.objects || [], tileX, tileY, {
           exact: true,
         });
@@ -6879,8 +6388,7 @@ export default function RPGGame({
         return;
       }
 
-      const npcIdx =
-        activeMapNpcIndices.find(
+      const npcIdx = hitSpeaker ? speaker : activeMapNpcIndices.find(
           (index) =>
             scenario.npcs[index]?.tx === tileX &&
             scenario.npcs[index]?.ty === tileY,
@@ -6907,7 +6415,10 @@ export default function RPGGame({
         if (question) {
           const stepArc = questSteps[questProgress.currentStepIdx];
           const nodeId = questProgress.currentNodeId || stepArc?.nodes?.[0]?.id;
-          let node = stepArc?.nodes?.find((n) => n.id === nodeId);
+          let node = withMemory(
+            stepArc?.nodes?.find((n) => n.id === nodeId),
+            storyMemoryRef.current.lines[questProgress.currentStepIdx],
+          );
           if (node?.playerLine && pendingBridgeRef.current) {
             node = { ...node, playerLine: pendingBridgeRef.current };
             pendingBridgeRef.current = null;
@@ -6971,6 +6482,7 @@ export default function RPGGame({
     getDialogueCharacterForNPC,
     currentObjectSearchQuest,
     openObjectSearchDialogue,
+    paperPlace,
     playGameSound,
     questProgress,
     questSteps,
@@ -6979,7 +6491,7 @@ export default function RPGGame({
   ]);
 
   useEffect(() => {
-    if (!dialogue || gameComplete) return;
+    if (paperPlace || !dialogue || gameComplete) return;
 
     const handleEscape = (e) => {
       if (e.key === "Escape") {
@@ -6990,7 +6502,7 @@ export default function RPGGame({
 
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
-  }, [closeDialogue, dialogue, gameComplete]);
+  }, [closeDialogue, dialogue, gameComplete, paperPlace]);
 
   // ─── Update NPC indicators ────────────────────────────────────────────
   useEffect(() => {
@@ -7009,7 +6521,7 @@ export default function RPGGame({
       if (!ind) return;
       ind.visible = nextTargetIdx !== undefined && i === nextTargetIdx;
     });
-  }, [gameComplete, questProgress, questSteps]);
+  }, [activeMap, gameComplete, questProgress, questSteps]);
 
   // ─── Show/hide gather items based on quest unlock ──────────────────
   useEffect(() => {
@@ -7053,6 +6565,8 @@ export default function RPGGame({
 
     const newCompleted = completedSteps + 1;
     setCompletedSteps(newCompleted);
+    markStoryPlayed(scenario);
+    if (newCompleted >= totalSteps) storyMemoryRef.current.over = true;
 
     const nextStepIdx = questProgress.currentStepIdx + 1;
     setQuestProgress({ currentStepIdx: nextStepIdx, currentNodeId: null });
@@ -7080,7 +6594,7 @@ export default function RPGGame({
         "Do not introduce any new named character. Prefer 'you' or pronouns instead of names.",
         "Return only the sentence, with no quotes or labels.",
       );
-      callResponses({ input: bridgePrompt })
+      askGemini({ input: bridgePrompt })
         .then((playerBridge) => {
           const text = applyNameMappingToText(
             (playerBridge || "").trim(),
@@ -7101,7 +6615,7 @@ export default function RPGGame({
             "Do not introduce any new named character. Prefer pronouns unless a roster name is necessary.",
             "Return only the sentences, with no quotes or labels.",
           );
-          return callResponses({ input: npcGreetPrompt });
+          return askGemini({ input: npcGreetPrompt });
         })
         .then((result) => {
           const text = applyNameMappingToText(
@@ -7170,7 +6684,7 @@ export default function RPGGame({
       );
 
       try {
-        const result = await callResponses({ input: prompt });
+        const result = await askGemini({ input: prompt });
         const cleaned = (result || "").trim();
         // Extract JSON array from response
         const match = cleaned.match(/\[[\s\S]*\]/);
@@ -7227,6 +6741,10 @@ export default function RPGGame({
         const nextAttempt = authoredAttempts + 1;
         const expected = dialogue.node?.expectedAnswer || "";
         setAuthoredAttempts(nextAttempt);
+        setPaperPicks((prev) => ({
+          ...prev,
+          wrong: [...prev.wrong, optionIdx],
+        }));
         setAuthoredMisses((prev) => {
           const miss = {
             beatId: questSteps[dialogue.stepIdx]?.id || dialogue.node.id,
@@ -7247,7 +6765,9 @@ export default function RPGGame({
         const rawReply = `${selected.npcReply || ""}${reveal}`.trim();
         const { subtext: replySubtext, spokenText: cleanReply } =
           splitDialogueSubtext(rawReply);
-        const nextSceneLine = replySubtext || selected.sceneLine || "";
+        // The caption stays while the question does: it holds the clue.
+        const nextSceneLine =
+          replySubtext || selected.sceneLine || dialogue.node?.sceneLine || "";
         setFeedback("incorrect");
         setDialogue((prev) => ({
           ...prev,
@@ -7266,6 +6786,7 @@ export default function RPGGame({
         (ATTEMPT_POINTS[Math.min(authoredAttempts, 2)] || 25) * weight;
       setAuthoredScore((prev) => prev + points);
       setAuthoredAttempts(0);
+      setPaperPicks((prev) => ({ ...prev, right: optionIdx }));
       setFeedback("correct");
     }
 
@@ -7410,7 +6931,7 @@ export default function RPGGame({
     sprite.ty = dropY;
     sprite.collected = false;
     if (sprite.mesh) {
-      const baseY = (MAP_H - 1 - dropY) * TILE + TILE / 2;
+      const baseY = (MAP_H - 1 - dropY) * TILE + TILE * 0.56;
       sprite.mesh.position.set(dropX * TILE + TILE / 2, baseY, 3);
       sprite.mesh.userData.baseY = baseY;
       sprite.mesh.visible = isGatherItemActive(
@@ -7567,10 +7088,51 @@ export default function RPGGame({
     }, 300);
   };
 
+  // Has a later character, and the ending, bring up what the player just said.
+  // This runs while the story goes on, which never waits for it.
+  const rememberForLater = ({ stepIdx, who, asked, heard }) => {
+    const memory = storyMemoryRef.current;
+    memory.said.push({ who, asked, heard });
+    const at = pickMemoryStep(questSteps, stepIdx, memory.lines);
+    const node = questSteps[at]?.nodes?.[0];
+    if (node) memory.lines[at] = "";
+    const latest = memory.said.length;
+    rememberAnswer({
+      ask: (input, generationConfig) => askGemini({ input, generationConfig }),
+      level: scenario.authoredEpisode.level,
+      targetLang,
+      supportLang,
+      targetLangName,
+      supportLangName,
+      said: memory.said.slice(),
+      next: node
+        ? {
+            who:
+              npcCharacterNamesRef.current[questSteps[at].npcIdx] ||
+              scenario.npcs?.[questSteps[at].npcIdx]?.name ||
+              "NPC",
+            line: node.npcLine,
+            scene: node.sceneLine,
+            options: node.choices?.map(({ text }) => text) || [],
+            correctIndex: node.choices?.findIndex(({ correct }) => correct),
+          }
+        : null,
+      ending: preparedEpilogue,
+    })
+      .then(({ line, ending }) => {
+        // A new game has begun, or this one has ended.
+        if (storyMemoryRef.current !== memory || memory.over) return;
+        if (line) memory.lines[at] = line;
+        if (ending && latest === memory.said.length) setRememberedEnding(ending);
+      })
+      .catch(() => {});
+  };
+
   const processPlayerSpeechAnswerRef = useRef(null);
   const {
     startRecording,
     stopRecording,
+    cancelRecording,
     isRecording,
     isConnecting,
     isEvaluating,
@@ -7580,13 +7142,17 @@ export default function RPGGame({
     targetText:
       dialogue?.node?.speechTarget || dialogue?.node?.npcLine || "",
     targetLang,
-    vadSilenceDurationMs: GAME_SPEECH_VAD_MS,
-    speechStopDelayMs: GAME_SPEECH_STOP_DELAY_MS,
-    responseDoneDelayMs: GAME_SPEECH_RESPONSE_DONE_DELAY_MS,
+    supportLang,
+    pauseMs: GAME_SPEECH_PAUSE_MS,
     onResult: async ({ recognizedText }) => {
       return processPlayerSpeechAnswerRef.current?.({ recognizedText });
     },
   });
+  // Walking away from a character closes the microphone too.
+  const isTalking = Boolean(dialogue);
+  useEffect(() => {
+    if (!isTalking) cancelRecording();
+  }, [isTalking, cancelRecording]);
 
   processPlayerSpeechAnswerRef.current = async ({ recognizedText }) => {
       const heard = (recognizedText || "").trim();
@@ -7679,6 +7245,14 @@ export default function RPGGame({
           );
           speakNPCText(resolvedReply, { warmAudio, npcIdx });
           setFeedback("correct");
+          if (scenario.authoredEpisode.storyKey && grade !== "miss") {
+            rememberForLater({
+              stepIdx: dialogue.stepIdx,
+              who: npcName,
+              asked: node.npcLine || "",
+              heard,
+            });
+          }
         };
 
         const localFallback = () => {
@@ -7708,10 +7282,17 @@ export default function RPGGame({
           npcLine: node.npcLine || "",
           speechGoal: node.speechGoal || node.supportLine || "",
           speechExample: node.speechExample || node.speechTarget || "",
-          storyIntro: scenario?.storyIntro?.target || quest?.storySeed || "",
+          storyIntro: storyIntro?.target || quest?.storySeed || "",
           historyContext,
+          level: scenario.authoredEpisode.level,
         });
-        callResponses({ input: turnPrompt })
+        askGemini({
+          input: turnPrompt,
+          generationConfig: {
+            responseMimeType: "application/json",
+            thinkingConfig: { thinkingBudget: 0 },
+          },
+        })
           .then((raw) => {
             const parsed = parseLooseJSON(raw);
             const grade = ["full", "partial", "miss"].includes(parsed?.grade)
@@ -7818,7 +7399,7 @@ export default function RPGGame({
             : "",
       });
 
-      callResponses({ input: llmPrompt })
+      askGemini({ input: llmPrompt })
         .then((result) => applySpeechReply(result))
         .catch(() => applySpeechReply(fallbackReply));
   };
@@ -7847,6 +7428,8 @@ export default function RPGGame({
     setStartedObjectSearchStepKey(null);
     setCollectedObjectSearchKeys({});
     conversationLogRef.current = [];
+    storyMemoryRef.current = { said: [], lines: {}, over: false };
+    setRememberedEnding(null);
     gatherSpritesRef.current.forEach((item) => {
       item.collected = false;
       if (item.mesh) item.mesh.visible = false;
@@ -8032,7 +7615,10 @@ export default function RPGGame({
     const question = getQuestionForNPC(npcIdx);
     if (!question) return false;
     const nodeId = questProgress.currentNodeId || stepArc?.nodes?.[0]?.id;
-    let node = stepArc?.nodes?.find((n) => n.id === nodeId) || stepArc?.nodes?.[0];
+    let node = withMemory(
+      stepArc?.nodes?.find((n) => n.id === nodeId) || stepArc?.nodes?.[0],
+      storyMemoryRef.current.lines[questProgress.currentStepIdx],
+    );
     if (!node) return false;
     setLastHeardSpeech("");
     setDialogue({
@@ -8076,12 +7662,107 @@ export default function RPGGame({
   ]);
 
   const rpgCurrentStep = questSteps[questProgress.currentStepIdx] || null;
+  const searchingForItem = currentQuestNode?.responseMode === "gather" && gatherUnlocked &&
+    !inventory.some((item) => item?.isCorrect && item.name === currentQuestNode.gatherItem?.name);
   const rpgTargetNpcName = rpgCurrentStep
     ? npcCharacterNamesRef.current[rpgCurrentStep.npcIdx] ||
       scenario?.npcs?.[rpgCurrentStep.npcIdx]?.name ||
       "NPC"
     : "";
   const rpgDialogueMode = dialogue?.node?.responseMode || "";
+
+  const toggleSpeechAnswer = async () => {
+    if (!supportsSpeech) {
+      toast({
+        title: ui.speechUnavailable,
+        status: "warning",
+        duration: 2500,
+        isClosable: true,
+      });
+      return;
+    }
+    if (isRecording) {
+      stopRecording();
+      return;
+    }
+    // Pre-warm an Audio element during this user gesture
+    // so TTS can play after the async speech recognition
+    // callback (mobile browsers block audio.play() without
+    // a gesture context). Fire-and-forget – don't await.
+    void createWarmTTSAudio().then((warm) => {
+      preWarmedAudioRef.current = warm;
+    });
+    try {
+      await startRecording();
+    } catch {
+      toast({
+        title: ui.speechUnavailable,
+        status: "warning",
+        duration: 2500,
+        isClosable: true,
+      });
+    }
+  };
+
+  // ─── What the paper version shows, and what can be done there ──────────
+  const paperSteps = useMemo(
+    () =>
+      paperCast
+        ? questSteps.map(({ npcIdx, nodes }) => ({
+            who: CHARACTERS[paperCast[npcIdx]]?.name || "",
+            answer:
+              nodes?.[0]?.expectedAnswer ||
+              nodes?.[0]?.speechExample ||
+              nodes?.[0]?.conceptLabel ||
+              "",
+            weight: Number(nodes?.[0]?.weight) || 1,
+            errand: nodes?.[0]?.responseMode === "gather",
+          }))
+        : NO_ITEMS,
+    [paperCast, questSteps],
+  );
+  const paperLooked = useMemo(() => {
+    if (!paperPlace || !objectExamine) return null;
+    // Until the line about it is there, only what it is called
+    return objectExamine.pending ? { ...objectExamine, text: "" } : objectExamine;
+  }, [objectExamine, paperPlace]);
+  const talkOnPaper = (npcIdx) => {
+    const step = questSteps[questProgress.currentStepIdx];
+    if (!step || npcIdx !== step.npcIdx) {
+      return `${ui.lockedNpc} ${npcCharacterNamesRef.current[step?.npcIdx ?? 0] || ""}`;
+    }
+    if (openCurrentObjectiveDialogue()) {
+      const nodeId = questProgress.currentNodeId || step.nodes?.[0]?.id;
+      const node = withMemory(
+        step.nodes?.find((entry) => entry.id === nodeId) || step.nodes?.[0],
+        storyMemoryRef.current.lines[questProgress.currentStepIdx],
+      );
+      speakNPCText(
+        node?.npcLine || node?.prompt || getQuestionForNPC(npcIdx)?.prompt,
+        { npcIdx },
+      );
+    }
+    return null;
+  };
+  const pickUpOnPaper = (item) => {
+    if (inventory.some((held) => held.name === item.name && held.stepIdx === (item.stepIdx ?? null))) return;
+    setInventory((prev) => [
+      ...prev,
+      {
+        name: item.name,
+        isCorrect: item.isCorrect,
+        sprite: item.sprite || "default",
+        visual: item.visual || null,
+        episodeItemId: item.episodeItemId || null,
+        stepIdx: item.stepIdx ?? null,
+        supportName: item.supportName || "",
+        supportHint: item.supportHint || "",
+        transcription: item.transcription || "",
+      },
+    ]);
+    playGameSound("rpgDialogueSelect");
+    showPickupToast(item);
+  };
 
   useHandsFreeVoiceAdapter(
     !loadingScenarioId
@@ -8239,7 +7920,7 @@ export default function RPGGame({
     return (
       <Box
         w={isEmbedded ? "100%" : "100vw"}
-        h={isEmbedded ? "80vh" : "100vh"}
+        h={isEmbedded ? "80dvh" : "100dvh"}
         minH={isEmbedded ? "400px" : undefined}
         bg={
           isEmbedded
@@ -8255,6 +7936,7 @@ export default function RPGGame({
         pt={isEmbedded ? 6 : undefined}
         onPointerDownCapture={handleAudioGesture}
         onTouchStartCapture={handleAudioGesture}
+        onTouchEndCapture={handleAudioGesture}
       >
         <VStack spacing={6} maxW="560px" mx={4}>
           {!isEmbedded && !isTutorialGame && (
@@ -8397,91 +8079,174 @@ export default function RPGGame({
         overflow="hidden"
         onPointerDownCapture={handleAudioGesture}
         onTouchStartCapture={handleAudioGesture}
+        onTouchEndCapture={handleAudioGesture}
       >
-        {!isTutorialGame && (
-          <Text
-            fontSize="md"
-            color={isLightTheme ? rpgTextSecondary : "purple.200"}
-            textAlign="center"
-            minH="20px"
-            py={0}
-            mb={0}
-          >
-            {loadingMessages[loadingMsgIdx]}
-          </Text>
-        )}
-        {!isTutorialGame && (
-          <Button size="sm" onClick={goToScenarioSelect} mb={0}>
-            {ui.back}
-          </Button>
-        )}
         <Box
-          w={isEmbedded ? "100%" : { base: "95vw", md: "100%" }}
-          maxW={isTutorialGame ? undefined : "800px"}
-          h={
-            isTutorialGame
-              ? "100%"
-              : isEmbedded
-                ? "70%"
-                : { base: "60vh", md: "85%" }
+          w="100%"
+          h="100%"
+          borderRadius={
+            isTutorialGame ? undefined : { base: isEmbedded ? "xl" : 0, md: "xl" }
           }
-          flex={isTutorialGame ? "1" : undefined}
-          borderRadius={isTutorialGame ? undefined : "xl"}
           overflow="hidden"
           position="relative"
         >
           <React.Suspense fallback={null}>
             <LoadingMiniGame supportLang={supportLang} />
           </React.Suspense>
-          {isTutorialGame && (
-            <Box
-              position="absolute"
-              top={0}
-              left={0}
-              right={0}
-              zIndex={2}
-              px={{ base: 3, md: 4 }}
-              py={{ base: 3, md: 4 }}
-              bgGradient="linear(to-b, rgba(10, 13, 27, 0.96), rgba(10, 13, 27, 0.72), transparent)"
-            >
-              <HStack align="center" justify="space-between" spacing={3}>
-                <Text
-                  flex="1"
-                  fontSize={{ base: "sm", md: "md" }}
-                  color="blue.100"
-                  minH="24px"
-                  key={loadingMsgIdx}
-                  fontFamily="monospace"
-                  sx={{
-                    animation: "fadeIn 0.4s ease-in-out",
-                    "@keyframes fadeIn": {
-                      "0%": { opacity: 0, transform: "translateY(-4px)" },
-                      "100%": { opacity: 1, transform: "translateY(0)" },
-                    },
-                  }}
-                >
-                  {loadingMessages[loadingMsgIdx]}
-                </Text>
-                <Button
-                  size="sm"
-                  variant="solid"
-                  bg="rgba(9, 16, 34, 0.7)"
-                  color="white"
-                  border="1px solid"
-                  borderColor="rgba(170, 201, 255, 0.26)"
-                  boxShadow="0 10px 18px rgba(0, 0, 0, 0.24)"
-                  backdropFilter="blur(10px)"
-                  onClick={handleSkipLoadingScenario}
-                  flexShrink={0}
-                  _hover={{ bg: "rgba(14, 24, 46, 0.82)" }}
-                  _active={{ bg: "rgba(6, 12, 28, 0.92)" }}
-                >
-                  {ui.skip}
-                </Button>
-              </HStack>
-            </Box>
-          )}
+          <PaperLoadingBar
+            text={loadingMessages[loadingMsgIdx]}
+            {...(isTutorialGame
+              ? { skip: ui.skip, onSkip: handleSkipLoadingScenario }
+              : { action: ui.back, onAction: goToScenarioSelect })}
+          />
         </Box>
+      </Box>
+    );
+  }
+
+  // ─── Game screen, on paper ─────────────────────────────────────────────
+  if (paperPlace) {
+    const rawLine =
+      dialogue?.node?.npcLine ||
+      dialogue?.node?.prompt ||
+      dialogue?.question?.prompt ||
+      "";
+    const line = splitDialogueSubtext(rawLine);
+    const reply = splitDialogueSubtext(dialogue?.npcReply || "");
+    return (
+      <Box
+        position="relative"
+        w={isEmbedded ? "100%" : "100vw"}
+        h={isEmbedded ? "80dvh" : "100dvh"}
+        overflow="hidden"
+        userSelect="none"
+        onPointerDownCapture={handleAudioGesture}
+        onTouchStartCapture={handleAudioGesture}
+        onTouchEndCapture={handleAudioGesture}
+      >
+        <PaperGame
+          key={paperPlace}
+          place={paperPlace}
+          cast={paperCast}
+          game={{
+            support: supportLang,
+            lang: targetLang,
+            dir: supportTextProps.dir,
+            ui,
+            petWords: rpgCompanionCopy,
+            name: activeAreaLabel,
+            title:
+              scenario.storyTitle ||
+              scenario.name?.[targetLang] ||
+              activeAreaLabel,
+            about: storyIntro?.support || "",
+            quick: isTutorialGame,
+            // How far it is
+            steps: paperSteps,
+            stepIdx: questProgress.currentStepIdx,
+            npcIdx: gameComplete ? null : currentQuestStep?.npcIdx,
+            done: completedSteps,
+            score: authoredScore,
+            attempts: authoredAttempts,
+            over: gameComplete,
+            log: currentQuestLog.items,
+            errand: currentQuestNode?.responseMode === "gather",
+            searching: searchingForItem,
+            // What lies about, and what is carried
+            placements: scenario.gatherPlacements || NO_ITEMS,
+            hunting: gatherUnlocked && !gameComplete,
+            inventory,
+            found: pickupBanner?.item || null,
+            looked: paperLooked,
+            // The card
+            dialogue,
+            feedback,
+            picks: paperPicks,
+            scene:
+              dialogue?.sceneLine ||
+              (dialogue?.npcReply
+                ? reply.subtext
+                : dialogue?.node?.sceneLine || line.subtext) ||
+              "",
+            asked: line.subtext ? line.spokenText : rawLine,
+            reply: reply.subtext ? reply.spokenText : dialogue?.npcReply || "",
+            choices: dialogueChoiceTexts,
+            labels: dialogueActionLabelMap,
+            heard: lastHeardSpeech,
+            voice: {
+              recording: isRecording,
+              connecting: isConnecting,
+              judging: isEvaluating,
+            },
+            translations: {
+              lines: lineTranslations,
+              choices: choiceTranslations,
+            },
+            translated: hasDialogueTranslations,
+            translating: isTranslating,
+            onTalk: talkOnPaper,
+            onLook: examineScenarioObject,
+            onPick: pickUpOnPaper,
+            onDrop: dropInventoryItem,
+            onAnswer: handleAnswer,
+            onGive: handleItemSubmit,
+            onMic: toggleSpeechAnswer,
+            onTranslate: toggleTranslation,
+            onNext: () => completeNPCChapter(dialogue?.npcIdx),
+            onClose: closeDialogue,
+            // Round it
+            pet: rpgCompanion,
+            pets: RPG_COMPANION_OPTIONS.map((id) => {
+              const level = getPetUnlockLevel(id);
+              return {
+                id,
+                name: rpgCompanionCopy[id] || id,
+                locked: isPetTypeUnlocked(id, rpgCompanionLevel)
+                  ? ""
+                  : `${rpgCompanionCopy.locked} · ${rpgCompanionCopy.unlockLevel.replace("{level}", String(level))}`,
+              };
+            }),
+            onPet: chooseCompanion,
+            music: musicEnabled,
+            onMusic: () => void toggleMusic(),
+            helping: helpChat.isOpen,
+            onHelp: helpChat.onOpen,
+            play: playGameSound,
+            nameOf: (id) => CHARACTERS[id]?.name || "",
+            onLeave: isTutorialGame ? handleSkipStep : goToScenarioSelect,
+            onFail: () => setPaperBroken(true),
+            // The end
+            ending: {
+              title: scenario.storyTitle || scenario.name?.[targetLang] || activeAreaLabel,
+              tale: [
+                storyEpilogue?.target,
+                storyEpilogue?.support,
+              ],
+              stars: authoredStars,
+              percent: Math.round((authoredScore / 800) * 100),
+              next: completesAuthoredOnContinue ? ui.continue : ui.newWorld,
+            },
+            onAgain: completesAuthoredOnContinue ? null : resetGame,
+            onFinish: () =>
+              completesAuthoredOnContinue
+                ? onGameComplete({
+                    score: authoredScore,
+                    stars: authoredStars,
+                    xp: authoredXp,
+                    episodeId: scenario.authoredEpisode.id,
+                  })
+                : goToScenarioSelect(),
+          }}
+        />
+        <HelpChatFab
+          ref={helpChatRef}
+          progress={{ targetLang, supportLang }}
+          appLanguage={supportLang}
+          isOpen={helpChat.isOpen}
+          onOpen={helpChat.onOpen}
+          onClose={helpChat.onClose}
+          showFloatingTrigger={false}
+        />
       </Box>
     );
   }
@@ -8491,12 +8256,13 @@ export default function RPGGame({
     <Box
       position="relative"
       w={isEmbedded ? "100%" : "100vw"}
-      h={isEmbedded ? "80vh" : "100vh"}
-      bg={isLightTheme ? "var(--app-bg)" : "#1a1a2e"}
+      h={isEmbedded ? "80dvh" : "100dvh"}
+      bg="#26182c"
       overflow="hidden"
       userSelect="none"
       onPointerDownCapture={handleAudioGesture}
       onTouchStartCapture={handleAudioGesture}
+      onTouchEndCapture={handleAudioGesture}
     >
       {/* Three.js canvas */}
       <Box
@@ -8509,209 +8275,89 @@ export default function RPGGame({
         overflow="hidden"
       />
 
-      {/* Top bar */}
-      <HStack
-        position="absolute"
-        top={3}
-        left={3}
-        right={3}
-        justify="space-between"
-        zIndex={10}
-      >
-        <HStack spacing={2}>
-          {!isTutorialGame && (
-            <IconButton
-              icon={<ArrowBackIcon />}
-              aria-label={ui.back}
-              size="sm"
-              variant="solid"
-              colorScheme="blackAlpha"
-              onClick={goToScenarioSelect}
-            />
-          )}
-          {isTutorialGame && (
-            <Button
-              size="sm"
-              variant="solid"
-              colorScheme="blackAlpha"
-              onClick={handleSkipStep}
+      <div className="lesson-hud">
+        <div className="lesson-top">
+          <div className="lesson-scene">
+            <button
+              type="button"
+              aria-label={isTutorialGame ? ui.skip : ui.back}
+              onClick={isTutorialGame ? handleSkipStep : goToScenarioSelect}
             >
-              {ui.skip}
-            </Button>
-          )}
-          {!!activeAreaLabel && (
-            <Badge
-              bg={isLightTheme ? rpgPanelBg : "blackAlpha.700"}
-              color={isLightTheme ? rpgTextPrimary : "white"}
-              border={isLightTheme ? "1px solid" : undefined}
-              borderColor={isLightTheme ? rpgPanelBorderSoft : undefined}
-              px={3}
-              py={1.5}
-              borderRadius="full"
-              fontSize="xs"
-              textTransform="none"
-            >
-              {activeAreaLabel}
-            </Badge>
-          )}
-        </HStack>
-        <HStack
-          bg={isLightTheme ? rpgPanelBg : "blackAlpha.700"}
-          borderRadius="md"
-          px={3}
-          py={1}
-          spacing={2}
-          border={isLightTheme ? "1px solid" : undefined}
-          borderColor={isLightTheme ? rpgPanelBorderSoft : undefined}
-        >
-          <Text
-            color={isLightTheme ? rpgTextPrimary : "white"}
-            fontSize="sm"
-            fontWeight="bold"
-          >
+              {isTutorialGame ? ui.skip : <ArrowBackIcon boxSize={6} />}
+            </button>
+            {activeAreaLabel && <strong dir="auto">{activeAreaLabel}</strong>}
+          </div>
+          <div className="lesson-meter" dir="ltr" role="progressbar"
+            aria-label={ui.progress} aria-valuenow={completedSteps}
+            aria-valuemin={0} aria-valuemax={totalSteps || 1}>
+            <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+              <path d="M14 1 18 9 27 11 20 17 21.6 26 14 21.5 6 26 7.7 17 1 10.5 10 9Z"
+                fill="#ffbd29" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round"/>
+              <path d="M14 5 14 14 5 12 11.5 10.5Z" fill="#fff4a5"/>
+            </svg>
             {completedSteps}/{totalSteps}
-          </Text>
-          <Progress
-            value={totalSteps > 0 ? (completedSteps / totalSteps) * 100 : 0}
-            size="sm"
-            colorScheme="green"
-            w="60px"
-            borderRadius="full"
-          />
-        </HStack>
-      </HStack>
-
-      {/* Quick actions */}
-      {!gameComplete && (
-        <VStack position="absolute" top={14} right={3} zIndex={10} spacing={4}>
-          <Tooltip label={ui.help} placement="left">
-            <IconButton
-              aria-label={ui.help}
-              icon={<MdOutlineSupportAgent size={20} />}
-              size="md"
-              variant="solid"
-              bg="white"
-              color="blue.600"
-              boxShadow="0 2px 0 #2b6cb0"
-              _hover={{
-                bg: "blue.50",
-                color: "blue.700",
-                boxShadow: "0 2px 0 #2b6cb0",
-              }}
-              onClick={helpChat.onOpen}
-            />
-          </Tooltip>
-          <Tooltip label={ui.inventory} placement="left">
-            <IconButton
-              aria-label={ui.inventory}
-              icon={
-                <Box position="relative">
-                  <BackpackIcon size={22} />
-                  {inventory.length > 0 && (
-                    <Badge
-                      position="absolute"
-                      top="-6px"
-                      right="-10px"
-                      colorScheme="yellow"
-                      borderRadius="full"
-                      fontSize="10px"
-                      minW="18px"
-                      h="18px"
-                      display="flex"
-                      alignItems="center"
-                      justifyContent="center"
-                    >
-                      {inventory.length}
-                    </Badge>
-                  )}
-                </Box>
-              }
-              size="md"
-              variant="ghost"
-              bg="transparent"
-              border="none"
-              outline="none"
-              boxShadow="none"
-              _hover={{ bg: "transparent", border: "none", boxShadow: "none" }}
-              _active={{ bg: "transparent", border: "none", boxShadow: "none" }}
-              _focus={{ boxShadow: "none", outline: "none" }}
-              _focusVisible={{ boxShadow: "none", outline: "none" }}
-              onClick={inventoryModal.onOpen}
-            />
-          </Tooltip>
-          <Tooltip label={questLogCopy.button} placement="left">
-            <IconButton
-              aria-label={questLogCopy.button}
-              icon={<QuestLogIcon size={22} />}
-              size="md"
-              variant="ghost"
-              bg="transparent"
-              border="none"
-              outline="none"
-              boxShadow="none"
-              _hover={{ bg: "transparent", border: "none", boxShadow: "none" }}
-              _active={{ bg: "transparent", border: "none", boxShadow: "none" }}
-              _focus={{ boxShadow: "none", outline: "none" }}
-              _focusVisible={{ boxShadow: "none", outline: "none" }}
-              onClick={questLogModal.onOpen}
-            />
-          </Tooltip>
-          <Tooltip label={rpgCompanionCopy.gameCompanion} placement="left">
-            <IconButton
-              aria-label={rpgCompanionCopy.gameCompanion}
-              icon={
-                // Sibling icons (backpack/map/music) end up 64px CSS because
-                // THREE's renderer.setSize overwrites their inline style; the
-                // companion preview is bbox-cropped full-bleed art, so ~44px
-                // gives it the same visual mass.
-                <CompanionPickerIcon
-                  companion={effectiveRpgCompanion}
-                  size={44}
-                />
-              }
-              size="md"
-              variant="ghost"
-              bg="transparent"
-              border="none"
-              outline="none"
-              boxShadow="none"
-              _hover={{ bg: "transparent", border: "none", boxShadow: "none" }}
-              _active={{ bg: "transparent", border: "none", boxShadow: "none" }}
-              _focus={{ boxShadow: "none", outline: "none" }}
-              _focusVisible={{ boxShadow: "none", outline: "none" }}
-              onClick={rpgCompanionModal.onOpen}
-            />
-          </Tooltip>
-          <Tooltip
-            label={musicEnabled ? ui.musicOn : ui.musicOff}
-            placement="left"
-          >
-            <IconButton
-              aria-label={musicEnabled ? ui.disableMusic : ui.enableMusic}
-              title={musicEnabled ? ui.musicOn : ui.musicOff}
-              icon={<MusicToggleIcon size={22} isEnabled={musicEnabled} />}
-              size="md"
-              variant="ghost"
-              bg="transparent"
-              border="none"
-              outline="none"
-              boxShadow="none"
-              _hover={{ bg: "transparent", border: "none", boxShadow: "none" }}
-              _active={{
-                bg: "transparent",
-                border: "none",
-                boxShadow: "none",
-                transform: "translateY(1px)",
-              }}
-              _focus={{ boxShadow: "none", outline: "none" }}
-              _focusVisible={{ boxShadow: "none", outline: "none" }}
-              onClick={() => {
-                void toggleMusic();
-              }}
-            />
-          </Tooltip>
-        </VStack>
-      )}
+            {totalSteps > 0 && totalSteps <= 10 && (
+              <span className="lesson-track" aria-hidden="true">
+                {Array.from({ length: totalSteps }, (_, i) => (
+                  <i key={i} className={i < completedSteps ? "done" : ""}/>
+                ))}
+              </span>
+            )}
+          </div>
+        </div>
+        {!gameComplete && (
+          <div className="lesson-tools">
+            <Tooltip label={ui.inventory} placement="left">
+              <button type="button" className="lesson-action" aria-label={ui.inventory} onClick={inventoryModal.onOpen}>
+                <GameIcon icon="backpack" size={32}/>
+                {inventory.length > 0 && <b>{inventory.length}</b>}
+              </button>
+            </Tooltip>
+            <Tooltip label={rpgCompanionCopy.companion} placement="left">
+              <button type="button" className="lesson-action" aria-label={rpgCompanionCopy.companion} onClick={rpgCompanionModal.onOpen}>
+                <CompanionPickerIcon companion={rpgCompanion} size={36} />
+              </button>
+            </Tooltip>
+            <Tooltip label={musicEnabled ? ui.musicOn : ui.musicOff} placement="left">
+              <button type="button" className="lesson-action" aria-label={musicEnabled ? ui.disableMusic : ui.enableMusic}
+                onClick={() => { void toggleMusic(); }}>
+                <GameIcon icon={musicEnabled ? "music" : "musicOff"} size={27} />
+              </button>
+            </Tooltip>
+            <Tooltip label={ui.help} placement="left">
+              <button type="button" className="lesson-action" aria-label={ui.help} onClick={helpChat.onOpen}>
+                <MdOutlineSupportAgent size={25} />
+              </button>
+            </Tooltip>
+            {dialogue && (
+              <button type="button" className="lesson-action" aria-label={questLogCopy.button} onClick={questLogModal.onOpen}>
+                <GameIcon icon="questLog" size={30} />
+              </button>
+            )}
+          </div>
+        )}
+        {!gameComplete && !dialogue && !pickupBanner && !objectExamine && (
+          <button type="button" className="lesson-task" aria-label={questLogCopy.button}
+            onClick={questLogModal.onOpen}>
+            <span className="lesson-face">
+              {currentQuestNpc && !searchingForItem ? (
+                <NpcPortrait npcId={getDialogueCharacterForNPC(currentQuestStep.npcIdx)} size={54} />
+              ) : <GameIcon icon="questLog" />}
+              {!searchingForItem && currentQuestNpc && activeMapNpcIndices.includes(currentQuestStep.npcIdx) && (
+                <span className="lesson-direction" ref={questDirectionRef}>
+                  <svg width="22" height="19" viewBox="0 0 22 19" aria-hidden="true">
+                    <path d="M11 1.5 20 17 11 13 2 17Z" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" fill="#ff5741"/>
+                  </svg>
+                </span>
+              )}
+            </span>
+            <span className="lesson-caption" dir={supportTextProps.dir} lang={supportLang}>
+              <b>{questLogCopy.currentTask}</b>
+              <span aria-live="polite">{currentQuestLog.items[0]}</span>
+            </span>
+          </button>
+        )}
+      </div>
 
       <HelpChatFab
         ref={helpChatRef}
@@ -8723,7 +8369,7 @@ export default function RPGGame({
         showFloatingTrigger={false}
       />
 
-      {/* Game-only companion picker — intentionally separate from the app-wide pet. */}
+      {/* Companion picker: the same companion as in the rest of the app. */}
       <Modal
         isOpen={rpgCompanionModal.isOpen}
         onClose={rpgCompanionModal.onClose}
@@ -8747,13 +8393,13 @@ export default function RPGGame({
               fontSize="sm"
               mb={4}
             >
-              {rpgCompanionCopy.rpgDescription}
+              {rpgCompanionCopy.appWide}
             </Text>
             <SimpleGrid columns={2} spacing={3}>
               {RPG_COMPANION_OPTIONS.map((companion) => {
                 const unlockLevel = getPetUnlockLevel(companion);
                 const unlocked = isPetTypeUnlocked(companion, rpgCompanionLevel);
-                const active = effectiveRpgCompanion === companion;
+                const active = rpgCompanion === companion;
                 const label = rpgCompanionCopy[companion] || companion;
                 const levelLabel =
                   unlockLevel <= 1
@@ -8796,7 +8442,7 @@ export default function RPGGame({
                     }}
                     onClick={() => {
                       if (!unlocked) return;
-                      setRpgCompanion(companion);
+                      chooseCompanion(companion);
                       rpgCompanionModal.onClose();
                     }}
                   >
@@ -8901,7 +8547,6 @@ export default function RPGGame({
                         alt={item.name}
                         w="48px"
                         h="48px"
-                        imageRendering="pixelated"
                       />
                     </VStack>
                   ))}
@@ -9221,8 +8866,14 @@ export default function RPGGame({
       {dialogue &&
         !gameComplete &&
         (isMobileDialogueLayout || dialogueBubblePosition) && (
-          <Box position="absolute" inset={0} zIndex={20} pointerEvents="none">
+          <Box position="absolute" inset={0} zIndex={20} pointerEvents="none" className="lesson-conversation">
+            {!isMobileDialogueLayout && (
+              <div className={dialogueBubblePosition?.preferredRight ? "lesson-bust" : "lesson-bust lesson-bust-right"}>
+                <NpcPortrait npcId={dialogue.npcCharacter} size={320} happy={feedback === "correct"} />
+              </div>
+            )}
             <Box
+              className="lesson-speech"
               position="absolute"
               left={
                 isMobileDialogueLayout
@@ -9306,68 +8957,21 @@ export default function RPGGame({
                 />
               )}
 
-              <IconButton
-                aria-label={ui.closeDialogue}
-                icon={<CloseIcon boxSize={2.5} />}
-                size="xs"
-                position="absolute"
-                top={2}
-                right={2}
-                variant="ghost"
-                color={rpgTextMuted}
-                _hover={{
-                  bg: isLightTheme
-                    ? "rgba(86, 72, 52, 0.08)"
-                    : "whiteAlpha.200",
-                }}
-                onClick={closeDialogue}
-              />
-
               <VStack align="stretch" spacing={0}>
-                {/* Player dialogue line (bridges narrative between NPCs) */}
-                {dialogue.node?.playerLine && (
-                  <Box
-                    bg={isLightTheme ? "rgba(98, 143, 202, 0.10)" : "blue.50"}
-                    border="1px solid"
-                    borderColor={
-                      isLightTheme ? "rgba(98, 143, 202, 0.24)" : "blue.200"
-                    }
-                    borderRadius="lg"
-                    px={3}
-                    py={2}
-                    mx={3}
-                    mt={8}
-                    mb={2}
-                  >
-                    <Text
-                      color={isLightTheme ? "#4b6888" : "blue.800"}
-                      fontSize="sm"
-                      fontStyle="italic"
-                      {...targetTextProps}
-                      sx={mergeBidiSx(targetTextProps)}
-                    >
-                      {dialogue.node.playerLine}
-                    </Text>
-                  </Box>
-                )}
-
                 <HStack
-                  align="center"
                   spacing={2}
-                  px={2}
-                  py={0}
-                  pr={8}
+                  pl={3}
+                  pr={2}
+                  minH="50px"
+                  className="lesson-speaker"
                   bg={rpgPanelBgSoft}
-                  borderBottom="1px solid"
-                  borderColor={rpgPanelBorderSoft}
+                  borderBottom="2px solid"
+                  borderColor={rpgPanelBorder}
                 >
-                  <Box flexShrink={0}>
-                    <RandomCharacter
-                      width="36px"
-                      notSoRandomCharacter={dialogue.npcCharacter}
-                    />{" "}
+                  <Box flexShrink={0} className="lesson-speaker-icon">
+                    <NpcPortrait npcId={dialogue.npcCharacter} size={58} happy={feedback === "correct"} />
                   </Box>
-                  <Text fontSize="sm" fontWeight="bold" color={rpgTextPrimary}>
+                  <Text fontSize="md" fontWeight="bold" color={rpgTextPrimary} flex={1} dir="auto">
                     {dialogue.npcName}
                   </Text>
                   {feedback === "correct" && (
@@ -9386,46 +8990,53 @@ export default function RPGGame({
                       role="img"
                     />
                   )}
+                  <IconButton
+                    aria-label={hasDialogueTranslations ? ui.undoTranslation : ui.translateText}
+                    icon={hasDialogueTranslations ? <MdUndo size={20} /> : <MdTranslate size={20} />}
+                    size="md"
+                    variant="ghost"
+                    color={rpgTextPrimary}
+                    onClick={toggleTranslation}
+                    isLoading={isTranslating}
+                  />
+                  <IconButton
+                    aria-label={ui.closeDialogue}
+                    icon={<CloseIcon boxSize={3} />}
+                    variant="ghost"
+                    size="md"
+                    color={rpgTextPrimary}
+                    onClick={closeDialogue}
+                  />
                 </HStack>
+                {/* Player dialogue line (bridges narrative between NPCs) */}
+                {dialogue.node?.playerLine && (
+                  <Box
+                    bg={isLightTheme ? "rgba(98, 143, 202, 0.10)" : "blue.50"}
+                    border="1px solid"
+                    borderColor={
+                      isLightTheme ? "rgba(98, 143, 202, 0.24)" : "blue.200"
+                    }
+                    borderRadius="lg"
+                    px={3}
+                    py={2}
+                    mx={3}
+                    mt={3}
+                    mb={2}
+                  >
+                    <Text
+                      color={isLightTheme ? "#4b6888" : "blue.800"}
+                      fontSize="sm"
+                      fontStyle="italic"
+                      {...targetTextProps}
+                      sx={mergeBidiSx(targetTextProps)}
+                    >
+                      {dialogue.node.playerLine}
+                    </Text>
+                  </Box>
+                )}
 
-                <VStack align="stretch" spacing={2} px={3} py={1}>
-                  <HStack justify="flex-end">
-                    <IconButton
-                      aria-label={
-                        hasDialogueTranslations
-                          ? ui.undoTranslation
-                          : ui.translateText
-                      }
-                      icon={
-                        hasDialogueTranslations ? (
-                          <MdUndo size={14} />
-                        ) : (
-                          <MdOutlineSupportAgent size={14} />
-                        )
-                      }
-                      size="xs"
-                      rounded="md"
-                      bg={isLightTheme ? rpgChoiceBg : "white"}
-                      color={
-                        hasDialogueTranslations
-                          ? rpgReplyText
-                          : rpgTranslationText
-                      }
-                      boxShadow={
-                        hasDialogueTranslations
-                          ? isLightTheme
-                            ? "0 1px 0 #d8b58b"
-                            : "0 1px 0 #c05621"
-                          : isLightTheme
-                            ? "0 1px 0 #cfbd9f"
-                            : "0 1px 0 #2b6cb0"
-                      }
-                      _hover={{ bg: isLightTheme ? rpgPanelBgSoft : "gray.50" }}
-                      onClick={toggleTranslation}
-                      isLoading={isTranslating}
-                    />
-                  </HStack>
 
+                <VStack align="stretch" spacing={3} px={4} pt={3} pb={4}>
                   {lineTranslations ? (
                     <VStack align="stretch" spacing={1}>
                       {(() => {
@@ -9606,14 +9217,13 @@ export default function RPGGame({
                               variant="solid"
                               bg={rpgChoiceBg}
                               color={isLightTheme ? rpgTextPrimary : "gray.900"}
-                              border="1px solid"
+                              minH="44px"
+                              border="2px solid"
                               borderColor={rpgChoiceBorder}
                               boxShadow={rpgChoiceShadow}
                               _hover={{
                                 bg: rpgChoiceHoverBg,
-                                borderColor: isLightTheme
-                                  ? rpgPanelBorderSoft
-                                  : "blackAlpha.300",
+                                borderColor: rpgChoiceBorder,
                               }}
                               _active={{
                                 bg: rpgChoiceHoverBg,
@@ -9640,6 +9250,10 @@ export default function RPGGame({
                               h="auto"
                               py={2}
                             >
+                              <Box as="span" bg="#ffe3a0" color={rpgTextPrimary}
+                                borderRadius="full" minW="24px" lineHeight="24px" textAlign="center" mr={3}>
+                                {String.fromCharCode(65 + idx)}
+                              </Box>
                               <VStack align="stretch" spacing={0} w="100%">
                                 <Text
                                   color={
@@ -9650,7 +9264,7 @@ export default function RPGGame({
                                   {...targetTextProps}
                                   sx={mergeBidiSx(targetTextProps)}
                                 >
-                                  {String.fromCharCode(65 + idx)}. {opt}
+                                  {opt}
                                 </Text>
                                 {translatedOpt ? (
                                   <Text
@@ -9677,10 +9291,12 @@ export default function RPGGame({
                     feedback === "correct" && (
                       <Button
                         size="sm"
-                        variant="ghost"
+                        variant="solid"
                         color={rpgTextPrimary}
-                        bg="transparent"
-                        border="1px solid"
+                        bg="#ffcc47"
+                        minH="44px"
+                        boxShadow={rpgChoiceShadow}
+                        border="2px solid"
                         borderColor={rpgPanelBorder}
                         _hover={{ bg: rpgChoiceHoverBg }}
                         onClick={() => completeNPCChapter(dialogue.npcIdx)}
@@ -9716,12 +9332,17 @@ export default function RPGGame({
 
                   {dialogue.node?.responseMode === "speech" &&
                     !(scenario?.authoredEpisode && feedback === "correct") && (
-                    <HStack justify="flex-end">
-                      <IconButton
-                        aria-label={isRecording ? ui.micStop : ui.micStart}
-                        size="sm"
-                        colorScheme="teal"
-                        icon={
+                    <HStack>
+                      <Button
+                        w="100%"
+                        minH="44px"
+                        border="2px solid"
+                        borderColor={rpgChoiceBorder}
+                        bg={isRecording ? "#ffa394" : "#99e2c4"}
+                        _hover={{ bg: isRecording ? "#ff937f" : "#7cd7b4" }}
+                        color={rpgTextPrimary}
+                        boxShadow={rpgChoiceShadow}
+                        leftIcon={
                           isRecording ? (
                             <VoiceWaveIcon stream={stream} size={16} color="currentColor" />
                           ) : (
@@ -9729,39 +9350,10 @@ export default function RPGGame({
                           )
                         }
                         isLoading={isConnecting || isEvaluating}
-                        onClick={async () => {
-                          if (!supportsSpeech) {
-                            toast({
-                              title: ui.speechUnavailable,
-                              status: "warning",
-                              duration: 2500,
-                              isClosable: true,
-                            });
-                            return;
-                          }
-                          if (isRecording) {
-                            stopRecording();
-                            return;
-                          }
-                          // Pre-warm an Audio element during this user gesture
-                          // so TTS can play after the async speech recognition
-                          // callback (mobile browsers block audio.play() without
-                          // a gesture context). Fire-and-forget – don't await.
-                          void createWarmTTSAudio().then((warm) => {
-                            preWarmedAudioRef.current = warm;
-                          });
-                          try {
-                            await startRecording();
-                          } catch {
-                            toast({
-                              title: ui.speechUnavailable,
-                              status: "warning",
-                              duration: 2500,
-                              isClosable: true,
-                            });
-                          }
-                        }}
-                      />
+                        onClick={toggleSpeechAnswer}
+                      >
+                        {isRecording ? ui.micStop : ui.micStart}
+                      </Button>
                     </HStack>
                   )}
 
@@ -9770,10 +9362,12 @@ export default function RPGGame({
                     feedback === "correct" && (
                       <Button
                         size="sm"
-                        variant="ghost"
+                        variant="solid"
                         color={rpgTextPrimary}
-                        bg="transparent"
-                        border="1px solid"
+                        bg="#ffcc47"
+                        minH="44px"
+                        boxShadow={rpgChoiceShadow}
+                        border="2px solid"
                         borderColor={rpgPanelBorder}
                         _hover={{ bg: rpgChoiceHoverBg }}
                         onClick={() => completeNPCChapter(dialogue.npcIdx)}
@@ -9845,7 +9439,6 @@ export default function RPGGame({
                                     alt={item.name}
                                     w="40px"
                                     h="40px"
-                                    imageRendering="pixelated"
                                   />
                                 </Box>
                               </WrapItem>
@@ -9855,10 +9448,12 @@ export default function RPGGame({
                       ) : null}
                       <Button
                         size="sm"
-                        variant="ghost"
+                        variant="solid"
                         color={rpgTextPrimary}
-                        bg="transparent"
-                        border="1px solid"
+                        bg="#ffcc47"
+                        minH="44px"
+                        boxShadow={rpgChoiceShadow}
+                        border="2px solid"
                         borderColor={rpgPanelBorder}
                         _hover={{ bg: rpgChoiceHoverBg }}
                         onClick={closeDialogue}
@@ -9980,7 +9575,7 @@ export default function RPGGame({
                   "Congratulations! You've completed the review."
                 : ui.completed}
             </Text>
-            {scenario?.authoredEpisode && scenario?.storyEpilogue?.target && (
+            {scenario?.authoredEpisode && storyEpilogue?.target && (
               <VStack spacing={1} w="100%">
                 <Text
                   fontSize="sm"
@@ -9989,9 +9584,9 @@ export default function RPGGame({
                   {...targetTextProps}
                   sx={mergeBidiSx(targetTextProps)}
                 >
-                  {scenario.storyEpilogue.target}
+                  {storyEpilogue.target}
                 </Text>
-                {scenario.storyEpilogue.support ? (
+                {storyEpilogue.support ? (
                   <Text
                     fontSize="xs"
                     fontStyle="italic"
@@ -10000,7 +9595,7 @@ export default function RPGGame({
                     {...supportTextProps}
                     sx={mergeBidiSx(supportTextProps)}
                   >
-                    {scenario.storyEpilogue.support}
+                    {storyEpilogue.support}
                   </Text>
                 ) : null}
               </VStack>

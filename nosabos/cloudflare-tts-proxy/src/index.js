@@ -11,7 +11,10 @@ const MAX_BODY_BYTES = 64 * 1024;
 const UPSTREAM_TIMEOUT_MS = 30_000;
 const RESPONSES_UPSTREAM_TIMEOUT_MS = 90_000;
 const ALLOW_HEADERS = "Content-Type, Authorization, X-Firebase-AppCheck";
-const MAX_AUDIO_BYTES = 512 * 1024;
+// About 43 seconds of the 24 kHz WAV clips the app saves. Village lines are
+// short and keep their own, smaller limit.
+const MAX_AUDIO_BYTES = 2 * 1024 * 1024;
+const MAX_VILLAGE_AUDIO_BYTES = 512 * 1024;
 const ALLOWED_AUDIO_TYPES = new Set([
   "audio/wav",
   "audio/x-wav",
@@ -322,8 +325,9 @@ export function createWorker({
           const cacheKeyRequest = new Request(url.origin + url.pathname, { method: "GET" });
           if (cache) {
             const cached = await cache.match(cacheKeyRequest);
-            console.log(`[Audio GET] ${audioKey} -> match: ${Boolean(cached)}`);
-            if (cached && (!isVillageDialogue || cached.ok)) {
+            console.log(`[Audio GET] ${audioKey} -> match: ${Boolean(cached?.ok)}`);
+            // Ignore 404s left by older deployments so a new R2 upload is visible.
+            if (cached?.ok) {
               const respHeaders = new Headers(cached.headers);
               respHeaders.set("X-TTS-Cache", "HIT-EDGE");
               if (origin && originAllowed) {
@@ -358,19 +362,8 @@ export function createWorker({
             }
           }
           console.log(`[Audio GET] 404 Not Found: ${audioKey}`);
-          // A cold village dialogue is about to be generated. Don't let a stale
-          // miss in another data center hide the first successful R2 write.
-          if (isVillageDialogue) return json(404, { error: "Audio not found." });
-
-          const notFoundResponse = json(
-            404,
-            { error: "Audio not found." },
-            { "Cache-Control": "public, max-age=300", "X-TTS-Cache": "MISS-NEGATIVE-CACHE" },
-          );
-          if (cache && request.method === "GET") {
-            await cache.put(cacheKeyRequest, notFoundResponse.clone());
-          }
-          return notFoundResponse;
+          // Another location can upload the clip at any time. Keep the default no-store.
+          return json(404, { error: "Audio not found." }, { "X-TTS-Cache": "MISS" });
         }
 
         if (request.method === "PUT") {
@@ -400,7 +393,7 @@ export function createWorker({
           if (arrayBuffer.byteLength === 0) {
             return json(400, { error: "Empty audio payload." });
           }
-          if (arrayBuffer.byteLength > MAX_AUDIO_BYTES) {
+          if (arrayBuffer.byteLength > (isVillageDialogue ? MAX_VILLAGE_AUDIO_BYTES : MAX_AUDIO_BYTES)) {
             return json(413, { error: "Audio payload exceeds size limit." });
           }
           if (isVillageDialogue && !isVillageDialogueWav(arrayBuffer)) {
