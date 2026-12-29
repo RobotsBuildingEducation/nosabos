@@ -77,8 +77,7 @@ import {
   Switch,
   Text,
   Textarea,
-  useToast,
-  VStack,
+    VStack,
   Tab,
   TabList,
   Tabs,
@@ -93,8 +92,7 @@ import {
   ModalHeader,
   ModalFooter,
   ModalBody,
-  ModalCloseButton,
-  Divider,
+    Divider,
   Flex,
   Button,
   ButtonGroup,
@@ -102,8 +100,7 @@ import {
   MenuButton,
   MenuList,
   MenuItem,
-  MenuItemOption,
-  MenuOptionGroup,
+    MenuOptionGroup,
   Portal,
   Badge,
   Tooltip,
@@ -111,56 +108,16 @@ import {
   useBreakpointValue,
   useMediaQuery,
 } from "@chakra-ui/react";
+import { ModalCloseButton, MenuItemOption, useToast } from "./paperIcons/chakra";
 import {
-  SettingsIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  CheckCircleIcon,
-  CloseIcon,
-  InfoOutlineIcon,
-  ExternalLinkIcon,
-} from "@chakra-ui/icons";
-import { CiUser, CiEdit } from "react-icons/ci";
-import { MdOutlineSupportAgent, MdShowChart } from "react-icons/md";
-import {
-  RiSpeakLine,
-  RiBook2Line,
-  RiBookmarkFill,
-  RiBookmarkLine,
-  RiRoadMapLine,
-  RiFileList3Line,
-  RiChat3Line,
-  RiGamepadLine,
-} from "react-icons/ri";
-import {
-  LuBadgeCheck,
-  LuBookOpen,
-  LuShuffle,
-  LuLanguages,
-  LuKeyRound,
-  LuCalendarDays,
-  LuCalendarCheck2,
-} from "react-icons/lu";
-import {
-  PiCardsBold,
-  PiPath,
-  PiUsers,
-  PiUsersBold,
-  PiUsersThreeBold,
-  PiSealQuestionDuotone,
-  PiDotsNineBold,
-} from "react-icons/pi";
-import {
-  FiClock,
-  FiCompass,
-  FiHeadphones,
-  FiPause,
-  FiPlay,
-  FiTarget,
-  FiX,
-} from "react-icons/fi";
-import { FaCalendarAlt, FaCalendarCheck } from "react-icons/fa";
-import { TbHeartHandshake } from "react-icons/tb";
+  SettingsIcon, ChevronDownIcon, CloseIcon, InfoOutlineIcon, ExternalLinkIcon, CiEdit,
+  MdOutlineSupportAgent, RiSpeakLine, RiBook2Line, RiBookmarkFill, RiBookmarkLine, RiChat3Line,
+  RiGamepadLine, LuBadgeCheck, LuBookOpen, LuShuffle, LuLanguages, PiCardsBold, PiPath,
+  PiSealQuestionDuotone, PiDotsNineBold, menuDotsColor, FiClock, FiPause, FiPlay, FiX, FaCalendarAlt,
+  FaCalendarCheck, TbHeartHandshake,
+  PaperLetter, FaInstagram,
+  RiStarFill,
+} from "./paperIcons";
 
 import {
   collection,
@@ -229,7 +186,6 @@ import {
 } from "./components/invitePassesCopy";
 import useInvitePasses from "./hooks/useInvitePasses";
 import { useNostrWalletStore } from "./hooks/useNostrWalletStore";
-import { LuKey } from "react-icons/lu";
 import { loadAuthoredPhonicsFocusCards } from "./data/phonics/loader.js";
 
 import JourneyMilestoneGate from "./components/JourneyMilestoneGate";
@@ -340,7 +296,6 @@ import {
   buildFlashcardReviewUpdate,
   getLocalDayKey,
 } from "./utils/flashcardReview";
-import { RiArrowLeftLine } from "react-icons/ri";
 import SessionTimerBadge, {
   DailyGoalRingBadge,
 } from "./components/SessionTimerBadge";
@@ -411,8 +366,6 @@ import {
   takeBootRead,
   userRootBootKey,
 } from "./firebaseResources/bootPrefetch.js";
-import { BsCalendar2DateFill } from "react-icons/bs";
-import { TbLanguage } from "react-icons/tb";
 import {
   sparkleSound,
   submitActionSound,
@@ -1007,7 +960,7 @@ function CelebrationOrb({
   size = 120,
   accentGradient = "linear(135deg, yellow.300, yellow.400, orange.400)",
   particleColor = "yellow.200",
-  icon = "★",
+  icon = <RiStarFill size={52} />,
 }) {
   return (
     <Box position="relative" w={`${size}px`} h={`${size}px`}>
@@ -15934,7 +15887,6 @@ export default function App() {
             <VStack spacing={6} textAlign="center">
               <CelebrationOrb
                 size={140}
-                icon="★"
                 accentGradient="linear(135deg, green.300, green.400, teal.400)"
                 particleColor="green.200"
               />
@@ -16566,6 +16518,9 @@ function BottomActionBar({
       body={feedbackCopy.body}
       emailSubject="Piyali feedback"
       onSelectSound={playFeedbackSelectSound}
+      mailIcon={<PaperLetter size={22} />}
+      InstagramIcon={FaInstagram}
+      closeIcon={<FiX size="1.15em" />}
     />
   );
   const settingsLabel = menuLabels.settings;
@@ -16804,10 +16759,7 @@ function BottomActionBar({
               color="var(--chakra-colors-yellow-400, #D69E2E)"
             />
           ) : (
-            <PiDotsNineBold
-              size={22}
-              color={isLightTheme ? "#1f1912" : "var(--app-text-primary)"}
-            />
+            <PiDotsNineBold size={22} color={menuDotsColor(isLightTheme)} />
           )}
           {hasPendingTeamInvite && (
             <Box

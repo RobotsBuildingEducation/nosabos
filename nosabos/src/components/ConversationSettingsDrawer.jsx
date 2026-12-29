@@ -4,8 +4,7 @@ import {
   Box,
   Drawer,
   DrawerBody,
-  DrawerCloseButton,
-  DrawerContent,
+    DrawerContent,
   DrawerHeader,
   DrawerOverlay,
   FormControl,
@@ -22,7 +21,8 @@ import {
   Button,
   Badge,
 } from "@chakra-ui/react";
-import { FiChevronDown } from "react-icons/fi";
+import { DrawerCloseButton } from "../paperIcons/chakra";
+import { FiChevronDown } from "../paperIcons";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound, submitActionSound } from "../constants/sounds";
 import { useThemeStore } from "../useThemeStore";

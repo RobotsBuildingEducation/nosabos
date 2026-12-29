@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { Center, HStack, Text } from "@chakra-ui/react";
-import { LuCheck } from "react-icons/lu";
+import { LuCheck } from "../paperIcons/shared";
 import { emptyPassStatus } from "../utils/invitePassModel";
 import InviteCodeForm from "./InviteCodeForm";
 import { invitePassesCopy } from "./invitePassesCopy";

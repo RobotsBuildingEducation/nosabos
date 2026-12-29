@@ -3,8 +3,7 @@ import {
   Box,
   Drawer,
   DrawerBody,
-  DrawerCloseButton,
-  DrawerContent,
+    DrawerContent,
   DrawerHeader,
   Tab,
   TabList,
@@ -12,6 +11,7 @@ import {
   TabPanels,
   Tabs,
 } from "@chakra-ui/react";
+import { DrawerCloseButton } from "../../paperIcons/chakra";
 import BottomDrawerDragHandle from "../BottomDrawerDragHandle";
 import TeamFeed from "./TeamFeed";
 import TeamCreation from "./TeamCreation";

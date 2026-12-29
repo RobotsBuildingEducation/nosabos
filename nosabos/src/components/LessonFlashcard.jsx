@@ -18,26 +18,16 @@ import {
   Button,
   IconButton,
   Badge,
-  useToast,
-  Spinner,
+    Spinner,
 } from "@chakra-ui/react";
+import { useToast } from "../paperIcons/chakra";
 import QuestionActionArea from "./QuestionActionArea";
 import FeedbackRail from "./FeedbackRail";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  RiCheckLine,
-  RiCloseLine,
-  RiStarLine,
-  RiEyeLine,
-  RiVolumeUpLine,
-  RiKeyboardLine,
-  RiMicLine,
-  RiStopCircleLine,
-  RiBookmarkLine,
-  RiStackLine,
-} from "react-icons/ri";
-import { FiHelpCircle } from "react-icons/fi";
-import { MdOutlineSupportAgent, MdKeyboard } from "react-icons/md";
+  RiVolumeUpLine, RiKeyboardLine, RiMicLine, RiStackLine, MdOutlineSupportAgent, MdKeyboard,
+} from "../paperIcons";
+import { oneColor } from "../paperIcons/tone";
 import ReactMarkdown from "react-markdown";
 import VirtualKeyboard from "./VirtualKeyboard";
 import {
@@ -1360,6 +1350,7 @@ Provide a brief response in ${LANG_NAME(supportLang)} with two parts:
                             icon={<MdKeyboard size={20} />}
                             size="md"
                             variant="outline"
+                            sx={showKeyboard ? oneColor : undefined}
                             bg={showKeyboard ? "blue.500" : APP_SURFACE_MUTED}
                             color={showKeyboard ? "white" : APP_TEXT_PRIMARY}
                             onClick={() => setShowKeyboard(!showKeyboard)}

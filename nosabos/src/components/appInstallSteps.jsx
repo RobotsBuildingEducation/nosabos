@@ -1,10 +1,8 @@
 import React from "react";
 import { Box } from "@chakra-ui/react";
-import { IoIosMore } from "react-icons/io";
-import { MdInstallMobile, MdOutlineFileUpload } from "react-icons/md";
-import { CiSquarePlus } from "react-icons/ci";
-import { LuBadgeCheck } from "react-icons/lu";
-import { RxExternalLink } from "react-icons/rx";
+import {
+  IoIosMore, MdInstallMobile, MdOutlineFileUpload, CiSquarePlus, LuBadgeCheck, RxExternalLink,
+} from "../paperIcons";
 import { t as tFn } from "../utils/translation";
 
 const STEP_4_ICONS = { "{home}": CiSquarePlus, "{app}": MdInstallMobile };

@@ -26,10 +26,10 @@ import {
   Menu,
   MenuButton,
   MenuList,
-  MenuItemOption,
   MenuOptionGroup,
 } from "@chakra-ui/react";
-import { ChevronDownIcon, SettingsIcon } from "@chakra-ui/icons";
+import { ChevronDownIcon, SettingsIcon } from "../paperIcons";
+import { MenuItemOption } from "../paperIcons/chakra";
 import { submitActionSound, selectSound } from "../constants/sounds";
 import useSoundSettings, {
   DEFAULT_TUTOR_VOLUME,

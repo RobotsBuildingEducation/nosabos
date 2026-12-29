@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { Box, HStack } from "@chakra-ui/react";
-import { FiHeadphones } from "react-icons/fi";
+import { FiHeadphones } from "../paperIcons";
 import { getHandsFreeAudioGraph } from "../hooks/useHandsFreeVoiceStore";
 import { resolveTopBarVoiceVisualMode } from "../utils/handsFreeVoice";
 import {

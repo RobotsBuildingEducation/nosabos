@@ -22,19 +22,15 @@ import {
   Skeleton,
   Spinner,
   Text,
-  useToast,
-  VStack,
+    VStack,
   Wrap,
   WrapItem,
 } from "@chakra-ui/react";
+import { useToast } from "../paperIcons/chakra";
 import {
-  FiArrowLeft,
-  FiArrowRight,
-  FiRefreshCw,
-  FiVolume2,
-} from "react-icons/fi";
-import { FaMicrophone, FaStop } from "react-icons/fa";
-import { MdKeyboard, MdOutlineSupportAgent } from "react-icons/md";
+  FiRefreshCw, FiVolume2, FaMicrophone, MdKeyboard, MdOutlineSupportAgent,
+  FiCheck, Party, RiSeedlingLine,
+} from "../paperIcons";
 import ReactMarkdown from "react-markdown";
 import useUserStore from "../hooks/useUserStore";
 import { createLessonSubmission } from "../utils/lessonSubmission.js";
@@ -257,7 +253,7 @@ function ChoiceCard({ selected, children, onClick, disabled = false }) {
           fontSize="xs"
           fontWeight="800"
         >
-          {selected ? "✓" : ""}
+          {selected ? <FiCheck size={13} /> : null}
         </Flex>
         <Text color={APP_TEXT_PRIMARY} lineHeight="1.5">
           {children}
@@ -587,7 +583,7 @@ function SentenceDetective({
               <HStack as="span" spacing={2}>
                 <Text as="span">{token}</Text>
                 {response.tokenIndex === index && (
-                  <Text as="span" aria-hidden="true">✓</Text>
+                  <FiCheck size="0.9em" />
                 )}
               </HStack>
             </Chip>
@@ -4908,7 +4904,7 @@ export default function DelightQuestionLab({
           borderRadius="2xl"
           style={questionSquircleStyle}
         >
-          <Text fontSize="4xl">{passed ? "🎉" : "🌱"}</Text>
+          {passed ? <Party size={56} /> : <RiSeedlingLine size={56} />}
           <Text fontSize="2xl" fontWeight="900">
             {passed ? detectiveCopy.quizComplete : detectiveCopy.keepExploring}
           </Text>

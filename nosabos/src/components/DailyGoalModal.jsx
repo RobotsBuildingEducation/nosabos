@@ -16,8 +16,7 @@ import {
   ModalBody,
   ModalContent,
   ModalFooter,
-  ModalCloseButton,
-  ModalOverlay,
+    ModalOverlay,
   Progress,
   Slider,
   SliderFilledTrack,
@@ -26,8 +25,9 @@ import {
   Text,
   VStack,
 } from "@chakra-ui/react";
+
 import { doc, setDoc } from "firebase/firestore";
-import { FaCalendarAlt } from "react-icons/fa";
+import { FaCalendarAlt } from "../paperIcons";
 import { database } from "../firebaseResources/firebaseResources";
 import { useThemeStore } from "../useThemeStore";
 import {

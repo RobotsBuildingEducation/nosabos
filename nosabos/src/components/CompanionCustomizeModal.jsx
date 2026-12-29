@@ -14,7 +14,7 @@ import {
   Text,
   VStack,
 } from "@chakra-ui/react";
-import { FiLock } from "react-icons/fi";
+import { FiLock } from "../paperIcons";
 import {
   PET_TYPES,
   getEffectivePetType,

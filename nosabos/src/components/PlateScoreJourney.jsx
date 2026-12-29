@@ -4,10 +4,9 @@ import {
   PopoverContent, PopoverTrigger, Portal, Text, VStack,
 } from "@chakra-ui/react";
 import {
-  FiBookOpen, FiCalendar, FiCompass, FiHeadphones, FiHeart,
-  FiHome, FiInfo, FiMapPin, FiMessageCircle, FiPenTool, FiStar,
-  FiUsers, FiBriefcase, FiZap, FiCoffee,
-} from "react-icons/fi";
+  FiBookOpen, FiCalendar, FiCompass, FiHeadphones, FiHeart, FiHome, FiInfo, FiMapPin,
+  FiMessageCircle, FiPenTool, FiStar, FiUsers, FiBriefcase, FiZap, FiCoffee,
+} from "../paperIcons";
 import { APP_DAILY_QUEST_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
 import { LANGUAGE_FALLBACK_LABELS } from "../constants/languages";
 import { useThemeStore } from "../useThemeStore";

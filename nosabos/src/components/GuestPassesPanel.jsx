@@ -2,8 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Accordion,
   AccordionButton,
-  AccordionIcon,
-  AccordionItem,
+    AccordionItem,
   AccordionPanel,
   Box,
   Button,
@@ -12,21 +11,13 @@ import {
   IconButton,
   Stack,
   Text,
-  useToast,
 } from "@chakra-ui/react";
+import { AccordionIcon, useToast } from "../paperIcons/chakra";
 import {
-  LuCheck,
-  LuClock,
-  LuCopy,
-  LuGift,
-  LuKeyRound,
-  LuLink,
-  LuSend,
-  LuShare2,
-  LuTicket,
-  LuTimerOff,
+  LuCheck, LuClock, LuCopy, LuGift, LuKeyRound, LuLink, LuSend, LuShare2, LuTicket, LuTimerOff,
   LuUserCheck,
-} from "react-icons/lu";
+} from "../paperIcons";
+import { oneColor } from "../paperIcons/tone";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
   getLanguageDirection,
@@ -205,6 +196,7 @@ function ActivePassCard({ passes, lang, t }) {
               fontWeight="semibold"
               lineHeight="1.35"
               color="white"
+              sx={oneColor}
               bg="whiteAlpha.200"
               borderWidth="1px"
               borderColor="whiteAlpha.400"

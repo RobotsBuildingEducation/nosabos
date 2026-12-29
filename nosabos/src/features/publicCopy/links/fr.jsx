@@ -182,7 +182,7 @@ export const hero = {
   "titleLead": "Crée des bourses",
   "titleAccent": "en apprenant.",
   "body": "Ici, apprendre va au-delà de l’acquisition de compétences. Grâce à une identité décentralisée et à des fonctionnalités facultatives, chaque progrès peut verser une petite contribution à la personne de ton choix, transformant ainsi l’apprentissage quotidien en bourses d’études.",
-  "focusAreas": ["TUTEUR DE LANGUES", "TUTEUR DE\nPROGRAMMA\u00ADTION", "PLANIFICATEUR DE\nDOUBLE NATIONALITÉ", "INVESTISSE\u00ADMENT ET\nAFFAIRES"],
+  "focusAreas": ["TUTEUR DE\nLANGUES", "TUTEUR DE\nPROGRAMMA\u00ADTION", "PLANIFICATEUR DE\nDOUBLE NATIONALITÉ", "INVESTISSE\u00ADMENT ET\nAFFAIRES"],
   "nahuaStoryFocus": "JEU D’HISTOIRE\nEN NAHUATL",
   "nahuaStoryVerb": "JOUE",
   "nahuaStoryKicker": "Jeu d’histoire en nahuatl",

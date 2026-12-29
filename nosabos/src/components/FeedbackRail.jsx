@@ -11,9 +11,10 @@ import {
   Text,
   VStack,
 } from "@chakra-ui/react";
-import { FiArrowRight, FiHelpCircle, FiX } from "react-icons/fi";
-import { MdOutlineSupportAgent } from "react-icons/md";
-import { RiBookmarkLine } from "react-icons/ri";
+import {
+  FiArrowRight, FiHelpCircle, FiX, MdOutlineSupportAgent, RiBookmarkLine,
+} from "../paperIcons";
+import { fullColor } from "../paperIcons/tone";
 import ReactMarkdown from "react-markdown";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
@@ -373,13 +374,9 @@ const FeedbackRail = React.memo(
                   />
                 </Box>
               ) : (
-                <Text
-                  aria-hidden="true"
-                  fontWeight="bold"
-                  color={questionFeedbackAccent.error}
-                >
-                  ✖
-                </Text>
+                <Box color={questionFeedbackAccent.error} flexShrink={0}>
+                  <FiX size={16} />
+                </Box>
               )}
               <Box
                 flex="1"
@@ -456,6 +453,7 @@ const FeedbackRail = React.memo(
                 justifyContent="center"
                 textAlign="center"
                 variant="solid"
+                sx={fullColor}
                 bg="var(--app-surface-elevated)"
                 color={questionToneText.primary}
                 border="0"
@@ -556,7 +554,7 @@ const FeedbackRail = React.memo(
                   boxShadow="var(--question-feedback-shadow)"
                   flexShrink={0}
                 >
-                  ✖
+                  <FiX size={20} />
                 </Flex>
               )}
               <Box flex="1">

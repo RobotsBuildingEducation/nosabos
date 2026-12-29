@@ -8,9 +8,7 @@ import {
   VStack,
   useDisclosure,
 } from "@chakra-ui/react";
-import { FiHeart, FiTrendingDown, FiTrendingUp } from "react-icons/fi";
-import { MdShowChart } from "react-icons/md";
-import { TbEdit } from "react-icons/tb";
+import { FiHeart, FiTrendingDown, FiTrendingUp, MdShowChart, TbEdit } from "../paperIcons";
 import {
   WaveBar,
   WAVE_BAR_PROGRESS_END,

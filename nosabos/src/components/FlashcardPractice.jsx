@@ -20,21 +20,14 @@ import {
   PopoverArrow,
   PopoverBody,
   Portal,
-  useToast,
-  Spinner,
+    Spinner,
 } from "@chakra-ui/react";
+import { useToast } from "../paperIcons/chakra";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  RiCheckLine,
-  RiCloseLine,
-  RiStarLine,
-  RiMicLine,
-  RiStopCircleLine,
-  RiKeyboardLine,
-  RiEyeLine,
-  RiVolumeUpLine,
-} from "react-icons/ri";
-import { MdOutlineSupportAgent } from "react-icons/md";
+  RiCheckLine, RiCloseLine, RiStarLine, RiMicLine, RiKeyboardLine, RiEyeLine, RiVolumeUpLine,
+  MdOutlineSupportAgent, RiBookmarkLine, FiHelpCircle,
+} from "../paperIcons";
 import {
   LOW_LATENCY_TTS_FORMAT,
   getTTSPlayer,
@@ -56,8 +49,6 @@ import { recordGradedOutcome } from "../utils/learningIntelligence";
 import { questionWorthForUser } from "../utils/performanceEloModel";
 import { assessGeneratedQuestionWorth } from "../utils/questionDifficultyAssessment";
 import useUserStore from "../hooks/useUserStore";
-import { RiBookmarkLine } from "react-icons/ri";
-import { FiHelpCircle } from "react-icons/fi";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useHandsFreeVoiceStore, {
   holdHandsFreeMic,

@@ -1,6 +1,6 @@
 import { readPublicPageCopy } from "../features/publicCopy/index.js";
 import { useState } from "react";
-import { Send } from "lucide-react";
+import { Send } from "../paperIcons/things";
 import { getPracticeLanguageOptions } from "../constants/languages";
 import { getDefaultLandingPracticeLanguage } from "../utils/languageDetection";
 import {
@@ -72,7 +72,7 @@ function GreetingGlobe() {
         />
         <circle cx="389" cy="78" r="4" fill="currentColor" opacity=".5" />
       </svg>
-      <Send className="lp-atlas-plane" size={25} strokeWidth={1.2} />
+      <Send className="lp-atlas-plane" size={30} />
     </div>
   );
 }

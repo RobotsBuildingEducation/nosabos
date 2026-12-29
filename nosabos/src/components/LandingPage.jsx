@@ -11,49 +11,22 @@ import { motion, AnimatePresence } from "framer-motion";
 import LandingPageSections from "./LandingPageSections";
 import PrivacyPolicyFooter from "./PrivacyPolicy";
 
-import {
-  FaComments,
-  FaBookOpen,
-  FaBook,
-  FaFlask,
-  FaPencilAlt,
-  FaLayerGroup,
-  FaStickyNote,
-  FaUsers,
-  FaCompass,
-  FaMap,
-  FaBullseye,
-  FaVolumeUp,
-  FaGamepad,
-  FaHeadphones,
-  FaMicrophone,
-  FaBookmark,
-  FaCalendarCheck,
-  FaPaw,
-  FaSeedling,
-  FaRoute,
-  FaGlobeAmericas,
-  FaChartLine,
-  FaTrophy,
-} from "react-icons/fa";
-import { LuBookAudio, LuSun } from "react-icons/lu";
-import { RiMoonClearFill } from "react-icons/ri";
+import * as Paper from "../paperIcons/things";
+import { Again, ArrowLeft, ArrowRight, ChevronDown, Cross } from "../paperIcons/strokes";
+import { MenuItemOption } from "../paperIcons/chakra";
 
 import {
   Menu,
   MenuButton,
   MenuList,
   MenuOptionGroup,
-  MenuItemOption,
   HStack,
   Text as ChakraText,
   Button as ChakraButton,
   IconButton,
 } from "@chakra-ui/react";
-import { ChevronDownIcon } from "@chakra-ui/icons";
 import VoiceOrb from "./VoiceOrbNext";
 import AnimatedBackground from "./AnimatedBackground";
-import { MdSupportAgent } from "react-icons/md";
 import { detectUserLanguage } from "../utils/languageDetection";
 import { usePublicIdentity } from "../features/publicStartup/usePublicIdentity.jsx";
 import useSoundSettings from "../hooks/useSoundSettings";
@@ -144,7 +117,7 @@ const LanguageMenu = ({ lang, setLang, playSound }) => {
       <Menu autoSelect={false} isLazy>
         <MenuButton
           as={ChakraButton}
-          rightIcon={<ChevronDownIcon />}
+          rightIcon={<ChevronDown />}
           variant="outline"
           size="sm"
           borderColor="var(--app-border)"
@@ -534,9 +507,9 @@ const ThemeModeToggle = ({
       onClick={() => onModeChange(nextMode)}
       icon={
         isDark ? (
-          <LuSun size={iconSize} color="#fffaf0" strokeWidth={2.35} />
+          <Paper.Sun size={iconSize} />
         ) : (
-          <RiMoonClearFill size={iconSize} />
+          <Paper.Moon size={iconSize} />
         )
       }
       size="sm"
@@ -704,7 +677,7 @@ const Button = ({
           transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
           style={{ display: "inline-block" }}
         >
-          ⟳
+          <Again />
         </motion.span>
       ) : (
         children
@@ -873,7 +846,7 @@ const SignInView = ({ copy, onBack, onSignIn, onExtension, hasExtension }) => {
           )}
 
           <Button onClick={handleSignIn} loading={loading} fullWidth>
-            {copy.signin_button} →
+            {copy.signin_button} <ArrowRight />
           </Button>
 
           {hasExtension && (
@@ -931,7 +904,7 @@ const SignInView = ({ copy, onBack, onSignIn, onExtension, hasExtension }) => {
             fullWidth
             style={{ marginTop: "8px" }}
           >
-            ← {copy.back_button}
+            <ArrowLeft /> {copy.back_button}
           </Button>
         </div>
       </motion.div>
@@ -1153,127 +1126,127 @@ const LandingPage = ({ onAuthenticated }) => {
 
   const features = [
     {
-      icon: <LuBookAudio />,
+      icon: <Paper.TalkingBook />,
       title: copy.feature_tutor,
       desc: copy.feature_tutor_desc,
     },
     {
-      icon: <FaHeadphones />,
+      icon: <Paper.Headphones />,
       title: copy.feature_voice_orchestrator,
       desc: copy.feature_voice_orchestrator_desc,
     },
     {
-      icon: <FaBookmark />,
+      icon: <Paper.BookmarkFull />,
       title: copy.feature_memory,
       desc: copy.feature_memory_desc,
     },
     {
-      icon: <FaChartLine />,
+      icon: <Paper.Chart />,
       title: copy.feature_score || copy.feature_elo,
       desc: copy.feature_score_desc || copy.feature_elo_desc,
     },
     {
-      icon: <FaCalendarCheck />,
+      icon: <Paper.CalendarDone />,
       title: copy.feature_daily_quests,
       desc: copy.feature_daily_quests_desc,
     },
     {
-      icon: <FaPaw />,
+      icon: <Paper.Paw />,
       title: copy.feature_companion,
       desc: copy.feature_companion_desc,
     },
     {
-      icon: <FaComments />,
+      icon: <Paper.TwoBubbles />,
       title: copy.feature_conversations,
       desc: copy.feature_conversations_desc,
     },
     {
-      icon: <FaVolumeUp />,
+      icon: <Paper.Speaker />,
       title: copy.feature_phonics,
       desc: copy.feature_phonics_desc,
     },
     {
-      icon: <MdSupportAgent />,
+      icon: <Paper.Helper />,
       title: copy.feature_assistant,
       desc: copy.feature_assistant_desc,
     },
     {
-      icon: <FaCompass />,
+      icon: <Paper.Compass />,
       title: copy.feature_immersion,
       desc: copy.feature_immersion_desc,
     },
     {
-      icon: <FaRoute />,
+      icon: <Paper.Signpost />,
       title: copy.feature_journey,
       desc: copy.feature_journey_desc,
     },
     {
-      icon: <FaTrophy />,
+      icon: <Paper.Trophy />,
       title: copy.feature_achievements,
       desc: copy.feature_achievements_desc,
     },
     {
-      icon: <FaUsers />,
+      icon: <Paper.People />,
       title: copy.feature_teams,
       desc: copy.feature_teams_desc,
     },
     {
-      icon: <FaGlobeAmericas />,
+      icon: <Paper.Globe />,
       title: copy.feature_global_feed,
       desc: copy.feature_global_feed_desc,
     },
     {
-      icon: <FaMicrophone />,
+      icon: <Paper.Mic />,
       title: copy.feature_proficiency_test,
       desc: copy.feature_proficiency_test_desc,
     },
     {
-      icon: <FaBookOpen />,
+      icon: <Paper.StoryPage />,
       title: copy.feature_stories,
       desc: copy.feature_stories_desc,
     },
     {
-      icon: <FaBook />,
+      icon: <Paper.OpenBook />,
       title: copy.feature_reading,
       desc: copy.feature_reading_desc,
     },
     {
-      icon: <FaFlask />,
+      icon: <Paper.Writing />,
       title: copy.feature_grammar,
       desc: copy.feature_grammar_desc,
     },
     {
-      icon: <FaPencilAlt />,
+      icon: <Paper.Book />,
       title: copy.feature_flashcards,
       desc: copy.feature_flashcards_desc,
     },
     {
-      icon: <FaLayerGroup />,
+      icon: <Paper.Cards />,
       title: copy.feature_flashcards_spaced,
       desc: copy.feature_flashcards_spaced_desc,
     },
     {
-      icon: <FaStickyNote />,
+      icon: <Paper.Notes />,
       title: copy.feature_notes,
       desc: copy.feature_notes_desc,
     },
     {
-      icon: <FaMap />,
+      icon: <Paper.Path />,
       title: copy.feature_skilltree,
       desc: copy.feature_skilltree_desc,
     },
     {
-      icon: <FaBullseye />,
+      icon: <Paper.Target />,
       title: copy.feature_goals,
       desc: copy.feature_goals_desc,
     },
     {
-      icon: <FaGamepad />,
+      icon: <Paper.Gamepad />,
       title: copy.feature_game_review,
       desc: copy.feature_game_review_desc,
     },
     {
-      icon: <FaSeedling />,
+      icon: <Paper.Sprout />,
       title: copy.feature_nahuatl_story_game,
       desc: copy.feature_nahuatl_story_game_desc,
     },
@@ -1484,7 +1457,7 @@ const LandingPage = ({ onAuthenticated }) => {
               variant="primary"
               color="white"
             >
-              {copy.cta_create} →
+              {copy.cta_create} <ArrowRight />
             </Button>
             <Button variant="secondary" onClick={openSignInView} fullWidth>
               {copy.cta_signin}
@@ -1530,7 +1503,7 @@ const LandingPage = ({ onAuthenticated }) => {
           fullWidth
           size="lg"
         >
-          {copy.cta_create} →
+          {copy.cta_create} <ArrowRight />
         </Button>
         <Button variant="secondary" onClick={openSignInView} fullWidth>
           {copy.cta_signin}
@@ -1541,7 +1514,7 @@ const LandingPage = ({ onAuthenticated }) => {
           </Suspense>
         )}
       </LandingPageSections>
-      <PrivacyPolicyFooter language={lang} isLightTheme={themeMode === "light"} includeLinks />
+      <PrivacyPolicyFooter language={lang} isLightTheme={themeMode === "light"} includeLinks closeIcon={<Cross size="1.15em" />} />
     </>
   );
 };

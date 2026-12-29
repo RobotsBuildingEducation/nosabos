@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Badge, Box, Button, HStack, Progress, Spinner, Text, VStack } from "@chakra-ui/react";
-import { FiCheck, FiLock, FiMic, FiPlay, FiTrash2 } from "react-icons/fi";
+import { FiCheck, FiLock, FiMic, FiPlay, FiTrash2 } from "../paperIcons";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound } from "../constants/sounds";
 import { journeyCopy } from "../utils/voiceJourneyCopy";

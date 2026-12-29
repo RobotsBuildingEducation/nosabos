@@ -17,12 +17,8 @@ import {
   Text,
 } from "@chakra-ui/react";
 import {
-  ArrowBackIcon,
-  ChevronRightIcon,
-  CloseIcon,
-} from "@chakra-ui/icons";
-import { PiDotsNineBold, PiExclamationMarkBold } from "react-icons/pi";
-import { FiCompass } from "react-icons/fi";
+  ArrowBackIcon, ChevronRightIcon, CloseIcon, PiDotsNineBold, menuDotsColor, PiExclamationMarkBold, FiCompass,
+} from "../paperIcons";
 import { useThemeStore } from "../useThemeStore";
 
 const useSafeLayoutEffect =
@@ -1147,7 +1143,7 @@ export default function ActivityMenu({
                   lineHeight={0}
                   sx={{ "& svg": { display: "block", flexShrink: 0 } }}
                 >
-                  {triggerIcon || <PiDotsNineBold size={22} color="var(--app-text-primary)" />}
+                  {triggerIcon || <PiDotsNineBold size={22} color={menuDotsColor(isLightTheme)} />}
                 </Box>
               }
               aria-label={label}

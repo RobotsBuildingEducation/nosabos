@@ -1,22 +1,12 @@
 import { readPublicPageCopy } from "../features/publicCopy/index.js";
 import { useState } from "react";
-import { useThemeStore } from "../useThemeStore";
 import { useReducedMotion } from "framer-motion";
 import {
-  Bookmark,
-  Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  CircleHelp,
-  ChartNoAxesCombined,
-  Compass,
-  Globe2,
-  Heart,
-  MessageCircle,
-  Users,
-  Wallet,
-} from "lucide-react";
+  BookmarkFull, Chart, Chat, Compass, Globe, Heart, Help, People, Wallet,
+} from "../paperIcons/things";
+import { Check, ChevronDown, ChevronLeft, ChevronRight } from "../paperIcons/strokes";
+import { coinBook } from "../paperIcons/landingScenes";
+import { PaperScene } from "../paperIcons/scene";
 import LandingLanguageAtlas from "./LandingLanguageAtlas";
 import LandingEthosSection from "./LandingEthosSection";
 import LandingTutorDemo from "./LandingTutorDemo";
@@ -173,9 +163,9 @@ function FeatureIllustration({ id, copy, words, lang }) {
   if (id === "companion") return <CompanionCarousel copy={copy} words={words} lang={lang} />;
   if (id === "connected") return (
     <div className="lp-connected-art" aria-hidden="true">
-      <span><Users size={27} strokeWidth={1.5} /></span><i />
-      <span><Globe2 size={34} strokeWidth={1.5} /></span><i />
-      <span><Wallet size={27} strokeWidth={1.5} /></span>
+      <span><People size={30} /></span><i />
+      <span><Globe size={36} /></span><i />
+      <span><Wallet size={30} /></span>
     </div>
   );
   if (id === "immersion") return (
@@ -185,7 +175,7 @@ function FeatureIllustration({ id, copy, words, lang }) {
         <circle cx="25" cy="98" r="6" fill="currentColor" opacity=".5" />
         <circle cx="204" cy="22" r="6" fill="currentColor" />
       </svg>
-      <Compass size={72} strokeWidth={1.3} />
+      <Compass size={72} />
       <span><Check size={15} /></span>
     </div>
   );
@@ -193,18 +183,9 @@ function FeatureIllustration({ id, copy, words, lang }) {
 }
 
 function MissionIllustration() {
-  const themeMode = useThemeStore((s) => s.themeMode);
-  const artworkSuffix = themeMode === "dark" ? "-dark" : "";
   return (
     <div className="lp-mission-art" aria-hidden="true">
-      <img
-        src={`/images/bitcoin-learning${artworkSuffix}.svg`}
-        alt=""
-        width="480"
-        height="360"
-        loading="lazy"
-        decoding="async"
-      />
+      <PaperScene scene={coinBook} />
     </div>
   );
 }
@@ -224,21 +205,21 @@ export default function LandingPageSections({
   const tabs = [
     {
       id: "speak",
-      icon: MessageCircle,
+      icon: Chat,
       title: copy.feature_tutor,
       desc: copy.feature_tutor_desc,
       detail: copy.feature_conversations_desc,
     },
     {
       id: "remember",
-      icon: Bookmark,
+      icon: BookmarkFull,
       title: words.memoryTitle,
       desc: words.memoryDesc,
       detail: words.memoryDetail,
     },
     {
       id: "grow",
-      icon: ChartNoAxesCombined,
+      icon: Chart,
       title: words.proficiencyTitle,
       desc: words.proficiencyDesc,
       detail: words.proficiencyDetail,
@@ -248,7 +229,7 @@ export default function LandingPageSections({
   const visibleFaqs = [faqs[0], { q: ethos.bitcoinQuestion, a: ethos.bitcoinAnswer }, { q: words.costQuestion, a: words.costAnswer }];
   const cards = [
     { id: "companion", title: copy.feature_companion, desc: words.companionDesc, icon: <Heart size={18} /> },
-    { id: "connected", title: words.connectedTitle, desc: words.connectedDesc, icon: <Users size={18} /> },
+    { id: "connected", title: words.connectedTitle, desc: words.connectedDesc, icon: <People size={18} /> },
     { id: "immersion", title: copy.feature_immersion, desc: words.immersionDesc, icon: <Compass size={18} /> },
   ];
 
@@ -316,7 +297,7 @@ export default function LandingPageSections({
               >
                 <div className="lp-showcase-copy">
                   <span className="lp-feature-symbol">
-                    <tab.icon size={25} strokeWidth={1.5} />
+                    <tab.icon size={27} />
                   </span>
                   <h3>{tab.title}</h3>
                   <p>{tab.desc}</p>
@@ -359,7 +340,7 @@ export default function LandingPageSections({
           <div className="lp-toolkit-grid">
             {features.map((feature) => (
               <article key={feature.title}>
-                <span className="lp-tool-icon" aria-hidden="true">{feature.icon}</span>
+                <span className="lp-tool-icon" aria-hidden="true">{toolkitOpen && feature.icon}</span>
                 <div>
                   <h3>{feature.title}</h3>
                   <p>{feature.desc}</p>
@@ -391,10 +372,9 @@ export default function LandingPageSections({
       <section className="lp-section lp-faq" aria-labelledby="lp-faq-title">
         <div>
           <h2 id="lp-faq-title">{copy.faq_title}</h2>
-          <CircleHelp
+          <Help
             className="lp-faq-decoration"
             size={48}
-            strokeWidth={1}
             aria-hidden="true"
           />
         </div>

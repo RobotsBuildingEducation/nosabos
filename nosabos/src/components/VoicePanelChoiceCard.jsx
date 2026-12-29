@@ -8,7 +8,7 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Box, Button, HStack, IconButton, Stack, Text } from "@chakra-ui/react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { FiHelpCircle, FiX } from "react-icons/fi";
+import { FiHelpCircle, FiX } from "../paperIcons";
 
 import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
 import { panelChoiceCardCopy } from "../utils/handsFreeVoice";

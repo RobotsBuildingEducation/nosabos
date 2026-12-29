@@ -35,8 +35,7 @@ import React, {
 import {
   Accordion,
   AccordionButton,
-  AccordionIcon,
-  AccordionItem,
+    AccordionItem,
   AccordionPanel,
   Badge,
   Box,
@@ -48,8 +47,7 @@ import {
   IconButton,
   Modal,
   ModalBody,
-  ModalCloseButton,
-  ModalContent,
+    ModalContent,
   ModalFooter,
   ModalHeader,
   ModalOverlay,
@@ -64,29 +62,14 @@ import {
   useBreakpointValue,
   useMediaQuery,
 } from "@chakra-ui/react";
+import { ModalCloseButton, AccordionIcon } from "../paperIcons/chakra";
 import { AnimatePresence, motion } from "framer-motion";
 import { layoutWithLines, prepareWithSegments } from "@chenglou/pretext";
 import {
-  FaMicrophone,
-  FaMicrophoneSlash,
-  FaPause,
-  FaPlay,
-  FaStop,
-  FaRegCommentDots,
-} from "react-icons/fa";
-import { ImPhoneHangUp } from "react-icons/im";
-import { MdOutlineTranslate } from "react-icons/md";
-import { LuChartColumnIncreasing } from "react-icons/lu";
-import {
-  RiArrowLeftLine,
-  RiArrowRightLine,
-  RiBookOpenLine,
-  RiCheckLine,
-  RiLockLine,
-  RiRoadMapLine,
-  RiTrophyLine,
-  RiVolumeUpLine,
-} from "react-icons/ri";
+  FaMicrophone, FaMicrophoneSlash, FaPause, FaPlay, FaRegCommentDots, ImPhoneHangUp,
+  MdOutlineTranslate, LuChartColumnIncreasing, RiArrowLeftLine, RiArrowRightLine, RiBookOpenLine,
+  RiCheckLine, RiLockLine, RiRoadMapLine, RiTrophyLine, RiVolumeUpLine,
+} from "../paperIcons";
 
 import {
   collection,

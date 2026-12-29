@@ -2,8 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Accordion,
   AccordionButton,
-  AccordionIcon,
-  AccordionItem,
+    AccordionItem,
   AccordionPanel,
   Box,
   Button,
@@ -14,19 +13,17 @@ import {
   Input,
   Modal,
   ModalBody,
-  ModalCloseButton,
-  ModalContent,
+    ModalContent,
   ModalFooter,
   ModalHeader,
   ModalOverlay,
   SimpleGrid,
   Skeleton,
   Text,
-  useToast,
-  VStack,
+    VStack,
 } from "@chakra-ui/react";
-import { FiEdit2, FiTrash2 } from "react-icons/fi";
-import { ImExit } from "react-icons/im";
+import { ModalCloseButton, AccordionIcon, useToast } from "../../paperIcons/chakra";
+import { FiEdit2, FiTrash2, ImExit } from "../../paperIcons";
 import {
   acceptTeamInvite,
   deleteTeam,

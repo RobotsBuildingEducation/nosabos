@@ -30,23 +30,16 @@ import {
   ModalOverlay,
   ModalContent,
   ModalBody,
-  ModalCloseButton,
   ModalHeader,
   Text,
   VStack,
   Badge,
 } from "@chakra-ui/react";
-import { CloseIcon } from "@chakra-ui/icons";
+import { ModalCloseButton } from "../paperIcons/chakra";
 import {
-  FaMicrophone,
-  FaMicrophoneSlash,
-  FaPause,
-  FaPlay,
-  FaRegCommentDots,
-  FaStop,
-} from "react-icons/fa";
-import { ImPhoneHangUp } from "react-icons/im";
-import { LuBadgeCheck } from "react-icons/lu";
+  CloseIcon, FaMicrophone, FaMicrophoneSlash, FaPause, FaPlay, FaRegCommentDots,
+  ImPhoneHangUp, LuBadgeCheck,
+} from "../paperIcons";
 import { useNavigate } from "react-router-dom";
 import { doc, getDoc, runTransaction } from "firebase/firestore";
 import {

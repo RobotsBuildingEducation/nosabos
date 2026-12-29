@@ -44,14 +44,13 @@ import {
   Badge,
   Heading,
   Alert,
-  AlertIcon,
-  Flex,
+    Flex,
   Box,
   Button,
   IconButton,
-  useToast,
-  Spinner,
+    Spinner,
 } from "@chakra-ui/react";
+import { useToast } from "../paperIcons/chakra";
 import { motion } from "framer-motion";
 import {
   getAuthoredPhonicsDeck,
@@ -62,16 +61,10 @@ import {
   PHONICS_LEVELS,
   PHONICS_TARGET_NAMES,
 } from "../data/phonics/loader.js";
-import { FiVolume2 } from "react-icons/fi";
-import { FaMicrophone, FaStop } from "react-icons/fa";
 import {
-  RiMicLine,
-  RiStopCircleLine,
-  RiCheckLine,
-  RiCloseLine,
-  RiStarFill,
-  RiRefreshLine,
-} from "react-icons/ri";
+  FiVolume2, FaMicrophone, RiMicLine, RiCheckLine, RiCloseLine, RiStarFill, StarBlue, RiRefreshLine,
+} from "../paperIcons";
+import { fullColor } from "../paperIcons/tone";
 import { getTTSPlayer, TTS_LANG_TAG } from "../utils/tts";
 import useSpeechReady from "../hooks/useSpeechReady";
 import { watchPhonicsPlaybackCompletion } from "../utils/phonicsPlayback";
@@ -1613,7 +1606,7 @@ function LetterCard({
           {/* Star counter */}
           {correctCount === 0 ? null : (
             <HStack spacing={1} position="absolute" top={3} left={3}>
-              <RiStarFill size={14} color="cyan" />
+              <StarBlue size={14} />
               <Text fontSize="xs" fontWeight="bold">
                 {correctCount}
               </Text>
@@ -1635,6 +1628,7 @@ function LetterCard({
                 {!useDock && (
                   <Button
                     size="sm"
+                    sx={fullColor}
                     background="transparent"
                     border="1px solid"
                     borderColor={APP_BORDER_STRONG}
@@ -1986,8 +1980,8 @@ function LetterCard({
               role="status"
               px={1} py={2}
             >
-              <Text fontWeight="bold">
-                {isCorrect ? "✓" : "✖"}{" "}
+              <Text fontWeight="bold" display="flex" alignItems="center" gap={1.5}>
+                {isCorrect ? <RiCheckLine size="1em" /> : <RiCloseLine size="1em" />}
                 {isCorrect
                   ? uiText(uiLang, "correct")
                   : uiText(uiLang, "tryAgain")}

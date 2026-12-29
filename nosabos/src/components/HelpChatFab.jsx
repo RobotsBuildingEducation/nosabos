@@ -19,8 +19,7 @@ import {
   Tooltip,
   VStack,
   useDisclosure,
-  useToast,
-  Link as ChakraLink,
+    Link as ChakraLink,
   Heading,
   UnorderedList,
   OrderedList,
@@ -31,8 +30,7 @@ import {
   DrawerHeader,
   DrawerOverlay,
   DrawerContent,
-  DrawerCloseButton,
-  Switch,
+    Switch,
   FormControl,
   FormLabel,
   Divider,
@@ -41,16 +39,10 @@ import {
   Textarea,
   Spinner,
 } from "@chakra-ui/react";
+import { DrawerCloseButton, useToast } from "../paperIcons/chakra";
 import {
-  FaPaperPlane,
-  FaStop,
-  FaMicrophone,
-  FaSave,
-  FaTrash,
-  FaBars,
-  FaPlus,
-} from "react-icons/fa";
-import { MdOutlineSupportAgent } from "react-icons/md";
+  FaMicrophone, FaSave, FaTrash, FaBars, FaPlus, MdOutlineSupportAgent, FiSend, RiVolumeUpLine,
+} from "../paperIcons";
 import VoiceWaveIcon from "./VoiceWaveIcon";
 import { TTS_LANG_TAG, getTTSPlayer, startTTSPlayback } from "../utils/tts";
 import useSpeechReady from "../hooks/useSpeechReady";
@@ -83,8 +75,6 @@ import remarkGfm from "remark-gfm";
 import { simplemodel } from "../firebaseResources/firebaseResources";
 import { translations } from "../utils/translation";
 import { getGermanCopy } from "../utils/germanCopy";
-import { FiSend } from "react-icons/fi";
-import { RiVolumeUpLine } from "react-icons/ri";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useUserStore from "../hooks/useUserStore";
 import { selectSound, submitActionSound, clickSound } from "../constants/sounds";

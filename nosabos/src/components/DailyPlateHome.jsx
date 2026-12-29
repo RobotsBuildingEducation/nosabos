@@ -9,8 +9,7 @@
 // session; this screen is where it starts and ends.
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, HStack, Text, VStack } from "@chakra-ui/react";
-import { CheckCircleIcon } from "@chakra-ui/icons";
-import { FiHeadphones, FiPlay, FiRotateCcw } from "react-icons/fi";
+import { CheckCircleIcon, FiHeadphones, FiPlay, FiRotateCcw } from "../paperIcons";
 import { motion, useReducedMotion } from "framer-motion";
 
 import { WaveBar } from "./WaveBar";

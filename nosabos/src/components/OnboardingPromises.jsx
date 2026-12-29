@@ -9,7 +9,7 @@ import {
 } from "@chakra-ui/react";
 import { keyframes } from "@emotion/react";
 import { useReducedMotion } from "framer-motion";
-import { LuGift, LuTarget, LuTicket } from "react-icons/lu";
+import { LuGift, LuTarget, LuTicket } from "../paperIcons";
 import { getLanguageDirection } from "../constants/languages";
 import { useThemeStore } from "../useThemeStore";
 import { INVITE_PASSES_ENABLED } from "../utils/invitePassConfig";

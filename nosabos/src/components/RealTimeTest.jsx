@@ -29,30 +29,19 @@ import {
   VStack,
   Wrap,
   WrapItem,
-  useToast,
-  Flex,
+    Flex,
   Modal,
   ModalOverlay,
   ModalContent,
   ModalHeader,
-  ModalCloseButton,
-  ModalBody,
+    ModalBody,
   Spinner,
 } from "@chakra-ui/react";
+import { ModalCloseButton, useToast } from "../paperIcons/chakra";
 import {
-  FaMicrophone,
-  FaMicrophoneSlash,
-  FaPause,
-  FaPlay,
-  FaStop,
-  FaDice,
-  FaRegCommentDots,
-  FaExclamation,
-  FaCheck,
-} from "react-icons/fa";
-import { ImPhoneHangUp } from "react-icons/im";
-import { RiVolumeUpLine } from "react-icons/ri";
-import { MdOutlineTranslate } from "react-icons/md";
+  FaMicrophone, FaMicrophoneSlash, FaPause, FaPlay, FaDice, FaRegCommentDots, FaExclamation,
+  FaCheck, ImPhoneHangUp, RiVolumeUpLine, MdOutlineTranslate,
+} from "../paperIcons";
 
 import {
   doc,

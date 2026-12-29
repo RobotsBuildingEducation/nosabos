@@ -26,8 +26,7 @@ import {
   IconButton,
   Modal,
   ModalBody,
-  ModalCloseButton,
-  ModalContent,
+    ModalContent,
   ModalHeader,
   ModalOverlay,
   Text,
@@ -38,21 +37,12 @@ import {
   useDisclosure,
   useBreakpointValue,
 } from "@chakra-ui/react";
+import { ModalCloseButton } from "../paperIcons/chakra";
 import { layoutWithLines, prepareWithSegments } from "@chenglou/pretext";
 import {
-  FaMicrophone,
-  FaMicrophoneSlash,
-  FaPause,
-  FaPlay,
-  FaStop,
-  FaCheckCircle,
-  FaDice,
-  FaRegCommentDots,
-} from "react-icons/fa";
-import { ImPhoneHangUp } from "react-icons/im";
-import { MdOutlineTranslate } from "react-icons/md";
-import { FiSettings } from "react-icons/fi";
-import { RiVolumeUpLine } from "react-icons/ri";
+  FaMicrophone, FaMicrophoneSlash, FaPause, FaPlay, FaCheckCircle, FaDice, FaRegCommentDots,
+  ImPhoneHangUp, MdOutlineTranslate, FiSettings, RiVolumeUpLine,
+} from "../paperIcons";
 import ConversationAccountDrawer from "./ConversationAccountDrawer";
 
 import { doc, setDoc, getDoc, increment, updateDoc } from "firebase/firestore";

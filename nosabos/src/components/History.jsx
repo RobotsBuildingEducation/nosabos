@@ -28,14 +28,11 @@ import {
   Spinner,
 } from "@chakra-ui/react";
 import {
-  PiSpeakerHighDuotone,
-  PiLightningDuotone,
-  PiStopDuotone,
-} from "react-icons/pi";
-import { FaMicrophone } from "react-icons/fa";
+  PiSpeakerHighDuotone, PiLightningDuotone, PiStopDuotone, FaMicrophone, MdKeyboard, MdMenuBook,
+  FiArrowRight,
+  FiCheck,
+} from "../paperIcons";
 import { doc, onSnapshot } from "firebase/firestore";
-import { MdKeyboard, MdMenuBook } from "react-icons/md";
-import { FiArrowRight, FiHelpCircle } from "react-icons/fi";
 import useUserStore from "../hooks/useUserStore";
 import { createReadingSpeechRecorder } from "../utils/readingSpeechRecorder";
 import { canRecordSpeech, transcribeAnswer } from "../utils/spokenAnswer";
@@ -3424,7 +3421,7 @@ Return ONLY valid JSON:
                       }
                       flexShrink={0}
                     >
-                      ✓
+                      <FiCheck size={16} />
                     </Flex>
                     <Box flex="1" minW={0}>
                       <Text

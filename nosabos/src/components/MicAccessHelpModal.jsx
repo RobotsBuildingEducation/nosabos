@@ -6,15 +6,15 @@ import {
   Icon,
   Modal,
   ModalBody,
-  ModalCloseButton,
-  ModalContent,
+    ModalContent,
   ModalFooter,
   ModalHeader,
   ModalOverlay,
   Stack,
   Text,
 } from "@chakra-ui/react";
-import { FaMicrophoneSlash } from "react-icons/fa";
+import { ModalCloseButton } from "../paperIcons/chakra";
+import { FaMicrophoneSlash } from "../paperIcons/shared";
 import { APP_BUTTON_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
 import {
   nativeModalMotionProps,

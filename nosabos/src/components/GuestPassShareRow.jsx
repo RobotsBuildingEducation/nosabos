@@ -1,6 +1,6 @@
 import React from "react";
 import { Box, Button, HStack, Spinner, Text } from "@chakra-ui/react";
-import { LuCopy, LuLink, LuSend, LuTicket } from "react-icons/lu";
+import { LuCopy, LuLink, LuSend, LuTicket } from "../paperIcons";
 import GuestPassTicket from "./GuestPassTicket";
 
 // Room around the icon and the word, a little less on the narrowest phones, where

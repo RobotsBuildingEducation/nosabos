@@ -669,7 +669,7 @@
   width: 100%;
   margin: auto;
 }
-.lp-mission-art > img {
+.lp-mission-art > canvas {
   display: block;
   width: 100%;
   height: auto;
@@ -697,7 +697,6 @@
   color: var(--lp-green);
   margin-top: 28px;
   transform: rotate(-12deg);
-  opacity: 0.5;
 }
 .lp-faq-list details {
   border-bottom: 1px solid var(--lp-line);

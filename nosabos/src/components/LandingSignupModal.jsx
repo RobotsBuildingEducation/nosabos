@@ -5,12 +5,12 @@ import {
   Input,
   Modal,
   ModalBody,
-  ModalCloseButton,
   ModalContent,
   ModalOverlay,
   Text,
   VStack,
 } from "@chakra-ui/react";
+import { ModalCloseButton } from "../paperIcons/chakra";
 import { getLanguageDirection } from "../constants/languages";
 import { emptyPassStatus } from "../utils/invitePassModel";
 import {

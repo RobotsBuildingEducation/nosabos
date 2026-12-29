@@ -181,7 +181,7 @@ export const hero = {
   "titleLead": "Crea borse di studio",
   "titleAccent": "imparando.",
   "body": "Qui imparare significa molto più che acquisire competenze. Con un’identità decentralizzata e funzioni facoltative, ogni passo avanti può destinare un piccolo contributo a una persona scelta da te, trasformando l’apprendimento quotidiano in borse di studio.",
-  "focusAreas": ["TUTOR DI LINGUE", "TUTOR DI\nPROGRAMMA\u00ADZIONE", "PLANNER PER LA\nDOPPIA CITTADINANZA", "INVESTIMENTI E\nBUSINESS"],
+  "focusAreas": ["TUTOR DI\nLINGUE", "TUTOR DI\nPROGRAMMA\u00ADZIONE", "PLANNER PER LA\nDOPPIA CITTADINANZA", "INVESTIMENTI E\nBUSINESS"],
   "nahuaStoryFocus": "GIOCO NARRATIVO\nIN NAHUATL",
   "nahuaStoryVerb": "GIOCA",
   "nahuaStoryKicker": "Gioco narrativo in nahuatl",

@@ -30,13 +30,13 @@ import {
   Checkbox,
   CheckboxGroup,
   IconButton,
-  useToast,
-  Modal,
+    Modal,
   ModalOverlay,
   ModalContent,
   ModalBody,
   Spinner,
 } from "@chakra-ui/react";
+import { useToast } from "../paperIcons/chakra";
 import { doc, onSnapshot, setDoc, increment } from "firebase/firestore";
 import { SortableArea, SortableList, SortableItem } from "./dnd/Sortable";
 import {
@@ -48,9 +48,10 @@ import useUserStore from "../hooks/useUserStore";
 import { useSpeechPractice } from "../hooks/useSpeechPractice";
 import VoiceOrb from "./VoiceOrbNext";
 import translations from "../utils/translation";
-import { MdOutlineSupportAgent } from "react-icons/md";
-import { PiSpeakerHighDuotone, PiMicrophoneStageDuotone } from "react-icons/pi";
-import { RiStopCircleLine } from "react-icons/ri";
+import {
+  MdOutlineSupportAgent, PiSpeakerHighDuotone, PiMicrophoneStageDuotone, MdKeyboard,
+  RiCheckLine, RiStarFill, RiCloseLine,
+} from "../paperIcons";
 import ReactMarkdown from "react-markdown";
 import { createLessonSubmission } from "../utils/lessonSubmission.js";
 import { useLessonXp } from "../hooks/useLessonXp";
@@ -88,7 +89,6 @@ import { generateNoteContent, buildNoteObject } from "../utils/noteGeneration";
 import { buildAssistantLanguagePolicy, buildExerciseAssistancePolicy } from "../utils/assistantLanguagePolicy";
 import { captureCompanionMemory } from "../utils/companionMemory";
 import VirtualKeyboard from "./VirtualKeyboard";
-import { MdKeyboard } from "react-icons/md";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { submitActionSound, nextButtonSound, selectSound, submitSound } from "../constants/sounds";
 import LessonFlashcard, {
@@ -6261,13 +6261,7 @@ Return JSON ONLY:
                             flexShrink={0}
                           >
                             {isSelected && (
-                              <Text
-                                color="white"
-                                fontSize="xs"
-                                fontWeight="bold"
-                              >
-                                ✓
-                              </Text>
+                              <RiCheckLine size={13} color="white" />
                             )}
                           </Box>
                           <Text flex="1" fontSize="md" {...targetTextProps}>
@@ -7160,7 +7154,7 @@ Return JSON ONLY:
                     fontWeight="black"
                     textShadow="0 2px 4px rgba(0,0,0,0.3)"
                   >
-                    ★
+                    <RiStarFill size={52} />
                   </Box>
                 </Box>
               </Box>
@@ -7268,7 +7262,7 @@ Return JSON ONLY:
                   justifyContent="center"
                 >
                   <Box fontSize="3xl" color="white" fontWeight="black">
-                    ✗
+                    <RiCloseLine size={38} />
                   </Box>
                 </Box>
               </Box>

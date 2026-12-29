@@ -6,8 +6,7 @@ import {
   IconButton,
   Modal,
   ModalBody,
-  ModalCloseButton,
-  ModalContent,
+    ModalContent,
   ModalHeader,
   ModalOverlay,
   Slider,
@@ -18,16 +17,10 @@ import {
   Text,
   VStack,
 } from "@chakra-ui/react";
+import { ModalCloseButton } from "../paperIcons/chakra";
 import {
-  FiCheck,
-  FiDownload,
-  FiMic,
-  FiPause,
-  FiPlay,
-  FiSquare,
-} from "react-icons/fi";
-import { MdReplay } from "react-icons/md";
-import { RiSeedlingLine } from "react-icons/ri";
+  FiCheck, FiDownload, FiMic, FiPause, FiPlay, FiSquare, MdReplay, RiSeedlingLine,
+} from "../paperIcons";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound, submitActionSound } from "../constants/sounds";
 import {

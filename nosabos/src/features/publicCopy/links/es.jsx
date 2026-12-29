@@ -184,7 +184,7 @@ export const hero = {
   "titleLead": "Crea becas",
   "titleAccent": "aprendiendo.",
   "body": "Aprender aquí va más allá de desarrollar habilidades. Con identidad descentralizada y funciones opcionales, cada paso que das puede destinar una pequeña aportación a quien tú elijas y convertir el aprendizaje cotidiano en becas.",
-  "focusAreas": ["TUTOR DE IDIOMAS", "TUTOR DE\nPROGRAMACIÓN", "PLANIFICADOR DE\nDOBLE CIUDADANÍA", "INVERSIÓN Y\nNEGOCIOS"],
+  "focusAreas": ["TUTOR DE\nIDIOMAS", "TUTOR DE\nPROGRAMACIÓN", "PLANIFICADOR DE\nDOBLE CIUDADANÍA", "INVERSIÓN Y\nNEGOCIOS"],
   "nahuaStoryFocus": "JUEGO DE HISTORIAS\nEN NÁHUATL",
   "nahuaStoryVerb": "JUEGA",
   "nahuaStoryKicker": "Juego de historias en náhuatl",

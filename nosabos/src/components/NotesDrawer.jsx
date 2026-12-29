@@ -3,16 +3,14 @@ import React, { useEffect, useMemo, useState, useRef } from "react";
 import {
   Accordion,
   AccordionButton,
-  AccordionIcon,
-  AccordionItem,
+    AccordionItem,
   AccordionPanel,
   Badge,
   Box,
   Button,
   Drawer,
   DrawerBody,
-  DrawerCloseButton,
-  DrawerContent,
+    DrawerContent,
   DrawerHeader,
   DrawerOverlay,
   Flex,
@@ -26,8 +24,9 @@ import {
   Text,
   VStack,
 } from "@chakra-ui/react";
+import { DrawerCloseButton, AccordionIcon } from "../paperIcons/chakra";
 import { RemoveScroll } from "react-remove-scroll";
-import { RiDeleteBinLine, RiVolumeUpLine, RiStopLine } from "react-icons/ri";
+import { RiDeleteBinLine, RiVolumeUpLine, RiStopLine, FiCheck, FiX } from "../paperIcons";
 import useNotesStore from "../hooks/useNotesStore";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound } from "../constants/sounds";
@@ -650,7 +649,7 @@ export default function NotesDrawer({
                 px={1.5}
                 borderRadius="sm"
               >
-                {note.wasCorrect ? "✓" : "✖"}
+                {note.wasCorrect ? <FiCheck size={10} style={{ marginBlock: 2 }} /> : <FiX size={10} style={{ marginBlock: 2 }} />}
               </Badge>
               <Text fontSize="xs" color={noteUi.mutedText}>
                 {formatDate(note.createdAt)} · {formatTime(note.createdAt)}

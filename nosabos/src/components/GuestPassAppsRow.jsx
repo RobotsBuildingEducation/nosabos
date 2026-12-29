@@ -1,6 +1,6 @@
 import React from "react";
 import { Button } from "@chakra-ui/react";
-import { LuKeyRound, LuLayoutGrid } from "react-icons/lu";
+import { LuKeyRound, LuLayoutGrid } from "../paperIcons";
 import GuestPassInfoRow from "./GuestPassInfoRow";
 import { storedSecretKey, useCopyText } from "./useGuestPassSharing";
 

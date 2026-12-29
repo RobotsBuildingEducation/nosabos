@@ -5,8 +5,8 @@ import {
   FormLabel,
   Text,
   Textarea,
-  useToast,
 } from "@chakra-ui/react";
+import { useToast } from "../paperIcons/chakra";
 import useUserStore from "../hooks/useUserStore";
 import {
   astraGoalsEnabled,

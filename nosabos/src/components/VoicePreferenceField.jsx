@@ -4,18 +4,16 @@ import {
   HStack,
   Menu,
   MenuButton,
-  MenuItemOption,
-  MenuList,
+    MenuList,
   MenuOptionGroup,
   Spinner,
   Text,
   Textarea,
   VStack,
   Button,
-  useToast,
 } from "@chakra-ui/react";
-import { ChevronDownIcon } from "@chakra-ui/icons";
-import { FaFemale, FaMale, FaMicrophoneAlt } from "react-icons/fa";
+import { MenuItemOption, useToast } from "../paperIcons/chakra";
+import { ChevronDownIcon, FaFemale, FaMale, FaMicrophoneAlt } from "../paperIcons/shared";
 import {
   getTTSPlayer,
   getTTSVoiceOption,

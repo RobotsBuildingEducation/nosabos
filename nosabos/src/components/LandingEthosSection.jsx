@@ -1,15 +1,10 @@
-import { useThemeStore } from "../useThemeStore";
 import { readPublicPageCopy } from "../features/publicCopy/index.js";
+import { heart, robot, schools } from "../paperIcons/landingScenes";
+import { PaperScene } from "../paperIcons/scene";
 
-const ARTWORK = [
-  "human-guidance",
-  "community-scholarships",
-  "technology-imagination",
-];
+const ARTWORK = [heart, schools, robot];
 
 export default function LandingEthosSection({ lang }) {
-  const themeMode = useThemeStore((s) => s.themeMode);
-  const artworkSuffix = themeMode === "dark" ? "-dark" : "";
   const copy = readPublicPageCopy("landing", lang).ethos;
   return (
     <section className="lp-section lp-ethos" aria-labelledby="lp-ethos-title">
@@ -19,15 +14,7 @@ export default function LandingEthosSection({ lang }) {
       <div className="lp-ethos-principles">
         {copy.principles.map((principle, index) => (
           <article className="lp-ethos-principle" key={principle.title}>
-            <img
-              className="lp-ethos-art"
-              src={`/images/ethos/${ARTWORK[index]}${artworkSuffix}.svg`}
-              alt=""
-              width="320"
-              height="280"
-              loading="lazy"
-              decoding="async"
-            />
+            <PaperScene className="lp-ethos-art" scene={ARTWORK[index]} />
             <h3>{principle.title}</h3>
             <div className="lp-ethos-description">
               <p className="lp-ethos-lead">{principle.lead}</p>

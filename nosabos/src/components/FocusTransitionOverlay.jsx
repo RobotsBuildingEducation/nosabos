@@ -9,8 +9,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Accordion,
   AccordionButton,
-  AccordionIcon,
-  AccordionItem,
+    AccordionItem,
   AccordionPanel,
   Box,
   Button,
@@ -19,8 +18,8 @@ import {
   Text,
   VStack,
 } from "@chakra-ui/react";
-import { CheckIcon } from "@chakra-ui/icons";
-import { FiArrowRight, FiBookOpen } from "react-icons/fi";
+import { AccordionIcon } from "../paperIcons/chakra";
+import { CheckIcon, FiArrowRight, FiBookOpen } from "../paperIcons";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { keyframes } from "@emotion/react";
 
@@ -595,12 +594,12 @@ export default function FocusTransitionOverlay({
                           bg="rgba(255, 255, 255, 0.16)"
                           border="1px solid rgba(255, 255, 255, 0.26)"
                         >
-                          <Text fontSize="xs" fontWeight="bold" letterSpacing="0.01em">
+                          <Text fontSize="xs" fontWeight="bold" letterSpacing="0.01em" display="flex" alignItems="center" gap={1.5}>
                             {completedLabel}
                             {celebration?.progress
                               ? ` ${celebration.progress.count}/${celebration.progress.target}`
-                              : ""}{" "}
-                            ✓
+                              : ""}
+                            <CheckIcon boxSize="1em" />
                           </Text>
                         </Box>
                       ) : null}

@@ -1,6 +1,6 @@
 import React from "react";
 import { Box, HStack, Icon, Text } from "@chakra-ui/react";
-import { FiMic } from "react-icons/fi";
+import { FiMic } from "../paperIcons";
 import { questionSquircleStyle } from "./questionUiStyles";
 
 export function SpeakSuccessCard({

@@ -1,7 +1,6 @@
 import React from "react";
 import { Box, HStack, SimpleGrid, Text, VStack } from "@chakra-ui/react";
-import { RiMoonClearFill } from "react-icons/ri";
-import { LuSun } from "react-icons/lu";
+import { RiMoonClearFill, LuSun } from "../paperIcons";
 
 const SELECTED_TEAL = "#38B2AC";
 const SELECTED_TEAL_HOVER = "#4FD1C5";

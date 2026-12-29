@@ -36,6 +36,7 @@ export function PrivacyPolicyModal({
   language = "en",
   isLightTheme,
   finalFocusRef,
+  closeIcon,
 }) {
   const { colorMode } = useColorMode();
   const light = isLightTheme ?? colorMode === "light";
@@ -64,7 +65,7 @@ export function PrivacyPolicyModal({
         maxH="calc(100dvh - 3rem)"
       >
         <ModalHeader pr={14} color={colors.text}>{copy.title}</ModalHeader>
-        <ModalCloseButton aria-label={copy.close} color={colors.text} _hover={{ bg: colors.hover }} />
+        <ModalCloseButton aria-label={copy.close} color={colors.text} _hover={{ bg: colors.hover }}>{closeIcon}</ModalCloseButton>
         <ModalBody px={{ base: 5, md: 8 }} color={colors.text}>
           {isOpen && (
             <Suspense fallback={<Box role="status" py={4}>Loading privacy policy…</Box>}>
@@ -89,7 +90,7 @@ export function PrivacyPolicyModal({
   );
 }
 
-export function PrivacyPolicyLink({ language = "en", isLightTheme }) {
+export function PrivacyPolicyLink({ language = "en", isLightTheme, closeIcon }) {
   const { isOpen, onOpen, onClose } = useDisclosure();
   const triggerRef = useRef(null);
 
@@ -116,6 +117,7 @@ export function PrivacyPolicyLink({ language = "en", isLightTheme }) {
         language={language}
         isLightTheme={isLightTheme}
         finalFocusRef={triggerRef}
+        closeIcon={closeIcon}
       />
     </>
   );
@@ -139,10 +141,10 @@ export function LinksPageLink() {
   );
 }
 
-export default function PrivacyPolicyFooter({ language = "en", isLightTheme, includeLinks = false }) {
+export default function PrivacyPolicyFooter({ language = "en", isLightTheme, includeLinks = false, closeIcon }) {
   return (
     <Box as="footer" position="relative" zIndex={1} textAlign="center" px={4} py={5} fontSize="sm" color="inherit">
-      <PrivacyPolicyLink language={language} isLightTheme={isLightTheme} />
+      <PrivacyPolicyLink language={language} isLightTheme={isLightTheme} closeIcon={closeIcon} />
       {includeLinks && <LinksPageLink />}
     </Box>
   );

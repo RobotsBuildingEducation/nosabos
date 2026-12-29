@@ -9,7 +9,7 @@ import {
   Input,
   Stack,
 } from "@chakra-ui/react";
-import { LuChevronDown, LuTicket } from "react-icons/lu";
+import { LuChevronDown, LuTicket } from "../paperIcons/shared";
 import { normalizeInviteCode } from "../utils/pendingInviteCode";
 import { inviteErrorKey } from "./invitePassesCopy";
 

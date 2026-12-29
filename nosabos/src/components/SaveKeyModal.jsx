@@ -2,8 +2,7 @@ import React, { useMemo, useRef, useState } from "react";
 import {
   Accordion,
   AccordionButton,
-  AccordionIcon,
-  AccordionItem,
+    AccordionItem,
   AccordionPanel,
   Box,
   Button,
@@ -12,16 +11,11 @@ import {
   Text,
   VStack,
 } from "@chakra-ui/react";
-import { SettingsIcon } from "@chakra-ui/icons";
-import { keyframes } from "@emotion/react";
+import { AccordionIcon } from "../paperIcons/chakra";
 import {
-  LuArrowLeftRight,
-  LuCheck,
-  LuCopy,
-  LuDownload,
-  LuLayoutGrid,
-  LuMonitorSmartphone,
-} from "react-icons/lu";
+  SettingsIcon, LuArrowLeftRight, LuCheck, LuCopy, LuDownload, LuLayoutGrid, LuMonitorSmartphone,
+} from "../paperIcons";
+import { keyframes } from "@emotion/react";
 import { selectSound, submitActionSound } from "../constants/sounds";
 import {
   noteHandsFreeHandAction,

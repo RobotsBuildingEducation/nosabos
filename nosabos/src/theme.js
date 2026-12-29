@@ -4,6 +4,7 @@ import { getColor, darken } from "@chakra-ui/theme-tools";
 
 import { menuAnatomy, modalAnatomy } from "@chakra-ui/anatomy";
 import { createMultiStyleConfigHelpers } from "@chakra-ui/styled-system";
+import { oneColor } from "./paperIcons/tone.js";
 
 const { definePartsStyle, defineMultiStyleConfig } =
   createMultiStyleConfigHelpers(menuAnatomy.keys);
@@ -129,6 +130,8 @@ const duoSolid = defineStyle((props) => {
     getColor(theme, `${colorScheme}.700`) ?? darken(bg, 16) ?? hoverBg;
 
   return {
+    // Paper icons on a colored button are drawn in the color of its text
+    ...oneColor,
     bg,
     color: "white",
     _hover: {

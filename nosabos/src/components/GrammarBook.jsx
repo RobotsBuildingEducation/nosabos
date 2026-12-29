@@ -30,10 +30,10 @@ import {
   Checkbox,
   CheckboxGroup,
   IconButton,
-  useToast,
-  Center,
+    Center,
   Spinner,
 } from "@chakra-ui/react";
+import { useToast } from "../paperIcons/chakra";
 import { doc, onSnapshot } from "firebase/firestore";
 import { SortableArea, SortableList, SortableItem } from "./dnd/Sortable";
 import {
@@ -45,8 +45,10 @@ import useUserStore from "../hooks/useUserStore";
 import { useSpeechPractice } from "../hooks/useSpeechPractice";
 import VoiceOrb from "./VoiceOrbNext";
 import translations from "../utils/translation";
-import { MdOutlineSupportAgent } from "react-icons/md";
-import { PiSpeakerHighDuotone, PiMicrophoneStageDuotone } from "react-icons/pi";
+import {
+  MdOutlineSupportAgent, PiSpeakerHighDuotone, PiMicrophoneStageDuotone, MdKeyboard,
+  Party, RiSeedlingLine, RiCheckLine,
+} from "../paperIcons";
 import ReactMarkdown from "react-markdown";
 import { createLessonSubmission } from "../utils/lessonSubmission.js";
 import { useLessonXp } from "../hooks/useLessonXp";
@@ -84,7 +86,6 @@ import { generateNoteContent, buildNoteObject } from "../utils/noteGeneration";
 import { buildAssistantLanguagePolicy, buildExerciseAssistancePolicy } from "../utils/assistantLanguagePolicy";
 import { captureCompanionMemory } from "../utils/companionMemory";
 import VirtualKeyboard from "./VirtualKeyboard";
-import { MdKeyboard } from "react-icons/md";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { submitActionSound, nextButtonSound, selectSound, submitSound } from "../constants/sounds";
 import LessonFlashcard, {
@@ -5397,7 +5398,7 @@ Return JSON ONLY:
           borderRadius="2xl"
           style={questionSquircleStyle}
         >
-          <Text fontSize="4xl">{quizPassed ? "🎉" : "🌱"}</Text>
+          {quizPassed ? <Party size={56} /> : <RiSeedlingLine size={56} />}
           <Text fontSize="2xl" fontWeight="900" textAlign="center">
             {quizPassed ? t("vocab_quiz_passed") : t("vocab_quiz_not_passed")}
           </Text>
@@ -6182,13 +6183,7 @@ Return JSON ONLY:
                             flexShrink={0}
                           >
                             {isSelected && (
-                              <Text
-                                color="white"
-                                fontSize="xs"
-                                fontWeight="bold"
-                              >
-                                ✓
-                              </Text>
+                              <RiCheckLine size={13} color="white" />
                             )}
                           </Box>
                           <Text flex="1" fontSize="md" {...targetTextProps}>
