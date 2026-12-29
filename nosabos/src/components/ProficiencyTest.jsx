@@ -74,6 +74,7 @@ import {
   translations,
 } from "../utils/translation";
 import { WaveBar } from "./WaveBar";
+import HalftoneArch from "./HalftoneArch";
 import ScoreReport from "./ScoreReport";
 import {
   SOFT_STOP_BUTTON_BG,
@@ -3380,16 +3381,12 @@ Return ONLY valid JSON:
             >
               {/* Header */}
               <Box
-                bg={isLightTheme ? APP_SURFACE : undefined}
-                bgGradient={
-                  isLightTheme
-                    ? undefined
-                    : levelInfo
-                      ? `linear(to-r, ${levelInfo.color}, purple.500)`
-                      : "linear(to-r, cyan.500, purple.500)"
-                }
+                position="relative"
+                overflow="hidden"
+                bg={isLightTheme ? APP_SURFACE : "#07080F"}
                 px={{ base: 5, md: 8 }}
-                py={{ base: 6, md: 7 }}
+                pt={{ base: 24, md: 7 }}
+                pb={{ base: 6, md: 7 }}
                 mt={4}
                 rounded="3xl"
                 border="1px solid"
@@ -3397,9 +3394,9 @@ Return ONLY valid JSON:
                   isLightTheme ? APP_BORDER : "rgba(255,255,255,0.12)"
                 }
                 boxShadow={isLightTheme ? APP_SHADOW : undefined}
-                sx={isLightTheme ? PAPER_PANEL_SX : undefined}
               >
-                <VStack spacing={3} align="center">
+                <HalftoneArch level={assessedLevel} isLight={isLightTheme} />
+                <VStack spacing={3} align="center" position="relative">
                   <Box
                     bg={isLightTheme ? APP_SURFACE : "whiteAlpha.200"}
                     p={3}
