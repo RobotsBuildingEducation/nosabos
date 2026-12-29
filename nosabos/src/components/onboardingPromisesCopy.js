@@ -1,4 +1,4 @@
-// The second onboarding step: what a learner can expect from their first 90
+// The last onboarding step: what a learner can expect from their first 90
 // dailies. A daily is one finished Today's Focus, so skipped days never break a
 // promise. Languages without a natural word for it say "session". Every line has
 // to stay true of what the app does (voice recordings, mistakes that come back as

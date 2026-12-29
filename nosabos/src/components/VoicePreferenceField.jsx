@@ -26,6 +26,8 @@ import {
   TTS_VOICE_OPTIONS,
 } from "../utils/tts";
 import { createGeminiLiveVoicePreviewPlayer } from "../utils/geminiLiveBridge";
+import { VOICE_SAMPLE_LINES } from "../utils/voiceSampleLines";
+import { createVoiceSample, loadVoiceSamples } from "../utils/voiceSamples";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
   DEFAULT_TARGET_LANGUAGE,
@@ -34,26 +36,7 @@ import {
 } from "../constants/languages";
 import { goalCopy } from "../utils/learningGoalCopy";
 
-const VOICE_PREVIEW_TEXT = {
-  ar: "أهلا، سنتدرب معا.",
-  de: "Hallo, wir üben zusammen.",
-  el: "Γεια σου, ας εξασκηθούμε μαζί.",
-  en: "Hi, I am ready to practice with you.",
-  es: "Hola, vamos a practicar juntos.",
-  fr: "Bonjour, on va pratiquer ensemble.",
-  ga: "Dia duit, cleachtfaimid le chéile.",
-  hi: "नमस्ते, चलो साथ अभ्यास करें.",
-  it: "Ciao, pratichiamo insieme.",
-  ja: "こんにちは。一緒に練習しましょう。",
-  nah: "Hola, vamos a practicar juntos.",
-  nl: "Hallo, we oefenen samen.",
-  pl: "Cześć, poćwiczmy razem.",
-  pt: "Olá, vamos praticar juntos.",
-  ru: "Привет, давай потренируемся.",
-  yua: "Hola, vamos a practicar juntos.",
-  zh: "你好，我们一起练习吧。",
-};
-
+// The OpenAI voices each introduce themselves; the others say their sample line.
 const VOICE_PREVIEW_LINES = {
   alloy: {
     en: "I'll keep things clear and steady while you practice.",
@@ -182,9 +165,8 @@ function getVoicePreviewText(voiceValue, language, normalizeVoice = normalizeTTS
   const voiceLines = VOICE_PREVIEW_LINES[normalizedVoice];
   return (
     voiceLines?.[language] ||
-    voiceLines?.en ||
-    VOICE_PREVIEW_TEXT[language] ||
-    VOICE_PREVIEW_TEXT.en
+    VOICE_SAMPLE_LINES[language] ||
+    VOICE_SAMPLE_LINES.en
   );
 }
 
@@ -216,6 +198,7 @@ function VoiceMenu({
   onOpen,
   onSelect,
   menuListMotionProps,
+  hideLabel = false,
 }) {
   const selectedOptionRef = useRef(null);
   const menuListRef = useRef(null);
@@ -259,9 +242,11 @@ function VoiceMenu({
 
   return (
     <Box>
-      <Text fontSize="xs" fontWeight="semibold" color="gray.400" mb={1}>
-        {label}
-      </Text>
+      {!hideLabel && (
+        <Text fontSize="xs" fontWeight="semibold" color="gray.400" mb={1}>
+          {label}
+        </Text>
+      )}
       <Menu autoSelect={false} isLazy matchWidth onOpen={handleOpen}>
         <MenuButton
           as={Button}
@@ -274,6 +259,7 @@ function VoiceMenu({
           _active={{ bg: "gray.750" }}
           w="100%"
           textAlign="left"
+          title={hideLabel ? label : undefined}
           padding={5}
           onClick={handleOpen}
         >
@@ -362,22 +348,6 @@ function VoiceMenu({
   );
 }
 
-function getPreviewLanguage(targetLang, supportLang) {
-  const normalizedSupport = normalizeSupportLanguage(
-    supportLang,
-    DEFAULT_SUPPORT_LANGUAGE,
-  );
-  if (TTS_LANG_TAG[normalizedSupport]) return normalizedSupport;
-
-  const normalizedTarget = normalizePracticeLanguage(
-    targetLang,
-    DEFAULT_TARGET_LANGUAGE,
-  );
-  if (TTS_LANG_TAG[normalizedTarget]) return normalizedTarget;
-
-  return DEFAULT_TARGET_LANGUAGE;
-}
-
 function isExpectedPreviewInterruption(error) {
   const name = String(error?.name || "").toLowerCase();
   const message = String(error?.message || error || "").toLowerCase();
@@ -410,6 +380,8 @@ export default function VoicePreferenceField({
   previewProvider = "openai-realtime",
   voiceLabel,
   personaLabel,
+  // Only the voice, under its own heading: no personality box.
+  voiceOnly = false,
 }) {
   const toast = useToast();
   const [isTestingVoice, setIsTestingVoice] = useState(false);
@@ -439,9 +411,10 @@ export default function VoicePreferenceField({
   }, []);
 
   const selectedVoice = useMemo(() => getVoiceOption(voice), [getVoiceOption, voice]);
-  const previewLanguage = useMemo(
-    () => getPreviewLanguage(targetLang, supportLang),
-    [supportLang, targetLang],
+  // Voices are heard in the language they are picked for.
+  const previewLanguage = normalizePracticeLanguage(
+    targetLang,
+    DEFAULT_TARGET_LANGUAGE,
   );
   const resolvedVoiceLabel =
     voiceLabel || t.settings_voice || t.onboarding_voice_title || "Voice";
@@ -461,6 +434,10 @@ export default function VoicePreferenceField({
   useEffect(() => {
     personaDraftRef.current = voicePersona || "";
   }, [voicePersona]);
+
+  useEffect(() => {
+    loadVoiceSamples(voiceOptions.map((option) => option.value));
+  }, [voiceOptions]);
 
   const clearPreviewTimeout = useCallback(() => {
     if (!previewTimeoutRef.current) return;
@@ -518,8 +495,12 @@ export default function VoicePreferenceField({
         previewLanguage,
         normalizeVoice,
       );
-      const player =
-        previewProvider === "gemini-live"
+      // Recorded with the app. Only a voice without a recording is made live.
+      const sample =
+        previewProvider === "gemini-live" && createVoiceSample(previewVoice);
+      const player = sample
+        ? { audio: sample }
+        : previewProvider === "gemini-live"
           ? await createGeminiLiveVoicePreviewPlayer({
               text: previewText,
               voice: previewVoice,
@@ -585,7 +566,8 @@ export default function VoicePreferenceField({
         toast({
           status: "error",
           title: t.tts_preview_failed || "Voice preview failed",
-          description: String(error?.message || error),
+          // New learners get the plain message without the technical details.
+          description: voiceOnly ? undefined : String(error?.message || error),
         });
       }
     }
@@ -597,6 +579,7 @@ export default function VoicePreferenceField({
     stopPreview,
     t,
     toast,
+    voiceOnly,
   ]);
 
   const handleVoiceSelect = useCallback(
@@ -668,28 +651,31 @@ export default function VoicePreferenceField({
           onOpen={handleVoiceMenuOpen}
           onSelect={handleVoiceSelect}
           menuListMotionProps={menuListMotionProps}
+          hideLabel={voiceOnly}
         />
 
-        <Box>
-          <HStack justify="space-between" align="center" mb={2}>
-            <Text fontSize="sm">{resolvedPersonaLabel}</Text>
-          </HStack>
-          <Textarea
-            value={voicePersona || ""}
-            onChange={handlePersonaChange}
-            bg="gray.700"
-            placeholder={personaPlaceholder}
-            rows={3}
-            resize="vertical"
-          />
-          <Box textAlign="right" minH="18px" mt={1}>
-            {(isPersonaSaved || showPersonaSaved) && (
-              <Text fontSize="xs" color="gray.400" role="status">
-                {savedPersonaLabel}
-              </Text>
-            )}
+        {!voiceOnly && (
+          <Box>
+            <HStack justify="space-between" align="center" mb={2}>
+              <Text fontSize="sm">{resolvedPersonaLabel}</Text>
+            </HStack>
+            <Textarea
+              value={voicePersona || ""}
+              onChange={handlePersonaChange}
+              bg="gray.700"
+              placeholder={personaPlaceholder}
+              rows={3}
+              resize="vertical"
+            />
+            <Box textAlign="right" minH="18px" mt={1}>
+              {(isPersonaSaved || showPersonaSaved) && (
+                <Text fontSize="xs" color="gray.400" role="status">
+                  {savedPersonaLabel}
+                </Text>
+              )}
+            </Box>
           </Box>
-        </Box>
+        )}
       </VStack>
     </Box>
   );

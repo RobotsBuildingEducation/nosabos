@@ -475,22 +475,20 @@ import { scheduleAfterNextPaint } from "./utils/afterPaint";
 import { fetchWithTimeout } from "./utils/fetchWithTimeout";
 import { isCommunityResourceLanguage } from "./data/communityLanguageResources";
 import {
-  getTutorVoiceOption,
   getTutorVoiceOptions,
-  getTutorVoicePreviewProvider,
   isOpenAITutorProvider,
   normalizeTutorVoice,
 } from "./utils/tutorRealtime";
-import { getActiveGeminiLiveModel } from "./utils/geminiLiveBridge";
+import {
+  tutorVoicePick,
+  tutorVoicePickerProps,
+  usesPracticeLanguageVoices,
+} from "./utils/tutorVoicePicker";
 import {
   findPracticeLanguageVoice,
-  geminiLiveModelSupportsLibraryVoices,
-  getPracticeLanguageVoiceOption,
   getPracticeLanguageVoiceOptions,
-  normalizeGeminiLiveVoice,
   normalizePracticeLanguageVoices,
   resolveGeminiLiveSessionVoices,
-  resolvePracticeLanguageVoice,
 } from "./utils/geminiLiveVoices";
 import { resolveConversationPersona } from "./utils/conversationVoicePreferences";
 import { isLegacyDefaultPersona } from "./utils/personaDefaults";
@@ -895,16 +893,6 @@ const personaDefaultFor = (lang) =>
 
 // Hands-Free speaks as the same tutor the learner configured: the Tutor's
 // voice and personality, with the same fallbacks Tutor.jsx uses.
-// The voice picker offers the voices of the model sessions are on: the
-// practice language's Gemini 4 Live voices (saved per language), or the
-// classic voices (progress.tutorVoice, default Naomi) when sessions run on
-// 3.1 / 3.8 — e.g. after Gemini 4 Live failed to connect. Sessions always get
-// both and use whichever their model can play.
-const usesPracticeLanguageVoices = (targetLang) =>
-  !isOpenAITutorProvider() &&
-  getPracticeLanguageVoiceOptions(targetLang).length > 0 &&
-  geminiLiveModelSupportsLibraryVoices(getActiveGeminiLiveModel());
-
 // Hands-free host voices: the practice language's Gemini 4 Live voice
 // (progress.tutorVoiceByLang) plus the backup voice 3.1 / 3.8 use.
 const handsFreeVoicesFor = (progress, targetLang) =>
@@ -3008,63 +2996,35 @@ function TopBar({
 
                         <VoicePreferenceField
                           t={t}
-                          voice={
-                            usesPracticeLanguageVoices(targetLang)
-                              ? resolvePracticeLanguageVoice(
-                                  tutorVoiceByLang,
-                                  targetLang,
-                                )
-                              : tutorVoice
-                          }
+                          {...tutorVoicePickerProps({
+                            targetLang,
+                            voiceByLang: tutorVoiceByLang,
+                            tutorVoice,
+                          })}
                           voicePersona={voicePersona}
                           targetLang={targetLang}
                           supportLang={appLanguage}
                           appLanguage={appLanguage}
-                          voiceOptions={
-                            usesPracticeLanguageVoices(targetLang)
-                              ? getPracticeLanguageVoiceOptions(targetLang)
-                              : getTutorVoiceOptions()
-                          }
-                          normalizeVoice={
-                            usesPracticeLanguageVoices(targetLang)
-                              ? normalizeGeminiLiveVoice
-                              : normalizeTutorVoice
-                          }
-                          getVoiceOption={
-                            usesPracticeLanguageVoices(targetLang)
-                              ? (value) =>
-                                  getPracticeLanguageVoiceOption(
-                                    { [targetLang]: value },
-                                    targetLang,
-                                  )
-                              : getTutorVoiceOption
-                          }
-                          previewProvider={getTutorVoicePreviewProvider()}
                           onVoiceChange={(nextVoice, nextPersona) => {
                             const persona = String(
                               nextPersona ?? voicePersona ?? "",
                             ).slice(0, 240);
                             setVoicePersona(persona);
                             rememberTextDraft("voicePersona", persona);
-                            if (usesPracticeLanguageVoices(targetLang)) {
-                              // Saved for this practice language only.
-                              const picked = normalizePracticeLanguageVoices({
-                                [targetLang]: nextVoice,
-                              });
+                            const picked = tutorVoicePick(
+                              targetLang,
+                              nextVoice,
+                            );
+                            if (picked.tutorVoiceByLang) {
                               setTutorVoiceByLang((prev) => ({
                                 ...prev,
-                                ...picked,
+                                ...picked.tutorVoiceByLang,
                               }));
-                              persistSettingsAfterPaint({
-                                tutorVoiceByLang: picked,
-                                tutorVoicePersona: persona,
-                              });
-                              return;
+                            } else {
+                              setTutorVoice(picked.tutorVoice);
                             }
-                            const normalized = normalizeTutorVoice(nextVoice);
-                            setTutorVoice(normalized);
                             persistSettingsAfterPaint({
-                              tutorVoice: normalized,
+                              ...picked,
                               tutorVoicePersona: persona,
                             });
                           }}
@@ -6612,6 +6572,10 @@ export default function App() {
         supportLang: normalizedSupportLang,
         voice: "marin",
         tutorVoice: normalizeTutorVoice(payload.tutorVoice ?? payload.voice),
+        tutorVoiceByLang: normalizePracticeLanguageVoices({
+          ...(user?.progress?.tutorVoiceByLang || {}),
+          ...(payload.tutorVoiceByLang || {}),
+        }),
         tutorVoicePersona:
           personaForSupportLanguage(incomingPersona, normalizedSupportLang) ??
           personaDefaultFor(normalizedSupportLang),
@@ -14286,7 +14250,11 @@ export default function App() {
   const onboardingInitialDraft = {
     ...(user?.progress || {}),
     ...(user?.onboarding?.draft || {}),
-    displayName: user?.displayName || "",
+    // A name just typed on the landing page wins over an older saved one.
+    displayName:
+      (localStorage.getItem("displayName") || "").trim() ||
+      user?.displayName ||
+      "",
     tutorVolume:
       user?.onboarding?.draft?.tutorVolume ??
       user?.tutorVolume ??

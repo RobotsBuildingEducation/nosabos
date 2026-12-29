@@ -1,4 +1,4 @@
-// The username field on the first onboarding step.
+// The username field on the second onboarding step, for accounts without a name.
 const ONBOARDING_USERNAME_COPY = {
   en: {
     title: "Username",

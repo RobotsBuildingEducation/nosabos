@@ -16,7 +16,6 @@ import { INVITE_PASSES_ENABLED } from "../utils/invitePassConfig";
 import { emptyPassStatus } from "../utils/invitePassModel";
 import GrowingVoiceWave from "./GrowingVoiceWave";
 import GuestPassTicket from "./GuestPassTicket";
-import SignupInviteCode from "./SignupInviteCode";
 import { invitePassesCopy } from "./invitePassesCopy";
 import { onboardingPromisesCopy, PROMISE_DAILIES } from "./onboardingPromisesCopy";
 
@@ -136,7 +135,7 @@ function TicketText({ title, body }) {
 }
 
 // The free days every new account can unlock, and what inviting friends adds.
-function FreeDays({ lang, invite }) {
+function FreeDays({ lang, hasInviteCode }) {
   const status = useMemo(() => emptyPassStatus(), []);
   const t = useMemo(() => invitePassesCopy(lang, status), [lang, status]);
   const isRtl = getLanguageDirection(lang) === "rtl";
@@ -145,7 +144,7 @@ function FreeDays({ lang, invite }) {
       <GuestPassTicket icon={LuGift} color="teal.500" isRtl={isRtl}>
         <TicketText
           title={t("setupFreeTitle", { count: status.starterDays })}
-          body={t(invite.hasCode ? "setupGiftBody" : "setupFreeBody")}
+          body={t(hasInviteCode ? "setupGiftBody" : "setupFreeBody")}
         />
       </GuestPassTicket>
       <GuestPassTicket icon={LuTicket} color="teal.400" isRtl={isRtl}>
@@ -154,14 +153,17 @@ function FreeDays({ lang, invite }) {
           body={t("invitedPassesBody")}
         />
       </GuestPassTicket>
-      <SignupInviteCode invite={invite} lang={lang} />
     </VStack>
   );
 }
 
-// Second onboarding step: nothing to fill in, just where the next 90 dailies lead
+// Last onboarding step: nothing to fill in, just where the next 90 dailies lead
 // and what it costs to try.
-export default function OnboardingPromises({ lang, goal = "", invite }) {
+export default function OnboardingPromises({
+  lang,
+  goal = "",
+  hasInviteCode = false,
+}) {
   const copy = onboardingPromisesCopy(lang);
   const reduceMotion = Boolean(useReducedMotion());
   const isLight = useThemeStore((state) => state.themeMode) === "light";
@@ -187,7 +189,9 @@ export default function OnboardingPromises({ lang, goal = "", invite }) {
           />
         ))}
       </VStack>
-      {INVITE_PASSES_ENABLED ? <FreeDays lang={lang} invite={invite} /> : null}
+      {INVITE_PASSES_ENABLED ? (
+        <FreeDays lang={lang} hasInviteCode={hasInviteCode} />
+      ) : null}
     </VStack>
   );
 }

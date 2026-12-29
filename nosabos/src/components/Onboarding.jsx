@@ -55,7 +55,10 @@ import { syncDocumentLanguage } from "../utils/documentLanguage";
 import RandomCharacter from "./RandomCharacter";
 import OnboardingPromises from "./OnboardingPromises";
 import { onboardingPromisesCopy } from "./onboardingPromisesCopy";
+import { onboardingStepsCopy } from "./onboardingStepsCopy";
 import { onboardingUsernameCopy } from "./onboardingUsernameCopy";
+import SignupInviteCode from "./SignupInviteCode";
+import VoicePreferenceField from "./VoicePreferenceField";
 import useSignupInviteCode from "../hooks/useSignupInviteCode";
 import CommunityLanguageResourcesModal from "./CommunityLanguageResourcesModal";
 import SupportLanguageMenu from "./SupportLanguageMenu";
@@ -66,12 +69,13 @@ import {
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
 import { normalizeTutorVoice } from "../utils/tutorRealtime";
+import { tutorVoicePick, tutorVoicePickerProps } from "../utils/tutorVoicePicker";
 import { isLegacyDefaultPersona } from "../utils/personaDefaults";
 import { isNsecSecretKeyLike } from "../utils/nostrKeyDetection";
 
 const BASE_PATH = "/onboarding";
 const DEFAULT_VOICE_PAUSE_MS = 1200;
-const STEP_COUNT = 2;
+const STEP_CHARACTERS = { languages: "24", details: "31", promises: "33" };
 
 const personaDefaultFor = (lang) =>
   translations?.[lang]?.DEFAULT_PERSONA ||
@@ -199,7 +203,6 @@ export default function Onboarding({
 
   const {
     level,
-    tutorVoice,
     pauseMs,
     soundEnabled,
     soundVolume,
@@ -207,20 +210,43 @@ export default function Onboarding({
     themeMode,
   } = defaults;
   const [targetLang, setTargetLang] = useState(defaults.targetLang);
+  const [voicePicks, setVoicePicks] = useState({
+    tutorVoice: defaults.tutorVoice,
+    tutorVoiceByLang: initialDraft.tutorVoiceByLang || {},
+  });
   const goalsEnabled = astraGoalsEnabled();
   const stepCopy = goalOnboardingCopy(supportLang);
   const stepHeadingRef = useRef(null);
   const stepBodyRef = useRef(null);
-  // 1: username, languages and goal. 2: what the first 90 dailies lead to.
+  const usernameCopy = onboardingUsernameCopy(supportLang);
+  const [displayName, setDisplayName] = useState(
+    initialDraft.displayName || "",
+  );
+  // People arriving from /links have just copied their secret key, and this name
+  // is public.
+  const isSecretKeyAsName = isNsecSecretKeyLike(displayName);
+  // The landing page already asks for a name, but it can be left blank there.
+  const [asksForName] = useState(
+    () => !displayName.trim() || isSecretKeyAsName,
+  );
+  // languages: support and practice language, tutor voice. details: goal, invite
+  // code and a missing username. promises: what the first 90 dailies lead to.
+  const steps = [
+    "languages",
+    ...(asksForName || goalsEnabled || !inviteCode.isHidden ? ["details"] : []),
+    "promises",
+  ];
   const [step, setStep] = useState(1);
+  const stepId = steps[step - 1];
+  const stepsCopy = onboardingStepsCopy(supportLang);
   const promisesCopy = onboardingPromisesCopy(supportLang);
-  // Starting waits until the end of step 2 has been on screen once. A screen
+  // Starting waits until the end of the promises has been on screen once. A screen
   // tall enough to show everything passes right away.
   const promisesEndRef = useRef(null);
   const [hasSeenPromises, setHasSeenPromises] = useState(false);
   useEffect(() => {
     const end = promisesEndRef.current;
-    if (step !== 2 || hasSeenPromises || !end) return undefined;
+    if (stepId !== "promises" || hasSeenPromises || !end) return undefined;
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) setHasSeenPromises(true);
@@ -229,14 +255,7 @@ export default function Onboarding({
     );
     observer.observe(end);
     return () => observer.disconnect();
-  }, [step, hasSeenPromises]);
-  const usernameCopy = onboardingUsernameCopy(supportLang);
-  const [displayName, setDisplayName] = useState(
-    initialDraft.displayName || "",
-  );
-  // People arriving from /links have just copied their secret key, and this name
-  // is public.
-  const isSecretKeyAsName = isNsecSecretKeyLike(displayName);
+  }, [stepId, hasSeenPromises]);
   const [learningGoals, setLearningGoals] = useState(
     initialDraft.learningGoals || {},
   );
@@ -340,7 +359,7 @@ export default function Onboarding({
       const payload = {
         level,
         supportLang,
-        tutorVoice,
+        ...voicePicks,
         tutorVoicePersona: voicePersona,
         targetLang,
         displayName: displayName.trim(),
@@ -423,13 +442,13 @@ export default function Onboarding({
                   ui.onboarding_step_indicator || "Step {current} of {total}"
                 )
                   .replace("{current}", step)
-                  .replace("{total}", STEP_COUNT)}
+                  .replace("{total}", steps.length)}
                 spacing={2}
                 mb={4}
               >
-                {Array.from({ length: STEP_COUNT }, (_, index) => (
+                {steps.map((id, index) => (
                   <Box
-                    key={index}
+                    key={id}
                     flex="1"
                     h="6px"
                     borderRadius="full"
@@ -443,8 +462,8 @@ export default function Onboarding({
                 <HStack display="flex" alignItems="center" spacing={2.5}>
                   <Box flexShrink={0}>
                     <RandomCharacter
-                      key={step}
-                      notSoRandomCharacter={step === 1 ? "24" : "33"}
+                      key={stepId}
+                      notSoRandomCharacter={STEP_CHARACTERS[stepId]}
                       containerHeight="60px"
                     />
                   </Box>
@@ -456,28 +475,30 @@ export default function Onboarding({
                     fontWeight="bold"
                     fontSize="2xl"
                   >
-                    {step === 1
+                    {stepId === "languages"
                       ? ui.onboarding_title || "Welcome"
-                      : promisesCopy.title}
+                      : stepId === "details"
+                        ? stepsCopy.detailsTitle
+                        : promisesCopy.title}
                   </Text>
                 </HStack>
-                {step === 1 ? (
+                {stepId === "languages" ? (
                   <Text opacity={0.85} fontSize="sm">
                     {ui.onboarding_subtitle}
                   </Text>
                 ) : null}
               </VStack>
 
-              {step === 2 ? (
+              {stepId === "promises" ? (
                 <>
                   <OnboardingPromises
                     lang={supportLang}
                     goal={goalsEnabled ? learningGoals[targetLang] || "" : ""}
-                    invite={inviteCode}
+                    hasInviteCode={inviteCode.hasCode}
                   />
                   <Box ref={promisesEndRef} h="1px" aria-hidden="true" />
                 </>
-              ) : (
+              ) : stepId === "details" ? (
                 <Box
                   display="flex"
                   flexDirection="column"
@@ -485,34 +506,94 @@ export default function Onboarding({
                 >
                   <VStack align="stretch" spacing={4} w="100%">
                     {/* Username */}
-                    <FormControl
-                      bg="gray.800"
-                      p={3}
-                      rounded="md"
-                      isInvalid={isSecretKeyAsName}
-                    >
-                      <FormLabel fontSize="sm" fontWeight="semibold" mb={1}>
-                        {usernameCopy.title}
-                      </FormLabel>
-                      <Text fontSize="xs" opacity={0.7} mb="12px">
-                        {usernameCopy.description}
-                      </Text>
-                      <Input
-                        value={displayName}
-                        onChange={(event) => setDisplayName(event.target.value)}
-                        placeholder={usernameCopy.placeholder}
-                        maxLength={50}
-                        autoComplete="nickname"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        bg="gray.700"
-                        fontSize="16px"
-                      />
-                      <FormErrorMessage fontSize="xs">
-                        {usernameCopy.secretKey}
-                      </FormErrorMessage>
-                    </FormControl>
+                    {asksForName && (
+                      <FormControl
+                        bg="gray.800"
+                        p={3}
+                        rounded="md"
+                        isInvalid={isSecretKeyAsName}
+                      >
+                        <FormLabel fontSize="sm" fontWeight="semibold" mb={1}>
+                          {usernameCopy.title}
+                        </FormLabel>
+                        <Text fontSize="xs" opacity={0.7} mb="12px">
+                          {usernameCopy.description}
+                        </Text>
+                        <Input
+                          value={displayName}
+                          onChange={(event) => setDisplayName(event.target.value)}
+                          placeholder={usernameCopy.placeholder}
+                          maxLength={50}
+                          autoComplete="nickname"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          bg="gray.700"
+                          fontSize="16px"
+                        />
+                        <FormErrorMessage fontSize="xs">
+                          {usernameCopy.secretKey}
+                        </FormErrorMessage>
+                      </FormControl>
+                    )}
 
+                    {/* Learning Goal */}
+                    {goalsEnabled && (
+                      <Box
+                        bg="gray.800"
+                        p={3}
+                        rounded="md"
+                        display="flex"
+                        flexDirection="column"
+                      >
+                        <LearningGoalField
+                          lang={supportLang}
+                          value={learningGoals[targetLang] || ""}
+                          onChange={(value) =>
+                            setLearningGoals((previous) => ({
+                              ...previous,
+                              [targetLang]: value,
+                            }))
+                          }
+                          description={stepCopy.description}
+                          minH="100px"
+                          rows={3}
+                          textareaBg="gray.700"
+                        />
+                        <Text
+                          mt={2}
+                          fontSize="xs"
+                          lineHeight="tall"
+                          color="var(--app-text-secondary)"
+                          opacity={0.88}
+                        >
+                          {stepCopy.hint
+                            .split("{settingsIcon}")
+                            .map((part, index) => (
+                              <React.Fragment key={index}>
+                                {index > 0 && (
+                                  <SettingsIcon
+                                    aria-hidden="true"
+                                    boxSize="0.95em"
+                                    verticalAlign="-0.1em"
+                                  />
+                                )}
+                                {part}
+                              </React.Fragment>
+                            ))}
+                        </Text>
+                      </Box>
+                    )}
+
+                    <SignupInviteCode invite={inviteCode} lang={supportLang} />
+                  </VStack>
+                </Box>
+              ) : (
+                <Box
+                  display="flex"
+                  flexDirection="column"
+                  mb={{ base: 4, md: 5 }}
+                >
+                  <VStack align="stretch" spacing={4} w="100%">
                     {/* Support Language */}
                     <Box
                       bg="gray.800"
@@ -628,60 +709,44 @@ export default function Onboarding({
                       </Menu>
                     </Box>
 
-                    {/* Learning Goal */}
-                    {goalsEnabled && (
-                      <Box
-                        bg="gray.800"
-                        p={3}
-                        rounded="md"
-                        display="flex"
-                        flexDirection="column"
-                      >
-                        <LearningGoalField
-                          lang={supportLang}
-                          value={learningGoals[targetLang] || ""}
-                          onChange={(value) =>
-                            setLearningGoals((previous) => ({
-                              ...previous,
-                              [targetLang]: value,
-                            }))
-                          }
-                          description={stepCopy.description}
-                          minH="100px"
-                          rows={3}
-                          textareaBg="gray.700"
-                        />
-                        <Text
-                          mt={2}
-                          fontSize="xs"
-                          lineHeight="tall"
-                          color="var(--app-text-secondary)"
-                          opacity={0.88}
-                        >
-                          {stepCopy.hint
-                            .split("{settingsIcon}")
-                            .map((part, index) => (
-                              <React.Fragment key={index}>
-                                {index > 0 && (
-                                  <SettingsIcon
-                                    aria-hidden="true"
-                                    boxSize="0.95em"
-                                    verticalAlign="-0.1em"
-                                  />
-                                )}
-                                {part}
-                              </React.Fragment>
-                            ))}
-                        </Text>
-                      </Box>
-                    )}
+                    {/* Tutor Voice */}
+                    <VoicePreferenceField
+                      // A sample still playing belongs to the previous language.
+                      key={targetLang}
+                      t={ui}
+                      {...tutorVoicePickerProps({
+                        targetLang,
+                        voiceByLang: voicePicks.tutorVoiceByLang,
+                        tutorVoice: voicePicks.tutorVoice,
+                      })}
+                      voicePersona={voicePersona}
+                      targetLang={targetLang}
+                      supportLang={supportLang}
+                      appLanguage={supportLang}
+                      heading={stepsCopy.voiceTitle}
+                      voiceLabel={stepsCopy.voiceTitle}
+                      description={stepsCopy.voiceDescription}
+                      onVoiceChange={(voice) => {
+                        const picked = tutorVoicePick(targetLang, voice);
+                        setVoicePicks((previous) => ({
+                          ...previous,
+                          ...picked,
+                          tutorVoiceByLang: {
+                            ...previous.tutorVoiceByLang,
+                            ...picked.tutorVoiceByLang,
+                          },
+                        }));
+                      }}
+                      onSelectSound={() => playOnboardingSound(selectSound)}
+                      voiceOnly
+                    />
                   </VStack>
                 </Box>
               )}
             </Box>
           </DrawerBody>
 
-          {/* Complete onboarding with the saved defaults for voice and effects. */}
+          {/* Complete onboarding with the saved defaults for personality and effects. */}
           <Box
             px={6}
             pt={4}
@@ -705,16 +770,17 @@ export default function Onboarding({
                 size="lg"
                 colorScheme="teal"
                 onClick={
-                  step < STEP_COUNT ? () => goToStep(step + 1) : handleStart
+                  step < steps.length ? () => goToStep(step + 1) : handleStart
                 }
                 isDisabled={
-                  isSecretKeyAsName || (step === 2 && !hasSeenPromises)
+                  (stepId === "details" && isSecretKeyAsName) ||
+                  (stepId === "promises" && !hasSeenPromises)
                 }
                 isLoading={isSaving}
                 loadingText={ui.common_saving}
                 flex="1"
               >
-                {step < STEP_COUNT
+                {step < steps.length
                   ? ui.onboarding_cta_next || "Next"
                   : ui.onboarding_cta_start}
               </Button>

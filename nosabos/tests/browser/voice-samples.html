@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Tutor voice samples</title>
+  <style>
+    body { font: 16px system-ui; max-width: 900px; margin: 32px auto; padding: 16px; }
+    table { border-collapse: collapse; width: 100%; }
+    td, th { padding: 8px; border-bottom: 1px solid #ccc; text-align: left; }
+  </style>
+  <h1>Tutor voice samples</h1>
+  <p>Records what each tutor voice says when it is picked, once, with Gemini (about $0.002 a voice). Run <code>node scripts/saveVoiceSamples.mjs</code> first.</p>
+  <button id="missing">Record missing voices</button>
+  <table><thead><tr><th>Voice</th><th>Line</th><th>Heard back</th><th>Sample</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+  <script type="module" src="./voice-samples.js"></script>
+</html>
