@@ -501,9 +501,9 @@ export async function prepareLegacyEpisodeScenario(args) {
   const number = stored ? stored.number + 1 : 0;
   if (!storiesInProgress.has(storyKey)) {
     const writing = (async () => {
-      const { callResponses } = await import("../../../utils/llm");
+      const { askGemini } = await import("../askGemini");
       const story = await writeStory({
-        ask: (input, generationConfig) => callResponses({ input, generationConfig }),
+        ask: (input, generationConfig) => askGemini({ input, generationConfig }),
         targetLang,
         supportLang,
         targetLangName: getLanguagePromptName(targetLang) || targetLang,

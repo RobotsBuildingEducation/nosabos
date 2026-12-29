@@ -4,7 +4,7 @@ import {
   normalizePracticeLanguage,
   normalizeSupportLanguage,
 } from "../../constants/languages";
-import { callResponses } from "../../utils/llm";
+import { askGemini } from "./askGemini";
 import { getAdultBeginnerToneRule } from "../../utils/adultBeginnerTone";
 import { splitDialogueSubtext } from "../../utils/dialogueFormatting";
 import {
@@ -20,8 +20,6 @@ import {
   normalizeScenarioObjects,
   readEnvironmentAmbientColor,
 } from "./worldGen";
-
-const SCENARIO_MODEL = "gpt-6-luna";
 
 const CEFR_LEVELS_FOR_GAME = ["Pre-A1", "A1", "A2", "B1", "B2", "C1", "C2"];
 
@@ -933,8 +931,7 @@ async function enrichQuestGatherVisuals(
     .filter(Boolean)
     .join("\n");
 
-  const raw = await callResponses({
-    model: SCENARIO_MODEL,
+  const raw = await askGemini({
     input: prompt,
   });
   const parsed = parseJSON(raw);
@@ -976,8 +973,7 @@ async function enrichQuestGatherSupportCopy(
   ].join("\n");
 
   try {
-    const raw = await callResponses({
-      model: SCENARIO_MODEL,
+    const raw = await askGemini({
       input: prompt,
     });
     const parsed = parseJSON(raw);
@@ -1763,8 +1759,7 @@ async function adaptQuestForReviewContext(
     JSON.stringify(protectedQuest),
   ].join("\n");
 
-  const localizedRaw = await callResponses({
-    model: SCENARIO_MODEL,
+  const localizedRaw = await askGemini({
     input: prompt,
     // Reauthoring dialogue into meaningful, unit-specific scenes is a creative
     // task — give the model a real thinking budget (instead of the default
@@ -3826,8 +3821,7 @@ export async function generateScenarioWithAI(
     performanceContext,
   });
 
-  const text = await callResponses({
-    model: SCENARIO_MODEL,
+  const text = await askGemini({
     input: prompt,
   });
 

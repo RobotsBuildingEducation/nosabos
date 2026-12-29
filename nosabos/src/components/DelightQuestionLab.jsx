@@ -3580,7 +3580,7 @@ export default function DelightQuestionLab({
     targetText: speechTargetText,
     targetLang,
     onResult: handleSpeechPracticeResult,
-    timeoutMs: 2000,
+    pauseMs: 2000,
   });
   const cancelQuestionSpeech = useCallback(() => {
     pendingSpeechSubmissionRef.current = null;

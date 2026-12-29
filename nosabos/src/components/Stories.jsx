@@ -1659,7 +1659,7 @@ function SpeakingStoryMode({
     targetText: currentSentence?.tgt || "",
     targetLang,
     onResult: handleEvaluationResult,
-    timeoutMs: pauseMs,
+    pauseMs,
   });
 
   const isRecording = isSpeakRecording;

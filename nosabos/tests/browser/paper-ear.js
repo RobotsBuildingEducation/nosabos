@@ -3,12 +3,13 @@
 import { createElement, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { useSpeechPractice } from "/src/hooks/useSpeechPractice.js";
+import { canRecordSpeech } from "/src/utils/spokenAnswer.js";
 
 let give = null, api = null, count = 0;
 function Ear({ job }) {
   const told = useRef(false);
   const { startRecording, stopRecording, isRecording } = useSpeechPractice({
-    targetText: job.target, targetLang: "es", vadSilenceDurationMs: 1200, speechStopDelayMs: 900, responseDoneDelayMs: 600,
+    targetText: job.target, targetLang: "es", supportLang: "en", pauseMs: 1200,
     onResult: ({ recognizedText }) => job.text((recognizedText || "").trim()),
   });
   useEffect(() => { api = { stop: stopRecording }; }, [stopRecording]);
@@ -31,7 +32,7 @@ createRoot(document.createElement("div")).render(createElement(Ears));
 // `ready` once it is listening, then `text` with what it heard, or nothing.
 // Returns how to stop: `stop(true)` drops it without an answer.
 export function listen({ target, ready, text, fail }) {
-  if (!give || typeof RTCPeerConnection === "undefined" || !navigator.mediaDevices?.getUserMedia) return null;
+  if (!give || !canRecordSpeech()) return null;
   give({ id: ++count, target, ready, text, fail });
   return (drop) => (drop ? give(null) : api?.stop());
 }

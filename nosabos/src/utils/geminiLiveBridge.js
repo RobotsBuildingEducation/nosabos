@@ -232,7 +232,7 @@ function uid() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
-function toBase64(arrayBuffer) {
+export function toBase64(arrayBuffer) {
   const bytes = new Uint8Array(arrayBuffer);
   let binary = "";
   const chunkSize = 0x8000;
@@ -240,6 +240,35 @@ function toBase64(arrayBuffer) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   }
   return btoa(binary);
+}
+
+// The live calls' 16 kHz microphone reader, for a recording outside a call.
+// Gives back a function that disconnects it.
+export async function openMicPcm(ctx, stream, onPcm) {
+  if (!registeredWorkletContexts.has(ctx)) {
+    const url = URL.createObjectURL(
+      new Blob([AUDIO_WORKLET_SOURCE], { type: "application/javascript" }),
+    );
+    try {
+      await ctx.audioWorklet.addModule(url);
+      registeredWorkletContexts.add(ctx);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  const source = ctx.createMediaStreamSource(stream);
+  const reader = new AudioWorkletNode(ctx, AUDIO_WORKLET_NAME, {
+    processorOptions: { targetSampleRate: INPUT_SAMPLE_RATE },
+  });
+  reader.port.onmessage = ({ data }) => {
+    if (data?.byteLength) onPcm(data);
+  };
+  source.connect(reader);
+  return () => {
+    reader.port.onmessage = null;
+    reader.disconnect();
+    source.disconnect();
+  };
 }
 
 function fromBase64(base64) {

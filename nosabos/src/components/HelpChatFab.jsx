@@ -52,7 +52,7 @@ import {
 } from "react-icons/fa";
 import { MdOutlineSupportAgent } from "react-icons/md";
 import VoiceWaveIcon from "./VoiceWaveIcon";
-import { TTS_LANG_TAG, normalizeTTSVoice, getTTSPlayer, startTTSPlayback } from "../utils/tts";
+import { TTS_LANG_TAG, getTTSPlayer, startTTSPlayback } from "../utils/tts";
 import useSpeechReady from "../hooks/useSpeechReady";
 
 const SAVED_CHATS_KEY = "nosabos_helpchat_saved_chats";
@@ -80,15 +80,13 @@ const LANG_COLORS = {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import {
-  appCheckFetch,
-  simplemodel,
-} from "../firebaseResources/firebaseResources";
+import { simplemodel } from "../firebaseResources/firebaseResources";
 import { translations } from "../utils/translation";
 import { getGermanCopy } from "../utils/germanCopy";
 import { FiSend } from "react-icons/fi";
 import { RiVolumeUpLine } from "react-icons/ri";
 import useSoundSettings from "../hooks/useSoundSettings";
+import useUserStore from "../hooks/useUserStore";
 import { selectSound, submitActionSound, clickSound } from "../constants/sounds";
 import BottomDrawerDragHandle from "./BottomDrawerDragHandle";
 import useBottomDrawerSwipeDismiss from "../hooks/useBottomDrawerSwipeDismiss";
@@ -97,6 +95,7 @@ import { useThemeStore } from "../useThemeStore";
 import { APP_SQUIRCLE_SHAPE } from "../theme";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
+  LANGUAGE_LOCALES,
   normalizePracticeLanguage,
   normalizeSupportLanguage,
 } from "../constants/languages";
@@ -112,13 +111,13 @@ import {
   parseMorphemeTranslationPlan,
 } from "../utils/helpChatMorpheme";
 
-import { getRealtimeUrl } from "../utils/proxyEndpoints";
-import { getReportedMicIssue, requestMicrophone } from "../utils/micAccess";
+import { resolveConversationVoices } from "../utils/conversationVoicePreferences";
+import { buildThinkingPauseInputConfig } from "../utils/geminiLiveBridge";
+import { openGeminiCall } from "../utils/geminiPracticeCall";
+import { getReportedMicIssue } from "../utils/micAccess";
 
-const REALTIME_MODEL =
-  (import.meta.env.VITE_REALTIME_MODEL || "gpt-realtime-2.1-mini") + "";
-
-const REALTIME_URL = getRealtimeUrl(REALTIME_MODEL);
+// A question can take a moment to put together: don't answer over it.
+const THINKING_PAUSE_MS = 2000;
 const AUTO_DISCONNECT_MS = 15000;
 const APP_SURFACE = "var(--app-surface)";
 const APP_SURFACE_ELEVATED = "var(--app-surface-elevated)";
@@ -354,7 +353,6 @@ const HelpChatFab = forwardRef(
     );
 
     const ui = translations[uiLang] || translations.en;
-    const selectedVoice = useMemo(() => normalizeTTSVoice(), []);
     const helpUi = useMemo(
       () => ({
         noMessagesTitle: supportCopy(
@@ -645,15 +643,22 @@ const HelpChatFab = forwardRef(
     const [realtimeStatus, setRealtimeStatus] = useState("disconnected"); // disconnected | connecting | connected
     const [realtimeStream, setRealtimeStream] = useState(null);
     const audioRef = useRef(null);
-    const pcRef = useRef(null);
     const localRef = useRef(null);
     const dcRef = useRef(null);
+    // Lets a call that is still connecting be hung up
+    const realtimeAttemptRef = useRef(null);
+    // The saved Tutor volume applies here too, live during a call.
+    const tutorVolume = useSoundSettings((s) => s.tutorVolume);
+    useEffect(() => {
+      dcRef.current?.setOutputGain?.(tutorVolume);
+    }, [tutorVolume]);
     const realtimeAliveRef = useRef(false);
     const realtimeAutoStopTimerRef = useRef(null);
     const stopRealtimeRef = useRef(() => {});
     const currentAssistantIdRef = useRef(null);
     const messageSortOrderRef = useRef(0);
     const realtimeTurnQueueRef = useRef([]);
+    const lastUserMessageIdRef = useRef(null);
     const realtimeResponseToMessageRef = useRef(new Map());
 
     // -- helpers ---------------------------------------------------------------
@@ -1525,88 +1530,29 @@ const HelpChatFab = forwardRef(
       }, AUTO_DISCONNECT_MS);
     }, [clearRealtimeAutoStopTimer]);
 
-    const buildRealtimeTurnDetection = useCallback(
-      () => ({
-        type: "server_vad",
-        silence_duration_ms: 2000,
-        threshold: 0.35,
-        prefix_padding_ms: 120,
-        interrupt_response: false,
-      }),
-      [],
-    );
-
-    const disableRealtimeVAD = useCallback(() => {
-      try {
-        pcRef.current?.getSenders?.().forEach((sender) => {
-          if (sender.track?.kind === "audio") {
-            sender.replaceTrack(null).catch(() => {});
-          }
-        });
-      } catch {
-        // Ignore sender sync failures while muting the mic.
-      }
-
-      try {
-        localRef.current?.getAudioTracks?.().forEach((track) => {
-          track.enabled = false;
-        });
-      } catch {
-        // Ignore local track toggling failures.
-      }
-
-      if (!dcRef.current || dcRef.current.readyState !== "open") return;
-      try {
-        dcRef.current.send(
-          JSON.stringify({ type: "input_audio_buffer.clear" }),
-        );
-        dcRef.current.send(
-          JSON.stringify({
-            type: "session.update",
-            session: {
-              type: "realtime",
-              audio: { input: { turn_detection: null } },
-            },
-          }),
-        );
-      } catch {
-        // Ignore transient data channel update failures.
-      }
+    // Closed means no billable audio is sent; Gemini finds the end of a turn.
+    const setRealtimeListening = useCallback((listening) => {
+      dcRef.current?.setInputAudioEnabled?.(listening);
+      localRef.current?.getAudioTracks?.().forEach((track) => {
+        track.enabled = listening;
+      });
     }, []);
 
-    const enableRealtimeVAD = useCallback(() => {
-      try {
-        localRef.current?.getAudioTracks?.().forEach((track) => {
-          track.enabled = true;
-        });
-      } catch {
-        // Ignore local track toggling failures.
-      }
-
-      const micTrack = localRef.current?.getAudioTracks?.()[0];
-      if (pcRef.current && micTrack) {
-        pcRef.current.getSenders().forEach((sender) => {
-          if (!sender.track || sender.track?.kind === "audio") {
-            sender.replaceTrack(micTrack).catch(() => {});
-          }
-        });
-      }
-
-      if (!dcRef.current || dcRef.current.readyState !== "open") return;
-      try {
-        dcRef.current.send(
-          JSON.stringify({
-            type: "session.update",
-            session: {
-              type: "realtime",
-              audio: { input: { turn_detection: buildRealtimeTurnDetection() } },
-            },
-          }),
-        );
-      } catch {
-        // Ignore transient data channel update failures.
-      }
-    }, [buildRealtimeTurnDetection]);
+    /** What every reply must respect, as it stands right now. */
+    const buildRealtimeTurnNotes = useCallback(() => {
+      const targetLang = normalizePracticeLanguage(progress?.targetLang, "es");
+      const supportLang = normalizeSupportLanguage(
+        progress?.supportLang,
+        DEFAULT_SUPPORT_LANGUAGE,
+      );
+      return [
+        buildAssistantLanguagePolicy({
+          supportLanguageName: nameForLanguage(supportLang),
+          targetLanguageName: nameForLanguage(targetLang),
+        }),
+        `Speak and explain mainly in ${nameForLanguage(supportLang)}. Keep it under 30 seconds.`,
+      ].join("\n");
+    }, [nameForLanguage, progress]);
 
     const handleRealtimeEvent = useCallback(
       (evt) => {
@@ -1616,8 +1562,17 @@ const HelpChatFab = forwardRef(
           const responseId =
             data.response_id || data.response?.id || data.id || null;
 
-          if (eventType === "input_audio_buffer.speech_started") {
-            clearRealtimeAutoStopTimer();
+          // The learner is making sound: start the 15 quiet seconds over.
+          if (
+            eventType === "input_audio_buffer.local_speech_started" ||
+            eventType === "input_audio_buffer.local_speech_active"
+          ) {
+            scheduleRealtimeAutoStop();
+            return;
+          }
+
+          if (eventType === "session.closed") {
+            stopRealtimeRef.current();
             return;
           }
 
@@ -1627,7 +1582,7 @@ const HelpChatFab = forwardRef(
           ) {
             clearRealtimeAutoStopTimer();
             ensurePendingRealtimeTurn();
-            disableRealtimeVAD();
+            setRealtimeListening(false);
             if (realtimeAliveRef.current) {
               realtimeAutoStopTimerRef.current = setTimeout(() => {
                 if (!realtimeAliveRef.current) return;
@@ -1644,7 +1599,7 @@ const HelpChatFab = forwardRef(
               turn,
               responseId,
             );
-            disableRealtimeVAD();
+            setRealtimeListening(false);
             if (realtimeAliveRef.current) {
               realtimeAutoStopTimerRef.current = setTimeout(() => {
                 if (!realtimeAliveRef.current) return;
@@ -1654,13 +1609,9 @@ const HelpChatFab = forwardRef(
             return;
           }
 
-          if (
-            eventType === "response.output_audio.done" ||
-            eventType === "output_audio.done" ||
-            eventType === "output_audio_buffer.stopped" ||
-            eventType === "response.canceled"
-          ) {
-            enableRealtimeVAD();
+          // The reply has been heard in full, or never came
+          if (eventType === "output_audio_buffer.stopped") {
+            setRealtimeListening(true);
             if (realtimeAliveRef.current) scheduleRealtimeAutoStop();
             return;
           }
@@ -1672,6 +1623,21 @@ const HelpChatFab = forwardRef(
             eventType === "input_audio_transcription.completed"
           ) {
             const text = data.transcript?.trim();
+            if (text && data.continues && lastUserMessageIdRef.current) {
+              // The end of a sentence can arrive after its reply was requested.
+              // It is one turn: finish that bubble instead of adding another.
+              updateMessageById(lastUserMessageIdRef.current, (message) => ({
+                ...message,
+                text: `${message.text || ""} ${text}`.trim(),
+              }));
+              return;
+            }
+            if (!text) {
+              // Misheard: the reply still comes, but there are no words to show.
+              findRealtimeTurnAwaitingTranscript().userDone = true;
+              pruneCompletedRealtimeTurns();
+              return;
+            }
             if (text) {
               const turn = findRealtimeTurnAwaitingTranscript();
               turn.userDone = true;
@@ -1694,6 +1660,7 @@ const HelpChatFab = forwardRef(
                 });
               }
 
+              lastUserMessageIdRef.current = turn.userMessageId;
               pruneCompletedRealtimeTurns();
             }
             return;
@@ -1761,8 +1728,21 @@ const HelpChatFab = forwardRef(
                   (candidate) => candidate.responseId === responseId,
                 )
               : null;
+            const assistantMessageId =
+              realtimeResponseToMessageRef.current.get(responseId);
+            if (assistantMessageId) {
+              updateMessageById(assistantMessageId, (message) => ({
+                ...message,
+                done: true,
+              }));
+            }
             if (turn) {
               turn.assistantDone = true;
+            } else if (eventType === "response.canceled") {
+              // Gemini never answered: don't pair the next reply with this turn.
+              realtimeTurnQueueRef.current = realtimeTurnQueueRef.current.filter(
+                (candidate) => candidate.responseId,
+              );
             }
             currentAssistantIdRef.current = null;
             pruneCompletedRealtimeTurns();
@@ -1773,8 +1753,7 @@ const HelpChatFab = forwardRef(
       },
       [
         clearRealtimeAutoStopTimer,
-        disableRealtimeVAD,
-        enableRealtimeVAD,
+        setRealtimeListening,
         ensurePendingRealtimeTurn,
         ensureRealtimeAssistantMessage,
         findRealtimeTurnAwaitingTranscript,
@@ -1783,97 +1762,59 @@ const HelpChatFab = forwardRef(
       ],
     );
 
+    // The call keeps one listener, so it must always reach this render's handler.
+    const handleRealtimeEventRef = useRef(handleRealtimeEvent);
+    handleRealtimeEventRef.current = handleRealtimeEvent;
+
     const startRealtime = useCallback(async () => {
       clearRealtimeAutoStopTimer();
       currentAssistantIdRef.current = null;
       realtimeTurnQueueRef.current = [];
       realtimeResponseToMessageRef.current.clear();
+      lastUserMessageIdRef.current = null;
+      const attempt = new AbortController();
+      realtimeAttemptRef.current = attempt;
       setRealtimeStatus("connecting");
       try {
-        const pc = new RTCPeerConnection();
-        pcRef.current = pc;
-
-        const remote = new MediaStream();
-        if (audioRef.current) {
-          audioRef.current.srcObject = remote;
-          audioRef.current.autoplay = true;
-          audioRef.current.playsInline = true;
-        }
-
-        pc.ontrack = (e) => {
-          e.streams[0].getTracks().forEach((t) => remote.addTrack(t));
-        };
-        pc.addTransceiver("audio", { direction: "recvonly" });
-
-        // Must precede getUserMedia: a "playback" audioSession (set by the TTS
-        // unlock) makes mobile Safari throw "AudioSession category not compatible
-        // with audio capture".
-        try {
-          if (typeof navigator !== "undefined" && navigator.audioSession &&
-              navigator.audioSession.type !== "play-and-talk") {
-            navigator.audioSession.type = "play-and-talk";
-          }
-        } catch {
-          // Best-effort; getUserMedia will surface real failures.
-        }
-        const local = await requestMicrophone({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
+        const targetLang = normalizePracticeLanguage(progress?.targetLang, "es");
+        const supportLang = normalizeSupportLanguage(
+          progress?.supportLang,
+          DEFAULT_SUPPORT_LANGUAGE,
+        );
+        const call = await openGeminiCall({
+          signal: attempt.signal,
+          audioElement: audioRef.current,
+          instructions: buildRealtimeInstructions(),
+          turnNotes: buildRealtimeTurnNotes,
+          locales: [LANGUAGE_LOCALES[supportLang], LANGUAGE_LOCALES[targetLang]],
+          // The learner's own Tutor voice, also where only languages are passed
+          ...resolveConversationVoices(
+            useUserStore.getState().user?.progress,
+            targetLang,
+          ),
+          realtimeInputConfig: buildThinkingPauseInputConfig(THINKING_PAUSE_MS),
+          volume: useSoundSettings.getState().tutorVolume,
+          onEvent: (event) => {
+            if (realtimeAttemptRef.current === attempt) {
+              handleRealtimeEventRef.current(event);
+            }
           },
         });
-        localRef.current = local;
-        local.getTracks().forEach((track) => pc.addTrack(track, local));
-
-        const dc = pc.createDataChannel("oai-events");
-        dcRef.current = dc;
-
-        dc.onopen = () => {
-          const voiceName = selectedVoice;
-          const instructions = buildRealtimeInstructions();
-
-          dc.send(
-            JSON.stringify({
-              type: "session.update",
-              session: {
-                type: "realtime",
-                instructions,
-                output_modalities: ["audio"],
-                audio: {
-                  input: {
-                    turn_detection: buildRealtimeTurnDetection(),
-                    transcription: { model: "gpt-4o-mini-transcribe" },
-                  },
-                  output: {
-                    format: { type: "audio/pcm", rate: 24000 },
-                    voice: voiceName,
-                  },
-                },
-              },
-            }),
-          );
-        };
-
-        dc.onmessage = handleRealtimeEvent;
-
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        const resp = await appCheckFetch(REALTIME_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/sdp" },
-          body: offer.sdp,
-        });
-        const answer = await resp.text();
-        if (!resp.ok)
-          throw new Error(`SDP exchange failed: HTTP ${resp.status}`);
-        await pc.setRemoteDescription({ type: "answer", sdp: answer });
+        if (realtimeAttemptRef.current !== attempt) {
+          await call.close();
+          return;
+        }
+        dcRef.current = call;
+        localRef.current = call.mediaStream;
 
         setRealtimeStatus("connected");
-        setRealtimeStream(local);
+        setRealtimeStream(call.mediaStream);
         realtimeAliveRef.current = true;
         scheduleRealtimeAutoStop();
       } catch (e) {
+        // Hung up while it was still connecting
+        if (realtimeAttemptRef.current !== attempt) return;
+        realtimeAttemptRef.current = null;
         console.error("Realtime connection error:", e);
         clearRealtimeAutoStopTimer();
         setRealtimeStatus("disconnected");
@@ -1888,13 +1829,11 @@ const HelpChatFab = forwardRef(
         }
       }
     }, [
-      appLanguage,
-      buildRealtimeTurnDetection,
       buildRealtimeInstructions,
+      buildRealtimeTurnNotes,
       clearRealtimeAutoStopTimer,
-      handleRealtimeEvent,
+      progress,
       scheduleRealtimeAutoStop,
-      selectedVoice,
       helpUi,
       toast,
     ]);
@@ -1907,56 +1846,11 @@ const HelpChatFab = forwardRef(
       realtimeTurnQueueRef.current = [];
       realtimeResponseToMessageRef.current.clear();
 
-      try {
-        const a = audioRef.current;
-        if (a) {
-          try {
-            a.pause();
-          } catch {
-            // Ignore playback pause failures during disconnect.
-          }
-          const s = a.srcObject;
-          if (s) {
-            try {
-              s.getTracks().forEach((t) => t.stop());
-            } catch {
-              // Ignore remote track cleanup failures during disconnect.
-            }
-          }
-          a.srcObject = null;
-        }
-      } catch {
-        // Ignore audio element cleanup failures during disconnect.
-      }
-
-      try {
-        localRef.current?.getTracks().forEach((t) => t.stop());
-      } catch {
-        // Ignore local track cleanup failures during disconnect.
-      }
+      // Closes the call and its microphone, also while still connecting
+      realtimeAttemptRef.current?.abort();
+      realtimeAttemptRef.current = null;
       localRef.current = null;
-
-      try {
-        pcRef.current?.getSenders?.().forEach((s) => s.track && s.track.stop());
-        pcRef.current
-          ?.getReceivers?.()
-          .forEach((r) => r.track && r.track.stop());
-      } catch {
-        // Ignore peer track cleanup failures during disconnect.
-      }
-
-      try {
-        dcRef.current?.close();
-      } catch {
-        // Ignore data channel close failures during disconnect.
-      }
       dcRef.current = null;
-      try {
-        pcRef.current?.close();
-      } catch {
-        // Ignore peer connection close failures during disconnect.
-      }
-      pcRef.current = null;
 
       setRealtimeStatus("disconnected");
     }, [clearRealtimeAutoStopTimer]);
@@ -1976,7 +1870,7 @@ const HelpChatFab = forwardRef(
     // Clean up realtime on unmount or modal close
     useEffect(() => {
       return () => {
-        if (realtimeAliveRef.current) {
+        if (realtimeAttemptRef.current) {
           stopRealtime();
         }
       };
@@ -1984,7 +1878,7 @@ const HelpChatFab = forwardRef(
 
     // Disconnect realtime when modal closes
     useEffect(() => {
-      if (!isOpen && realtimeAliveRef.current) {
+      if (!isOpen && realtimeAttemptRef.current) {
         stopRealtime();
       }
     }, [isOpen, stopRealtime]);

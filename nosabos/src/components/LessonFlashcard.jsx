@@ -684,7 +684,7 @@ export default function LessonFlashcard({
       setRecognizedText(text);
       if (text.trim()) checkAnswerWithAI(text);
     },
-    timeoutMs: pauseMs,
+    pauseMs,
   });
 
   const checkAnswerWithAI = (answer) => submitOnce(gradeAnswer, answer);

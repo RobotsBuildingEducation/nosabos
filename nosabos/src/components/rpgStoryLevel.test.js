@@ -83,7 +83,7 @@ function library(writes) {
   };
   const run = new Function(
     ...Object.keys(stand),
-    `return ${code("prepareLegacyEpisodeScenario").replace(/await import\("[^"]*llm"\)/, "{}")}`,
+    `return ${code("prepareLegacyEpisodeScenario").replace(/await import\("[^"]*askGemini"\)/, "{}")}`,
   )(...Object.values(stand));
   const prepare = async () => {
     const story = await run({ lesson: {}, targetLang: "es", supportLang: "en" });

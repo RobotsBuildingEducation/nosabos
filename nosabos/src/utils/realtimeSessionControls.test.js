@@ -5,7 +5,7 @@ import test from 'node:test';
 import { parse } from '@babel/parser';
 import {
   canEnableRealtimeInput, snapshotRealtimeMessages,
-  buildRealtimeResumeContext, closeRealtimeTransport, captureRealtimeSpeech, resumeRealtimeSpeech,
+  buildRealtimeMemoryContext, buildRealtimeResumeContext, closeRealtimeTransport, captureRealtimeSpeech, resumeRealtimeSpeech,
 } from './realtimeSessionControls.js';
 import { buildVoiceAppLineResponse, buildVoicePanelQuestionResponse, detectNativeVoiceEscapeIntent, detectVoiceActivityIntent, detectVoicePanelIntent, isConversationNavigation, resolveSurfacePanelDestination, resolveVoiceDestination } from './handsFreeVoice.js';
 
@@ -57,10 +57,11 @@ function environment() {
     setStatus: value => { state.status = value; }, setUiState: noop, setMood: noop,
     setMessages: value => { state.messages = value; }, setReplayingId: noop,
     buildEnabledTurnDetectionConfig: () => ({ type: 'server_vad' }),
-    buildConversationTurnDetection: () => ({ type: 'server_vad' }),
+    callMemoryRef: ref([]), callStartedAtRef: ref(0), restOfTurnRef: ref(false), lastUserMessageIdRef: ref(null),
+    voicePicksRef: ref({}), hasUnexpectedTutorTranscriptScript: () => false, getInputLanguageCodes: () => ['es-MX', 'en-US'],
     buildRealtimeVadSession: turn_detection => ({ turn_detection }),
     clearAutoStopTimer: noop, clearTutorKickoffTimer: noop, clearAssistantUnlockTimer: noop,
-    clearAllDebouncers: noop, stopStarterTts: noop, safeCancelActiveResponse: noop,
+    clearReplyEndTimer: noop, clearAllDebouncers: noop, stopStarterTts: noop, safeCancelActiveResponse: noop,
     stopReplayAudio: noop, stopSpeechSampling: noop,
     queueTutorConversationDraftSave: noop, flushTutorConversationDraftSave: noop,
     normalizeTutorConversationDraftMessages: messages => snapshotRealtimeMessages(messages), sanitizeTutorAssistantText: text => text,
@@ -148,20 +149,6 @@ test('SkillTree: repeated start commands launch the open lesson preview only onc
   assert.equal(await started, true);
 });
 
-test('RealTimeTest: reopening the microphone still waits for a hands-free transcript', () => {
-  const env = environment();
-  let handsFree = true;
-  env.deps.isHandsFreeBargeInActive = () => handsFree;
-  env.deps.assistantInputLockedRef.current = false;
-  const api = handlers('RealTimeTest', ['buildTurnDetectionConfig', 'setLocalMicEnabled', 'enableVAD'], env.deps);
-
-  api.enableVAD();
-  assert.equal(env.events.at(-1).session.turn_detection.create_response, false);
-  handsFree = false;
-  api.enableVAD();
-  assert.equal(env.events.at(-1).session.turn_detection.create_response, true);
-});
-
 for (const surface of ['Tutor','ProficiencyTest','RealTimeTest','Conversations']) {
   test(`${surface}: reply completion cannot reopen muted microphone or VAD`, async () => {
     const env = environment();
@@ -240,6 +227,17 @@ test('restored context retains question order, excludes unrelated roles, and bou
   assert.equal(buildRealtimeResumeContext([]), '');
 });
 
+test('a call that carries on in a fresh session keeps its turns without sounding resumed', () => {
+  const context = buildRealtimeMemoryContext([
+    { role: 'user', textFinal: 'Me llamo Ana' },
+    { role: 'assistant', textFinal: 'Encantada, Ana.' },
+  ]);
+  assert.match(context, /Me llamo Ana/);
+  assert.match(context, /Encantada, Ana/);
+  assert.ok(!/resum|paus/i.test(context));
+  assert.equal(buildRealtimeMemoryContext([]), '');
+});
+
 test('pause awaits the Gemini socket close and closes a shared bridge only once', async () => {
   let finishClose;
   let closeCount = 0;
@@ -257,27 +255,17 @@ test('pause awaits the Gemini socket close and closes a shared bridge only once'
   assert.equal(finished, true);
 });
 
+// Every call goes through a bridge. Only the Tutor can still switch to OpenAI.
+const PROVIDERS = { Tutor: ['gemini', 'openai'], Conversations: ['gemini'], RealTimeTest: ['gemini'], ProficiencyTest: ['gemini'] };
+
 function prepareStart(env, surface, { provider = 'gemini', fail = false } = {}) {
   const { deps } = env;
   const resetCalls = [];
   const connectionOptions = [];
-  let currentChannel;
   const bridge = {
     ...env.channel, mediaStream: env.stream,
     getSenders: () => [], getReceivers: () => [], setOutputGain: noop,
   };
-  class PeerConnection {
-    constructor() { this.sender = env.sender; }
-    getSenders() { return [this.sender]; }
-    getReceivers() { return []; }
-    addTrack(track) { this.sender.track = track; }
-    addTransceiver() {}
-    createDataChannel() { currentChannel = { ...env.channel }; return currentChannel; }
-    async createOffer() { return { sdp: 'offer' }; }
-    async setLocalDescription() {}
-    async setRemoteDescription() { if (fail) throw new Error('fake connection failure'); }
-    close() { env.calls.push('new connection.close'); }
-  }
   Object.assign(deps, {
     playSound: noop, submitActionSound: null, setErr: value => { env.state.error = value; },
     closeSummary: noop, ensureUserDoc: async () => {}, currentNpub: '',
@@ -286,18 +274,15 @@ function prepareStart(env, surface, { provider = 'gemini', fail = false } = {}) 
     setShowResult: value => resetCalls.push(['result',value]), setAssessedLevel: noop,
     setAssessmentSummary: noop, setAssessmentScores: value => resetCalls.push(['scores',value]),
     assessmentDoneRef: ref(false), speechTurnsRef: ref([{ text: 'Me llamo Ana', durationMs: 500 }]), streamFlushTimerRef: ref(null),
-    navigator: { mediaDevices: { getUserMedia: async () => env.stream } }, RTCPeerConnection: PeerConnection,
-    requestMicrophone: async () => env.stream, getReportedMicIssue: () => null,
+    window: { AudioContext: class { close() { env.calls.push('audio.close'); } } }, getReportedMicIssue: () => null,
     getMicAccessInlineText: () => null, uiLang: 'en',
-    MediaStream: class { addTrack() {} },
-    appCheckFetch: async () => ({ ok: true, text: async () => 'answer' }), REALTIME_URL: 'fake',
     buildLanguageInstructions: () => 'lesson instructions', buildProficiencyInstructions: () => 'assessment instructions',
-    buildRealtimeAudioSession: value => value, selectedVoice: 'marin', targetLanguageCode: 'es',
+    LANGUAGE_LOCALES: { es: 'es-MX', en: 'en-US' }, user: { progress: {} }, buildTurnNotes: () => 'saved lesson policy', buildTurnNotesRef: ref(() => 'saved lesson policy'), cefrLevelRef: ref('A1'),
     scheduleAutoStop: noop, handleRealtimeEvent: () => { env.calls.push('event'); },
     handleRealtimeEventRef: ref(() => { env.calls.push('event'); }),
-    applyLanguagePolicyNow: noop, normalizeTTSVoice: value => value,
+    applyLanguagePolicyNow: noop,
     applyLanguagePropOverrides: value => value, primeRefsFromPrefs: noop,
-    voiceRef: ref('marin'), targetLangRef: ref('es'), setVoice: noop,
+    voiceRef: ref('marin'), targetLangRef: ref('es'),
     startFreshTutorConversationSession: () => resetCalls.push(['fresh tutor']),
     ensureSelectedTutorLessonStarted: async () => {}, hasStartedTutorLessonConversation: () => true,
     getCurrentTutorInputLanguageCodes: () => ['es','en'], getCurrentTutorTranscriptionKeywords: () => ['Ana'],
@@ -305,21 +290,26 @@ function prepareStart(env, surface, { provider = 'gemini', fail = false } = {}) 
     supportLangRef: ref('en'), targetLang: 'es', supportLang: 'en',
     resolveTutorRealtimeProvider: () => provider, resolveTutorRealtimeModel: () => 'fake-model',
     normalizeOpenAITutorVoice: value => value, normalizeGeminiLiveVoice: value => value, resolveGeminiLiveSessionVoices: ({ classicVoice }) => ({ voice: classicVoice, classicVoice }), voiceByLangRef: { current: null },
+    resolveConversationVoices: () => ({ voice: 'Puck', classicVoice: 'Puck' }),
+    buildThinkingPauseInputConfig: () => null, thinkingPauseMsForLevel: () => null,
+    practiceLevelForElo: () => 'A1', eloForUser: () => 0, useUserStore: { getState: () => ({ user: {} }) },
+    buildConversationTurnRules: () => 'saved lesson policy', getTurnRules: () => ({}),
     buildOpenAIResponseInstructionsPrefix: () => 'lesson instructions', buildTutorResponseInstructionsSuffix: () => '',
     TUTOR_TOOL_GRADING_ENABLED: false, useSoundSettings: { getState: () => ({ tutorVolume: 1 }) },
     createOpenAIRealtimeBridge: async options => { connectionOptions.push(options); if (fail) throw new Error('fake connection failure'); return bridge; },
     createGeminiLiveRealtimeBridge: async options => { connectionOptions.push(options); if (fail) throw new Error('fake connection failure'); return bridge; },
+    openGeminiCall: async options => { connectionOptions.push(options); if (fail) throw new Error('fake connection failure'); return bridge; },
+    watchForWords: () => noop,
     console: { info: noop, error: noop },
     setTimeout: noop,
   });
   for (const name of ['tutorKickoffRetryCountRef','tutorWelcomePendingReplyRef','openaiTranscriptionSignatureRef','realtimeProviderRef']) deps[name] = ref(0);
   deps.audioGraphReadyRef.current = true;
-  return { resetCalls, connectionOptions, channel: () => currentChannel, bridge };
+  return { resetCalls, connectionOptions, bridge };
 }
 
 for (const surface of ['Tutor','ProficiencyTest','RealTimeTest','Conversations']) {
-  const providers = surface === 'Tutor' ? ['gemini','openai'] : ['openai'];
-  for (const provider of providers) {
+  for (const provider of PROVIDERS[surface]) {
     test(`${surface} (${provider}): actual Resume preserves transcript/progress and starts muted`, async () => {
       const env = environment();
       env.deps.isMutedRef.current = true; env.deps.isPausedRef.current = true;
@@ -337,24 +327,14 @@ for (const surface of ['Tutor','ProficiencyTest','RealTimeTest','Conversations']
       assert.equal(env.deps.pausedMessagesRef.current, snapshot);
       assert.deepEqual(config.resetCalls, []);
       if (surface === 'ProficiencyTest') assert.equal(env.deps.speechTurnsRef.current.length, 1);
-      if (surface === 'Tutor') {
-        assert.equal(config.connectionOptions[0].inputAudioEnabled, false);
-        const oldEvent = config.connectionOptions[0].onEvent;
-        oldEvent({ data: '{}' });
-        assert.equal(env.calls.at(-1), 'event');
-        await api.stop({ preservePause: true });
-        const eventCount = env.calls.filter(call => call === 'event').length;
-        oldEvent({ data: '{}' });
-        assert.equal(env.calls.filter(call => call === 'event').length, eventCount);
-      } else {
-        const channel = config.channel();
-        channel.onmessage({ data: '{}' });
-        assert.equal(env.calls.at(-1), 'event');
-        await api.stop({ preservePause: true });
-        const eventCount = env.calls.filter(call => call === 'event').length;
-        channel.onmessage({ data: '{}' });
-        assert.equal(env.calls.filter(call => call === 'event').length, eventCount);
-      }
+      assert.equal(config.connectionOptions[0].inputAudioEnabled, false);
+      const oldEvent = config.connectionOptions[0].onEvent;
+      oldEvent({ data: '{}' });
+      assert.equal(env.calls.at(-1), 'event');
+      await api.stop({ preservePause: true });
+      const eventCount = env.calls.filter(call => call === 'event').length;
+      oldEvent({ data: '{}' });
+      assert.equal(env.calls.filter(call => call === 'event').length, eventCount);
     });
     test(`${surface} (${provider}): failed Resume remains paused and can be retried`, async () => {
       const env = environment();
@@ -379,7 +359,7 @@ for (const surface of ['Tutor','ProficiencyTest','RealTimeTest','Conversations']
   const builders = surface === 'Tutor' ? ['buildLanguageInstructions','buildOpenAIResponseInstructionsPrefix']
     : [surface === 'ProficiencyTest' ? 'buildProficiencyInstructions' : 'buildLanguageInstructions'];
   test(`${surface}: every resumed instruction update keeps the saved conversation context`, () => {
-    const deps = { buildRealtimeResumeContext, pausedMessagesRef: ref([{ role: 'user', textFinal: 'Me llamo Ana' }]) };
+    const deps = { buildRealtimeResumeContext, callMemoryRef: ref([]), pausedMessagesRef: ref([{ role: 'user', textFinal: 'Me llamo Ana' }]) };
     for (const builder of builders) deps[`${builder}Base`] = () => 'original lesson policy';
     const api = handlers(surface, builders, deps);
     for (const builder of builders) {
@@ -473,12 +453,11 @@ for (const surface of ['Tutor','ProficiencyTest','RealTimeTest','Conversations']
 }
 
 for (const surface of ['Tutor', 'ProficiencyTest', 'RealTimeTest', 'Conversations']) {
-  for (const provider of surface === 'Tutor' ? ['gemini', 'openai'] : ['openai']) {
+  for (const provider of PROVIDERS[surface]) {
     test(`${surface} (${provider}): Resume requests interrupted speech before opening the mic`, async () => {
       const env = environment();
       const config = prepareStart(env, surface, { provider });
       Object.assign(env.deps, {
-        buildLanguageInstructionsFromRefs: () => 'saved lesson policy',
         setTimeout: fn => { fn(); return 1; },
         finishAssistantOutput: noop,
       });
@@ -490,7 +469,6 @@ for (const surface of ['Tutor', 'ProficiencyTest', 'RealTimeTest', 'Conversation
       env.deps.isPausedRef.current = true;
       const api = handlers(surface, ['buildTurnDetectionConfig', 'setLocalMicEnabled', 'setAssistantInputLocked', 'enableVAD', 'resumePausedSpeech', 'start'], env.deps);
       await api.start({ resume: true });
-      if (surface !== 'Tutor') await config.channel().onopen();
       assert.equal(env.track.enabled, false);
       assert.equal(env.deps.assistantInputLockedRef.current, true);
       const request = env.events.find(event => event.type === 'response.create');
@@ -621,4 +599,172 @@ test('pause while waiting for a reply uses the latest learner turn rather than r
   const events = [];
   resumeRealtimeSpeech({ channel: { readyState: 'open', send: raw => events.push(JSON.parse(raw)) }, speech });
   assert.match(events[0].response.instructions, /Answer the latest learner turn/);
+});
+
+// One Conversations call against a pretend Gemini: the component's own
+// handlers, with the messages and timers held by the test.
+function conversation({ voice = null, script = () => false } = {}) {
+  const env = environment();
+  const timers = new Map();
+  const turns = [];
+  let id = 0;
+  let stopped = 0;
+  const { deps } = env;
+  deps.messagesRef.current = [];
+  deps.streamBuffersRef.current = new Map();
+  deps.assistantInputLockedRef.current = false;
+  deps.isIdleRef.current = true;
+  Object.assign(deps, {
+    LISTEN_AFTER_REPLY_MS: 250, AUTO_DISCONNECT_MS: 30000,
+    setTimeout: (fn, delay) => { timers.set(++id, { fn, delay }); return id; },
+    clearTimeout: timer => timers.delete(timer),
+    replyEndTimerRef: ref(null), autoStopTimerRef: ref(null), responseStartTimeRef: ref(0),
+    lastTranscriptRef: ref({ text: '', ts: 0 }), lastUserMessageRef: ref(''), turnCountRef: ref(0),
+    targetLangRef: ref('es'), supportLangRef: ref('en'), uid: () => `m${++id}`,
+    buildRealtimeMemoryContext,
+    buildLanguageInstructionsBase: () => 'policy',
+    resolveConversationVoices: () => ({ voice: 'V', classicVoice: 'C' }),
+    buildConversationResponseCreateEvent: rules => ({ type: 'response.create', response: { instructions: 'answer', metadata: { kind: 'conversation' }, rules } }),
+    buildVoiceAppLineResponse, buildVoicePanelQuestionResponse, VOICE_PANEL_CLARIFICATION: 'voice_panel_clarification',
+    getTurnRules: () => ({ level: 'A1' }),
+    hasUnexpectedTutorTranscriptScript: script,
+    startRecordingForRid: noop, finishRecordingForRid: noop, scheduleStreamFlush: noop, logAnalyticsEvent: noop,
+    awardTurnXp: (text, line) => turns.push([text, line]),
+    setMessages: change => { deps.messagesRef.current = change(deps.messagesRef.current); },
+    setUiState: value => { env.state.ui = value; }, setErr: noop,
+    stop: () => { stopped += 1; }, console: { warn: noop },
+  });
+  if (voice) {
+    deps.useHandsFreeVoiceStore = { getState: () => voice };
+    deps.isHandsFreeBargeInActive = () => true;
+  }
+  const api = handlers('Conversations', [
+    'handleRealtimeEvent', 'ensureMessageForResponse', 'pushMessage', 'updateMessage', 'extractResponseOutputText',
+    'requestConversationResponse', 'clearReplyEndTimer', 'listenAfterReply', 'resumeConversationListening',
+    'rememberCallSoFar', 'buildLanguageInstructions', 'buildSessionPolicy', 'pushInstructionsNow',
+    'disableVAD', 'enableVAD', 'buildTurnDetectionConfig', 'setLocalMicEnabled', 'setAssistantInputLocked',
+    'scheduleAutoStop', 'clearAutoStopTimer', 'toggleMute',
+  ].filter(name => name !== 'clearReplyEndTimer' || delete deps.clearReplyEndTimer)
+    .filter(name => name !== 'clearAutoStopTimer' || delete deps.clearAutoStopTimer), deps);
+  const send = data => api.handleRealtimeEvent({ data: JSON.stringify(data) });
+  return {
+    env, api, send, turns, stopped: () => stopped,
+    requests: () => env.events.filter(event => event.type === 'response.create'),
+    said: () => deps.messagesRef.current.map(m => [m.role, m.textFinal]),
+    has: delay => [...timers.values()].some(timer => timer.delay === delay),
+    tick(delay) {
+      for (const [key, timer] of [...timers]) if (timer.delay === delay) { timers.delete(key); timer.fn(); }
+    },
+    async learnerSays(transcript) {
+      await send({ type: 'input_audio_buffer.speech_stopped' });
+      await send({ type: 'input_audio_buffer.committed' });
+      await send({ type: 'conversation.item.input_audio_transcription.completed', transcript });
+    },
+    async partnerSays(rid, text) {
+      await send({ type: 'response.created', response: { id: rid, metadata: { kind: 'conversation' } } });
+      await send({ type: 'response.audio_transcript.delta', response_id: rid, delta: text });
+    },
+    async partnerFinishes(rid) {
+      await send({ type: 'response.output_audio.done', response_id: rid });
+      await send({ type: 'response.done', response: { id: rid, status: 'completed' } });
+    },
+  };
+}
+
+test('Conversations: one reply per turn, with the mic shut until the partner has been heard', async () => {
+  const call = conversation();
+  await call.learnerSays('Me llamo Ana');
+  assert.equal(call.requests().length, 1);
+  assert.equal(call.env.track.enabled, false);
+  assert.deepEqual(call.turns, [['Me llamo Ana', '']]);
+  await call.partnerSays('r1', 'Encantada, Ana.');
+  assert.equal(call.env.state.ui, 'speaking');
+  assert.equal(call.env.track.enabled, false);
+  await call.partnerFinishes('r1');
+  assert.equal(call.env.track.enabled, false);
+  call.tick(250);
+  assert.equal(call.env.track.enabled, true);
+  assert.equal(call.env.state.ui, 'listening');
+  assert.ok(call.has(30000), 'a silent call hangs up on its own');
+  assert.deepEqual(call.said(), [['user', 'Me llamo Ana'], ['assistant', 'Encantada, Ana.']]);
+  await call.learnerSays('¿Y tú?');
+  assert.equal(call.requests().length, 2);
+  assert.deepEqual(call.turns.at(-1), ['¿Y tú?', 'Encantada, Ana.']);
+});
+
+test('Conversations: the next Gemini session already knows the whole call', async () => {
+  const call = conversation();
+  await call.learnerSays('Me llamo Ana');
+  await call.partnerSays('r1', 'Encantada, Ana.');
+  await call.partnerFinishes('r1');
+  const { session } = call.env.events.filter(event => event.session?.instructions).at(-1);
+  assert.match(session.instructions, /policy/);
+  assert.match(session.instructions, /Me llamo Ana/);
+  assert.match(session.instructions, /Encantada, Ana\./);
+  assert.ok(!/interrupted":true/.test(session.instructions));
+  assert.equal(session.voice, 'V');
+  assert.equal(session.classic_voice, 'C');
+});
+
+test('Conversations: muting during a reply keeps the mic shut when it ends', async () => {
+  const call = conversation();
+  await call.learnerSays('Hola');
+  await call.partnerSays('r1', '¡Hola!');
+  call.api.toggleMute();
+  await call.partnerFinishes('r1');
+  call.tick(250);
+  assert.equal(call.env.track.enabled, false);
+  call.api.toggleMute();
+  assert.equal(call.env.track.enabled, true);
+});
+
+test('Conversations: a reply that never comes hands the turn back', async () => {
+  const call = conversation();
+  await call.learnerSays('Hola');
+  await call.send({ type: 'response.canceled', response: { id: 'r1' } });
+  assert.equal(call.env.track.enabled, true);
+  assert.equal(call.env.state.ui, 'listening');
+  await call.learnerSays('¿Me oyes?');
+  assert.equal(call.requests().length, 2);
+});
+
+test('Conversations: the late end of a sentence joins its bubble and is graded once', async () => {
+  const call = conversation();
+  await call.learnerSays('Quiero un café');
+  await call.send({ type: 'input_audio_buffer.speech_stopped' });
+  await call.send({ type: 'input_audio_buffer.committed' });
+  await call.send({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'con leche' });
+  assert.deepEqual(call.said(), [['user', 'Quiero un café con leche']]);
+  assert.equal(call.requests().length, 1);
+  assert.equal(call.turns.length, 1);
+});
+
+test('Conversations: a transcript in a foreign alphabet is neither shown nor graded', async () => {
+  const call = conversation({ script: () => true });
+  await call.learnerSays('Меня зовут');
+  assert.deepEqual(call.said(), []);
+  assert.deepEqual(call.turns, []);
+  assert.equal(call.requests().length, 1, 'the partner still answers what it heard');
+});
+
+test('Conversations: in Voice-Only Mode the learner can talk over the partner', async () => {
+  const voice = { active: true, decideLiveUtterance: async () => ({ practice: true }) };
+  const call = conversation({ voice });
+  await call.learnerSays('Hola');
+  assert.equal(call.requests().length, 1);
+  await call.partnerSays('r1', 'Hola, ¿cómo');
+  assert.ok(call.env.events.filter(event => 'turn_detection' in (event.session || {})).at(-1).session.turn_detection, 'the bridge keeps its mic open');
+  await call.send({ type: 'input_audio_buffer.barge_in' });
+  assert.equal(call.env.state.ui, 'listening');
+  await call.send({ type: 'response.canceled', response: { id: 'r1' } });
+  const { session } = call.env.events.filter(event => event.session?.instructions).at(-1);
+  assert.match(session.instructions, /"interrupted":true/);
+  await call.learnerSays('Espera');
+  assert.equal(call.requests().length, 2);
+});
+
+test('Conversations: when Gemini closes the call, the screen hangs up', async () => {
+  const call = conversation();
+  await call.send({ type: 'session.closed' });
+  assert.equal(call.stopped(), 1);
 });

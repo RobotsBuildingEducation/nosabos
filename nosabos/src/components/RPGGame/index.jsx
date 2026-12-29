@@ -85,7 +85,7 @@ import {
   getCharacterPersonality,
 } from "../../utils/tts";
 import useSpeechReady from "../../hooks/useSpeechReady";
-import { callResponses } from "../../utils/llm";
+import { askGemini } from "./askGemini";
 import {
   splitDialogueSubtext,
   extractSpokenDialogue,
@@ -166,9 +166,8 @@ import {
 // ─── Pixel-art drawing for gather-quest items (32×32 canvas, 2× scale) ────
 const GATHER_SPRITE_SIZE = 32;
 const GATHER_SPRITE_GRID = 16;
-const GAME_SPEECH_VAD_MS = 1200;
-const GAME_SPEECH_STOP_DELAY_MS = 900;
-const GAME_SPEECH_RESPONSE_DONE_DELAY_MS = 600;
+// How long the player may pause before their line counts as finished
+const GAME_SPEECH_PAUSE_MS = 1200;
 const RPG_MUSIC_PREF_VERSION = 2;
 const OBJECT_SEARCH_TEST_COPY = {
   en: {
@@ -3308,7 +3307,7 @@ export default function RPGGame({
 
       const loadPromise = (async () => {
         try {
-          const response = await callResponses({ input: prompt });
+          const response = await askGemini({ input: prompt });
           const parsed = parseLooseJSON(response);
           const entries = Array.isArray(parsed)
             ? parsed
@@ -3740,7 +3739,7 @@ export default function RPGGame({
         }
         if (lineBuffer.trim()) applyLine(lineBuffer);
       } else {
-        const result = await callResponses({ input: prompt });
+        const result = await askGemini({ input: prompt });
         const resultLines = (result || "")
           .split(/\r?\n/)
           .filter((line) => line.trim());
@@ -6595,7 +6594,7 @@ export default function RPGGame({
         "Do not introduce any new named character. Prefer 'you' or pronouns instead of names.",
         "Return only the sentence, with no quotes or labels.",
       );
-      callResponses({ input: bridgePrompt })
+      askGemini({ input: bridgePrompt })
         .then((playerBridge) => {
           const text = applyNameMappingToText(
             (playerBridge || "").trim(),
@@ -6616,7 +6615,7 @@ export default function RPGGame({
             "Do not introduce any new named character. Prefer pronouns unless a roster name is necessary.",
             "Return only the sentences, with no quotes or labels.",
           );
-          return callResponses({ input: npcGreetPrompt });
+          return askGemini({ input: npcGreetPrompt });
         })
         .then((result) => {
           const text = applyNameMappingToText(
@@ -6685,7 +6684,7 @@ export default function RPGGame({
       );
 
       try {
-        const result = await callResponses({ input: prompt });
+        const result = await askGemini({ input: prompt });
         const cleaned = (result || "").trim();
         // Extract JSON array from response
         const match = cleaned.match(/\[[\s\S]*\]/);
@@ -7099,7 +7098,7 @@ export default function RPGGame({
     if (node) memory.lines[at] = "";
     const latest = memory.said.length;
     rememberAnswer({
-      ask: (input, generationConfig) => callResponses({ input, generationConfig }),
+      ask: (input, generationConfig) => askGemini({ input, generationConfig }),
       level: scenario.authoredEpisode.level,
       targetLang,
       supportLang,
@@ -7133,6 +7132,7 @@ export default function RPGGame({
   const {
     startRecording,
     stopRecording,
+    cancelRecording,
     isRecording,
     isConnecting,
     isEvaluating,
@@ -7142,13 +7142,17 @@ export default function RPGGame({
     targetText:
       dialogue?.node?.speechTarget || dialogue?.node?.npcLine || "",
     targetLang,
-    vadSilenceDurationMs: GAME_SPEECH_VAD_MS,
-    speechStopDelayMs: GAME_SPEECH_STOP_DELAY_MS,
-    responseDoneDelayMs: GAME_SPEECH_RESPONSE_DONE_DELAY_MS,
+    supportLang,
+    pauseMs: GAME_SPEECH_PAUSE_MS,
     onResult: async ({ recognizedText }) => {
       return processPlayerSpeechAnswerRef.current?.({ recognizedText });
     },
   });
+  // Walking away from a character closes the microphone too.
+  const isTalking = Boolean(dialogue);
+  useEffect(() => {
+    if (!isTalking) cancelRecording();
+  }, [isTalking, cancelRecording]);
 
   processPlayerSpeechAnswerRef.current = async ({ recognizedText }) => {
       const heard = (recognizedText || "").trim();
@@ -7282,7 +7286,7 @@ export default function RPGGame({
           historyContext,
           level: scenario.authoredEpisode.level,
         });
-        callResponses({
+        askGemini({
           input: turnPrompt,
           generationConfig: {
             responseMimeType: "application/json",
@@ -7395,7 +7399,7 @@ export default function RPGGame({
             : "",
       });
 
-      callResponses({ input: llmPrompt })
+      askGemini({ input: llmPrompt })
         .then((result) => applySpeechReply(result))
         .catch(() => applySpeechReply(fallbackReply));
   };

@@ -963,6 +963,7 @@ function LetterCard({
   const {
     startRecording,
     stopRecording,
+    cancelRecording,
     isRecording,
     isConnecting,
     isEvaluating,
@@ -986,7 +987,7 @@ function LetterCard({
         checkAnswerWithAI(recognized);
       }
     },
-    timeoutMs: pauseMs,
+    pauseMs,
   });
 
   // Voice mode: while the card's own mic records (and grades) the learner,
@@ -1163,6 +1164,7 @@ function LetterCard({
 
   const handleFlipBack = () => {
     playSound(selectSound);
+    cancelRecording();
     setIsFlipped(false);
     setTimeout(() => {
       setIsPracticeMode(false);

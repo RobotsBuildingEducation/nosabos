@@ -3,42 +3,38 @@ import test from "node:test";
 
 import {
   buildConversationResponseCreateEvent,
-  buildConversationResponseInstructions,
-  buildConversationTurnDetection,
+  buildConversationTurnRules,
 } from "./conversationRealtimePolicy.js";
 
-test("conversation VAD keeps turn detection but leaves response creation to the client", () => {
-  const config = buildConversationTurnDetection(1750);
+const rules = {
+  languageRule: "Respond only in Spanish.",
+  level: "A1",
+  goal: "LEARNER'S CURRENT GOAL: order a coffee",
+  shepherdNote: "GOAL NOT YET MET",
+  persona: "Rude and mean",
+};
 
-  assert.equal(config.type, "server_vad");
-  assert.equal(config.silence_duration_ms, 1750);
-  assert.equal(config.create_response, false);
-  assert.equal(config.interrupt_response, false);
+test("each turn repeats the language, the level and the goal, and ends on the personality", () => {
+  const text = buildConversationTurnRules(rules);
+  assert.match(text, /^Respond only in Spanish/);
+  assert.match(text, /\(A1\)/);
+  assert.match(text, /order a coffee/);
+  assert.match(text, /GOAL NOT YET MET/);
+  assert.match(text, /Rude and mean/);
+  assert.ok(text.indexOf("Rude and mean") > text.indexOf("GOAL NOT YET MET"));
 });
 
-test("each conversation response ends with the selected personality reminder", () => {
-  const instructions = buildConversationResponseInstructions(
-    "Respond only in Spanish. Keep the reply short.",
-    "Rude and mean",
-  );
-
-  assert.match(instructions, /^Respond only in Spanish/);
-  assert.match(instructions, /Rude and mean/);
-  assert.ok(
-    instructions.endsWith(
-      'Its defining attitude and interaction style must be clearly recognizable throughout the response.',
-    ),
-  );
+test("a turn without a goal or a personality leaves no blank lines behind", () => {
+  const text = buildConversationTurnRules({ languageRule: "Respond only in Spanish." });
+  assert.ok(!/\n\s*\n/.test(text));
 });
 
-test("manual response event carries audio modality and per-turn instructions", () => {
-  const event = buildConversationResponseCreateEvent({
-    sessionInstructions: "Use only beginner Spanish.",
-    persona: "Dry and sarcastic",
-  });
-
+test("the reply request points Gemini at the learner's turn and keeps the notes private", () => {
+  const event = buildConversationResponseCreateEvent(rules);
   assert.equal(event.type, "response.create");
   assert.deepEqual(event.response.output_modalities, ["audio"]);
   assert.equal(event.response.metadata.kind, "conversation");
-  assert.match(event.response.instructions, /Dry and sarcastic/);
+  assert.match(event.response.instructions, /^The learner has just finished speaking/);
+  assert.match(event.response.instructions, /never read them aloud/);
+  assert.match(event.response.instructions, /Rude and mean/);
 });

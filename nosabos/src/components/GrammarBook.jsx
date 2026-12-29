@@ -2133,11 +2133,8 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
     primeTTSGesture();
     playSound(nextButtonSound);
     stopModuleTTS();
-    if (isSpeakRecording) {
-      try {
-        stopSpeakRecording();
-      } catch {}
-    }
+    // The skipped answer is thrown away, never sent.
+    cancelSpeakRecording();
     setLastOk(null);
     setIsAssistantOpen(false);
     setNextAction(null);
@@ -3310,7 +3307,7 @@ Create ONE multiple-answer ${LANG_NAME(
 
   async function generateSpeak() {
     try {
-      stopSpeakRecording();
+      cancelSpeakRecording();
     } catch {
       preparedQuestion.discard();
       if (preparedQuestion.cancelled) return;}
@@ -4547,6 +4544,7 @@ Return JSON ONLY:
   const {
     startRecording: startSpeakRecording,
     stopRecording: stopSpeakRecording,
+    cancelRecording: cancelSpeakRecording,
     isRecording: isSpeakRecording,
     isConnecting: isSpeakConnecting,
     isEvaluating: isSpeakEvaluating,
@@ -4556,7 +4554,7 @@ Return JSON ONLY:
     targetText: sTarget,
     targetLang,
     onResult: handleSpeakEvaluation,
-    timeoutMs: pauseMs,
+    pauseMs,
   });
 
   useLessonVoiceAdapter({

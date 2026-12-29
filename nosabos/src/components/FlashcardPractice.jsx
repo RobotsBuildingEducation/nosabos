@@ -577,6 +577,7 @@ export default function FlashcardPractice({
   const {
     startRecording,
     stopRecording,
+    cancelRecording,
     isRecording,
     isConnecting,
     isEvaluating,
@@ -600,7 +601,7 @@ export default function FlashcardPractice({
         checkAnswerWithAI(text);
       }
     },
-    timeoutMs: pauseMs,
+    pauseMs,
   });
 
   // The card's own mic is recording the learner: keep the voice's mic shut so
@@ -813,9 +814,8 @@ export default function FlashcardPractice({
       audioRef.current.pause();
       audioRef.current = null;
     }
-    if (isRecording) {
-      stopRecording();
-    }
+    // Nobody is waiting for this answer any more, so it is never sent.
+    cancelRecording();
     onClose();
   };
 

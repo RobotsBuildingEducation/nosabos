@@ -46,6 +46,8 @@ export async function callResponses({
   responseSchema = null,
   responseSchemaName = "structured_response",
   skipGemini = false,
+  // Never ask OpenAI when Gemini fails: the caller has its own fallback.
+  geminiOnly = false,
   onChunk = null,
 }) {
   if (simplemodel && !skipGemini) {
@@ -76,6 +78,7 @@ export async function callResponses({
       console.warn("callResponses gemini stream failed", err);
     }
   }
+  if (geminiOnly) return "";
 
   try {
     const responseFormat = buildOpenAIResponseFormat({

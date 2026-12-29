@@ -1,126 +1,229 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
+import { setImmediate } from "node:timers";
 import { parse } from "@babel/parser";
 import { getSpeechPracticeErrorFeedback } from "../utils/speechPracticeFeedback.js";
+import { speechError } from "../utils/spokenAnswer.js";
 
-// Exercise the actual hook lifecycle with controlled WebRTC and React hooks.
+// Exercise the actual hook with a controlled microphone, Gemini and React.
 const source = fs.readFileSync(new URL("./useSpeechPractice.js", import.meta.url), "utf8");
 const ast = parse(source, { sourceType: "module" });
-const functions = ["makeError", "buildRealtimeSpeechSession", "useSpeechPractice"].map((name) => {
-  const node = ast.program.body.map((item) => item.declaration || item)
-    .find((item) => item.type === "FunctionDeclaration" && item.id.name === name);
-  return source.slice(node.start, node.end);
-}).join("\n");
+const hookNode = ast.program.body.map((item) => item.declaration || item)
+  .find((item) => item.type === "FunctionDeclaration" && item.id.name === "useSpeechPractice");
+const constants = ast.program.body.filter((item) => item.type === "VariableDeclaration")
+  .map((item) => source.slice(item.start, item.end)).join("\n");
+const code = `${constants}\n${source.slice(hookNode.start, hookNode.end)}\nreturn useSpeechPractice;`;
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-function recorder() {
-  const results = [], sent = [], timers = new Map(), state = [];
-  let channel, nextTimer = 0;
-  const track = { enabled: true, stopped: false, stop() { this.stopped = true; } };
-  const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
-  class PeerConnection {
-    addTransceiver() {}
-    addTrack() {}
-    createDataChannel() {
-      channel = { readyState: "connecting", send: (raw) => sent.push(JSON.parse(raw)), close() { this.readyState = "closed"; } };
-      return channel;
-    }
-    async createOffer() { return { sdp: "offer" }; }
-    async setLocalDescription() {}
-    async setRemoteDescription() {}
-    close() {}
-  }
+function recorder(options = {}) {
+  const results = [], asked = [], pauses = [], phases = [], timers = new Map(), effects = [];
+  let onPcm, openMic, failMic, answerGemini, failGemini, nextTimer = 0;
+  // What the end-of-answer detector says next; it has its own tests.
+  const room = { now: "listening", heard: true, last: false, startedOver: 0 };
+  const mic = { stream: { id: "mic" }, closed: false, close() { this.closed = true; } };
+  const documentStub = {
+    hidden: false, listeners: {},
+    addEventListener(type, fn) { this.listeners[type] = fn; },
+    removeEventListener() {},
+  };
+  let states = 0;
   const deps = {
     useRef: (current) => ({ current }), useCallback: (fn) => fn,
-    useEffect: () => {}, useMemo: (fn) => fn(),
-    useState: (initial) => { const index = state.push(initial) - 1; return [initial, (value) => { state[index] = value; }]; },
-    navigator: { mediaDevices: { getUserMedia: async () => stream } }, window: {},
-    requestMicrophone: async () => stream, reportMicAccessFailure: () => null,
-    RTCPeerConnection: PeerConnection, REALTIME_URL: "fake", REALTIME_MODEL: "fake",
-    BCP47_TO_WHISPER: { es: "es" }, MIN_SPEECH_TURN_MS: 500, TRANSCRIPT_GRACE_MS: 2500,
-    SESSION_UPDATE_EVENT_ID: "speech-practice-session-update",
-    appCheckFetch: async () => ({ ok: true, text: async () => "answer" }),
-    evaluateAttemptStrict: ({ recognizedText }) => ({ pass: !!recognizedText }),
-    setTimeout: (fn, delay) => { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
-    clearTimeout: (id) => timers.delete(id), console: { error() {}, warn() {} },
-  };
-  const hook = new Function(...Object.keys(deps), functions + ";return useSpeechPractice;")(...Object.values(deps));
-  const api = hook({ targetText: "sí", targetLang: "es", onResult: (result) => results.push(result) });
-  return {
-    api, results, sent, timers, track, state,
-    open() { channel.readyState = "open"; channel.onopen(); },
-    message(data) { channel.onmessage({ data: JSON.stringify(data) }); },
-    close() { channel.onclose(); },
-    async tick(delay) {
-      for (const [id, timer] of [...timers]) if (timer.delay === delay) { timers.delete(id); await timer.fn(); }
-      await Promise.resolve(); await Promise.resolve();
+    useEffect: (fn) => effects.push(fn),
+    useState: (initial) => {
+      const isPhase = states++ === 0;
+      return [initial, (value) => { if (isPhase) phases.push(value); }];
     },
+    document: documentStub,
+    getLanguagePromptName: (code) => ({ es: "Spanish", en: "English" })[code],
+    speechAnswerModel: "gemini",
+    evaluateAttemptStrict: ({ recognizedText, targetSentence }) => ({ pass: recognizedText === targetSentence }),
+    canRecordSpeech: () => true, speechError,
+    createAnswerListener: ({ pauseMs }) => {
+      pauses.push(pauseMs);
+      return {
+        hear: () => room.now, isLast: () => room.last, heardAnything: () => room.heard,
+        recording: () => ["sound"], startOver: () => { room.startedOver += 1; room.now = "listening"; },
+      };
+    },
+    openAnswerMic: (listen) => {
+      onPcm = listen;
+      mic.ready = new Promise((resolve, reject) => { openMic = resolve; failMic = reject; });
+      return mic;
+    },
+    transcribeAnswer: (request) => {
+      asked.push(request);
+      return new Promise((resolve, reject) => { answerGemini = resolve; failGemini = reject; });
+    },
+    setTimeout: (fn, delay) => { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
+    clearTimeout: (id) => timers.delete(id), console: { warn() {} },
+  };
+  const api = new Function(...Object.keys(deps), code)(...Object.values(deps))({
+    targetText: "sí", targetLang: "es", supportLang: "en", transcriptionHint: "sí",
+    onResult: (result) => results.push(result), ...options,
+  });
+  effects.forEach((fn) => fn());
+  return {
+    api, results, asked, pauses, phases, timers, mic, room, documentStub,
+    async start() { const started = api.startRecording(); openMic(true); await started; },
+    openMic: (value) => openMic(value), failMic: (error) => failMic(error),
+    hear(now, more = {}) { Object.assign(room, { now }, more); onPcm(new ArrayBuffer(2)); },
+    async gemini(text) { answerGemini(text); await settle(); },
+    async geminiFails() { failGemini(new Error("offline")); await settle(); },
   };
 }
 
-test("speech recorder waits for the voice channel, and Stop during setup cancels silently", async () => {
+test("the answer ends by itself, goes to Gemini once and is graded", async () => {
   const r = recorder();
-  await r.api.startRecording();
-  assert.equal(r.track.enabled, false);
-  assert.equal(r.state[1], true); // isConnecting
-  assert.equal(r.state[0], false); // isRecording
+  await r.start();
+  assert.deepEqual(r.phases, ["connecting", "recording"]);
+  r.hear("listening");
+  assert.equal(r.asked.length, 0);
+  r.hear("over");
+  r.hear("over"); // The room goes on while Gemini is writing.
+  assert.equal(r.asked.length, 1);
+  assert.equal(r.phases.at(-1), "evaluating");
+  assert.equal(r.asked[0].language, "Spanish");
+  assert.equal(r.asked[0].supportLanguage, "English");
+  assert.equal(r.asked[0].hint, "sí");
+  await r.gemini("sí");
+  assert.equal(r.results.length, 1);
+  assert.equal(r.results[0].recognizedText, "sí");
+  assert.equal(r.results[0].evaluation.pass, true);
+  assert.equal(r.results[0].method, "gemini-audio");
+  assert.equal(r.mic.closed, true);
+  assert.equal(r.timers.size, 0);
+  assert.equal(r.phases.at(-1), "idle");
+});
+
+test("tapping Stop sends the answer at once, without waiting for silence", async () => {
+  const r = recorder();
+  await r.start();
+  r.hear("listening");
   r.api.stopRecording();
-  assert.equal(r.track.stopped, true);
-  r.open(); // A late onopen cannot re-enable the canceled microphone.
-  assert.equal(r.track.enabled, false);
+  assert.equal(r.asked.length, 1);
+  await r.gemini("sí");
+  assert.equal(r.results.length, 1);
+});
+
+test("Stop while the microphone is opening cancels silently", async () => {
+  const r = recorder();
+  const started = r.api.startRecording();
+  r.api.stopRecording();
+  assert.equal(r.mic.closed, true);
+  r.openMic(true);
+  await started;
+  assert.equal(r.phases.at(-1), "idle");
+  assert.equal(r.timers.size, 0);
   assert.deepEqual(r.results, []);
 });
 
-test("Stop leaves silence for server VAD and waits for transcription without an extra commit", async () => {
-  const r = recorder(); await r.api.startRecording(); r.open();
-  assert.equal(r.track.enabled, true);
-  r.message({ type: "input_audio_buffer.speech_started" });
-  r.api.stopRecording();
-  assert.equal(r.track.enabled, false);
-  assert.equal(r.track.stopped, false);
-  assert.ok(!r.sent.some((event) => event.type === "input_audio_buffer.commit"));
-  r.message({ type: "input_audio_buffer.committed" });
-  r.message({ type: "conversation.item.input_audio_transcription.completed", transcript: "sí" });
-  await r.tick(80);
-  assert.equal(r.results.length, 1);
-  assert.equal(r.results[0].recognizedText, "sí");
-  assert.equal(r.track.stopped, true);
-});
-
-test("empty recording gives a no-speech warning rather than a connection error or a grade", async () => {
-  const r = recorder(); await r.api.startRecording(); r.open(); r.api.stopRecording();
-  await r.tick(2500);
-  assert.equal(r.results.length, 1);
+test("nothing said gives a no-speech warning, never a grade, and never reaches Gemini", async () => {
+  const r = recorder();
+  await r.start();
+  r.hear("nothing", { heard: false });
+  await settle();
+  assert.equal(r.asked.length, 0);
   assert.equal(r.results[0].error.code, "no-speech");
   assert.equal(r.results[0].evaluation, null);
   assert.equal(getSpeechPracticeErrorFeedback(r.results[0].error, (key) => key).status, "warning");
-  assert.equal(r.track.stopped, true);
 });
 
-test("expected empty-commit error does not reject an otherwise healthy recording", async () => {
-  const r = recorder(); await r.api.startRecording(); r.open();
-  r.message({ type: "error", error: { code: "input_audio_buffer_commit_empty", message: "Empty audio buffer" } });
+test("if it was only the TV, it keeps listening for the learner", async () => {
+  const r = recorder();
+  await r.start();
+  r.hear("over");
+  await r.gemini("");
   assert.deepEqual(r.results, []);
-  assert.equal(r.track.stopped, false);
-  r.api.cancelRecording();
+  assert.equal(r.room.startedOver, 1);
+  assert.equal(r.phases.at(-1), "recording");
+  r.hear("over");
+  assert.equal(r.asked.length, 2);
+  await r.gemini("sí");
+  assert.equal(r.results[0].recognizedText, "sí");
 });
 
-test("connection setup times out only while connecting, not ten seconds into speaking", async () => {
-  const r = recorder(); await r.api.startRecording(); r.open();
-  await r.tick(10000);
-  assert.deepEqual(r.results, []);
-  assert.equal(r.track.stopped, false);
-  r.api.cancelRecording();
-  const stalled = recorder(); await stalled.api.startRecording(); await stalled.tick(10000);
-  assert.equal(stalled.results[0].error.code, "connection-timeout");
-  assert.equal(stalled.track.stopped, true);
+test("only the TV until time is up ends with the no-speech warning", async () => {
+  const r = recorder();
+  await r.start();
+  r.hear("over", { last: true });
+  await r.gemini("");
+  assert.equal(r.results.length, 1);
+  assert.equal(r.results[0].error.code, "no-speech");
 });
 
-test("transcription and connection loss are reported with distinct causes", async () => {
-  const r = recorder(); await r.api.startRecording(); r.open();
-  r.message({ type: "conversation.item.input_audio_transcription.failed", error: { message: "Transcription unavailable" } });
+test("a microphone that goes dead mid-answer doesn't listen forever", async () => {
+  const r = recorder();
+  await r.start();
+  const [giveUp] = [...r.timers.values()];
+  assert.equal(giveUp.delay, 25000);
+  giveUp.fn();
+  assert.equal(r.asked.length, 1);
+  await r.gemini("");
+  assert.equal(r.results[0].error.code, "no-speech");
+});
+
+test("Gemini failing is reported as a transcription problem, not a wrong answer", async () => {
+  const r = recorder();
+  await r.start();
+  r.hear("over");
+  await r.geminiFails();
   assert.equal(r.results[0].error.code, "transcription-failed");
-  assert.equal(getSpeechPracticeErrorFeedback(r.results[0].error, (key) => key).title, "speech_transcription_error_title");
-  const disconnected = recorder(); await disconnected.api.startRecording(); disconnected.open(); disconnected.close();
-  assert.equal(disconnected.results[0].error.code, "connection-closed");
+  assert.equal(r.results[0].evaluation, null);
+  assert.equal(
+    getSpeechPracticeErrorFeedback(r.results[0].error, (key) => key).title,
+    "speech_transcription_error_title",
+  );
+});
+
+test("a blocked microphone is thrown to the screen, which shows the help window", async () => {
+  const r = recorder();
+  const started = r.api.startRecording();
+  r.failMic(speechError("mic-denied"));
+  await assert.rejects(started, { code: "mic-denied" });
+  assert.equal(r.phases.at(-1), "idle");
+  await assert.rejects(recorder({ targetText: "" }).api.startRecording(), { code: "no-target" });
+});
+
+test("leaving the app or canceling closes the microphone and drops the answer", async () => {
+  const r = recorder();
+  await r.start();
+  r.hear("over");
+  r.documentStub.hidden = true;
+  r.documentStub.listeners.visibilitychange();
+  assert.equal(r.mic.closed, true);
+  await r.gemini("sí");
+  assert.deepEqual(r.results, []);
+});
+
+test("the learner's own pause is used, within what still feels quick", () => {
+  for (const [pauseMs, used] of [[undefined, 1200], [800, 1200], [1600, 1600], [4000, 2000]]) {
+    const r = recorder({ pauseMs });
+    void r.api.startRecording();
+    assert.deepEqual(r.pauses, [used]);
+  }
+});
+
+test("closing, skipping or walking off throws the recording away instead of sending it", () => {
+  const source = (file) => fs.readFileSync(new URL(`../components/${file}`, import.meta.url), "utf8");
+  const between = (text, from, to) => {
+    const start = text.indexOf(from);
+    assert.ok(start >= 0, from);
+    return text.slice(start, text.indexOf(to, start));
+  };
+  const leaving = [
+    ["FlashcardPractice.jsx", "const handleClose = () => {", "onClose();"],
+    ["AlphabetBootcamp.jsx", "const handleFlipBack = () => {", "};"],
+    ["Vocabulary.jsx", "function handleSkip() {", "setNextAction(null);"],
+    ["Vocabulary.jsx", "async function generateSpeak() {", "startExercise("],
+    ["GrammarBook.jsx", "function handleSkip() {", "setNextAction(null);"],
+    ["GrammarBook.jsx", "async function generateSpeak() {", "startExercise("],
+    ["RPGGame/index.jsx", "const isTalking = Boolean(dialogue);", "}, [isTalking"],
+  ];
+  for (const [file, from, to] of leaving) {
+    const code = between(source(file), from, to);
+    assert.match(code, /cancel(Speak)?Recording\(\)/, `${file}: ${from}`);
+    assert.doesNotMatch(code, /stop(Speak)?Recording\(\)/, `${file}: ${from}`);
+  }
 });
