@@ -2,10 +2,10 @@ import { P } from "./brush";
 import { make, native, picture, reduced, scrawl, sign, style } from "./dom";
 import { SLIPS } from "./forms";
 import { paperFrame } from "./frame";
-import { bang, chat, cross, magnifier, query, speaker, stampOf, star, tune } from "./marks";
+import { bang, cross, magnifier, query, speaker, stampOf, star, tune } from "./marks";
 
 // The pages one opens and closes again: the notebook with the task in it, the
-// menu, the one that asks if you really want to go, and the photo at the end.
+// backpack, the menu, the one that asks if you really want to go, and the photo at the end.
 // They stand in the middle of the picture, one at a time.
 const CSS = `
 .pg-back { position: fixed; inset: 0; z-index: 4; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); box-sizing: border-box; background: #2a1c3359; }
@@ -32,6 +32,8 @@ const CSS = `
 .pg-steps li > canvas { flex: none; width: 38px; height: 38px; } .pg-steps li > div { flex: 1; min-width: 0; } .pg-steps b { display: block; font-size: 15px; } .pg-steps .scrawl { display: block; width: 76%; height: 34px; }
 .pg-held { display: flex; flex-wrap: wrap; gap: 14px; } .pg-held button { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 7px 16px 7px 12px; text-align: start; font-weight: 700; font-size: 17px; line-height: 1.25; } .pg-held canvas.pic { width: 46px; height: 46px; object-fit: contain; } .pg-held .thing { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 7px 16px 7px 12px; font-weight: 700; font-size: 17px; line-height: 1.25; } .pg-held .thing button { display: block; padding: 0 !important; margin-inline-start: 6px; min-height: 44px; font-size: 15px !important; }
 .pg-held small { display: block; font-weight: 400; font-size: 15px; opacity: 0.8; }
+/* The backpack */
+.pg.bag { max-width: 420px; } .pg.bag .pg-in { padding-top: 14px; } .pg-none { font-size: 17px; line-height: 1.4; opacity: 0.85; }
 /* The menu */
 .pg-pets { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 9px; } .pg-pets button { hyphens: auto; overflow-wrap: anywhere; position: relative; padding: 5px 2px 8px; min-height: 92px; font-weight: 700; font-size: 14px; line-height: 1.2; text-align: center; } .pg-pets canvas.face { display: block; width: 58px; height: 58px; margin: 0 auto 1px; } .pg-pets button:disabled { cursor: default; } .pg-pets button:disabled canvas.face { filter: grayscale(1); opacity: 0.45; } .pg-pets small { display: block; font-weight: 400; font-size: 13px; }
 .pg-about { margin: -4px 0 11px !important; font-size: 16px; line-height: 1.35; opacity: 0.85; }
@@ -126,22 +128,26 @@ export function createPages(host, { dir = "ltr", support = "en", lang = "es", wo
   const head = (title, own) => { const top = make("div", "pg-top"), h = make("h2", "", title), x = make("button", "pg-shut", "✕"); if (own) native(h, lang); x.setAttribute("aria-label", W.close); x.onclick = shut; top.append(h, x); return top; };
   const small = (text) => native(make("small", "", text), support);
 
-  // What to do now, a clue if one is wanted, how far the story has come, and
-  // what one is carrying. Whatever is still to come cannot be read yet.
-  // `own` is what the task is written in, if that is not what is being learned,
-  // and `drop` the word on the button that puts something back
-  function notes({ title, now: [text, help], hint = null, steps, held = [], own = lang, drop = "" }) {
+  // What one is carrying. `empty` is said if that is nothing, and `drop` is
+  // the word on the button that puts something back
+  function bag({ title, held, empty, drop = "" }) {
+    const inside = make("div", "pg-in"), all = make("div", "pg-held");
+    for (const [i, { item, name, help: means, onDrop }] of held.entries()) { const b = make(onDrop ? "div" : "button", onDrop ? "thing" : ""), s = native(make("span", "", name), lang); if (means) s.append(small(means)); b.append(picture(item), s); if (onDrop) { const away = make("button", "pg-link", drop); away.setAttribute("aria-label", `${drop}: ${name}`); away.onclick = () => { shut(); onDrop(); }; b.append(away); } else b.onclick = () => speak(name); b.look = { fill: SLIPS.plain.fill, line: 3.6, seed: 9 + i * 7, shadow: false }; all.append(b); }
+    inside.append(held.length ? all : make("p", "pg-none", empty));
+    const box = page("bag", title, { look: { seed: 21 } }, head(title), inside);
+    quietly(box.querySelector(".pg-shut"));
+  }
+
+  // What to do now, a clue if one is wanted, and how far the story has come.
+  // Whatever is still to come cannot be read yet.
+  // `own` is what the task is written in, if that is not what is being learned
+  function notes({ title, now: [text, help], hint = null, steps, own = lang }) {
     const inside = make("div", "pg-in"), row = make("div", "pg-now"), says = make("div"), list = make("ol", "pg-steps");
     says.append(native(make("p", "big", text), own)); if (help) says.append(native(make("p", "", help), support));
     row.append(says); if (own === lang) row.append(voice(text)); inside.append(row);
     if (hint) {
       const more = button("pg-link", W.hint, () => { const [clue, told] = hint(), p = make("p", "pg-clue"); p.append(native(make("span", "", clue), lang)); if (told) p.append(small(told)); p.setAttribute("role", "status"); more.replaceWith(p); paper(p, { fill: "#fbe3ae", line: 3, seed: 17, shadow: false }); });
       inside.append(more);
-    }
-    if (held.length) {
-      const all = make("div", "pg-held");
-      for (const [i, { item, name, help: means, onDrop }] of held.entries()) { const b = make(onDrop ? "div" : "button", onDrop ? "thing" : ""), s = native(make("span", "", name), lang); if (means) s.append(small(means)); b.append(picture(item), s); if (onDrop) { const away = make("button", "pg-link", drop); away.setAttribute("aria-label", `${drop}: ${name}`); away.onclick = () => { shut(); onDrop(); }; b.append(away); } else b.onclick = () => speak(name); b.look = { fill: SLIPS.plain.fill, line: 3.6, seed: 9 + i * 7, shadow: false }; all.append(b); }
-      inside.append(make("h3", "", W.youHave), all);
     }
     for (const s of steps) {
       const li = make("li"), side = make("div");
@@ -157,7 +163,7 @@ export function createPages(host, { dir = "ltr", support = "en", lang = "es", wo
   }
 
   // `pets` [{ id, name, paint, locked }], `switches` [{ name, on, set }]
-  function menu({ pets = [], pet, onPet, about = "", switches = [], onHelp }) {
+  function menu({ pets = [], pet, onPet, about = "", switches = [] }) {
     const inside = make("div", "pg-in"), top = head(W.menu);
     if (pets.length) {
       const all = make("div", "pg-pets"), tiles = pets.map((p, i) => {
@@ -184,7 +190,6 @@ export function createPages(host, { dir = "ltr", support = "en", lang = "es", wo
       b.onclick = () => { s.on = !s.on; set(); s.set(s.on); if (!s.heard) sound("pick"); };
       knob.set = set; rows.append(b);
     });
-    if (onHelp) { const b = make("button"); b.append(sign(chat, 90, "icon"), make("span", "name", W.help)); b.look = { fill: "#ffffff", line: 3.6, seed: 41, shadow: false }; b.onclick = () => { shut(); onHelp(); }; rows.append(b); }
     if (rows.children.length) inside.append(rows);
     const box = page("", W.menu, {}, top, inside);
     for (const knob of box.querySelectorAll(".pg-switch")) { knob.frame = paperFrame(knob, { fill: "#ffffff", line: 3, seed: 20, shadow: false }); frames.push(knob.frame); knob.set(); }
@@ -240,5 +245,5 @@ export function createPages(host, { dir = "ltr", support = "en", lang = "es", wo
     if (i < 0 || (e.shiftKey ? i === 0 : i === last)) { e.preventDefault(); all[e.shiftKey ? last : 0]?.focus(); }
   };
   addEventListener("keydown", keys, true);
-  return { notes, menu, leave, end, shut, get isOpen() { return Boolean(now); }, stop() { shut(); removeEventListener("keydown", keys, true); sheet.remove(); } };
+  return { notes, bag, menu, leave, end, shut, get isOpen() { return Boolean(now); }, stop() { shut(); removeEventListener("keydown", keys, true); sheet.remove(); } };
 }

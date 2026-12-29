@@ -72,7 +72,7 @@ export default function PaperGame({ place, cast, game }) {
       mine.pages = createPages(root.current, { ...shared, sound: (name) => { if (name === "pick") now().play("select"); }, onShut: () => setPage(false) });
       mine.hud = createHud(root.current, {
         ...shared,
-        skip: now().quick ? now().ui.skip : "",
+        skip: now().ui.skip,
         onUse: () => world.use(),
         onLeave: () => {
           // Nothing is lost yet, so there is nothing to ask about
@@ -81,6 +81,8 @@ export default function PaperGame({ place, cast, game }) {
         },
         onNotes: () => { open(); notebook(mine); },
         onMenu: () => { open(); menu(mine); },
+        onHelp: () => now().onHelp(),
+        onBag: () => { open(); backpack(mine); },
       });
       const { title, name, about } = now();
       mine.hud.place(name, { title, help: title === name ? "" : name, about, faces: [...new Set(cast)].map((id) => (c) => paintFace(c, id)) }, support);
@@ -89,16 +91,22 @@ export default function PaperGame({ place, cast, game }) {
     const notebook = ({ pages, marks }) => {
       const g = now();
       pages.notes({
-        title: g.name, now: g.log, own: support, drop: g.ui.dropItem,
+        title: g.name, now: g.log, own: support,
         steps: marks.map((m, i) => ({ ...m, ...(i < g.done ? { who: g.steps[i].who, text: g.steps[i].answer } : i === g.done ? { label: words.current.now } : {}) })),
+      });
+    };
+    const backpack = ({ pages }) => {
+      const g = now();
+      pages.bag({
+        title: g.ui.inventory, empty: g.ui.noItems, drop: g.ui.dropItem,
         held: g.inventory.map((item, i) => ({ item: item.episodeItemId, name: item.name, help: item.supportName, onDrop: () => now().onDrop(i) })),
       });
     };
     const menu = ({ pages, world }) => {
       const g = now();
       pages.menu({
-        pets: g.pets.map((p) => ({ ...p, paint: (c) => paintFace(c, p.id), ...(p.locked ? { lock: padlock } : {}) })), pet: world.pet, about: g.petWords.rpgDescription,
-        onPet: g.onPet, switches: [{ name: words.current.music, on: g.music, set: () => now().onMusic(), heard: true }], onHelp: g.onHelp,
+        pets: g.pets.map((p) => ({ ...p, paint: (c) => paintFace(c, p.id), ...(p.locked ? { lock: padlock } : {}) })), pet: world.pet, about: g.petWords.appWide,
+        onPet: g.onPet, switches: [{ name: words.current.music, on: g.music, set: () => now().onMusic(), heard: true }],
       });
     };
     const keys = (e) => {
@@ -131,6 +139,9 @@ export default function PaperGame({ place, cast, game }) {
     k.marks = game.steps.map((s, i) => ({ kind: s.errand ? "errand" : "ask", how: k.won[i] ?? (i === game.done && !over ? "now" : undefined) }));
     k.hud.steps(k.marks, `${words.current.notebook}: ${fillIn(words.current.progress, { done: game.done, total: game.steps.length })}`);
   }, [ready, game.done, game.score, game.steps, over]);
+
+  // ── What is in the backpack ──
+  useEffect(() => { if (ready) kit.current.hud.bag(game.inventory.length, live.current.ui.inventory); }, [ready, game.inventory.length]);
 
   // ── What to do now ──
   const todo = game.log[0], { errand, searching } = game;

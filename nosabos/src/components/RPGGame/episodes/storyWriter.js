@@ -5,6 +5,7 @@
 // Nothing in this file touches the network: callers pass in `ask(prompt,
 // generationConfig)`, which resolves with the model's text.
 
+import { hasOwnLetters, isWrongLanguage, wordsOf } from "./languageCheck.js";
 import { splitDialogueSubtext } from "../../../utils/dialogueFormatting.js";
 import { isTooLongForLevel, spokenLevelRule } from "./profile.js";
 
@@ -13,66 +14,16 @@ const LETTERS = "ABC";
 
 // ─── Languages ──────────────────────────────────────────────────────────────
 
-// Script sanity check for non-Latin languages: if the model answered in the
-// wrong language entirely (the classic es/en drift), refuse the result.
-const SCRIPT_RANGES = {
-  ja: /[぀-ヿ一-鿿]/,
-  zh: /[一-鿿]/,
-  ar: /[؀-ۿ]/,
-  hi: /[ऀ-ॿ]/,
-};
-
-export function matchesExpectedScript(lang, text) {
-  const range = SCRIPT_RANGES[lang];
-  if (!range) return true;
-  const sample = String(text || "");
-  if (!sample.trim()) return true;
-  return range.test(sample);
-}
-
-// Small words that give a language away. A word two languages share is in both
-// lists, so it never counts against either.
-const TELLTALE_WORDS = {
-  en: "the you is are not that and what with my it your have this to of for in we he she they do me no so at on but how was a an i",
-  es: "el la los las que es no y con mi tu te se lo le me nos está muy por una un para de en son a o yo ya he ha si como del al ella",
-  fr: "le la les que est pas et avec mon ton vous je tu te se me on une un pour de des du en ne y il elle ce a non es son par plus nous si",
-  de: "der die das ist nicht und mit mein dein ich du ein eine zu für in es sie wir er an am war so was den dem",
-  it: "il la lo i le gli che è non e con mio tuo di da in sono una un per si a no mi ti ci te se me tu ma del al o son come ha lei",
-  pt: "o a os as que é não e com meu seu você uma um para de em do da no na eu está por me te se lhe como já ele ela muito sim são mas ao tu nos la lo",
-};
-const wordsOf = (text) =>
-  String(text || "").toLowerCase().split(/[^\p{L}\p{M}]+/u).filter(Boolean);
-
-// Whether a line meant for the learner's new language is in their own one.
-export function isWrongLanguage(line, targetLang, supportLang) {
-  if (!String(line || "").trim() || targetLang === supportLang) return false;
-  if (SCRIPT_RANGES[targetLang]) return !matchesExpectedScript(targetLang, line);
-  if (SCRIPT_RANGES[supportLang]) return SCRIPT_RANGES[supportLang].test(line);
-  const target = new Set((TELLTALE_WORDS[targetLang] || "").split(" "));
-  const support = new Set((TELLTALE_WORDS[supportLang] || "").split(" "));
-  const words = wordsOf(line);
+// A story that is mostly in the wrong language is refused. A line or two are
+// put right later.
+export function storyMatchesLanguages({ beats }, targetLang, supportLang) {
+  const mostlyIn = (lines, lang, other) => {
+    const written = lines.filter(Boolean);
+    return written.filter((line) => isWrongLanguage(line, lang, other)).length * 2 <= written.length;
+  };
   return (
-    words.some((word) => support.has(word) && !target.has(word)) &&
-    !words.some((word) => target.has(word) && !support.has(word))
-  );
-}
-
-export function storyMatchesLanguages(story, targetLang, supportLang) {
-  const talk = story.beats.find((beat) => beat.npcLine) || {};
-  const targetSample = [talk.npcLine, talk.options?.join(" "), story.intro?.target]
-    .filter(Boolean)
-    .join(" ");
-  const supportSample = [
-    story.beats[0]?.sceneLine,
-    story.beats[0]?.coverage,
-    story.intro?.support,
-    story.personas?.[0],
-  ]
-    .filter(Boolean)
-    .join(" ");
-  return (
-    matchesExpectedScript(targetLang, targetSample) &&
-    matchesExpectedScript(supportLang, supportSample)
+    mostlyIn(beats.flatMap((beat) => [beat.npcLine, ...beat.options]), targetLang, supportLang) &&
+    mostlyIn(beats.map((beat) => beat.sceneLine), supportLang, targetLang)
   );
 }
 
@@ -369,7 +320,7 @@ export function storyPrompt({
     spokenLevelRule(level, T),
     `Unit: ${unitTitle || "Unit review"}.`,
     `Episode: ${episodeTitle}. Story objective: ${objective}.`,
-    `NPCs in story order (use these exact names, never invent new named characters): ${JSON.stringify(npcs)}.`,
+    `NPCs in story order (use these exact names, never invent new named characters): ${JSON.stringify(npcs)}. Spell their names with these letters in every language, also in the middle of a ${S} or ${T} sentence, and never translate or transcribe them.`,
     `The player is a visitor who is not one of them. Characters and captions call the player "you" and never by a name. Only when a character asks for the player's name may the reply give one, "Alex".`,
     "The episode setting is only the stage. NEVER test airport, café, market, luggage, food, or other setting vocabulary unless it explicitly appears in the curriculum below.",
     `Unit material: ${JSON.stringify(terms.slice(0, 35))}.`,
@@ -385,17 +336,18 @@ export function storyPrompt({
     `- "intro": 1-2 sentences of scene-setting narration with real stakes, tied to the story objective. Fields: "target" (${T}) and "support" (${S}).`,
     `- "personas": one vivid personality per NPC, in the same order as the NPC list (${npcs.length} entries), written in ${S}, max 12 words each — e.g. "superstitious stallkeeper who blames the weather for everything". Every line that NPC speaks must sound like this person.`,
     `- Each beat gets "sceneLine": ONE short storybook-caption sentence in ${S} that bridges from the previous beat's outcome into this one (beat 1's sceneLine sets the opening scene). These captions, read in order, should retell the whole story.`,
+    `- "concept": two to six words in ${S} for what the beat practises, like "asking who somebody is". Never the title of a lesson.`,
     `- "epilogue": 1-2 sentences that close the story and credit what the player did, fields "target" (${T}) and "support" (${S}).`,
     "Build one continuous mini-story: arrival/setup, rising problem, cooperation between NPCs, complication, resolution, and a finale that pays off something established earlier.",
     "Every beat must advance that same story. NPCs must refer naturally to what the player or another NPC just accomplished; do not write seven isolated quiz introductions. Never ask for something an earlier beat already asked or answered, and let the lines open in different ways: mix questions about what, where, who, how many and which one with yes-or-no questions, offers, requests and opinions.",
     `THE SEVEN BEATS (fixed): npcLine, npcReply, right and wrong are said by the character named here, and each sceneLine is about that same character.\n${describePlan(plan)}`,
     `CHOICE BEATS are a moment of conversation, never a quiz question. The speaker talks to the player, and the player picks what to say back.
-- "clue": ONE short caption sentence in ${S}, shown to the player right after sceneLine. It states the one exact fact that decides the answer: what the clock shows, today's date, how many there are, who is in the photo, what the customer pointed at. When the question is about the player, it says what the player wants, has or did, as "you". State the fact itself ("Today is Tuesday."), not that somebody knows or says it, and never what to say.
+- "clue": ONE short caption sentence, written in ${S} like the sceneLine it follows. The player reads both together. It states the one exact fact that decides the answer: what the clock shows, today's date, how many there are, who is in the photo, what the customer pointed at. When the question is about the player, it says what the player wants, has or did, as "you". State the fact itself (in ${S}: that today is Tuesday), not that somebody knows or says it, and never what to say.
 - "npcLine": something the speaker really wants from the player right now: a question, a request, an offer, a greeting. They have a reason from the story: they forgot, can't see it from there, must decide, want to meet, need a hand, or are curious about the player. Never a test ("What day comes before Friday?"). Never a bare word, never the answer itself.
 - "reply": what the player says back: a complete, natural answer to npcLine that is true because of the clue and uses this unit's language. It must not repeat npcLine.
 - "traps": exactly 2 other things the player could say, in the same style and length. Each is correct ${T} made of this unit's language, but the clue makes it untrue, or it answers a different question. If a trap could also be a fine answer, change it. Each trap has "say" and "npcReply": what the speaker says out loud to exactly that mistake, in ${T}. It is short, playful and different every time, and points back to the clue. Never only "no" plus the wrong word, and never the right answer.
 - "right": the speaker's reaction to the reply, which moves the story to its next event.
-Example of the idea, in English: sceneLine "Ada opens the café door with a smile." clue "The sun is just coming up." npcLine "Hello! How are you?" reply "Good morning! I'm fine, thanks." traps "Good night! I'm tired." (npcReply "Night? Look at the sky!") and "Goodbye! See you tomorrow." (npcReply "Leaving already? You just got here!").`,
+Example of the idea. It is in English only to explain it to you, yours is in ${T} and ${S}: sceneLine "Ada opens the café door with a smile." clue "The sun is just coming up." npcLine "Hello! How are you?" reply "Good morning! I'm fine, thanks." traps "Good night! I'm tired." (npcReply "Night? Look at the sky!") and "Goodbye! See you tomorrow." (npcReply "Leaving already? You just got here!").`,
     `SPEECH BEATS are FREE-FORM roleplay, never repeat-after-me. npcLine ends with an open question or invitation to the player — their opinion, a decision, a description, how they are — woven from the unit material. "speechGoal": a ${S} description of what a good spoken answer does (the micro-goal a grader can check). "speechExample": ONE natural example answer in ${T} a learner at this level could give. "right" and "wrong" are the speaker's reactions to a good and to an unclear answer. The player can say anything, so no later beat may assume what was said.`,
     "DIALOGUE FORMAT RULES (CRITICAL):",
     `- Spoken fields must contain ONLY the character's direct spoken words in first person. They are read aloud by text-to-speech: never write speaker names, dialogue tags, actions, or stage directions in them (e.g. NEVER "Yachiru says", "looks up and says", "*smiles*").`,
@@ -529,15 +481,20 @@ const isClear = (beat, verdict) =>
 function beatProblems(
   beat,
   verdict,
-  { level, targetLang, supportLang, targetLangName, supportLangName },
+  { level, targetLang, supportLang, targetLangName, supportLangName, who },
 ) {
   const broken = [];
   const weak = [];
   const lines = spokenLines(beat);
   const foreign = lines.filter((line) => isWrongLanguage(line, targetLang, supportLang));
   if (foreign.length) broken.push(`not written in ${targetLangName}: ${JSON.stringify(foreign)}`);
-  if ([beat.sceneLine, beat.clue].some((line) => isWrongLanguage(line, supportLang, targetLang))) {
-    broken.push(`sceneLine and clue are captions, so write them in ${supportLangName}`);
+  const captions = [beat.sceneLine, beat.clue].filter((line) => isWrongLanguage(line, supportLang, targetLang));
+  if (captions.length) {
+    broken.push(`sceneLine and clue are captions, so write them only in ${supportLangName}: ${JSON.stringify(captions)}`);
+  }
+  // The game puts the real characters in the place of these names
+  if (who && hasOwnLetters(supportLang) && !beat.sceneLine.includes(who)) {
+    broken.push(`sceneLine has to call the character ${who}, spelled exactly like that`);
   }
   const hard = lines.filter((line) => isTooLongForLevel(line, level, targetLang));
   if (hard.length) broken.push(`too long for this learner, use shorter and simpler lines: ${JSON.stringify(hard)}`);
@@ -600,7 +557,7 @@ function findProblems(story, verdicts, context, { onlyBroken = false } = {}) {
   const openings = [];
   const before = (context.played?.beats || []).map(({ npcLine }) => npcLine).filter(Boolean);
   story.beats.forEach((beat, index) => {
-    const { broken, weak } = beatProblems(beat, verdicts.get(index), context);
+    const { broken, weak } = beatProblems(beat, verdicts.get(index), { ...context, who: context.plan[index].who });
     const opening = openingOf(beat.npcLine);
     if (opening && openings.filter((other) => other === opening).length > 1) {
       weak.push(`too many beats begin with "${opening}", so have the character want something else here, asked in another way`);
@@ -715,6 +672,7 @@ export async function writeStory({ ask, plan, lessons = [], limitMs = 12000, ...
       lessons,
       limitMs,
       context: {
+        plan,
         targetLang,
         supportLang,
         targetLangName,
@@ -857,7 +815,7 @@ export async function rememberAnswer({
     told?.target &&
     told.support &&
     !isWrongLanguage(told.target, targetLang, supportLang) &&
-    matchesExpectedScript(supportLang, told.support)
+    !isWrongLanguage(told.support, supportLang, targetLang)
       ? told
       : null;
   return { line, ending: newEnding };

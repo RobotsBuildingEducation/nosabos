@@ -858,41 +858,32 @@ function TutorialGameLoadingFallback({ supportLang = "en", onSkip }) {
   }, [messages]);
 
   return (
-    <>
-      <Box
-        position="relative"
-        w="100%"
-        h={{
-          base: "min(62vh, calc(100dvh - 220px))",
-          md: "min(70vh, calc(100dvh - 170px))",
-        }}
-        minH={{ base: "300px", md: "320px" }}
-        maxH="720px"
-        borderRadius="xl"
-        overflow="hidden"
-        mt={{ base: 2, md: 0 }}
-        display="flex"
-        flexDirection="column"
-      >
-        <PaperLoadingBar text={messages[messageIndex]} />
-        <Box flex="1" overflow="hidden" position="relative">
-          <Suspense fallback={<GameLoadingFallback minH="100dvh" />}>
-            <LoadingMiniGame supportLang={supportLang} />
-          </Suspense>
-        </Box>
+    <Box
+      position="relative"
+      w="100%"
+      h={{
+        base: "min(62vh, calc(100dvh - 220px))",
+        md: "min(70vh, calc(100dvh - 170px))",
+      }}
+      minH={{ base: "300px", md: "320px" }}
+      maxH="720px"
+      borderRadius="xl"
+      overflow="hidden"
+      mt={{ base: 2, md: 0 }}
+      display="flex"
+      flexDirection="column"
+    >
+      <PaperLoadingBar
+        text={messages[messageIndex]}
+        skip={skipLabel}
+        onSkip={onSkip}
+      />
+      <Box flex="1" overflow="hidden" position="relative">
+        <Suspense fallback={<GameLoadingFallback minH="100dvh" />}>
+          <LoadingMiniGame supportLang={supportLang} />
+        </Suspense>
       </Box>
-      {onSkip && (
-        <QuestionActionArea
-          actions={
-            <ActivityActionRow>
-              <Button variant="ghost" onClick={onSkip}>
-                {skipLabel}
-              </Button>
-            </ActivityActionRow>
-          }
-        />
-      )}
-    </>
+    </Box>
   );
 }
 

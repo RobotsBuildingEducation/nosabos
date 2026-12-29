@@ -92,6 +92,7 @@ function setting() {
 const todo = () => { const who = asker(); return story.quiz?.q.go ?? (who ? [`Habla con ${names[who]}.`, `Talk to ${names[who]}.`] : story.over ? ["¡Muy bien!", "Well done!"] : WORDS[map].slip[job.stage]); };
 function slip() {
   const who = asker(), done = busy() && !QUESTS[map].stages[job.stage].trade ? job.done : [];
+  hud.bag(job.held.length, "Backpack");
   hud.steps(story.marks, `${W.notebook}: ${fillIn(W.progress, { done: story.step, total: story.size })}`);
   hud.task({ text: todo()[0], to: who, paint: names[who] && ((c) => paintFace(c, who)), icon: who ? null : stampOf("errand", "star"), got: done, label: W.notebook });
 }
@@ -121,8 +122,12 @@ function notebook() {
   pages.notes({
     title: name.es, now: todo(), hint: busy() ? () => clue() : null,
     steps: story.marks.map((m, i) => ({ ...m, ...(past[i] ?? (i === story.step ? { label: W.now } : {})) })),
-    held: job.held.map((item) => ({ item, name: getItemName(item, "es"), help: ui === "es" ? "" : getItemName(item, ui) })),
   });
+}
+function backpack() {
+  if (open || viewing) return;
+  world.hold(true); hud.quiet(true); putAway();
+  pages.bag({ title: "Backpack", empty: "Nothing yet.", held: job.held.map((item) => ({ item, name: getItemName(item, "es"), help: ui === "es" ? "" : getItemName(item, ui) })) });
 }
 function menu() {
   if (open || viewing) return;
@@ -131,7 +136,7 @@ function menu() {
   pages.menu({
     pets: Object.keys(pets).map((id, i) => ({ id, name: COMPANIONS[ui][id], paint: (c) => paintFace(c, id), ...(i > 3 && query.has("locked") ? { locked: COMPANIONS[ui].unlockLevel.replace("{level}", (i + 1) * 5), lock: padlock } : {}) })),
     pet: world.pet, onPet: (id) => world.wear(id),
-    switches: [sounds], onHelp: () => tellNote([W.help, "", "In the app, this opens the helper chat."]),
+    switches: [sounds],
   });
 }
 // Leaving in the middle is asked about, but not before anything has happened
@@ -183,7 +188,7 @@ function dress(lang) {
   ask = createAsk(document.body, { ...same, listen, // In the live game a model grades it and answers in character. That comes
     // along when this is connected; here they are simply pleased.
     grade: (heard, q) => ({ grade: gradeSpoken(heard, q.samples, { lang: "es", level: "A1" }), reply: q.yes }) });
-  hud = createHud(document.body, { ...same, onLeave: exit, onNotes: notebook, onMenu: menu, onUse: () => world.use() });
+  hud = createHud(document.body, { ...same, onLeave: exit, onNotes: notebook, onMenu: menu, onBag: backpack, onHelp: () => tellNote([W.help, "", "In the app, this opens the helper chat."]), onUse: () => world.use() });
   pages = createPages(document.body, { ...same, onShut: () => { hud.quiet(false); world.hold(false); label(); } });
 }
 function question(quiz = story.quiz) {

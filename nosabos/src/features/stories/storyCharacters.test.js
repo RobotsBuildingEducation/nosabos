@@ -102,14 +102,10 @@ test("getUserPetType defaults 'girl' to 'ghost'", () => {
   assert.equal(getUserPetType({ rpgCompanion: "girl" }), "ghost");
 });
 
-test("getUserPetType falls back to user pet when stored rpg companion is 'girl'", () => {
+test("getUserPetType is the app's companion, whatever the game once kept for itself", () => {
   const originalWindow = globalThis.window;
   try {
-    globalThis.window = {
-      localStorage: {
-        getItem: (key) => (key === "nosabos:rpg-companion:v2" ? "girl" : null),
-      },
-    };
+    globalThis.window = { localStorage: { getItem: () => "alien" } };
     assert.equal(getUserPetType({ dailyGoalPetType: "dog" }), "dog");
   } finally {
     globalThis.window = originalWindow;

@@ -1,7 +1,7 @@
 // The 12 authored episodes (RPG_REFINEMENT_PLAN.md § "The 12 episodes").
 // A manifest is pure data: map recipe + cast + beat composition + content
 // categories + copy. Every episode plays at every CEFR level — the level
-// lives in the slot content, never here.
+// lives in the slot content, never here. Every episode has at least one fetch.
 //
 // beat kinds → primitives:
 //   fetch    → P1 fetch-serve        listen → P2 listen-and-pick
@@ -173,7 +173,7 @@ export const EPISODE_MANIFESTS = {
       { kind: "check", npc: 0 },
       { kind: "form", npc: 0 },
       { kind: "listen", npc: 2 },
-      { kind: "check", npc: 1 },
+      { kind: "fetch", npc: 1 },
       { kind: "mismatch", npc: 2 },
       { kind: "form", npc: 1 },
     ],
@@ -272,7 +272,7 @@ export const EPISODE_MANIFESTS = {
     beats: [
       { kind: "listen", npc: 0 },
       { kind: "mismatch", npc: 0 },
-      { kind: "check", npc: 2 },
+      { kind: "fetch", npc: 2 },
       { kind: "listen", npc: 1 },
       { kind: "mismatch", npc: 1 },
       { kind: "check", npc: 2 },
@@ -305,7 +305,7 @@ export const EPISODE_MANIFESTS = {
     termCategories: ["weather", "time", "uncertainty", "conversation"],
     beats: [
       { kind: "check", npc: 0 },
-      { kind: "check", npc: 1 },
+      { kind: "fetch", npc: 1 },
       { kind: "listen", npc: 0 },
       { kind: "form", npc: 2 },
       { kind: "mismatch", npc: 0 },
@@ -342,7 +342,7 @@ export const EPISODE_MANIFESTS = {
       { kind: "mismatch", npc: 2 },
       { kind: "form", npc: 0 },
       { kind: "listen", npc: 1 },
-      { kind: "check", npc: 2 },
+      { kind: "fetch", npc: 2 },
       { kind: "mismatch", npc: 0 },
     ],
     finale: { kind: "form", npc: 0 },
@@ -374,7 +374,7 @@ export const EPISODE_MANIFESTS = {
     beats: [
       { kind: "listen", npc: 0 },
       { kind: "check", npc: 1 },
-      { kind: "check", npc: 2 },
+      { kind: "fetch", npc: 2 },
       { kind: "mismatch", npc: 1 },
       { kind: "mismatch", npc: 2 },
       { kind: "check", npc: 0 },

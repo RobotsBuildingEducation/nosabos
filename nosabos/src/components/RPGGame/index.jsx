@@ -86,7 +86,6 @@ import {
 } from "../../utils/tts";
 import useSpeechReady from "../../hooks/useSpeechReady";
 import { callResponses } from "../../utils/llm";
-import { getAssetUrl } from "../../utils/proxyEndpoints";
 import {
   splitDialogueSubtext,
   extractSpokenDialogue,
@@ -102,6 +101,13 @@ import useHandsFreeVoiceStore, {
 import { resolveVoiceChoiceIndex } from "../../utils/handsFreeVoice";
 import VoiceWaveIcon from "../VoiceWaveIcon";
 import { useUserStore } from "../../hooks/useUserStore";
+import useCompanionPet from "../../hooks/useCompanionPet";
+import { createVillageMusic } from "../../features/nahuatl/villageAudio";
+import {
+  readTranslatedLine,
+  splitIntoSentences,
+  translationPrompt,
+} from "./lineTranslation";
 import HelpChatFab from "../HelpChatFab";
 import VoiceOrb from "../VoiceOrbNext";
 import { PaperLoadingBar } from "../PaperNote";
@@ -163,7 +169,6 @@ const GATHER_SPRITE_GRID = 16;
 const GAME_SPEECH_VAD_MS = 1200;
 const GAME_SPEECH_STOP_DELAY_MS = 900;
 const GAME_SPEECH_RESPONSE_DONE_DELAY_MS = 600;
-const RPG_MUSIC_VOLUME = 0.02;
 const RPG_MUSIC_PREF_VERSION = 2;
 const OBJECT_SEARCH_TEST_COPY = {
   en: {
@@ -481,8 +486,11 @@ QUEST_LOG_COPY.de = {
     `Sprich mit ${npcName}, um die Suche nach ${itemName} zu starten.`,
   searchObjects: (itemName) =>
     `Durchsuche untersuchbare Objekte in einem beliebigen Raum nach ${itemName}. Jedes Objekt versteckt einen Gegenstand.`,
-  returnItem: (itemName, npcName) => `Bring ${itemName} zurück zu ${npcName}.`,
-  gatherSearch: (itemName) => `Suche in diesem Bereich nach ${itemName}.`,
+  // "der Schlüssel", but "Suche den Schlüssel"
+  returnItem: (itemName, npcName) =>
+    `Bring ${itemName.replace(/^der /, "den ")} zurück zu ${npcName}.`,
+  gatherSearch: (itemName) =>
+    `Suche ${itemName.replace(/^der /, "den ")} in diesem Bereich.`,
   gatherHint: (hint) => `Hinweis: ${hint}`,
   choiceTask: (npcName) => `Sprich mit ${npcName} und wähle eine Antwort.`,
   speechTask: (npcName) =>
@@ -2016,9 +2024,6 @@ const SCENARIO_OBJECT_VISUALS = {
   default: { width: 1.0, height: 1.0, yOffset: 0.5, z: 1.7 },
 };
 
-const RPG_COMPANION_STORAGE_KEY = "nosabos:rpg-companion:v2";
-const RPG_LEGACY_COMPANION_STORAGE_KEY = "nosabos:rpg-companion:v1";
-const RPG_DEFAULT_COMPANION = DEFAULT_PET_TYPE;
 const RPG_COMPANION_OPTIONS = [...PET_TYPES];
 const NO_PICKS = { wrong: [], right: null };
 const NO_ITEMS = [];
@@ -2476,17 +2481,20 @@ function getLocalizedObjectExamineLabel(type = "", lang = "en") {
   );
 }
 
-function buildFallbackObjectExamineText(object, lang = "en") {
+// Without the line about a thing there is only what it is called.
+function buildFallbackObjectExamineText(object, lang = "en", targetLang = "es") {
   const supportLang = normalizeSupportLanguage(lang, DEFAULT_SUPPORT_LANGUAGE);
-  const name = humanizeObjectType(object?.type) || "object";
   const supportName = getLocalizedObjectExamineLabel(object?.type, supportLang);
   const supportSentence =
     OBJECT_EXAMINE_FALLBACK_SENTENCES[supportLang] ||
     OBJECT_EXAMINE_FALLBACK_SENTENCES.en;
   return {
-    name,
+    name:
+      thingLabel(object?.type, targetLang) ||
+      OBJECT_EXAMINE_FALLBACK_LABELS[targetLang]?.[object?.type] ||
+      supportName,
     supportName,
-    text: `You notice ${name}.`,
+    text: "",
     supportText: supportSentence(supportName),
   };
 }
@@ -2556,16 +2564,6 @@ function findScenarioObjectAtTile(objects = [], tileX, tileY, options = {}) {
 
 
 // ─── Animated text: fade-in per character ────────────────────────────────────
-function splitIntoSentences(text) {
-  if (!text) return [];
-  const result = text.match(/[^.!?¡¿。！？]*[.!?。！？]+/g);
-  if (!result) return text.trim() ? [text.trim()] : [];
-  const joined = result.join("");
-  const remainder = text.slice(joined.length).trim();
-  if (remainder) result.push(remainder);
-  return result.map((s) => s.trim()).filter(Boolean);
-}
-
 function textFromChunk(chunk) {
   try {
     if (!chunk) return "";
@@ -2594,8 +2592,10 @@ function escapeRegExp(value = "") {
 
 function replaceWholeName(text, fromName, toName) {
   if (typeof text !== "string" || !fromName || !toName) return text;
+  // Japanese and Chinese put no space around a name, so only letters of the
+  // name's own kind can make it part of a longer word.
   const pattern = new RegExp(
-    `(^|[^\\p{L}\\p{N}_])(${escapeRegExp(fromName)})(?=$|[^\\p{L}\\p{N}_])`,
+    `(^|[^\\p{Script=Latin}\\p{N}_])(${escapeRegExp(fromName)})(?=$|[^\\p{Script=Latin}\\p{N}_])`,
     "gu",
   );
   return text.replace(pattern, (_, prefix = "") => `${prefix}${toName}`);
@@ -2808,32 +2808,7 @@ export default function RPGGame({
   const [pickupBanner, setPickupBanner] = useState(null);
   const [inventory, setInventory] = useState([]);
   const [musicEnabled, setMusicEnabled] = useState(false);
-  const [rpgCompanion, setRpgCompanion] = useState(() => {
-    if (typeof window === "undefined") return RPG_DEFAULT_COMPANION;
-    const saved = window.localStorage.getItem(RPG_COMPANION_STORAGE_KEY);
-    if (RPG_COMPANION_OPTIONS.includes(saved)) return saved;
-
-    const legacySaved = window.localStorage.getItem(
-      RPG_LEGACY_COMPANION_STORAGE_KEY,
-    );
-    if (RPG_COMPANION_OPTIONS.includes(legacySaved)) return legacySaved;
-
-    const userPet = normalizePetType(
-      useUserStore.getState()?.user?.dailyGoalPetType,
-    );
-    if (userPet && RPG_COMPANION_OPTIONS.includes(userPet)) {
-      return userPet;
-    }
-
-    return RPG_DEFAULT_COMPANION;
-  });
-  const effectiveRpgCompanion = useMemo(
-    () =>
-      isPetTypeUnlocked(rpgCompanion, rpgCompanionLevel)
-        ? rpgCompanion
-        : RPG_DEFAULT_COMPANION,
-    [rpgCompanion, rpgCompanionLevel],
-  );
+  const rpgCompanion = useCompanionPet(targetLang);
   const [selectedInvItem, setSelectedInvItem] = useState(null);
   const [gatherUnlocked, setGatherUnlocked] = useState(false);
   const [startedObjectSearchStepKey, setStartedObjectSearchStepKey] =
@@ -2860,35 +2835,15 @@ export default function RPGGame({
   const ttsPlayerRef = useRef(null);
   const pendingSpeechReplyTokenRef = useRef(0);
   const preWarmedAudioRef = useRef(null);
-  const backgroundMusicRef = useRef(null);
-  const backgroundMusicLoadPromiseRef = useRef(null);
-  const backgroundMusicContextRef = useRef(null);
-  const backgroundMusicSourceRef = useRef(null);
-  const backgroundMusicGainRef = useRef(null);
+  const musicRef = useRef(null);
   const seededMusicPreferenceRef = useRef(false);
   const gatherSpritesRef = useRef([]);
-  const rpgCompanionRef = useRef(effectiveRpgCompanion);
+  const rpgCompanionRef = useRef(rpgCompanion);
   const toast = useToast();
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const saved = window.localStorage.getItem(RPG_COMPANION_STORAGE_KEY);
-    if (!saved || !RPG_COMPANION_OPTIONS.includes(saved)) {
-      const userPet = normalizePetType(user?.dailyGoalPetType);
-      if (userPet && RPG_COMPANION_OPTIONS.includes(userPet)) {
-        setRpgCompanion(userPet);
-      }
-    }
-  }, [user?.dailyGoalPetType]);
-
-  useEffect(() => {
-    rpgCompanionRef.current = effectiveRpgCompanion;
-    try {
-      window.localStorage.setItem(RPG_COMPANION_STORAGE_KEY, rpgCompanion);
-    } catch {
-      // The selection remains available for the current game if storage fails.
-    }
-  }, [effectiveRpgCompanion, rpgCompanion]);
+    rpgCompanionRef.current = rpgCompanion;
+  }, [rpgCompanion]);
   const rpgPanelBg = "#fffaed";
   const rpgPanelBgSoft = "#ffe3a0";
   const rpgPanelBorder = "#21182c";
@@ -2935,151 +2890,47 @@ export default function RPGGame({
     return (match || "").trim();
   }, [user?.id, user?.local_npub]);
 
+  // Picked here, it changes everywhere in the app
+  const chooseCompanion = useCallback(
+    (petType) => {
+      patchUser?.({ dailyGoalPetType: petType });
+      const id = resolveUserDocId();
+      if (!id) return;
+      setDoc(
+        doc(database, "users", id),
+        { dailyGoalPetType: petType, updatedAt: new Date().toISOString() },
+        { merge: true },
+      ).catch((error) => {
+        console.warn("Failed to save the companion:", error);
+      });
+    },
+    [patchUser, resolveUserDocId],
+  );
+
   useEffect(() => {
     setMusicEnabled(user?.rpgMusicEnabled === true);
   }, [user?.rpgMusicEnabled]);
 
-  const syncBackgroundMusicVolume = useCallback(async (audio = null) => {
-    const nextAudio = audio || backgroundMusicRef.current;
-    if (!nextAudio) return;
-
-    // Desktop/browser fallback.
-    nextAudio.volume = RPG_MUSIC_VOLUME;
-
-    if (typeof window === "undefined") return;
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-
-    try {
-      let audioContext = backgroundMusicContextRef.current;
-      if (!audioContext) {
-        audioContext = new AudioCtx();
-        backgroundMusicContextRef.current = audioContext;
-      }
-
-      if (!backgroundMusicGainRef.current) {
-        const sourceNode = audioContext.createMediaElementSource(nextAudio);
-        const gainNode = audioContext.createGain();
-        sourceNode.connect(gainNode);
-        gainNode.connect(audioContext.destination);
-        backgroundMusicSourceRef.current = sourceNode;
-        backgroundMusicGainRef.current = gainNode;
-      }
-
-      backgroundMusicGainRef.current.gain.value = RPG_MUSIC_VOLUME;
-
-      if (audioContext.state === "suspended") {
-        await audioContext.resume().catch(() => {});
-      }
-
-      // Mobile Safari can ignore HTMLMediaElement.volume, so use full element
-      // volume once the GainNode is controlling the level.
-      nextAudio.volume = 1;
-    } catch (error) {
-      console.warn("Failed to route RPG music through gain node:", error);
-    }
+  const musicWanted =
+    musicEnabled && Boolean(scenario && scenarioId) && !gameComplete;
+  const stopMusic = useCallback(() => {
+    musicRef.current?.destroy();
+    musicRef.current = null;
   }, []);
-
-  const pauseBackgroundMusic = useCallback((reset = false) => {
-    const audio = backgroundMusicRef.current;
-    if (!audio) return;
-    try {
-      audio.pause();
-      if (reset) audio.currentTime = 0;
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  const loadBackgroundMusic = useCallback(async () => {
-    if (typeof Audio === "undefined") return null;
-    if (backgroundMusicRef.current) return backgroundMusicRef.current;
-
-    if (!backgroundMusicLoadPromiseRef.current) {
-      backgroundMusicLoadPromiseRef.current = Promise.resolve().then(() => {
-        const trackUrl = getAssetUrl("audio/awalk.mp3");
-        const audio = new Audio(trackUrl);
-        audio.loop = true;
-        audio.preload = "none";
-        audio.volume = RPG_MUSIC_VOLUME;
-        audio.playsInline = true;
-        backgroundMusicRef.current = audio;
-        return audio;
-      }).catch((error) => {
-        backgroundMusicLoadPromiseRef.current = null;
-        console.warn("Failed to load RPG music track:", error);
-        return null;
-      });
-    }
-
-    return backgroundMusicLoadPromiseRef.current;
-  }, []);
+  // The village's own player. Its track is loaded in the one way that isn't
+  // silenced when it comes from another address, as it does outside piyali.app.
+  // Sound may be locked until the next tap, so every tap asks again.
+  const startMusic = useCallback(() => {
+    if (!musicWanted) return;
+    musicRef.current ??= createVillageMusic();
+    void musicRef.current.play();
+  }, [musicWanted]);
 
   useEffect(() => {
-    return () => {
-      const audio = backgroundMusicRef.current;
-      if (audio) {
-        try {
-          audio.pause();
-        } catch {
-          /* ignore */
-        }
-        audio.src = "";
-      }
-      backgroundMusicSourceRef.current?.disconnect?.();
-      backgroundMusicGainRef.current?.disconnect?.();
-      const audioContext = backgroundMusicContextRef.current;
-      if (audioContext?.close) {
-        audioContext.close().catch(() => {});
-      }
-      backgroundMusicRef.current = null;
-      backgroundMusicLoadPromiseRef.current = null;
-      backgroundMusicSourceRef.current = null;
-      backgroundMusicGainRef.current = null;
-      backgroundMusicContextRef.current = null;
-    };
-  }, []);
-
-  const ensureBackgroundMusicPlayback = useCallback(async () => {
-    const audio = await loadBackgroundMusic();
-    if (!audio || !musicEnabled || !scenario || !scenarioId || gameComplete) {
-      return;
-    }
-
-    audio.loop = true;
-    audio.preload = "auto";
-    await syncBackgroundMusicVolume(audio);
-    audio.muted = false;
-
-    try {
-      await audio.play();
-    } catch {
-      // Autoplay can be blocked until the next user gesture.
-    }
-  }, [
-    gameComplete,
-    loadBackgroundMusic,
-    musicEnabled,
-    scenario,
-    scenarioId,
-    syncBackgroundMusicVolume,
-  ]);
-
-  useEffect(() => {
-    if (!musicEnabled || !scenario || !scenarioId || gameComplete) {
-      pauseBackgroundMusic(!musicEnabled || gameComplete || !scenarioId);
-      return;
-    }
-
-    void ensureBackgroundMusicPlayback();
-  }, [
-    ensureBackgroundMusicPlayback,
-    gameComplete,
-    musicEnabled,
-    pauseBackgroundMusic,
-    scenario,
-    scenarioId,
-  ]);
+    if (musicWanted) startMusic();
+    else stopMusic();
+  }, [musicWanted, startMusic, stopMusic]);
+  useEffect(() => stopMusic, [stopMusic]);
 
   useEffect(() => {
     if (!user) {
@@ -3496,6 +3347,7 @@ export default function RPGGame({
             const fallback = buildFallbackObjectExamineText(
               object,
               supportLang,
+              targetLang,
             );
             const resolved = resolvedTexts.get(key);
             const text = resolved
@@ -3515,7 +3367,7 @@ export default function RPGGame({
             const key = getObjectExamineKey(map, object);
             objectExamineCacheRef.current.set(
               key,
-              buildFallbackObjectExamineText(object, supportLang),
+              buildFallbackObjectExamineText(object, supportLang, targetLang),
             );
           });
         } finally {
@@ -3834,7 +3686,7 @@ export default function RPGGame({
       dialogueActionTargets.length ? { ...nextActions } : null,
     );
 
-    let receivedCount = 0;
+    let nextEntry = 0;
     let lineBuffer = "";
 
     const syncTranslations = () => {
@@ -3848,13 +3700,14 @@ export default function RPGGame({
     };
 
     const applyLine = (rawLine) => {
-      if (receivedCount >= translationTargets.length) return;
-      const clean = String(rawLine || "")
-        .replace(/^\s*\d+[).:-]\s*/, "")
-        .trim();
-      if (!clean) return;
+      const { index, text: clean } = readTranslatedLine(
+        rawLine,
+        nextEntry,
+        translationTargets.length,
+      );
+      const target = translationTargets[index];
+      if (!clean || !target) return;
 
-      const target = translationTargets[receivedCount];
       if (target.kind === "line") {
         nextLines[target.index] = clean;
       } else if (target.kind === "choice") {
@@ -3862,27 +3715,16 @@ export default function RPGGame({
       } else if (target.kind === "action") {
         nextActions[target.key] = clean;
       }
-      receivedCount += 1;
+      nextEntry = index + 1;
       syncTranslations();
     };
 
     try {
-      const prompt = [
-        `Translate each entry below into ${supportLangName}.`,
-        buildCharacterRosterPrompt(),
-        "Preserve every character name exactly as written.",
-        "Output plain text only.",
-        `Return exactly ${translationTargets.length} line${
-          translationTargets.length > 1 ? "s" : ""
-        }.`,
-        "Each line must be only the translation for the matching entry index.",
-        "No numbering, labels, markdown, or commentary.",
-        "",
-        "Entries:",
-        ...translationTargets.map(
-          (entry, index) => `${index + 1}. ${entry.text}`,
-        ),
-      ].join("\n");
+      const prompt = translationPrompt(
+        translationTargets.map(({ text }) => text),
+        normalizeCharacterNameList(Object.values(npcNameMap || {})),
+        supportLangName,
+      );
 
       if (simplemodel) {
         const resp = await simplemodel.generateContentStream({
@@ -3910,12 +3752,12 @@ export default function RPGGame({
       setIsTranslating(false);
     }
   }, [
-    buildCharacterRosterPrompt,
     clearDialogueTranslations,
     dialogueActionTargets,
     dialogueChoiceTexts,
     dialogueTextLines,
     hasDialogueTranslations,
+    npcNameMap,
     supportLangName,
   ]);
 
@@ -4279,28 +4121,15 @@ export default function RPGGame({
   const handleAudioGesture = useCallback(() => {
     Tone.start();
     void warmupAudio();
-    void ensureBackgroundMusicPlayback();
-  }, [ensureBackgroundMusicPlayback, warmupAudio]);
+    startMusic();
+  }, [startMusic, warmupAudio]);
 
   const toggleMusic = useCallback(async () => {
     playGameSound("select");
     const next = !musicEnabled;
     setMusicEnabled(next);
-
-    if (next) {
-      await ensureBackgroundMusicPlayback();
-    } else {
-      pauseBackgroundMusic();
-    }
-
     await persistMusicPreference(next);
-  }, [
-    ensureBackgroundMusicPlayback,
-    musicEnabled,
-    pauseBackgroundMusic,
-    persistMusicPreference,
-    playGameSound,
-  ]);
+  }, [musicEnabled, persistMusicPreference, playGameSound]);
 
   // Show a quick toast when picking up an item
   const showPickupToast = useCallback((item) => {
@@ -4317,7 +4146,7 @@ export default function RPGGame({
       const key = getObjectExamineKey(activeMap, object);
       const cachedEntry = objectExamineCacheRef.current.get(key);
       const fallbackEntry =
-        cachedEntry || buildFallbackObjectExamineText(object, supportLang);
+        cachedEntry || buildFallbackObjectExamineText(object, supportLang, targetLang);
       let lootText = "";
 
       if (isObjectSearchQuestStarted) {
@@ -4393,6 +4222,7 @@ export default function RPGGame({
       requestObjectExamineTexts,
       showPickupToast,
       supportLang,
+      targetLang,
     ],
   );
 
@@ -7889,16 +7719,9 @@ export default function RPGGame({
   );
   const paperLooked = useMemo(() => {
     if (!paperPlace || !objectExamine) return null;
-    const type = objectExamine.key.split(":").pop();
-    return {
-      ...objectExamine,
-      // Until the line about it is there, only what it is called
-      name: objectExamine.pending
-        ? thingLabel(type, targetLang) || objectExamine.name
-        : objectExamine.name,
-      text: objectExamine.pending ? "" : objectExamine.text,
-    };
-  }, [objectExamine, paperPlace, targetLang]);
+    // Until the line about it is there, only what it is called
+    return objectExamine.pending ? { ...objectExamine, text: "" } : objectExamine;
+  }, [objectExamine, paperPlace]);
   const talkOnPaper = (npcIdx) => {
     const step = questSteps[questProgress.currentStepIdx];
     if (!step || npcIdx !== step.npcIdx) {
@@ -8109,6 +7932,7 @@ export default function RPGGame({
         pt={isEmbedded ? 6 : undefined}
         onPointerDownCapture={handleAudioGesture}
         onTouchStartCapture={handleAudioGesture}
+        onTouchEndCapture={handleAudioGesture}
       >
         <VStack spacing={6} maxW="560px" mx={4}>
           {!isEmbedded && !isTutorialGame && (
@@ -8251,6 +8075,7 @@ export default function RPGGame({
         overflow="hidden"
         onPointerDownCapture={handleAudioGesture}
         onTouchStartCapture={handleAudioGesture}
+        onTouchEndCapture={handleAudioGesture}
       >
         <Box
           w="100%"
@@ -8266,10 +8091,9 @@ export default function RPGGame({
           </React.Suspense>
           <PaperLoadingBar
             text={loadingMessages[loadingMsgIdx]}
-            action={isTutorialGame ? ui.skip : ui.back}
-            onAction={
-              isTutorialGame ? handleSkipLoadingScenario : goToScenarioSelect
-            }
+            {...(isTutorialGame
+              ? { skip: ui.skip, onSkip: handleSkipLoadingScenario }
+              : { action: ui.back, onAction: goToScenarioSelect })}
           />
         </Box>
       </Box>
@@ -8294,6 +8118,7 @@ export default function RPGGame({
         userSelect="none"
         onPointerDownCapture={handleAudioGesture}
         onTouchStartCapture={handleAudioGesture}
+        onTouchEndCapture={handleAudioGesture}
       >
         <PaperGame
           key={paperPlace}
@@ -8366,7 +8191,7 @@ export default function RPGGame({
             onNext: () => completeNPCChapter(dialogue?.npcIdx),
             onClose: closeDialogue,
             // Round it
-            pet: effectiveRpgCompanion,
+            pet: rpgCompanion,
             pets: RPG_COMPANION_OPTIONS.map((id) => {
               const level = getPetUnlockLevel(id);
               return {
@@ -8377,7 +8202,7 @@ export default function RPGGame({
                   : `${rpgCompanionCopy.locked} · ${rpgCompanionCopy.unlockLevel.replace("{level}", String(level))}`,
               };
             }),
-            onPet: setRpgCompanion,
+            onPet: chooseCompanion,
             music: musicEnabled,
             onMusic: () => void toggleMusic(),
             helping: helpChat.isOpen,
@@ -8433,6 +8258,7 @@ export default function RPGGame({
       userSelect="none"
       onPointerDownCapture={handleAudioGesture}
       onTouchStartCapture={handleAudioGesture}
+      onTouchEndCapture={handleAudioGesture}
     >
       {/* Three.js canvas */}
       <Box
@@ -8483,9 +8309,9 @@ export default function RPGGame({
                 {inventory.length > 0 && <b>{inventory.length}</b>}
               </button>
             </Tooltip>
-            <Tooltip label={rpgCompanionCopy.gameCompanion} placement="left">
-              <button type="button" className="lesson-action" aria-label={rpgCompanionCopy.gameCompanion} onClick={rpgCompanionModal.onOpen}>
-                <CompanionPickerIcon companion={effectiveRpgCompanion} size={36} />
+            <Tooltip label={rpgCompanionCopy.companion} placement="left">
+              <button type="button" className="lesson-action" aria-label={rpgCompanionCopy.companion} onClick={rpgCompanionModal.onOpen}>
+                <CompanionPickerIcon companion={rpgCompanion} size={36} />
               </button>
             </Tooltip>
             <Tooltip label={musicEnabled ? ui.musicOn : ui.musicOff} placement="left">
@@ -8539,7 +8365,7 @@ export default function RPGGame({
         showFloatingTrigger={false}
       />
 
-      {/* Game-only companion picker — intentionally separate from the app-wide pet. */}
+      {/* Companion picker: the same companion as in the rest of the app. */}
       <Modal
         isOpen={rpgCompanionModal.isOpen}
         onClose={rpgCompanionModal.onClose}
@@ -8563,13 +8389,13 @@ export default function RPGGame({
               fontSize="sm"
               mb={4}
             >
-              {rpgCompanionCopy.rpgDescription}
+              {rpgCompanionCopy.appWide}
             </Text>
             <SimpleGrid columns={2} spacing={3}>
               {RPG_COMPANION_OPTIONS.map((companion) => {
                 const unlockLevel = getPetUnlockLevel(companion);
                 const unlocked = isPetTypeUnlocked(companion, rpgCompanionLevel);
-                const active = effectiveRpgCompanion === companion;
+                const active = rpgCompanion === companion;
                 const label = rpgCompanionCopy[companion] || companion;
                 const levelLabel =
                   unlockLevel <= 1
@@ -8612,7 +8438,7 @@ export default function RPGGame({
                     }}
                     onClick={() => {
                       if (!unlocked) return;
-                      setRpgCompanion(companion);
+                      chooseCompanion(companion);
                       rpgCompanionModal.onClose();
                     }}
                   >

@@ -69,23 +69,7 @@ export const USER_CHARACTER = {
 };
 
 export function getUserPetType(user = null) {
-  let pet = null;
-  if (typeof window !== "undefined") {
-    try {
-      const storedRpg =
-        window.localStorage?.getItem("nosabos:rpg-companion:v2") ||
-        window.localStorage?.getItem("nosabos:rpg-companion:v1");
-      pet =
-        (storedRpg && storedRpg.trim().toLowerCase() !== "girl"
-          ? storedRpg
-          : null) || window.localStorage?.getItem("dailyGoalPetType");
-    } catch {
-      // LocalStorage access may be restricted
-    }
-  }
-  if (!pet && user) {
-    pet = user?.dailyGoalPetType || user?.petType || user?.rpgCompanion;
-  }
+  const pet = user?.dailyGoalPetType || user?.petType || user?.rpgCompanion;
   const norm = String(pet || "").trim().toLowerCase();
   // If for whatever reason it's "girl" or empty, default to "ghost"
   if (!norm || norm === "girl") {

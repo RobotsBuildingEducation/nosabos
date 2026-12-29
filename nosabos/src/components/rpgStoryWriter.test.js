@@ -2,16 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   cleanStory,
-  isWrongLanguage,
   markStoryPlayed,
   pickMemoryStep,
   planSteps,
   readStoredStory,
   rememberAnswer,
   storeStory,
+  storyMatchesLanguages,
   withMemory,
   writeStory,
 } from "./RPGGame/episodes/storyWriter.js";
+import { isWrongLanguage } from "./RPGGame/episodes/languageCheck.js";
 
 const NPCS = [{ name: "Dana" }, { name: "Iris" }];
 const scenarioWith = (errands = []) => ({
@@ -221,8 +222,29 @@ test("English reactions, long lines and give-aways are sent back", async () => {
   await write();
   assert.match(log.rewrites[0], /b1: not written in Spanish: \["Look, the sun is up!"\]/);
   assert.match(log.rewrites[0], /b3: too long for this learner/);
-  assert.match(log.rewrites[0], /b7: sceneLine and clue are captions, so write them in English/);
+  assert.match(log.rewrites[0], /b7: sceneLine and clue are captions, so write them only in English/);
   assert.match(log.rewrites[0], /b5: the npcReply .* gives the answer away/);
+});
+
+test("one quoted word doesn't make a story foreign, a story in English does", () => {
+  const story = (captions) => ({
+    beats: captions.map((sceneLine) => ({ sceneLine, npcLine: "これはだれですか。", options: ["母です。", "父です。", "兄です。"] })),
+  });
+  const captions = ["Pia走到前台。", "Pia说「母」はどこ。", "Faro拿着照片。"];
+  assert.equal(storyMatchesLanguages(story(captions), "ja", "zh"), true);
+  assert.equal(storyMatchesLanguages(story(["Pia walks in.", "She has a photo.", "Faro拿着照片。"]), "ja", "zh"), false);
+  assert.equal(storyMatchesLanguages(story(captions), "ru", "zh"), false);
+});
+
+test("a caption that spells a name in other letters is sent back", async () => {
+  const beats = Object.fromEntries(PLAN.map(({ kind, who }, i) => [i, {
+    ...(kind === "speech" ? speech(i) : kind === "errand" ? { right: "¡Gracias!" } : choice(i, { clue: `现在是${i}点。` })),
+    sceneLine: i === 2 ? "达娜走到前台。" : `${who}走到前台。`,
+  }]));
+  const { write, log } = studio({ drafts: [{ ...written(beats), intro: { target: "Hola.", support: "你好。" } }] });
+  await write({ supportLang: "zh", supportLangName: "Chinese" });
+  assert.match(log.rewrites[0], /b3: sceneLine has to call the character Dana, spelled exactly like that/);
+  assert.doesNotMatch(log.rewrites[0], /b1:|b2:|b6:/);
 });
 
 test("a last rewrite that breaks a step is not used", async () => {

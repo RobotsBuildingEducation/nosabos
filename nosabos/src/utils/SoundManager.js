@@ -512,7 +512,8 @@ class SoundManager {
         sustain: 0,
         release: 0.05,
       });
-      synth.volume.value = VOL.QUIET - 4;
+      // Heard at every step, so it stays well under everything else
+      synth.volume.value = VOL.QUIET - 9;
       // Schedule both taps on the audio clock. The wall clock can fire
       // twice in one audio tick while the game is rendering a new scene.
       const now = Tone.now();

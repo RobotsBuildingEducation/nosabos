@@ -2,9 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Box } from "@chakra-ui/react";
 import * as Tone from "tone";
 import useSoundSettings from "../hooks/useSoundSettings";
-import useUserStore from "../hooks/useUserStore";
+import useCompanionPet from "../hooks/useCompanionPet";
 import { useThemeStore } from "../useThemeStore";
-import { normalizePetType } from "../utils/petTypes";
 import { LOADING_GAME_TEXT } from "../utils/loadingGameText";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
@@ -50,7 +49,7 @@ export default function LoadingMiniGame({ supportLang = "en" }) {
   const toldRef = useRef({});
   const { playSound, warmupAudio } = useSoundSettings();
   const dark = useThemeStore((s) => s.themeMode) !== "light";
-  const pet = normalizePetType(useUserStore((s) => s.user?.dailyGoalPetType));
+  const pet = useCompanionPet();
   const [place, setPlace] = useState(null);
   const [near, setNear] = useState(null);
   const [message, setMessage] = useState(null);

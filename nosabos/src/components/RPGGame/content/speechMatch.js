@@ -1,10 +1,10 @@
 // Local say-aloud grading: transcript vs a known target phrase, no LLM.
-// Latin scripts get diacritic-insensitive similarity; CJK/Indic/Arabic use a
+// Alphabets get diacritic-insensitive similarity; CJK/Indic/Arabic use a
 // containment matcher as the v1 (plan § "Speech & listening", open question 1).
 
 import { getCefrProfile } from "../episodes/profile";
 
-const LATIN_LANGS = new Set(["es", "en", "pt", "it", "fr", "de", "nl"]);
+const ALPHABET_LANGS = new Set(["es", "en", "pt", "it", "fr", "de", "nl", "ru", "pl", "el", "ga"]);
 const CHAR_SPLIT_LANGS = new Set(["ja", "zh"]);
 
 function stripDiacritics(text) {
@@ -15,7 +15,7 @@ function stripDiacritics(text) {
 
 function normalizeText(text, lang) {
   let t = String(text || "").toLowerCase().trim();
-  if (LATIN_LANGS.has(lang)) t = stripDiacritics(t);
+  if (ALPHABET_LANGS.has(lang)) t = stripDiacritics(t);
   // Strip punctuation across scripts, keep letters/numbers/spaces.
   t = t.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
   return t;
@@ -84,7 +84,7 @@ export function matchSpokenTarget({ transcript, target, lang = "es", level = "A1
   const overlap = tokenOverlap(targetTokens, heardTokens);
 
   let score = overlap;
-  if (LATIN_LANGS.has(lang)) {
+  if (ALPHABET_LANGS.has(lang)) {
     score = Math.max(
       overlap,
       charSimilarity(heardNorm.replace(/\s/g, ""), targetNorm.replace(/\s/g, "")),

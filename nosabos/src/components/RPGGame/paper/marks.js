@@ -60,10 +60,21 @@ export function tick({ ink }) {
 }
 
 // What the game itself is worked with: the way out, the menu, and which way to go
-export function back({ ink }) {
-  const d = "M34 -2C12 -5 -10 -3 -33 1M-9 -27C-16 -14 -24 -5 -34 1C-24 7 -15 17 -8 29";
-  ink(d, 22, { tip: 0.9, from: 0, to: 0, again: 0 });
-  ink(d, 11, { color: P.cream, tip: 0.8, from: 0.02, to: 0.02, again: 0 });
+export function away({ ink }) {
+  const a = "M-25 -26C-9 -10 9 7 26 25", b = "M26 -27C10 -9 -9 8 -27 27";
+  for (const d of [a, b]) ink(d, 23, { tip: 0.9, from: 0, to: 0, again: 0 });
+  for (const d of [a, b]) ink(d, 11, { color: P.cream, tip: 0.85, from: 0.02, to: 0.02, again: 0 });
+}
+// The backpack, for what one is carrying
+export function pack({ fill, ink }) {
+  const line = { tip: 0.85, from: 0.01, to: 0.01, again: 0 };
+  ink("M-13 -37C-15 -56 14 -57 13 -38", 8, { tip: 0.9, again: 0 });
+  for (const d of ["M-30 7C-46 5 -47 35 -31 37Z", "M31 6C46 5 47 34 31 37Z"]) { fill(d, P.red, { streaks: false }); ink(d, 7.5, line); }
+  const sack = "M-32 -8C-33 -51 32 -52 32 -9C35 10 35 28 32 41C12 46 -12 46 -32 42C-35 27 -35 9 -32 -8Z";
+  fill(sack, P.coral, { streaks: false }); ink(sack, 8, line);
+  const pocket = "M-18 13L18 12L18 32C7 35 -7 35 -18 33Z";
+  fill(pocket, P.mustard, { streaks: false }); ink(pocket, 6.5, line);
+  ink("M-31 -11C-13 -1 13 -1 31 -12", 7, { tip: 0.7, again: 0 }); ink("M0 -10L0 3", 11, { tip: 0.9, from: 0, to: 0, again: 0 });
 }
 export function gear({ fill, ink, dot }) {
   let d = "";

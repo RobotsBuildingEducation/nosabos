@@ -2,9 +2,25 @@
 // A1–C2, categorized, with names in all ten app languages) is the zero-LLM
 // content source for episode slots. Level laddering: draw mostly from the run's
 // level with a tail of easier cards; never above the level.
+//
+// A language the deck doesn't have (Russian, say) is asked about with the
+// things people send the player for, which have a name in every language.
 
 import { FLASHCARD_DATA } from "../../../data/flashcardData";
+import { ITEM_CATALOG } from "../episodes/itemArt";
 import { cefrLevelIndex, getCefrProfile, normalizeCefrKey } from "../episodes/profile";
+
+const DECK_LANGS = new Set(Object.keys(FLASHCARD_DATA[0].concept));
+const ITEM_CARDS = Object.entries(ITEM_CATALOG).map(([itemId, { names, categories }]) => ({
+  id: `item-${itemId}`,
+  itemId,
+  concept: names,
+  category: categories[0],
+  type: "vocabulary",
+  cefrLevel: "A1",
+}));
+
+export const cardsIn = (lang) => (DECK_LANGS.has(lang) ? FLASHCARD_DATA : ITEM_CARDS);
 
 export function conceptText(card, lang = "en") {
   const concept = card?.concept || {};
@@ -39,6 +55,7 @@ export function seededShuffle(list, rng) {
  * since the deck starts at A1), weighted toward the current level by ordering.
  */
 export function getTermCards({
+  lang = "en",
   level = "A1",
   categories = null,
   count = 8,
@@ -50,7 +67,7 @@ export function getTermCards({
   const excluded = new Set(excludeIds);
   const wanted = Array.isArray(categories) && categories.length ? new Set(categories) : null;
 
-  const eligible = FLASHCARD_DATA.filter((card) => {
+  const eligible = cardsIn(lang).filter((card) => {
     if (excluded.has(card.id)) return false;
     if (cardLevelIndex(card) > levelIdx) return false;
     if (wanted && !wanted.has(card.category)) return false;
@@ -70,7 +87,7 @@ export function getTermCards({
 export function getDistractorCards({ answerCard, level = "A1", count = 2, rng = Math.random }) {
   const profile = getCefrProfile(level);
   const levelIdx = Math.max(1, cefrLevelIndex(level));
-  const pool = FLASHCARD_DATA.filter(
+  const pool = (answerCard?.itemId ? ITEM_CARDS : FLASHCARD_DATA).filter(
     (card) =>
       card.id !== answerCard?.id &&
       cardLevelIndex(card) <= levelIdx &&
@@ -120,6 +137,7 @@ export function buildTranslationCheck({
   excludeIds = [],
 }) {
   const answerCard = getTermCards({
+    lang: targetLang,
     level,
     categories,
     count: 40,

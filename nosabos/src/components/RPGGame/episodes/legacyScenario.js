@@ -165,7 +165,7 @@ function beatChoices(beat, run, targetLang, rng) {
 
 // Bump whenever the story prompt or its shape changes, so older stories are
 // not reused from localStorage.
-const STORY_SCHEMA = "v8-clues";
+const STORY_SCHEMA = "v10-errands";
 
 function storyKeyFor({ lesson, targetLang, supportLang, level, episodeId }) {
   return `rpgPreparedBeats:${STORY_SCHEMA}:${targetLang}:${supportLang}:${level}:${
@@ -297,6 +297,10 @@ export function buildLegacyEpisodeScenario({
     supportLang,
     level,
     unitConcepts: reviewTerms,
+    chapterWords: [
+      ...reviewTerms,
+      ...(lesson?.gameReviewContext?.agendaItems || []).map((item) => item.targetConcept),
+    ],
     seed,
   });
   const castNames = dealCastNames(manifest, rng);
@@ -399,6 +403,8 @@ export function buildLegacyEpisodeScenario({
           prompt: beat.promptTarget,
           supportLine: beat.promptSupport,
           speechTarget: beat.kind === "listen" ? beat.expectedAnswer : "",
+          speechContinueReply: run.reactions.right,
+          speechFallbackReply: run.reactions.wrong,
           choices: beat.kind === "listen" ? [] : choices,
           weight: beat.isFinale ? 2 : 1,
           conceptLabel: beat.conceptLabel,
