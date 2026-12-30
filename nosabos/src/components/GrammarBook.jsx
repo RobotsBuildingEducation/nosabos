@@ -50,6 +50,7 @@ import {
   Party, RiSeedlingLine, RiCheckLine,
 } from "../paperIcons";
 import ReactMarkdown from "react-markdown";
+import { parseAnswerVerdict } from "../utils/answerVerdict.js";
 import { createLessonSubmission } from "../utils/lessonSubmission.js";
 import { useLessonXp } from "../hooks/useLessonXp";
 import { IMMERSION_COPY } from "./immersionCopy";
@@ -4038,6 +4039,23 @@ Return JSON ONLY:
   /* ---------------------------
      Submits (backend judging for fill/mc/ma; deterministic for match)
   --------------------------- */
+  // The check itself failed, so the answer is neither right nor wrong. It stays
+  // on screen for the learner to send again.
+  function reportCheckFailed(setChecking) {
+    toast({
+      title: t("flashcard_eval_error_title"),
+      description: t("flashcard_eval_error_desc"),
+      status: "error",
+      duration: 3000,
+    });
+    setLastOk(null);
+    setChecking(false);
+    return {
+      ok: false,
+      error: "The answer could not be checked. It was not marked wrong. Ask the learner to try again.",
+    };
+  }
+
   async function gradeFill(overrideInput) {
     const submittedFill = typeof overrideInput === "string" ? overrideInput : input;
     if (!question || !submittedFill.trim()) return;
@@ -4059,7 +4077,8 @@ Return JSON ONLY:
         hint,
       }),
     });
-    const ok = (verdictRaw || "").trim().toUpperCase().startsWith("Y");
+    const ok = parseAnswerVerdict(verdictRaw);
+    if (ok === null) return reportCheckFailed(setLoadingG);
     const reward = ok && !isFinalQuiz ? await saveXp(6) : { xpEarned: 0 };
 
     if (isFinalQuiz) {
@@ -4135,9 +4154,8 @@ Return JSON ONLY:
       }),
     });
 
-    const ok =
-      deterministicOk ||
-      (verdictRaw || "").trim().toUpperCase().startsWith("Y");
+    const ok = deterministicOk || parseAnswerVerdict(verdictRaw);
+    if (ok === null) return reportCheckFailed(setLoadingMCG);
     const reward = ok && !isFinalQuiz ? await saveXp(5) : { xpEarned: 0 };
 
     if (isFinalQuiz) {
@@ -4216,9 +4234,8 @@ Return JSON ONLY:
       }),
     });
 
-    const ok =
-      deterministicOk ||
-      (verdictRaw || "").trim().toUpperCase().startsWith("Y");
+    const ok = deterministicOk || parseAnswerVerdict(verdictRaw);
+    if (ok === null) return reportCheckFailed(setLoadingMAG);
     const reward = ok && !isFinalQuiz ? await saveXp(6) : { xpEarned: 0 };
 
     if (isFinalQuiz) {
@@ -4377,15 +4394,10 @@ Return JSON ONLY:
         userWords,
       });
 
-      try {
-        const verdictRaw = await callResponses({
-          model: MODEL,
-          input: judgePrompt,
-        });
-        ok = /yes/i.test((verdictRaw || "").trim().split(/\s+/)[0]);
-      } catch {
-        ok = false;
-      }
+      ok = parseAnswerVerdict(
+        await callResponses({ model: MODEL, input: judgePrompt }),
+      );
+      if (ok === null) return reportCheckFailed(setLoadingTJ);
     }
 
     const reward = ok && !isFinalQuiz ? await saveXp(6) : { xpEarned: 0 };

@@ -38,6 +38,7 @@ import {
   TTS_LANG_TAG,
 } from "../utils/tts";
 import { useSpeechPractice } from "../hooks/useSpeechPractice";
+import { parseAnswerVerdict } from "../utils/answerVerdict.js";
 import { callResponses, DEFAULT_RESPONSES_MODEL } from "../utils/llm";
 import { simplemodel } from "../firebaseResources/firebaseResources";
 import useSoundSettings from "../hooks/useSoundSettings";
@@ -693,7 +694,8 @@ export default function LessonFlashcard({
         }),
       });
       const trimmed = (response || "").trim().toUpperCase();
-      const isYes = trimmed.startsWith("YES");
+      const isYes = parseAnswerVerdict(trimmed);
+      if (isYes === null) throw new Error("The answer check gave no verdict.");
       let xp = 5;
       if (isYes && trimmed.includes("|")) {
         const parts = trimmed.split("|");

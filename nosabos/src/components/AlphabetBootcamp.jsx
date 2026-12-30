@@ -69,6 +69,7 @@ import { getTTSPlayer, TTS_LANG_TAG } from "../utils/tts";
 import useSpeechReady from "../hooks/useSpeechReady";
 import { watchPhonicsPlaybackCompletion } from "../utils/phonicsPlayback";
 import { useSpeechPractice } from "../hooks/useSpeechPractice";
+import { parseAnswerVerdict } from "../utils/answerVerdict.js";
 import { callResponses, DEFAULT_RESPONSES_MODEL } from "../utils/llm";
 import { awardXp } from "../utils/utils";
 import { recordGradedOutcome } from "../utils/learningIntelligence";
@@ -1009,7 +1010,8 @@ function LetterCard({
       });
 
       const trimmed = (response || "").trim().toUpperCase();
-      const isYes = trimmed.startsWith("YES");
+      const isYes = parseAnswerVerdict(trimmed);
+      if (isYes === null) throw new Error("The answer check gave no verdict.");
 
       let xp = 1;
       if (isYes && trimmed.includes("|")) {

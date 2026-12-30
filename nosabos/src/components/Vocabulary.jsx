@@ -53,6 +53,7 @@ import {
   RiCheckLine, RiStarFill, RiCloseLine,
 } from "../paperIcons";
 import ReactMarkdown from "react-markdown";
+import { parseAnswerVerdict } from "../utils/answerVerdict.js";
 import { createLessonSubmission } from "../utils/lessonSubmission.js";
 import { useLessonXp } from "../hooks/useLessonXp";
 import { IMMERSION_COPY } from "./immersionCopy";
@@ -2752,6 +2753,23 @@ Return EXACTLY:
 
   const showKeyboardButton = isBetaPracticeLanguage(targetLang);
 
+  // The check itself failed, so the answer is neither right nor wrong. It stays
+  // on screen for the learner to send again.
+  function reportCheckFailed(setChecking) {
+    toast({
+      title: t("flashcard_eval_error_title"),
+      description: t("flashcard_eval_error_desc"),
+      status: "error",
+      duration: 3000,
+    });
+    setLastOk(null);
+    setChecking(false);
+    return {
+      ok: false,
+      error: "The answer could not be checked. It was not marked wrong. Ask the learner to try again.",
+    };
+  }
+
   async function gradeFill(overrideAnswer) {
     const submittedFill =
       typeof overrideAnswer === "string" ? overrideAnswer : ansFill;
@@ -2776,7 +2794,8 @@ Return EXACTLY:
       }),
     });
 
-    const ok = (verdictRaw || "").trim().toUpperCase().startsWith("Y");
+    const ok = parseAnswerVerdict(verdictRaw);
+    if (ok === null) return reportCheckFailed(setLoadingGFill);
     const reward = ok && !isFinalQuiz ? await saveXp(5) : { xpEarned: 0 };
 
     // Handle quiz mode differently
@@ -3092,9 +3111,8 @@ Create ONE ${LANG_NAME(targetLang)} vocab MCQ (1 correct). Return JSON ONLY:
       }),
     });
 
-    const ok =
-      deterministicOk ||
-      (verdictRaw || "").trim().toUpperCase().startsWith("Y");
+    const ok = deterministicOk || parseAnswerVerdict(verdictRaw);
+    if (ok === null) return reportCheckFailed(setLoadingGMC);
     const reward = ok && !isFinalQuiz ? await saveXp(5) : { xpEarned: 0 };
 
     // Handle quiz mode differently
@@ -3443,9 +3461,8 @@ Create ONE ${LANG_NAME(targetLang)} vocab MAQ (2–3 correct). Return JSON ONLY:
       }),
     });
 
-    const ok =
-      deterministicOk ||
-      (verdictRaw || "").trim().toUpperCase().startsWith("Y");
+    const ok = deterministicOk || parseAnswerVerdict(verdictRaw);
+    if (ok === null) return reportCheckFailed(setLoadingGMA);
     const reward = ok && !isFinalQuiz ? await saveXp(6) : { xpEarned: 0 };
 
     // Handle quiz mode differently
@@ -4239,7 +4256,8 @@ Return JSON ONLY:
       }),
     });
 
-    const ok = (verdictRaw || "").trim().toUpperCase().startsWith("Y");
+    const ok = parseAnswerVerdict(verdictRaw);
+    if (ok === null) return reportCheckFailed(setLoadingMJ);
     const reward = ok && !isFinalQuiz ? await saveXp(6) : { xpEarned: 0 };
 
     // Handle quiz mode differently
@@ -4315,15 +4333,10 @@ Return JSON ONLY:
         userWords,
       });
 
-      try {
-        const verdictRaw = await callResponses({
-          model: MODEL,
-          input: judgePrompt,
-        });
-        ok = /yes/i.test((verdictRaw || "").trim().split(/\s+/)[0]);
-      } catch {
-        ok = false;
-      }
+      ok = parseAnswerVerdict(
+        await callResponses({ model: MODEL, input: judgePrompt }),
+      );
+      if (ok === null) return reportCheckFailed(setLoadingTJ);
     }
 
     const reward = ok && !isFinalQuiz ? await saveXp(6) : { xpEarned: 0 };

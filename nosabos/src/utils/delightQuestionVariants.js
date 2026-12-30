@@ -1,3 +1,4 @@
+import { parseAnswerVerdict } from "./answerVerdict.js";
 import {
   buildCurriculumPromptContext,
 } from "./lessonCurriculum.js";
@@ -1229,12 +1230,7 @@ export function gradeDelightResponse(question, response) {
   return null;
 }
 
-export function parseDelightJudgeVerdict(raw = "") {
-  const verdict = String(raw || "").trim().toUpperCase();
-  if (/^YES\b/.test(verdict)) return true;
-  if (/^NO\b/.test(verdict)) return false;
-  return null;
-}
+export const parseDelightJudgeVerdict = parseAnswerVerdict;
 
 export function isDelightResponseReady(question, response) {
   if (!question || !response) return false;

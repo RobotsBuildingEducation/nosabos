@@ -37,6 +37,7 @@ import {
 import useSpeechReady from "../hooks/useSpeechReady";
 import { CEFR_COLORS, getConceptText } from "../data/flashcards/common";
 import { useSpeechPractice } from "../hooks/useSpeechPractice";
+import { parseAnswerVerdict } from "../utils/answerVerdict.js";
 import { callResponses, DEFAULT_RESPONSES_MODEL } from "../utils/llm";
 import { simplemodel } from "../firebaseResources/firebaseResources";
 import { translations } from "../utils/translation";
@@ -621,7 +622,8 @@ export default function FlashcardPractice({
 
       // Parse response: "YES | 6" or "NO"
       const trimmed = (response || "").trim().toUpperCase();
-      const isYes = trimmed.startsWith("YES");
+      const isYes = parseAnswerVerdict(trimmed);
+      if (isYes === null) throw new Error("The answer check gave no verdict.");
 
       let xp = 5; // default
       if (isYes && trimmed.includes("|")) {
