@@ -40,7 +40,14 @@ export function createAchievementBackfill({ source, readMarker, writeMarker, sca
 export function createFirestoreAchievementBackfill({ database, doc, getDoc, runTransaction, source, scan }) {
   const refFor = npub => doc(database, "users", npub, "achievementMigrations", `${source}_v${ACHIEVEMENT_BACKFILL_VERSION}`);
   return createAchievementBackfill({ source, scan,
-    readMarker: async npub => (await getDoc(refFor(npub))).data(),
+    readMarker: async npub => {
+      const snapshot = await getDoc(refFor(npub));
+      const data = snapshot.data();
+      if (snapshot.metadata?.fromCache && !(data?.complete === true && data.version === ACHIEVEMENT_BACKFILL_VERSION)) {
+        throw new Error("Achievement catch-up marker requires a live server connection");
+      }
+      return data;
+    },
     writeMarker: (npub, marker) => runTransaction(database, async transaction => {
       const ref = refFor(npub);
       const current = (await transaction.get(ref)).data();
@@ -50,10 +57,41 @@ export function createFirestoreAchievementBackfill({ database, doc, getDoc, runT
   });
 }
 
+function hasMeaningfulEvidence(evidence) {
+  if (!evidence || typeof evidence !== "object") return false;
+  if (evidence.levels && Object.values(evidence.levels).some(mode => mode && Object.keys(mode).length > 0)) return true;
+  if (evidence.sets && Object.keys(evidence.sets).length > 0) return true;
+  if (evidence.chapters && (evidence.chapters.completed?.length > 0 || evidence.chapters.reviewed?.length > 0)) return true;
+  if (evidence.members && Object.values(evidence.members).some(list => Array.isArray(list) && list.length > 0)) return true;
+  if (evidence.levelCounts && Object.values(evidence.levelCounts).some(group => group && Object.values(group).some(v => Number(v) > 0))) return true;
+  if (evidence.counters && Object.values(evidence.counters).some(v => Number(v) > 0)) return true;
+  if (Number.isFinite(evidence.score) && Number(evidence.gradedCount) > 0) return true;
+  return false;
+}
+
 export async function applyAchievementBackfill(npub, backfill, { awardProgressionAchievements, awardAchievements }) {
   if (!backfill) return;
+  const batchedEvents = [];
+  const seenEvents = new Set();
+  const evidenceProofs = [];
   for (const proof of backfill.proofs || []) {
-    await awardProgressionAchievements({ npub, source: backfill.source, ...proof, notify: false });
+    if (!proof) continue;
+    for (const event of proof.events || []) {
+      if (!event?.metric || typeof event.id !== "string" || !event.id.trim()) continue;
+      const dedupeKey = `${event.metric}\0${event.id}`;
+      if (seenEvents.has(dedupeKey)) continue;
+      seenEvents.add(dedupeKey);
+      batchedEvents.push(event);
+    }
+    if (hasMeaningfulEvidence(proof.evidence)) {
+      evidenceProofs.push(proof.evidence);
+    }
+  }
+  if (batchedEvents.length) {
+    await awardProgressionAchievements({ npub, source: backfill.source, events: batchedEvents, notify: false });
+  }
+  for (const evidence of evidenceProofs) {
+    await awardProgressionAchievements({ npub, source: backfill.source, evidence, notify: false });
   }
   if (backfill.achievementIds?.length) {
     await awardAchievements({ npub, achievementIds: backfill.achievementIds, notify: false });

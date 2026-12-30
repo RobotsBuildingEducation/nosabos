@@ -225,3 +225,159 @@ test("foreground awards and feedback remain immediate even when localStorage is 
     if (originalStorage === undefined) delete globalThis.localStorage; else globalThis.localStorage = originalStorage;
   }
 });
+
+test("saveProgress skips SHA-256 hashing for already-saved entries and chunks bulk writes via writeBatch", async () => {
+  let shaCalls = 0;
+  const origDigest = globalThis.crypto.subtle.digest.bind(globalThis.crypto.subtle);
+  globalThis.crypto.subtle.digest = async (...args) => { shaCalls++; return origDigest(...args); };
+  try {
+    const preloaded = Array.from({ length: 20 }, (_, i) => ({
+      id: `preloaded_${i}`,
+      data: () => ({ source, metric: "course_steps", completionId: `en:${i}`, version: 1 }),
+    }));
+    const batchSizes = [];
+    let txCalls = 0, failFirstBatch = true;
+    const written = new Map();
+    const adapter = createAchievementPersistence({
+      database: {},
+      collection: (_db, ...parts) => parts.join("/"),
+      doc: (_db, ...parts) => parts.join("/"),
+      getDocs: async () => ({ docs: preloaded }),
+      runTransaction: async () => { txCalls++; throw new Error("should not use transactions when writeBatch is provided"); },
+      writeBatch: () => {
+        const ops = [];
+        return {
+          set: (ref, value) => ops.push([ref, value]),
+          commit: async () => {
+            if (failFirstBatch) { failFirstBatch = false; throw new Error("transient batch failure"); }
+            batchSizes.push(ops.length);
+            for (const [ref, value] of ops) written.set(ref, value);
+          },
+        };
+      },
+    });
+    const loaded = await adapter.loadProgress(account, source);
+    shaCalls = 0;
+    await adapter.saveProgress(account, source, loaded);
+    assert.equal(shaCalls, 0, "unchanged saved entries must skip SHA-256 hashing");
+    assert.equal(batchSizes.length, 0);
+
+    // 850 new entries -> fails on first chunk, retries cleanly into 3 chunks (400 + 400 + 50).
+    const bulk = { course_steps: { ...loaded.course_steps, ...Object.fromEntries(Array.from({ length: 850 }, (_, i) => [`en:bulk:${i}`, 1])) } };
+    await assert.rejects(adapter.saveProgress(account, source, bulk), /transient batch failure/);
+    assert.equal(written.size, 0, "failed batch must not mark entries as saved");
+    shaCalls = 0;
+    await adapter.saveProgress(account, source, bulk);
+    assert.equal(shaCalls, 850, "only unsaved entries are hashed on retry");
+    assert.deepEqual(batchSizes, [400, 400, 50]);
+    assert.equal(txCalls, 0);
+    assert.equal(written.size, 850);
+
+    // Subsequent save of the full 870-entry ledger does 0 hashes and 0 writes.
+    shaCalls = 0;
+    await adapter.saveProgress(account, source, bulk);
+    assert.equal(shaCalls, 0);
+    assert.deepEqual(batchSizes, [400, 400, 50]);
+  } finally {
+    globalThis.crypto.subtle.digest = origDigest;
+  }
+});
+
+test("watchProgress and watchAwards share their initial boot snapshot with concurrent load calls and prime saved awards", async () => {
+  let getDocsCalls = 0, txCalls = 0;
+  const listeners = new Map();
+  const adapter = createAchievementPersistence({
+    database: {},
+    collection: (_db, ...parts) => parts.join("/"),
+    doc: (_db, ...parts) => parts.join("/"),
+    getDocs: async () => {
+      getDocsCalls++;
+      return { docs: [] };
+    },
+    runTransaction: async (_db, run) => {
+      txCalls++;
+      return run({ get: async () => ({ exists: () => false }), set: () => {} });
+    },
+    onSnapshot: (path, _opts, cb) => {
+      listeners.set(path, cb);
+      return () => listeners.delete(path);
+    },
+  });
+
+  const stopAwards = adapter.watchAwards(account, () => {});
+  const stopProgress = adapter.watchProgress(account, source, () => {});
+  // Call load/loadProgress BEFORE onSnapshot delivers its first server snapshot.
+  const awardsPromise = adapter.load(account);
+  const progressPromise = adapter.loadProgress(account, source);
+  assert.equal(getDocsCalls, 0);
+
+  listeners.get(`users/${account}/achievements`)({
+    metadata: { fromCache: false, hasPendingWrites: false },
+    docs: [{ id: "nosabos_tutor_lessons_5", data: () => ({ unlockedAt: 100, source: "nosabos", catalogVersion: 8 }) }],
+  });
+  listeners.get(`users/${account}/achievementProgress/${source}/events`)({
+    metadata: { fromCache: false, hasPendingWrites: false },
+    docs: [{ id: "ev1", data: () => ({ source, metric: "course_steps", completionId: "en:1", version: 1 }) }],
+  });
+
+  const [awards, progress] = await Promise.all([awardsPromise, progressPromise]);
+  assert.equal(getDocsCalls, 0, "boot load must reuse in-flight onSnapshot without double-scanning");
+  assert.equal(awards.nosabos_tutor_lessons_5.unlockedAt, 100);
+  assert.deepEqual(progress, { course_steps: { "en:1": 1 } });
+
+  // Saving the exact loaded award skips redundant transactions.
+  await adapter.save(account, awards);
+  assert.equal(txCalls, 0);
+
+  // Stopping before an initial snapshot arrives lets loadProgress fall back cleanly to getDocs.
+  stopAwards();
+  stopProgress();
+  const stopSecond = adapter.watchProgress(account, source, () => {});
+  const fallbackPromise = adapter.loadProgress(account, source);
+  stopSecond();
+  await fallbackPromise;
+  assert.equal(getDocsCalls, 1);
+});
+
+test("createRetrySync pauses retries while offline, flushes once on online event, and cleans up listeners", async () => {
+  const storage = localStorageMock();
+  const timers = clock();
+  let online = false, syncCalls = 0, errorCalls = 0;
+  const listeners = new Set();
+  const onlineTarget = {
+    addEventListener: (ev, fn) => { if (ev === "online") listeners.add(fn); },
+    removeEventListener: (ev, fn) => { if (ev === "online") listeners.delete(fn); },
+    fireOnline: () => { for (const fn of [...listeners]) fn(); },
+  };
+  const queue = createRetrySync(async () => { syncCalls++; }, {
+    journal: createLocalJournal({ storage: () => storage }),
+    channel: "cloud",
+    onError: () => { errorCalls++; },
+    isOnline: () => online,
+    onlineTarget,
+    ...timers,
+  });
+
+  queue.schedule(account);
+  assert.equal(timers.size(), 0, "no backoff timer should be armed while offline");
+  assert.equal(syncCalls, 0);
+  assert.equal(errorCalls, 0);
+  assert.equal(listeners.size, 1);
+  assert.equal(JSON.parse(storage.getItem(`learning_achievement_sync_v1:cloud:${account}`)).pending, true);
+
+  // Reconnect -> flushes once and cleans up listener.
+  online = true;
+  onlineTarget.fireOnline();
+  assert.equal(listeners.size, 0);
+  assert.equal(timers.size(), 1);
+  assert.equal(await timers.next(), 0);
+  assert.equal(syncCalls, 1);
+  assert.equal(JSON.parse(storage.getItem(`learning_achievement_sync_v1:cloud:${account}`)).pending, false);
+
+  // Pause while waiting offline also removes the online listener.
+  online = false;
+  queue.schedule(account);
+  assert.equal(listeners.size, 1);
+  queue.pause(account);
+  assert.equal(listeners.size, 0);
+});

@@ -5,6 +5,7 @@ import { localJournal } from "./localJournal.js";
 const completionMetrics = new Set(Object.values(ACHIEVEMENTS).flatMap(({ requirement }) => [
   requirement.metric, ...(requirement.metrics || []),
 ]).filter(Boolean));
+export const isCompletionMetric = metric => typeof metric === "string" && completionMetrics.has(metric.split(":")[0]);
 
 // Pure distinct-counter / level-counter metrics never need more stored event
 // IDs than their highest achievement target. Derive caps dynamically from the
@@ -46,17 +47,27 @@ function changed(npub, source) {
 // Completion IDs are set members, not independently incremented counters.
 // Unioning two devices is commutative, idempotent and never loses a completion.
 export function mergeProgressLedgers(...ledgers) {
-  const events = [];
+  const merged = {};
   for (const ledger of ledgers) {
     if (!ledger || typeof ledger !== "object" || Array.isArray(ledger)) continue;
     for (const [metric, entries] of Object.entries(ledger)) {
-      if (!completionMetrics.has(metric.split(":")[0]) || !entries || typeof entries !== "object" || Array.isArray(entries)) continue;
+      if (!isCompletionMetric(metric) || !entries || typeof entries !== "object" || Array.isArray(entries)) continue;
+      let bucket = Object.hasOwn(merged, metric) ? merged[metric] : null;
       for (const [id, amount] of Object.entries(entries)) {
-        if (id.trim() && Number.isSafeInteger(amount) && amount > 0) events.push({ metric, id });
+        if (!id.trim() || !Number.isSafeInteger(amount) || amount <= 0) continue;
+        if (!bucket) {
+          bucket = {};
+          if (metric === "__proto__") Object.defineProperty(merged, metric, { value: bucket, enumerable: true, writable: true, configurable: true });
+          else merged[metric] = bucket;
+        }
+        if (!Object.hasOwn(bucket, id)) {
+          if (id === "__proto__") Object.defineProperty(bucket, id, { value: 1, enumerable: true, writable: true, configurable: true });
+          else bucket[id] = 1;
+        }
       }
     }
   }
-  return addProgressEvents({}, events);
+  return merged;
 }
 
 export function readProgressLedger(npub, source) {
@@ -81,6 +92,7 @@ export async function restoreProgressJournal(npub, source) {
 export function recordProgressEvents(npub, source, events) {
   if (!npub) return {};
   const current = readProgressLedger(npub, source);
+  if (!events?.length) return ledgerCounters(current);
   const countsByMetric = new Map(
     Object.entries(current).map(([metric, entries]) => [metric, Object.keys(entries || {}).length]),
   );

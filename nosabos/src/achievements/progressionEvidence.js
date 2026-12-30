@@ -4,8 +4,11 @@ import { atOrAboveProficiency } from "./proficiencyCompletion.js";
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 export const levelKey = level => String(level).toLowerCase().replaceAll("-", "_");
 export const completeLevel = stats => Boolean(stats && integer(stats.total) && stats.total > 0 && integer(stats.completed) && stats.completed >= stats.total);
-const completeSet = set => Array.isArray(set?.required) && set.required.length > 0 &&
-  Array.isArray(set.completed) && set.required.every(id => typeof id === "string" && id.trim() && set.completed.includes(id));
+const completeSet = set => {
+  if (!Array.isArray(set?.required) || set.required.length === 0 || !Array.isArray(set.completed)) return false;
+  const completed = new Set(set.completed);
+  return set.required.every(id => typeof id === "string" && id.trim() && completed.has(id));
+};
 
 // Snapshots describe a single language/course. Award IDs deliberately carry no
 // language; the full-course award must be proved by one complete snapshot.
@@ -54,6 +57,7 @@ export function longestCalendarStreak(days = []) {
 // completion history contains IDs only, never practice/private text.
 export function addProgressEvents(ledger = {}, events = []) {
   const next = { ...ledger };
+  const cloned = new Set();
   for (const event of events) {
     if (!event?.metric || typeof event.id !== "string" || !event.id.trim()) continue;
     let amount = 1;
@@ -62,9 +66,17 @@ export function addProgressEvents(ledger = {}, events = []) {
           typeof event.sender !== "string" || typeof event.recipient !== "string" || !event.sender || !event.recipient || event.sender.toLowerCase() === event.recipient.toLowerCase() || !integer(event.amount) || !event.amount) continue;
       amount = event.amount;
     }
-    const prior = next[event.metric] || {};
-    if (Object.hasOwn(prior, event.id)) continue;
-    next[event.metric] = { ...prior, [event.id]: amount };
+    const metric = event.metric;
+    let bucket = Object.hasOwn(next, metric) ? next[metric] : undefined;
+    if (bucket && Object.hasOwn(bucket, event.id)) continue;
+    if (!cloned.has(metric)) {
+      bucket = bucket ? { ...bucket } : {};
+      if (metric === "__proto__") Object.defineProperty(next, metric, { value: bucket, enumerable: true, writable: true, configurable: true });
+      else next[metric] = bucket;
+      cloned.add(metric);
+    }
+    if (event.id === "__proto__") Object.defineProperty(bucket, event.id, { value: amount, enumerable: true, writable: true, configurable: true });
+    else bucket[event.id] = amount;
   }
   return next;
 }

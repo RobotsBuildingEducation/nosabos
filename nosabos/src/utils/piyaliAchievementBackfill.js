@@ -52,8 +52,19 @@ export function piyaliBackfillProofs({ profile, records, alphabets = {} }) {
       .filter(Boolean).map(event => [event.id, event])).values()];
     proof.events.push(...cardEvents);
     proof.evidence.counters.flashcards_completed = Math.max(proof.evidence.counters.flashcards_completed, cardEvents.length);
+    if (group.quests.length) {
+      const seenEventKeys = new Set(proof.events.map(event => `${event.metric}\0${event.id}`));
+      for (const quest of group.quests) {
+        const questProof = piyaliCompletionProof({ profile, quest, language, dayKey: quest.dayKey });
+        for (const event of questProof.events) {
+          const dedupeKey = `${event.metric}\0${event.id}`;
+          if (seenEventKeys.has(dedupeKey)) continue;
+          seenEventKeys.add(dedupeKey);
+          proof.events.push(event);
+        }
+      }
+    }
     proofs.push(proof);
-    for (const quest of group.quests) proofs.push(piyaliCompletionProof({ profile, quest, language, dayKey: quest.dayKey }));
     const earned = tutorLevelFromCompletions(Object.fromEntries(TUTOR_LEVELS.map(level =>
       [level, { isComplete: completeLevel(summary.tutor.levels[levelKey(level)]) }])));
     earnedTutorAchievementIds(earned).forEach(id => achievementIds.add(id));
@@ -65,10 +76,13 @@ export function piyaliBackfillProofs({ profile, records, alphabets = {} }) {
 }
 
 export async function scanPiyaliAchievementHistory(npub, { database, doc, collection, getDoc, getDocs }) {
-  const profile = (await getDoc(doc(database, "users", npub))).data();
+  const profileSnapshot = await getDoc(doc(database, "users", npub));
+  if (profileSnapshot.metadata?.fromCache) throw new Error("Achievement catch-up requires a live server profile");
+  const profile = profileSnapshot.data();
   if (!profile) throw new Error("Achievement catch-up is waiting for the account profile");
   const names = ["courseProgress", "languageLessons", "tutorLanguageLessons", "languageFlashcards", "alphabetPractice", "questDays"];
   const snapshots = await Promise.all(names.map(name => getDocs(collection(database, "users", npub, name))));
+  if (snapshots.some(snapshot => snapshot.metadata?.fromCache)) throw new Error("Achievement catch-up requires live server history");
   const records = Object.fromEntries(names.map((name, index) => [name, snapshots[index].docs.map(snapshot => ({ id: snapshot.id, data: snapshot.data() }))]));
   const alphabetLanguages = [...new Set(records.alphabetPractice.map(entry => entry.data.targetLang).filter(Boolean))];
   const alphabetNames = { ru: "russian", ja: "japanese", en: "english", es: "spanish", pt: "portuguese", fr: "french", it: "italian", nl: "dutch", de: "german", nah: "nahuatl", el: "greek", pl: "polish", ga: "irish", yua: "yucatecMaya" };
