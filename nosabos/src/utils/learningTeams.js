@@ -44,7 +44,11 @@ const activeSigner = async (expectedNpub) => {
   return (template) => finalizeEvent(template, decoded.data);
 };
 
-const withPool = async (action) => {
+const isOffline = () =>
+  typeof navigator !== "undefined" && navigator.onLine === false;
+
+const withPool = async (action, existingPool = null) => {
+  if (existingPool) return action(existingPool);
   const pool = new SimplePool();
   try {
     return await action(pool);
@@ -52,6 +56,8 @@ const withPool = async (action) => {
     pool.destroy();
   }
 };
+
+export const withTeamPool = (action) => withPool(action);
 
 const publish = async (pool, event, sign) => {
   const signed = await sign(event);
@@ -263,7 +269,8 @@ export const publishTeamLeave = async ({ userNpub, creatorNpub, teamId }) => {
   }, sign));
 };
 
-export const readLearningTeams = async (userNpub) => {
+export const readLearningTeams = async (userNpub, { pool: existingPool = null } = {}) => {
+  if (isOffline()) throw new Error("Offline");
   const sign = await activeSigner(userNpub).catch(() => undefined);
   const pubkey = pubkeyFromNpub(userNpub);
   return withPool(async (pool) => {
@@ -290,20 +297,24 @@ export const readLearningTeams = async (userNpub) => {
         .map((event) => nip19.npubEncode(event.pubkey)));
       return [{ ...team, members: team.members.filter((npub) => !left.has(npub)) }];
     });
-  });
+  }, existingPool);
 };
 
-export const readTeamLeaves = async (team, sign) => withPool(async (pool) => {
-  const events = latestByAddress(await query(pool, {
-    kinds: [TEAM_KIND],
-    "#d": [leaveIdentifier(pubkeyFromNpub(team.createdBy), team.id)],
-    limit: 100,
-  }, sign));
-  return new Map(events.map((event) => [nip19.npubEncode(event.pubkey), event.created_at]));
-});
+export const readTeamLeaves = async (team, sign, { pool: existingPool = null } = {}) => {
+  if (isOffline()) return new Map();
+  return withPool(async (pool) => {
+    const events = latestByAddress(await query(pool, {
+      kinds: [TEAM_KIND],
+      "#d": [leaveIdentifier(pubkeyFromNpub(team.createdBy), team.id)],
+      limit: 100,
+    }, sign));
+    return new Map(events.map((event) => [nip19.npubEncode(event.pubkey), event.created_at]));
+  }, existingPool);
+};
 
-export const readLearningProgress = async (npubs, sign) => {
-  const hexes = npubs.map(pubkeyFromNpub);
+export const readLearningProgress = async (npubs, sign, { pool: existingPool = null } = {}) => {
+  if (isOffline()) return new Map();
+  const hexes = [...new Set(npubs.map(pubkeyFromNpub))];
   if (!hexes.length) return new Map();
   return withPool(async (pool) => {
     const events = latestByAddress(await query(pool, {
@@ -313,10 +324,11 @@ export const readLearningProgress = async (npubs, sign) => {
       limit: hexes.length,
     }, sign));
     return new Map(events.map((event) => [nip19.npubEncode(event.pubkey), contentObject(event)]));
-  });
+  }, existingPool);
 };
 
-export const readLearningProfiles = async (npubs, sign) => {
+export const readLearningProfiles = async (npubs, sign, { pool: existingPool = null } = {}) => {
+  if (isOffline()) return new Map();
   const hexes = [...new Set(npubs.map(pubkeyFromNpub))];
   if (!hexes.length) return new Map();
   return withPool(async (pool) => {
@@ -332,5 +344,5 @@ export const readLearningProfiles = async (npubs, sign) => {
           .find((value) => typeof value === "string" && value.trim())?.trim() || "",
       }];
     }));
-  });
+  }, existingPool);
 };

@@ -45,8 +45,33 @@ function loadNdkRuntime() {
 // saving a profile name, waiting forever. After this long it goes ahead with
 // the relays that answered; the others keep connecting in the background.
 const NDK_CONNECT_TIMEOUT_MS = 3000;
+export const NDK_EOSE_TIMEOUT_MS = 3000;
+
+export const waitForSubscriptionEose = (
+  subscription,
+  timeoutMs = NDK_EOSE_TIMEOUT_MS,
+) =>
+  new Promise((resolve) => {
+    let settled = false;
+    const finish = (timedOut = false) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (timedOut) {
+        try {
+          subscription?.stop?.();
+        } catch {}
+      }
+      resolve();
+    };
+    const timer = setTimeout(() => finish(true), timeoutMs);
+    subscription.on("eose", () => finish(false));
+  });
 
 const ensureNdkConnected = async () => {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new Error("Offline");
+  }
   const runtime = await loadNdkRuntime();
   if (!ndkConnectPromise) {
     ndkConnectPromise = runtime.ndk.connect(NDK_CONNECT_TIMEOUT_MS).catch((err) => {
@@ -425,8 +450,8 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
         });
       });
 
-      // Wait for the subscription to finish
-      await new Promise((resolve) => subscription.on("eose", resolve));
+      // Wait for the subscription to finish (bounded so a blackholed relay cannot hang forever)
+      await waitForSubscriptionEose(subscription);
 
       // Return the retrieved notes
 
@@ -478,7 +503,9 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
           pubkeys.add(event.pubkey); // Add the author's pubkey to the set
         });
 
-        await new Promise((resolve) => notesSubscription.on("eose", resolve));
+        await waitForSubscriptionEose(notesSubscription);
+
+        if (pubkeys.size === 0) return [];
 
         // Step 2: Fetch profiles for all unique pubkeys
         const profilesFilter = {
@@ -493,17 +520,17 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
         const profilesMap = new Map(); // Map to store profiles by pubkey
 
         profilesSubscription.on("event", (event) => {
-          const metadata = JSON.parse(event.content);
-          profilesMap.set(event.pubkey, {
-            name: metadata.name || "New Private User",
-            about: metadata.about || "",
-            picture: metadata.picture || "",
-          });
+          try {
+            const metadata = JSON.parse(event.content);
+            profilesMap.set(event.pubkey, {
+              name: metadata.name || "New Private User",
+              about: metadata.about || "",
+              picture: metadata.picture || "",
+            });
+          } catch {}
         });
 
-        await new Promise((resolve) =>
-          profilesSubscription.on("eose", resolve),
-        );
+        await waitForSubscriptionEose(profilesSubscription);
 
         // Step 3: Merge notes with profiles
         const notesWithProfiles = notes.map((note) => {

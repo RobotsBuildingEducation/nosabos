@@ -68,6 +68,9 @@ function readSharedCodes() {
   }
 }
 
+const isOffline = () =>
+  typeof navigator !== "undefined" && navigator.onLine === false;
+
 const initialState = (npub) => ({
   npub,
   status: emptyPassStatus(),
@@ -125,7 +128,7 @@ export default function useInvitePasses(npub) {
 
   const refresh = useCallback(
     async ({ signed = false } = {}) => {
-      if (!INVITE_PASSES_ENABLED || !npub) return false;
+      if (!INVITE_PASSES_ENABLED || !npub || isOffline()) return false;
       lastRefreshAtRef.current = Date.now();
       try {
         receive(await (signed ? getSignedPassStatus(npub) : getPassStatus(npub)));
@@ -150,7 +153,7 @@ export default function useInvitePasses(npub) {
     (async () => {
       const cached = await readCachedPass(npub);
       if (active) receiveSignedPass(cached);
-      if (!(await refresh()) && active) {
+      if (!isOffline() && !(await refresh()) && active && !isOffline()) {
         const fromRelays = await fetchPassFromRelays(npub);
         if (active) receiveSignedPass(fromRelays);
       }
@@ -170,7 +173,7 @@ export default function useInvitePasses(npub) {
   useEffect(() => {
     if (!INVITE_PASSES_ENABLED || !npub) return undefined;
     const recheck = () => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible" || isOffline()) return;
       retryBlockedRef.current = false;
       setCheckedAtMs(Date.now());
       if (
