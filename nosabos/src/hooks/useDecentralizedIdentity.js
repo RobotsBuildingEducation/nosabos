@@ -132,7 +132,7 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
       //Creating introduction post... 4/4
       // if (window.location.hostname !== "localhost") {
       postNostrContent(
-        "gm nostr! I've joined #LearnWithNostr from Tiktok by creating an account with https://robotsbuildingeducation.com so I can learn how to code with AI.",
+        "gm nostr! I've joined #LearnWithNostr from Tiktok by creating an account with https://piyali.app so I can learn a language with AI.",
         1,
         publicKey,
         encodedNsec,
@@ -144,7 +144,6 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
       //   encodedNsec
       // );
     }
-    console.log("encodednsec", encodedNsec);
     localStorage.setItem("local_nsec", encodedNsec);
     localStorage.setItem("local_npub", publicKey);
     localStorage.setItem("uniqueId", publicKey);
@@ -221,17 +220,16 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
     [nostrPrivKey, nostrPubKey],
   );
 
-  const auth = async (nsec) => {
+  const auth = async (secretKey) => {
     try {
-      console.log(
-        "[AUTH] Starting auth with nsec:",
-        nsec?.substring(0, 20) + "...",
-      );
-
+      // Pasted keys often bring a space along.
+      const nsec = String(secretKey || "").trim();
       const { ndk, NDKPrivateKeySigner } = await loadNdkRuntime();
 
-      // Decode nsec to hex
-      const { words: nsecWords } = bech32.decode(nsec);
+      // Decode nsec to hex. A public key (npub) decodes too, and would quietly
+      // open a different account that anyone could get into.
+      const { prefix, words: nsecWords } = bech32.decode(nsec);
+      if (prefix !== "nsec") throw new Error("Invalid secret key");
       const hexNsec = Buffer.from(bech32.fromWords(nsecWords)).toString("hex");
       console.log("[AUTH] Decoded hex length:", hexNsec.length);
 
@@ -248,7 +246,6 @@ export const useDecentralizedIdentity = (initialNpub, initialNsec) => {
       localStorage.setItem("local_npub", user.npub);
       console.log("[AUTH] Stored local_npub:", user.npub);
       localStorage.setItem("local_nsec", nsec);
-      console.log("[AUTH] Stored local_nsec:", nsec?.substring(0, 20) + "...");
       localStorage.removeItem("nip07_signer");
       setErrorMessage(null);
 

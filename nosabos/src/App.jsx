@@ -249,6 +249,7 @@ import {
 } from "./utils/dailyPlate";
 import { isSaveKeyDue, startsSaveKeyPrompt } from "./utils/saveKeyPrompt";
 import { SAVE_KEY_PRIORITY } from "./utils/saveKeyVoice";
+import { pickSettingsProgress } from "./utils/settingsProgress";
 import { storedSecretKey } from "./components/useGuestPassSharing";
 import { needsIntroTutorial } from "./utils/introTutorial";
 import {
@@ -5235,10 +5236,6 @@ export default function App() {
         localStorage.getItem("displayName") || ""
       ).trim();
       console.log("[CONNECT_DID] Read local_npub from localStorage:", id);
-      console.log(
-        "[CONNECT_DID] Read local_nsec from localStorage:",
-        localStorage.getItem("local_nsec")?.substring(0, 20) + "...",
-      );
       const secretKeySignInNpub = getSecretKeySignInNpub();
       const accountSwitchNpub = getAccountSwitchNpub();
       const explicitReturningAccountNpub =
@@ -6423,16 +6420,9 @@ export default function App() {
       localStorage.setItem("progress", JSON.stringify(next));
     } catch {}
 
-    // Strip subcollection-backed data from the progress field before writing
-    // to the user document. languageLessons, tutorLanguageLessons, and languageFlashcards live in
-    // their own subcollections and must not be duplicated (stale) in the doc.
-    const {
-      languageLessons: _ll,
-      tutorLanguageLessons: _tll,
-      languageFlashcards: _lf,
-      courseProgress: _courseProgress,
-      ...progressForFirestore
-    } = next;
+    // Only the settings themselves: never this screen's copy of XP totals, or
+    // of lesson and flashcard progress, which lives in subcollections.
+    const progressForFirestore = pickSettingsProgress(next);
 
     const writeSettings = () =>
       setDoc(

@@ -501,9 +501,9 @@ export function IdentityPanel({
       if (typeof auth !== "function")
         throw new Error("auth(nsec) is not available.");
       const res = await auth(nsec);
-      const npub = res?.user?.npub || localStorage.getItem("local_npub");
-      if (!npub?.startsWith("npub"))
-        throw new Error("Could not derive npub from the secret key.");
+      // Only a key that really signed in may replace the saved one.
+      const npub = res?.user?.npub;
+      if (!npub) throw new Error(t?.toast_invalid_key || "Invalid key");
 
       await endPatreonBrowserSession().catch((error) => {
         console.warn("Unable to reset Patreon session before key switch:", error);
