@@ -46,11 +46,66 @@ export const MAP_CHOICES = [
 ];
 
 const MAP_NAME_BY_ID = {
-  [REVIEW_WORLD_ID]: { en: "Generated World", es: "Mundo generado", pt: "Mundo gerado", it: "Mondo generato", fr: "Monde généré", de: "Erstellte Welt", ja: "生成された世界", hi: "बनाई गई दुनिया", ar: "العالم المتولّد", zh: "生成的世界" },
-  livingRoom: { en: "Living Room", es: "Sala", pt: "Sala", it: "Soggiorno", fr: "Salon", de: "Wohnzimmer", ja: "リビングルーム", hi: "बैठक कक्ष", ar: "غرفة المعيشة", zh: "客厅" },
-  park: { en: "Park", es: "Parque", pt: "Parque", it: "Parco", fr: "Parc", de: "Park", ja: "公園", hi: "उद्यान", ar: "الحديقة", zh: "公园" },
-  airport: { en: "Airport", es: "Aeropuerto", pt: "Aeroporto", it: "Aeroporto", fr: "Aéroport", de: "Flughafen", ja: "空港", hi: "हवाई अड्डा", ar: "المطار", zh: "机场" },
-  [TUTORIAL_MAP_ID]: { en: "Greeting Plaza", es: "Plaza de Saludos", pt: "Praça das Saudações", it: "Piazza dei Saluti", fr: "Place des salutations", de: "Begrüßungsplatz", ja: "あいさつ広場", hi: "अभिवादन चौक", ar: "ساحة التحية", zh: "问候广场" },
+  [REVIEW_WORLD_ID]: {
+    en: "Generated World",
+    es: "Mundo generado",
+    pt: "Mundo gerado",
+    it: "Mondo generato",
+    fr: "Monde généré",
+    de: "Erstellte Welt",
+    ja: "生成された世界",
+    hi: "बनाई गई दुनिया",
+    ar: "العالم المتولّد",
+    zh: "生成的世界",
+  },
+  livingRoom: {
+    en: "Living Room",
+    es: "Sala",
+    pt: "Sala",
+    it: "Soggiorno",
+    fr: "Salon",
+    de: "Wohnzimmer",
+    ja: "リビングルーム",
+    hi: "बैठक कक्ष",
+    ar: "غرفة المعيشة",
+    zh: "客厅",
+  },
+  park: {
+    en: "Park",
+    es: "Parque",
+    pt: "Parque",
+    it: "Parco",
+    fr: "Parc",
+    de: "Park",
+    ja: "公園",
+    hi: "उद्यान",
+    ar: "الحديقة",
+    zh: "公园",
+  },
+  airport: {
+    en: "Airport",
+    es: "Aeropuerto",
+    pt: "Aeroporto",
+    it: "Aeroporto",
+    fr: "Aéroport",
+    de: "Flughafen",
+    ja: "空港",
+    hi: "हवाई अड्डा",
+    ar: "المطار",
+    zh: "机场",
+  },
+  [TUTORIAL_MAP_ID]: {
+    en: "Greeting Plaza",
+    es: "Plaza de Saludos",
+    pt: "Praça das Saudações",
+    it: "Piazza dei Saluti",
+    fr: "Place des salutations",
+    de: "Begrüßungsplatz",
+    ja: "あいさつ広場",
+    hi: "अभिवादन चौक",
+    ar: "ساحة التحية",
+    zh: "问候广场",
+  },
 };
 
 function getMapName(mapId, lang = "en") {
@@ -226,7 +281,11 @@ function buildNpcPlaceholderEntries(names = []) {
     }));
 }
 
-function replaceNpcNamesInText(text, placeholderEntries = [], mode = "protect") {
+function replaceNpcNamesInText(
+  text,
+  placeholderEntries = [],
+  mode = "protect",
+) {
   if (typeof text !== "string" || !placeholderEntries.length) return text;
 
   let nextText = text;
@@ -246,7 +305,11 @@ function replaceNpcNamesInText(text, placeholderEntries = [], mode = "protect") 
   return nextText;
 }
 
-function transformNpcNamesInValue(value, placeholderEntries = [], mode = "protect") {
+function transformNpcNamesInValue(
+  value,
+  placeholderEntries = [],
+  mode = "protect",
+) {
   if (!placeholderEntries.length || value == null) return value;
   if (typeof value === "string") {
     return replaceNpcNamesInText(value, placeholderEntries, mode);
@@ -268,7 +331,9 @@ function transformNpcNamesInValue(value, placeholderEntries = [], mode = "protec
 }
 
 function extractNpcPlaceholders(text = "") {
-  return Array.from(new Set(String(text).match(NPC_PLACEHOLDER_REGEX) || [])).sort();
+  return Array.from(
+    new Set(String(text).match(NPC_PLACEHOLDER_REGEX) || []),
+  ).sort();
 }
 
 function areNpcPlaceholdersPreserved(candidate, protectedValue) {
@@ -324,7 +389,11 @@ function isBeginnerReviewLevel(level = "") {
   return ["Pre-A1", "A1"].includes(String(level || "").trim());
 }
 
-function buildReviewContextBlock(reviewContext = null, lessonTerms = [], levelKey = "A1") {
+function buildReviewContextBlock(
+  reviewContext = null,
+  lessonTerms = [],
+  levelKey = "A1",
+) {
   const effectiveTerms = uniqueWords([
     ...(reviewContext?.reviewTerms || []),
     ...lessonTerms,
@@ -804,7 +873,9 @@ function getGatherItemKey(item) {
 }
 
 function applyGatherVisualsToQuest(quest, rawVisuals) {
-  const items = Array.isArray(quest?.gatherData?.all) ? quest.gatherData.all : [];
+  const items = Array.isArray(quest?.gatherData?.all)
+    ? quest.gatherData.all
+    : [];
   if (!items.length || !Array.isArray(rawVisuals) || !rawVisuals.length) {
     return quest;
   }
@@ -841,7 +912,9 @@ function applyGatherVisualsToQuest(quest, rawVisuals) {
       ...step,
       nodes: (step.nodes || []).map((node) => ({
         ...node,
-        gatherItem: node.gatherItem ? applyVisual(node.gatherItem) : node.gatherItem,
+        gatherItem: node.gatherItem
+          ? applyVisual(node.gatherItem)
+          : node.gatherItem,
       })),
     })),
   };
@@ -880,7 +953,9 @@ function applyGatherSupportCopyToQuest(quest, supportByKey) {
       ...step,
       nodes: (step.nodes || []).map((node) => ({
         ...node,
-        gatherItem: node.gatherItem ? applySupport(node.gatherItem) : node.gatherItem,
+        gatherItem: node.gatherItem
+          ? applySupport(node.gatherItem)
+          : node.gatherItem,
       })),
     })),
   };
@@ -892,7 +967,9 @@ async function enrichQuestGatherVisuals(
   reviewContext = null,
   environment = null,
 ) {
-  const items = Array.isArray(quest?.gatherData?.all) ? quest.gatherData.all : [];
+  const items = Array.isArray(quest?.gatherData?.all)
+    ? quest.gatherData.all
+    : [];
   if (!items.length) return quest;
 
   const normalizedTargetLang = normalizePracticeLanguage(targetLang, "es");
@@ -902,9 +979,7 @@ async function enrichQuestGatherVisuals(
     "Return ONLY valid JSON.",
     "Output a JSON array with the SAME length and SAME order as the input array.",
     `Interpret every item name as ${targetLangName} (code: ${normalizedTargetLang}).`,
-    environment?.summary?.en
-      ? `World context: ${environment.summary.en}`
-      : "",
+    environment?.summary?.en ? `World context: ${environment.summary.en}` : "",
     reviewContext?.curriculumSummary
       ? `Lesson review context: ${reviewContext.curriculumSummary}`
       : "",
@@ -939,12 +1014,10 @@ async function enrichQuestGatherVisuals(
   return applyGatherVisualsToQuest(quest, parsed);
 }
 
-async function enrichQuestGatherSupportCopy(
-  quest,
-  targetLang,
-  supportLang,
-) {
-  const items = Array.isArray(quest?.gatherData?.all) ? quest.gatherData.all : [];
+async function enrichQuestGatherSupportCopy(quest, targetLang, supportLang) {
+  const items = Array.isArray(quest?.gatherData?.all)
+    ? quest.gatherData.all
+    : [];
   if (!items.length) return quest;
 
   const normalizedTargetLang = normalizePracticeLanguage(targetLang, "es");
@@ -991,9 +1064,7 @@ async function enrichQuestGatherSupportCopy(
           entry?.supportHint || entry?.translatedHint,
         ),
         transcription: sanitizeGatherSupportField(
-          entry?.transcription ||
-            entry?.romanization ||
-            entry?.transliteration,
+          entry?.transcription || entry?.romanization || entry?.transliteration,
         ),
       });
     });
@@ -1364,7 +1435,8 @@ function normalizeQuest(
           ],
           [
             "I'm starting to like this.",
-            () => "That's the spirit! With that attitude you'll master it fast.",
+            () =>
+              "That's the spirit! With that attitude you'll master it fast.",
           ],
           [
             "Finally! Let's finish strong.",
@@ -1740,7 +1812,7 @@ async function adaptQuestForReviewContext(
       ? "Beginner rule: rewrite everything into very short, concrete, high-frequency review language with adult register. No abstract, literary, or poetic lines."
       : "",
     getAdultBeginnerToneRule(levelKey, "rpg"),
-    "IMPORTANT: The quest JSON below is only a GENERIC scaffold — a placeholder mystery padded with filler small-talk (lines such as \"what happened? tell me everything\", \"the situation is serious\", or \"I'm ready to help, where do I start?\"). Do NOT preserve that generic plot or that filler. Replace the words while keeping the structure.",
+    'IMPORTANT: The quest JSON below is only a GENERIC scaffold — a placeholder mystery padded with filler small-talk (lines such as "what happened? tell me everything", "the situation is serious", or "I\'m ready to help, where do I start?"). Do NOT preserve that generic plot or that filler. Replace the words while keeping the structure.',
     "Reauthor the learner-facing text so the WHOLE conversation becomes a believable, real-world situation where THIS unit's language is actually used. The characters should naturally USE and talk about the unit's target language the way real people would in that context, so it feels like reviewing something the learner has genuinely practiced — not a quiz wrapped in a fake mystery.",
     "Make each player choice a distinct, meaningful way to handle the moment using the unit's language (different phrasings, registers, regional variants, tones, or word choices the unit teaches) — never interchangeable filler reactions. Each choice reply (npcReply) must react specifically to that choice and reinforce the point, so picking it actually teaches something.",
     "NPC lines should DEMONSTRATE the unit's target language in use, not merely mention the topic by name.",
@@ -1794,7 +1866,12 @@ function ensureWalkableTiles(mapData, mapWidth, entities = []) {
   const next = [...mapData];
   entities.forEach((entity) => {
     const x = clampInt(entity?.x ?? entity?.tx, 1, mapWidth - 2, 1);
-    const y = clampInt(entity?.y ?? entity?.ty, 1, Math.floor(next.length / mapWidth) - 2, 1);
+    const y = clampInt(
+      entity?.y ?? entity?.ty,
+      1,
+      Math.floor(next.length / mapWidth) - 2,
+      1,
+    );
     next[y * mapWidth + x] = 1;
   });
   return next;
@@ -1806,21 +1883,39 @@ const REVIEW_ROOM_BLUEPRINTS = {
   home: [
     {
       slug: "kitchen",
-      name: { en: "Kitchen", es: "Cocina", it: "Cucina", fr: "Cuisine", ja: "キッチン" },
+      name: {
+        en: "Kitchen",
+        es: "Cocina",
+        it: "Cucina",
+        fr: "Cuisine",
+        ja: "キッチン",
+      },
       markerType: "doorway",
       shape: "annex",
       objects: ["counter", "stove", "shelf"],
     },
     {
       slug: "study",
-      name: { en: "Study", es: "Estudio", it: "Studio", fr: "Bureau", ja: "書斎" },
+      name: {
+        en: "Study",
+        es: "Estudio",
+        it: "Studio",
+        fr: "Bureau",
+        ja: "書斎",
+      },
       markerType: "doorway",
       shape: "alcove",
       objects: ["bookshelf", "desk", "lamp"],
     },
     {
       slug: "garden-patio",
-      name: { en: "Garden Patio", es: "Patio del Jardín", it: "Patio del Giardino", fr: "Patio du jardin", ja: "庭のパティオ" },
+      name: {
+        en: "Garden Patio",
+        es: "Patio del Jardín",
+        it: "Patio del Giardino",
+        fr: "Patio du jardin",
+        ja: "庭のパティオ",
+      },
       markerType: "pavilion",
       shape: "courtyard",
       objects: ["bench", "plant", "table"],
@@ -1829,21 +1924,39 @@ const REVIEW_ROOM_BLUEPRINTS = {
   market: [
     {
       slug: "prep-room",
-      name: { en: "Prep Room", es: "Sala de Preparación", it: "Sala Preparazione", fr: "Salle de préparation", ja: "準備室" },
+      name: {
+        en: "Prep Room",
+        es: "Sala de Preparación",
+        it: "Sala Preparazione",
+        fr: "Salle de préparation",
+        ja: "準備室",
+      },
       markerType: "doorway",
       shape: "annex",
       objects: ["counter", "stove", "fridge"],
     },
     {
       slug: "pantry",
-      name: { en: "Pantry", es: "Despensa", it: "Dispensa", fr: "Garde-manger", ja: "食品庫" },
+      name: {
+        en: "Pantry",
+        es: "Despensa",
+        it: "Dispensa",
+        fr: "Garde-manger",
+        ja: "食品庫",
+      },
       markerType: "building",
       shape: "offset",
       objects: ["shelf", "shelf", "counter"],
     },
     {
       slug: "cafe-patio",
-      name: { en: "Cafe Patio", es: "Patio del Café", it: "Patio del Caffè", fr: "Patio du café", ja: "カフェのパティオ" },
+      name: {
+        en: "Cafe Patio",
+        es: "Patio del Café",
+        it: "Patio del Caffè",
+        fr: "Patio du café",
+        ja: "カフェのパティオ",
+      },
       markerType: "pavilion",
       shape: "courtyard",
       objects: ["table", "bench", "plant"],
@@ -1852,21 +1965,39 @@ const REVIEW_ROOM_BLUEPRINTS = {
   library: [
     {
       slug: "archive-wing",
-      name: { en: "Archive Wing", es: "Ala de Archivo", it: "Ala Archivio", fr: "Aile des archives", ja: "資料棟" },
+      name: {
+        en: "Archive Wing",
+        es: "Ala de Archivo",
+        it: "Ala Archivio",
+        fr: "Aile des archives",
+        ja: "資料棟",
+      },
       markerType: "doorway",
       shape: "annex",
       objects: ["bookshelf", "bookshelf", "lamp"],
     },
     {
       slug: "reading-nook",
-      name: { en: "Reading Nook", es: "Rincón de Lectura", it: "Angolo Lettura", fr: "Coin lecture", ja: "読書コーナー" },
+      name: {
+        en: "Reading Nook",
+        es: "Rincón de Lectura",
+        it: "Angolo Lettura",
+        fr: "Coin lecture",
+        ja: "読書コーナー",
+      },
       markerType: "doorway",
       shape: "alcove",
       objects: ["table", "bench", "lamp"],
     },
     {
       slug: "front-office",
-      name: { en: "Front Office", es: "Oficina Principal", it: "Ufficio Principale", fr: "Accueil", ja: "受付オフィス" },
+      name: {
+        en: "Front Office",
+        es: "Oficina Principal",
+        it: "Ufficio Principale",
+        fr: "Accueil",
+        ja: "受付オフィス",
+      },
       markerType: "building",
       shape: "offset",
       objects: ["desk", "bookshelf", "plant"],
@@ -1875,21 +2006,39 @@ const REVIEW_ROOM_BLUEPRINTS = {
   transit: [
     {
       slug: "ticket-office",
-      name: { en: "Ticket Office", es: "Oficina de Boletos", it: "Biglietteria", fr: "Billetterie", ja: "チケット売り場" },
+      name: {
+        en: "Ticket Office",
+        es: "Oficina de Boletos",
+        it: "Biglietteria",
+        fr: "Billetterie",
+        ja: "チケット売り場",
+      },
       markerType: "building",
       shape: "offset",
       objects: ["counter", "register", "sign"],
     },
     {
       slug: "gate-lounge",
-      name: { en: "Gate Lounge", es: "Sala de Embarque", it: "Sala d'Imbarco", fr: "Salon d'embarquement", ja: "搭乗ラウンジ" },
+      name: {
+        en: "Gate Lounge",
+        es: "Sala de Embarque",
+        it: "Sala d'Imbarco",
+        fr: "Salon d'embarquement",
+        ja: "搭乗ラウンジ",
+      },
       markerType: "gate",
       shape: "courtyard",
       objects: ["bench", "sign", "suitcaseStack"],
     },
     {
       slug: "travel-desk",
-      name: { en: "Travel Desk", es: "Mesa de Viaje", it: "Banco Viaggi", fr: "Comptoir voyage", ja: "旅行デスク" },
+      name: {
+        en: "Travel Desk",
+        es: "Mesa de Viaje",
+        it: "Banco Viaggi",
+        fr: "Comptoir voyage",
+        ja: "旅行デスク",
+      },
       markerType: "building",
       shape: "annex",
       objects: ["desk", "plant", "sign"],
@@ -1898,21 +2047,39 @@ const REVIEW_ROOM_BLUEPRINTS = {
   nature: [
     {
       slug: "garden-pavilion",
-      name: { en: "Garden Pavilion", es: "Pabellón del Jardín", it: "Padiglione del Giardino", fr: "Pavillon du jardin", ja: "庭の東屋" },
+      name: {
+        en: "Garden Pavilion",
+        es: "Pabellón del Jardín",
+        it: "Padiglione del Giardino",
+        fr: "Pavillon du jardin",
+        ja: "庭の東屋",
+      },
       markerType: "pavilion",
       shape: "courtyard",
       objects: ["bench", "plant", "sign"],
     },
     {
       slug: "glasshouse",
-      name: { en: "Glasshouse", es: "Invernadero", it: "Serra", fr: "Serre", ja: "温室" },
+      name: {
+        en: "Glasshouse",
+        es: "Invernadero",
+        it: "Serra",
+        fr: "Serre",
+        ja: "温室",
+      },
       markerType: "greenhouse",
       shape: "offset",
       objects: ["plant", "plant", "table"],
     },
     {
       slug: "ranger-station",
-      name: { en: "Ranger Station", es: "Estación del Guardabosques", it: "Stazione del Guardaboschi", fr: "Poste du garde", ja: "レンジャー詰所" },
+      name: {
+        en: "Ranger Station",
+        es: "Estación del Guardabosques",
+        it: "Stazione del Guardaboschi",
+        fr: "Poste du garde",
+        ja: "レンジャー詰所",
+      },
       markerType: "building",
       shape: "annex",
       objects: ["desk", "shelf", "bench"],
@@ -1921,21 +2088,39 @@ const REVIEW_ROOM_BLUEPRINTS = {
   civic: [
     {
       slug: "council-room",
-      name: { en: "Council Room", es: "Sala del Consejo", it: "Sala del Consiglio", fr: "Salle du conseil", ja: "評議室" },
+      name: {
+        en: "Council Room",
+        es: "Sala del Consejo",
+        it: "Sala del Consiglio",
+        fr: "Salle du conseil",
+        ja: "評議室",
+      },
       markerType: "building",
       shape: "offset",
       objects: ["desk", "table", "lamp"],
     },
     {
       slug: "records-room",
-      name: { en: "Records Room", es: "Sala de Registros", it: "Sala Archivi", fr: "Salle des dossiers", ja: "記録室" },
+      name: {
+        en: "Records Room",
+        es: "Sala de Registros",
+        it: "Sala Archivi",
+        fr: "Salle des dossiers",
+        ja: "記録室",
+      },
       markerType: "building",
       shape: "annex",
       objects: ["bookshelf", "bookshelf", "desk"],
     },
     {
       slug: "courtyard-pavilion",
-      name: { en: "Courtyard Pavilion", es: "Pabellón del Patio", it: "Padiglione del Cortile", fr: "Pavillon de la cour", ja: "中庭の東屋" },
+      name: {
+        en: "Courtyard Pavilion",
+        es: "Pabellón del Patio",
+        it: "Padiglione del Cortile",
+        fr: "Pavillon de la cour",
+        ja: "中庭の東屋",
+      },
       markerType: "pavilion",
       shape: "courtyard",
       objects: ["bench", "plant", "sign"],
@@ -1944,21 +2129,39 @@ const REVIEW_ROOM_BLUEPRINTS = {
   lab: [
     {
       slug: "prep-lab",
-      name: { en: "Prep Lab", es: "Laboratorio de Preparación", it: "Laboratorio Preparazione", fr: "Labo de préparation", ja: "準備ラボ" },
+      name: {
+        en: "Prep Lab",
+        es: "Laboratorio de Preparación",
+        it: "Laboratorio Preparazione",
+        fr: "Labo de préparation",
+        ja: "準備ラボ",
+      },
       markerType: "doorway",
       shape: "annex",
       objects: ["freezer", "table", "lamp"],
     },
     {
       slug: "analysis-booth",
-      name: { en: "Analysis Booth", es: "Cabina de Análisis", it: "Cabina Analisi", fr: "Cabine d'analyse", ja: "分析ブース" },
+      name: {
+        en: "Analysis Booth",
+        es: "Cabina de Análisis",
+        it: "Cabina Analisi",
+        fr: "Cabine d'analyse",
+        ja: "分析ブース",
+      },
       markerType: "building",
       shape: "offset",
       objects: ["desk", "shelf", "lamp"],
     },
     {
       slug: "equipment-store",
-      name: { en: "Equipment Store", es: "Depósito de Equipo", it: "Magazzino Attrezzature", fr: "Réserve d'équipement", ja: "備品倉庫" },
+      name: {
+        en: "Equipment Store",
+        es: "Depósito de Equipo",
+        it: "Magazzino Attrezzature",
+        fr: "Réserve d'équipement",
+        ja: "備品倉庫",
+      },
       markerType: "building",
       shape: "alcove",
       objects: ["shelf", "freezer", "desk"],
@@ -1967,21 +2170,39 @@ const REVIEW_ROOM_BLUEPRINTS = {
   festival: [
     {
       slug: "performance-stage",
-      name: { en: "Performance Stage", es: "Escenario", it: "Palco delle Esibizioni", fr: "Scène", ja: "ステージ" },
+      name: {
+        en: "Performance Stage",
+        es: "Escenario",
+        it: "Palco delle Esibizioni",
+        fr: "Scène",
+        ja: "ステージ",
+      },
       markerType: "pavilion",
       shape: "courtyard",
       objects: ["speaker", "speaker", "balloons"],
     },
     {
       slug: "food-stall",
-      name: { en: "Food Stall", es: "Puesto de Comida", it: "Banco del Cibo", fr: "Stand de nourriture", ja: "屋台" },
+      name: {
+        en: "Food Stall",
+        es: "Puesto de Comida",
+        it: "Banco del Cibo",
+        fr: "Stand de nourriture",
+        ja: "屋台",
+      },
       markerType: "building",
       shape: "offset",
       objects: ["counter", "table", "sign"],
     },
     {
       slug: "craft-tent",
-      name: { en: "Craft Tent", es: "Taller Creativo", it: "Tenda Creativa", fr: "Tente d'artisanat", ja: "クラフトテント" },
+      name: {
+        en: "Craft Tent",
+        es: "Taller Creativo",
+        it: "Tenda Creativa",
+        fr: "Tente d'artisanat",
+        ja: "クラフトテント",
+      },
       markerType: "pavilion",
       shape: "annex",
       objects: ["table", "bench", "balloons"],
@@ -2146,7 +2367,16 @@ function setScenarioMapTile(mapData, mapWidth, mapHeight, x, y, value) {
   mapData[y * mapWidth + x] = value;
 }
 
-function fillScenarioMapRect(mapData, mapWidth, mapHeight, x, y, width, height, value) {
+function fillScenarioMapRect(
+  mapData,
+  mapWidth,
+  mapHeight,
+  x,
+  y,
+  width,
+  height,
+  value,
+) {
   for (let yy = y; yy < y + height; yy++) {
     for (let xx = x; xx < x + width; xx++) {
       setScenarioMapTile(mapData, mapWidth, mapHeight, xx, yy, value);
@@ -2176,7 +2406,10 @@ function buildReviewBodyRect(mapWidth, mapHeight, insetX = 1, insetY = 1) {
         };
   const x = clampInt(insets.west, 1, Math.max(1, mapWidth - 4), 1);
   const y = clampInt(insets.north, 1, Math.max(1, mapHeight - 4), 1);
-  const width = Math.max(3, mapWidth - x - clampInt(insets.east, 1, mapWidth - 3, 1));
+  const width = Math.max(
+    3,
+    mapWidth - x - clampInt(insets.east, 1, mapWidth - 3, 1),
+  );
   const height = Math.max(
     3,
     mapHeight - y - clampInt(insets.south, 1, mapHeight - 3, 1),
@@ -2193,7 +2426,9 @@ function buildReviewPortalInsets(portalFacings = [], seedKey = "review-body") {
   };
 
   Array.from(new Set(portalFacings))
-    .filter((facing) => Object.prototype.hasOwnProperty.call(baseInsets, facing))
+    .filter((facing) =>
+      Object.prototype.hasOwnProperty.call(baseInsets, facing),
+    )
     .forEach((facing) => {
       baseInsets[facing] = 1 + (hashString(`${seedKey}:${facing}`) % 3);
     });
@@ -2257,14 +2492,28 @@ function carvePortalVestibule(
     });
   }
 
-  setScenarioMapTile(mapData, mapWidth, mapHeight, portal.tx, portal.ty, tileValue);
+  setScenarioMapTile(
+    mapData,
+    mapWidth,
+    mapHeight,
+    portal.tx,
+    portal.ty,
+    tileValue,
+  );
   footprint.push({ tx: portal.tx, ty: portal.ty });
   return Array.from(
     new Map(footprint.map((tile) => [`${tile.tx},${tile.ty}`, tile])).values(),
   );
 }
 
-function paintScenarioCorridor(mapData, mapWidth, mapHeight, from, to, value = 1) {
+function paintScenarioCorridor(
+  mapData,
+  mapWidth,
+  mapHeight,
+  from,
+  to,
+  value = 1,
+) {
   const startX = clampInt(from?.x, 0, mapWidth - 1, 0);
   const startY = clampInt(from?.y, 0, mapHeight - 1, 0);
   const endX = clampInt(to?.x, 0, mapWidth - 1, startX);
@@ -2283,7 +2532,13 @@ function paintScenarioCorridor(mapData, mapWidth, mapHeight, from, to, value = 1
   setScenarioMapTile(mapData, mapWidth, mapHeight, endX, endY, value);
 }
 
-function scatterScenarioDecor(mapData, mapWidth, mapHeight, seed, chance = 0.08) {
+function scatterScenarioDecor(
+  mapData,
+  mapWidth,
+  mapHeight,
+  seed,
+  chance = 0.08,
+) {
   const rng = mulberry32(seed);
   for (let y = 1; y < mapHeight - 1; y++) {
     for (let x = 1; x < mapWidth - 1; x++) {
@@ -2297,9 +2552,12 @@ function scatterScenarioDecor(mapData, mapWidth, mapHeight, seed, chance = 0.08)
 function getInteriorSpawnForPortal(portal, mapWidth, mapHeight) {
   const x = Number(portal?.tx) || 0;
   const y = Number(portal?.ty) || 0;
-  if (portal?.facing === "west") return { x: clampInt(x + 1, 1, mapWidth - 2, x), y };
-  if (portal?.facing === "east") return { x: clampInt(x - 1, 1, mapWidth - 2, x), y };
-  if (portal?.facing === "north") return { x, y: clampInt(y + 1, 1, mapHeight - 2, y) };
+  if (portal?.facing === "west")
+    return { x: clampInt(x + 1, 1, mapWidth - 2, x), y };
+  if (portal?.facing === "east")
+    return { x: clampInt(x - 1, 1, mapWidth - 2, x), y };
+  if (portal?.facing === "north")
+    return { x, y: clampInt(y + 1, 1, mapHeight - 2, y) };
   return { x, y: clampInt(y - 1, 1, mapHeight - 2, y) };
 }
 
@@ -2358,7 +2616,13 @@ function getReachableGeneratedTiles(mapData, mapWidth, mapHeight, start) {
   return visited;
 }
 
-function ensurePortalsReachable(mapData, mapWidth, mapHeight, playerStart, portals = []) {
+function ensurePortalsReachable(
+  mapData,
+  mapWidth,
+  mapHeight,
+  playerStart,
+  portals = [],
+) {
   const next = [...mapData];
   (portals || []).forEach((portal) => {
     const reachable = getReachableGeneratedTiles(
@@ -2390,13 +2654,23 @@ function pickReviewReturnFacing(shape, seedKey = "room") {
     courtyard: ["east", "west", "north", "south"],
     offset: ["east", "south", "north", "west"],
   };
-  const facingChoices =
-    facingChoicesByShape[shape] || ["south", "east", "west", "north"];
+  const facingChoices = facingChoicesByShape[shape] || [
+    "south",
+    "east",
+    "west",
+    "north",
+  ];
   const facingSeed = hashString(`${seedKey}:facing`);
   return facingChoices[facingSeed % facingChoices.length];
 }
 
-function buildReviewReturnPortal(facing, mapWidth, mapHeight, seedKey = "room", bodyRect) {
+function buildReviewReturnPortal(
+  facing,
+  mapWidth,
+  mapHeight,
+  seedKey = "room",
+  bodyRect,
+) {
   const offsetSeed = hashString(`${seedKey}:offset`);
 
   if (facing === "west" || facing === "east") {
@@ -2428,7 +2702,8 @@ function buildReviewReturnPortal(facing, mapWidth, mapHeight, seedKey = "room", 
 
 function getReviewRoomSpecs(environment) {
   const blueprintId = environment?.blueprintId || "home";
-  const baseSpecs = REVIEW_ROOM_BLUEPRINTS[blueprintId] || REVIEW_ROOM_BLUEPRINTS.home;
+  const baseSpecs =
+    REVIEW_ROOM_BLUEPRINTS[blueprintId] || REVIEW_ROOM_BLUEPRINTS.home;
   return baseSpecs.map((spec, idx) => ({
     ...spec,
     mapId: `review-room-${idx + 1}-${spec.slug}`,
@@ -2483,7 +2758,12 @@ function buildReviewHubLayout(area, mapWidth, mapHeight) {
     ];
     defaultPlayerStart = {
       x: bodyCenterX,
-      y: clampInt(bodyCenterY + 1, bodyRect.y + 1, bodyRect.y + bodyRect.height - 2, bodyCenterY),
+      y: clampInt(
+        bodyCenterY + 1,
+        bodyRect.y + 1,
+        bodyRect.y + bodyRect.height - 2,
+        bodyCenterY,
+      ),
     };
   } else if (area === "outdoor") {
     portalSlots = [
@@ -2502,7 +2782,10 @@ function buildReviewHubLayout(area, mapWidth, mapHeight) {
     ];
   } else {
     const upperRangeMax = Math.max(bodyRect.y + 1, bodyCenterY - 1);
-    const lowerRangeMin = Math.min(bodyRect.y + bodyRect.height - 2, bodyCenterY + 1);
+    const lowerRangeMin = Math.min(
+      bodyRect.y + bodyRect.height - 2,
+      bodyCenterY + 1,
+    );
     portalSlots = [
       { tx: 0, ty: bodyCenterY, facing: "west" },
       {
@@ -2529,19 +2812,18 @@ function buildReviewHubLayout(area, mapWidth, mapHeight) {
   }
 
   portalReservedTiles = portalSlots.flatMap((portal) =>
-    carvePortalVestibule(
-      mapData,
-      mapWidth,
-      mapHeight,
-      portal,
-      bodyRect,
-      1,
-    ),
+    carvePortalVestibule(mapData, mapWidth, mapHeight, portal, bodyRect, 1),
   );
   portalSlots.forEach((portal) => {
     setScenarioMapTile(mapData, mapWidth, mapHeight, portal.tx, portal.ty, 1);
   });
-  scatterScenarioDecor(mapData, mapWidth, mapHeight, hashString(`${area}-${mapWidth}-${mapHeight}`), area === "outdoor" ? 0.12 : 0.06);
+  scatterScenarioDecor(
+    mapData,
+    mapWidth,
+    mapHeight,
+    hashString(`${area}-${mapWidth}-${mapHeight}`),
+    area === "outdoor" ? 0.12 : 0.06,
+  );
 
   return {
     mapData,
@@ -2626,7 +2908,14 @@ function buildReviewRoomLayout(shape, mapWidth, mapHeight, seedKey = "room") {
     { x: bodyCenterX, y: bodyCenterY },
     1,
   );
-  setScenarioMapTile(mapData, mapWidth, mapHeight, returnPortal.tx, returnPortal.ty, 1);
+  setScenarioMapTile(
+    mapData,
+    mapWidth,
+    mapHeight,
+    returnPortal.tx,
+    returnPortal.ty,
+    1,
+  );
   scatterScenarioDecor(mapData, mapWidth, mapHeight, hashString(seedKey), 0.05);
 
   return {
@@ -2647,10 +2936,24 @@ function buildReviewWorldMaps({
   const roomSpecs = getReviewRoomSpecs(environment);
   const hubWidth = environment?.area === "outdoor" ? 26 : 24;
   const hubHeight = 18;
-  const hubLayout = buildReviewHubLayout(environment?.area, hubWidth, hubHeight);
+  const hubLayout = buildReviewHubLayout(
+    environment?.area,
+    hubWidth,
+    hubHeight,
+  );
   const hubPlayerStart = {
-    x: clampInt(requestedPlayerStart?.x, 1, hubWidth - 2, hubLayout.defaultPlayerStart.x),
-    y: clampInt(requestedPlayerStart?.y, 1, hubHeight - 2, hubLayout.defaultPlayerStart.y),
+    x: clampInt(
+      requestedPlayerStart?.x,
+      1,
+      hubWidth - 2,
+      hubLayout.defaultPlayerStart.x,
+    ),
+    y: clampInt(
+      requestedPlayerStart?.y,
+      1,
+      hubHeight - 2,
+      hubLayout.defaultPlayerStart.y,
+    ),
   };
 
   const npcEntries = (npcs || []).map((npc) => ({
@@ -2672,7 +2975,9 @@ function buildReviewWorldMaps({
     hubOccupied,
   ).filter(
     (object) =>
-      !hubLayout.portalSlots.some((portal) => portal.tx === object.tx && portal.ty === object.ty),
+      !hubLayout.portalSlots.some(
+        (portal) => portal.tx === object.tx && portal.ty === object.ty,
+      ),
   );
 
   const subMaps = roomSpecs.map((spec, idx) => {
@@ -2700,7 +3005,10 @@ function buildReviewWorldMaps({
       ],
     ).filter(
       (object) =>
-        !(object.tx === layout.returnPortal.tx && object.ty === layout.returnPortal.ty),
+        !(
+          object.tx === layout.returnPortal.tx &&
+          object.ty === layout.returnPortal.ty
+        ),
     );
 
     const combinedMapData = ensureWalkableTiles(
@@ -2858,7 +3166,8 @@ function getScenarioMapData(map) {
 }
 
 function isScenarioMapWalkable(map, mapData, x, y) {
-  if (!map || x < 0 || y < 0 || x >= map.mapWidth || y >= map.mapHeight) return false;
+  if (!map || x < 0 || y < 0 || x >= map.mapWidth || y >= map.mapHeight)
+    return false;
   const tileType = mapData[y * map.mapWidth + x];
   const tileDef = map.tiles?.[tileType];
   return !!tileDef && !tileDef.solid;
@@ -2866,14 +3175,25 @@ function isScenarioMapWalkable(map, mapData, x, y) {
 
 function buildMapOccupiedSet(map) {
   const occupied = new Set();
-  (map?.objects || []).forEach((object) => occupied.add(`${object.tx},${object.ty}`));
-  (map?.portals || []).forEach((portal) => occupied.add(`${portal.tx},${portal.ty}`));
-  (map?.reservedTiles || []).forEach((tile) => occupied.add(`${tile.tx},${tile.ty}`));
-  if (map?.playerStart) occupied.add(`${map.playerStart.x},${map.playerStart.y}`);
+  (map?.objects || []).forEach((object) =>
+    occupied.add(`${object.tx},${object.ty}`),
+  );
+  (map?.portals || []).forEach((portal) =>
+    occupied.add(`${portal.tx},${portal.ty}`),
+  );
+  (map?.reservedTiles || []).forEach((tile) =>
+    occupied.add(`${tile.tx},${tile.ty}`),
+  );
+  if (map?.playerStart)
+    occupied.add(`${map.playerStart.x},${map.playerStart.y}`);
   return occupied;
 }
 
-function getReachablePlacementCandidates(map, occupied = new Set(), minDistance = 2) {
+function getReachablePlacementCandidates(
+  map,
+  occupied = new Set(),
+  minDistance = 2,
+) {
   const mapData = getScenarioMapData(map);
   const start = map?.playerStart || { x: 1, y: 1 };
   const startKey = `${start.x},${start.y}`;
@@ -2956,7 +3276,8 @@ function choosePlacementTilesForMap(
     available = available.filter((candidate) => {
       const sameTile = candidate.tx === pick.tx && candidate.ty === pick.ty;
       const tooClose =
-        Math.abs(candidate.tx - pick.tx) + Math.abs(candidate.ty - pick.ty) <= 1;
+        Math.abs(candidate.tx - pick.tx) + Math.abs(candidate.ty - pick.ty) <=
+        1;
       return !sameTile && !tooClose;
     });
   }
@@ -2990,8 +3311,14 @@ function distributeReviewWorldNPCs(scenario, quest) {
     .filter((idx) => idx !== startNpcIdx)
     .slice(0, roomMaps.length);
 
-  if (!roomNpcIndices.length && scenario.npcs.length > 1 && roomMaps.length > 0) {
-    const fallbackNpcIdx = scenario.npcs.findIndex((_, idx) => idx !== startNpcIdx);
+  if (
+    !roomNpcIndices.length &&
+    scenario.npcs.length > 1 &&
+    roomMaps.length > 0
+  ) {
+    const fallbackNpcIdx = scenario.npcs.findIndex(
+      (_, idx) => idx !== startNpcIdx,
+    );
     if (fallbackNpcIdx >= 0) roomNpcIndices.push(fallbackNpcIdx);
   }
 
@@ -3029,8 +3356,7 @@ function distributeReviewWorldNPCs(scenario, quest) {
     );
 
     npcIndices.forEach((npcIdx, order) => {
-      const placement =
-        placements[order] ||
+      const placement = placements[order] ||
         placements[placements.length - 1] ||
         map.playerStart || { x: 2, y: 2 };
       nextNpcs[npcIdx] = {
@@ -3048,12 +3374,15 @@ function distributeReviewWorldNPCs(scenario, quest) {
 }
 
 function buildGatherPlacementsForScenario(scenario, quest) {
-  const items = Array.isArray(quest?.gatherData?.all) ? quest.gatherData.all : [];
+  const items = Array.isArray(quest?.gatherData?.all)
+    ? quest.gatherData.all
+    : [];
   if (!items.length) return [];
 
-  const maps = Array.isArray(scenario?.maps) && scenario.maps.length
-    ? scenario.maps
-    : [scenario].filter(Boolean);
+  const maps =
+    Array.isArray(scenario?.maps) && scenario.maps.length
+      ? scenario.maps
+      : [scenario].filter(Boolean);
   if (!maps.length) return [];
 
   const defaultMapId = scenario?.startMapId || maps[0]?.id || REVIEW_HUB_MAP_ID;
@@ -3090,7 +3419,9 @@ function buildGatherPlacementsForScenario(scenario, quest) {
     const firstCorrectIdx = items.findIndex((item) => item?.isCorrect);
     const roomFocusIndices = [];
     if (firstCorrectIdx >= 0) roomFocusIndices.push(firstCorrectIdx);
-    const firstDecoyIdx = items.findIndex((item, idx) => idx !== firstCorrectIdx);
+    const firstDecoyIdx = items.findIndex(
+      (item, idx) => idx !== firstCorrectIdx,
+    );
     if (firstDecoyIdx >= 0) roomFocusIndices.push(firstDecoyIdx);
     roomFocusIndices.forEach((itemIdx, roomIdx) => {
       targetedMapByItemIndex.set(
@@ -3102,14 +3433,18 @@ function buildGatherPlacementsForScenario(scenario, quest) {
 
   const reviewPlacementRotation =
     scenario?.id === REVIEW_WORLD_ID
-      ? [reviewHubId, ...preferredRoomMapIds].filter((value, idx, array) => value && array.indexOf(value) === idx)
+      ? [reviewHubId, ...preferredRoomMapIds].filter(
+          (value, idx, array) => value && array.indexOf(value) === idx,
+        )
       : maps.map((map) => map.id);
   let rotationCursor = 0;
 
   return items.map((item, idx) => {
     const preferredMapId =
       targetedMapByItemIndex.get(idx) ||
-      reviewPlacementRotation[rotationCursor % reviewPlacementRotation.length] ||
+      reviewPlacementRotation[
+        rotationCursor % reviewPlacementRotation.length
+      ] ||
       defaultMapId;
     rotationCursor += 1;
 
@@ -3430,7 +3765,7 @@ Supported object types: ${supportedObjects}
 
 Required JSON shape:
 {
-  "name": {"en": "...", "es": "..."${!["en","es"].includes(normalizedSupportLang) ? `, "${normalizedSupportLang}": "..."` : ""}},
+  "name": {"en": "...", "es": "..."${!["en", "es"].includes(normalizedSupportLang) ? `, "${normalizedSupportLang}": "..."` : ""}},
   "ambientColor": "hex like #87ceeb",
   "mapWidth": 18-26,
   "mapHeight": 12-18,
@@ -3512,7 +3847,7 @@ ${reviewContextBlock.lessonTerms.join(", ")}
 
 Required JSON shape:
 {
-  "name": {"en": "...", "es": "..."${!["en","es"].includes(normalizedSupportLang) ? `, "${normalizedSupportLang}": "..."` : ""}},
+  "name": {"en": "...", "es": "..."${!["en", "es"].includes(normalizedSupportLang) ? `, "${normalizedSupportLang}": "..."` : ""}},
   "ambientColor": "hex like #87ceeb",
   "mapWidth": 18-26,
   "mapHeight": 12-18,
@@ -3663,7 +3998,11 @@ function normalizeScenario({
     y: clampInt(raw?.playerStart?.y, 1, mapHeight - 2, 2),
   };
 
-  const environment = buildScenarioEnvironment(raw?.environment, lessonTerms, mapId);
+  const environment = buildScenarioEnvironment(
+    raw?.environment,
+    lessonTerms,
+    mapId,
+  );
   const npcs = normalizeNPCs(raw?.npcs, mapWidth, mapHeight, npcCount);
   const ambientColor = safeHex(
     raw?.ambientColor,
@@ -3679,16 +4018,76 @@ function normalizeScenario({
   const hubMap = reviewMaps.maps[0];
 
   const processedName = {
-    en: String(raw?.name?.en || (Array.isArray(environment?.names?.en) ? environment.names.en[0] : environment?.names?.en) || getMapName(mapId, "en")),
-    es: String(raw?.name?.es || (Array.isArray(environment?.names?.es) ? environment.names.es[0] : environment?.names?.es) || getMapName(mapId, "es")),
-    pt: String(raw?.name?.pt || (Array.isArray(environment?.names?.pt) ? environment.names.pt[0] : environment?.names?.pt) || getMapName(mapId, "pt")),
-    it: String(raw?.name?.it || (Array.isArray(environment?.names?.it) ? environment.names.it[0] : environment?.names?.it) || getMapName(mapId, "it")),
-    fr: String(raw?.name?.fr || (Array.isArray(environment?.names?.fr) ? environment.names.fr[0] : environment?.names?.fr) || getMapName(mapId, "fr")),
-    de: String(raw?.name?.de || (Array.isArray(environment?.names?.de) ? environment.names.de[0] : environment?.names?.de) || getMapName(mapId, "de")),
-    ja: String(raw?.name?.ja || (Array.isArray(environment?.names?.ja) ? environment.names.ja[0] : environment?.names?.ja) || getMapName(mapId, "ja")),
-    hi: String(raw?.name?.hi || (Array.isArray(environment?.names?.hi) ? environment.names.hi[0] : environment?.names?.hi) || getMapName(mapId, "hi")),
-    ar: String(raw?.name?.ar || (Array.isArray(environment?.names?.ar) ? environment.names.ar[0] : environment?.names?.ar) || getMapName(mapId, "ar")),
-    zh: String(raw?.name?.zh || (Array.isArray(environment?.names?.zh) ? environment.names.zh[0] : environment?.names?.zh) || getMapName(mapId, "zh")),
+    en: String(
+      raw?.name?.en ||
+        (Array.isArray(environment?.names?.en)
+          ? environment.names.en[0]
+          : environment?.names?.en) ||
+        getMapName(mapId, "en"),
+    ),
+    es: String(
+      raw?.name?.es ||
+        (Array.isArray(environment?.names?.es)
+          ? environment.names.es[0]
+          : environment?.names?.es) ||
+        getMapName(mapId, "es"),
+    ),
+    pt: String(
+      raw?.name?.pt ||
+        (Array.isArray(environment?.names?.pt)
+          ? environment.names.pt[0]
+          : environment?.names?.pt) ||
+        getMapName(mapId, "pt"),
+    ),
+    it: String(
+      raw?.name?.it ||
+        (Array.isArray(environment?.names?.it)
+          ? environment.names.it[0]
+          : environment?.names?.it) ||
+        getMapName(mapId, "it"),
+    ),
+    fr: String(
+      raw?.name?.fr ||
+        (Array.isArray(environment?.names?.fr)
+          ? environment.names.fr[0]
+          : environment?.names?.fr) ||
+        getMapName(mapId, "fr"),
+    ),
+    de: String(
+      raw?.name?.de ||
+        (Array.isArray(environment?.names?.de)
+          ? environment.names.de[0]
+          : environment?.names?.de) ||
+        getMapName(mapId, "de"),
+    ),
+    ja: String(
+      raw?.name?.ja ||
+        (Array.isArray(environment?.names?.ja)
+          ? environment.names.ja[0]
+          : environment?.names?.ja) ||
+        getMapName(mapId, "ja"),
+    ),
+    hi: String(
+      raw?.name?.hi ||
+        (Array.isArray(environment?.names?.hi)
+          ? environment.names.hi[0]
+          : environment?.names?.hi) ||
+        getMapName(mapId, "hi"),
+    ),
+    ar: String(
+      raw?.name?.ar ||
+        (Array.isArray(environment?.names?.ar)
+          ? environment.names.ar[0]
+          : environment?.names?.ar) ||
+        getMapName(mapId, "ar"),
+    ),
+    zh: String(
+      raw?.name?.zh ||
+        (Array.isArray(environment?.names?.zh)
+          ? environment.names.zh[0]
+          : environment?.names?.zh) ||
+        getMapName(mapId, "zh"),
+    ),
   };
   hubMap.name = processedName;
 
@@ -3800,11 +4199,13 @@ export async function generateScenarioWithAI(
     effectiveReviewContext?.reviewTerms ||
     (await getLessonTerms(normalizedTargetLang));
   const isTutorial = !!effectiveReviewContext?.isTutorial;
-  const curriculumLevel = cefrLevel || effectiveReviewContext?.cefrLevel || "A1";
+  const curriculumLevel =
+    cefrLevel || effectiveReviewContext?.cefrLevel || "A1";
   const suggestedLevel = performanceContext?.suggestedQuestionLevel;
-  const levelKey = isTutorial || !CEFR_LEVELS_FOR_GAME.includes(suggestedLevel)
-    ? curriculumLevel
-    : suggestedLevel;
+  const levelKey =
+    isTutorial || !CEFR_LEVELS_FOR_GAME.includes(suggestedLevel)
+      ? curriculumLevel
+      : suggestedLevel;
   const npcCount = isTutorial
     ? 2
     : levelKey === "Pre-A1"
