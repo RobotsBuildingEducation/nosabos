@@ -118,6 +118,7 @@ import {
   getRandomFallbackTopic,
 } from "../data/conversationTopics";
 import useSoundSettings from "../hooks/useSoundSettings";
+import useFlowingText from "../hooks/useFlowingText";
 import useHandsFreeVoiceStore, {
   useHandsFreeCallControls,
   useHandsFreeSurfaceCallReport,
@@ -665,6 +666,8 @@ function buildAlignedNodes(text, pairs, side /* 'lhs' | 'rhs' */) {
 
 function AlignedBubble({
   primaryText,
+  flowId, // the live reply's id: its words appear one by one
+  isFlowFinished = false,
   primaryLang = "en",
   secondaryText,
   secondaryLang = "en",
@@ -705,8 +708,9 @@ function AlignedBubble({
     });
   }
   const visiblePairs = filterPairsForPrimaryText(pairs, primaryText);
+  const flowingText = useFlowingText(primaryText, flowId, isFlowFinished);
   const primaryNodes = decorate(
-    buildAlignedNodes(primaryText, visiblePairs, "lhs"),
+    buildAlignedNodes(flowingText, visiblePairs, "lhs"),
   );
   const secondaryNodes = decorate(
     buildAlignedNodes(secondaryText, visiblePairs, "rhs"),
@@ -3676,8 +3680,9 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
           streamBuffersRef.current.set(mid, "");
           updateMessage(mid, (m) => ({
             ...m,
+            // The words already on screen come first; `buf` is only the last piece.
             textStream: "",
-            textFinal: ((m.textFinal || "") + " " + buf).trim(),
+            textFinal: `${m.textFinal || ""} ${m.textStream || ""}${buf}`.trim(),
           }));
         }
         const finalResponseText = extractResponseOutputText(data?.response);
@@ -4215,6 +4220,8 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
                     primaryText={`${latestAssistantMessage.textFinal || ""}${
                       latestAssistantMessage.textStream || ""
                     }`}
+                    flowId={latestAssistantMessage.id}
+                    isFlowFinished={latestAssistantMessage.done}
                     primaryLang={latestAssistantMessage.lang || targetLang || "es"}
                     secondaryText={
                       showTranslations

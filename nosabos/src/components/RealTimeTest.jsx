@@ -106,6 +106,7 @@ import { openGeminiCall } from "../utils/geminiPracticeCall";
 import { extractCEFRLevel, getCEFRPromptHint } from "../utils/cefrUtils";
 import { getAdultBeginnerToneRule } from "../utils/adultBeginnerTone";
 import useSoundSettings from "../hooks/useSoundSettings";
+import useFlowingText from "../hooks/useFlowingText";
 import useHandsFreeVoiceStore, {
   noteHandsFreeAudioTap,
   noteHandsFreeHandAction,
@@ -434,6 +435,8 @@ function AlignedBubble({
   primaryLabel,
   secondaryLabel,
   primaryText,
+  flowId, // the live reply's id: its words appear one by one
+  isFlowFinished = false,
   primaryLang = "en",
   secondaryText,
   secondaryLang = "en",
@@ -474,8 +477,9 @@ function AlignedBubble({
     });
   }
   const visiblePairs = filterPairsForPrimaryText(pairs, primaryText);
+  const flowingText = useFlowingText(primaryText, flowId, isFlowFinished);
   const primaryNodes = decorate(
-    buildAlignedNodes(primaryText, visiblePairs, "lhs"),
+    buildAlignedNodes(flowingText, visiblePairs, "lhs"),
   );
   const secondaryNodes = decorate(
     buildAlignedNodes(secondaryText, visiblePairs, "rhs"),
@@ -3480,8 +3484,9 @@ Return ONLY JSON:
           streamBuffersRef.current.set(mid, "");
           updateMessage(mid, (m) => ({
             ...m,
+            // The words already on screen come first; `buf` is only the last piece.
             textStream: "",
-            textFinal: ((m.textFinal || "") + " " + buf).trim(),
+            textFinal: `${m.textFinal || ""} ${m.textStream || ""}${buf}`.trim(),
           }));
         }
         const finalResponseText = extractResponseOutputText(data?.response);
@@ -3535,7 +3540,11 @@ Return ONLY JSON:
   }
 
   function pushMessage(m) {
-    setMessages((p) => [...p, m]);
+    setMessages((p) => {
+      // Two pieces of one reply can arrive before the screen redraws.
+      if (p.some((existing) => existing.id === m.id)) return p;
+      return [...p, m];
+    });
   }
   function updateMessage(id, updater) {
     setMessages((p) => p.map((m) => (m.id === id ? updater(m) : m)));
@@ -4362,6 +4371,11 @@ Return ONLY JSON:
                   primaryText={`${latestAssistantMessage.textFinal || ""}${
                     latestAssistantMessage.textStream || ""
                   }`}
+                  flowId={latestAssistantMessage.id}
+                  isFlowFinished={
+                    latestAssistantMessage.done ||
+                    latestAssistantMessage.source === "hist"
+                  }
                   primaryLang={
                     latestAssistantMessage.lang || targetLang || "es"
                   }

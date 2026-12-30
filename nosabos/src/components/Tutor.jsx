@@ -7,6 +7,7 @@ import {
   closeRealtimeTransport,
 } from "../utils/realtimeSessionControls.js";
 import useGoalFocusStore from "../hooks/useGoalFocusStore";
+import useFlowingText from "../hooks/useFlowingText";
 import { awardTutorLevelAchievements } from "../utils/achievements.js";
 import { tutorLevelFromCompletions } from "../achievements/proficiencyCompletion.js";
 import { isContentUnlockedByPlacement } from "../utils/proficiencyPlacement.js";
@@ -2563,6 +2564,8 @@ function buildAlignedNodes(text, pairs, side /* 'lhs' | 'rhs' */) {
 
 function AlignedBubble({
   primaryText,
+  flowId, // the live reply's id: its words appear one by one
+  isFlowFinished = false,
   primaryLang = "en",
   secondaryText,
   secondaryLang = "en",
@@ -2605,8 +2608,9 @@ function AlignedBubble({
     });
   }
   const visiblePairs = filterPairsForPrimaryText(pairs, primaryText);
+  const flowingText = useFlowingText(primaryText, flowId, isFlowFinished);
   const primaryNodes = decorate(
-    buildAlignedNodes(primaryText, visiblePairs, "lhs"),
+    buildAlignedNodes(flowingText, visiblePairs, "lhs"),
   );
   const secondaryNodes = decorate(
     buildAlignedNodes(secondaryText, visiblePairs, "rhs"),
@@ -11350,9 +11354,10 @@ export default function Tutor({
           streamBuffersRef.current.set(mid, "");
           updateMessage(mid, (m) => ({
             ...m,
+            // The words already on screen come first; `buf` is only the last piece.
             textStream: "",
             textFinal: sanitizeTutorAssistantText(
-              `${m.textFinal || ""} ${buf}`,
+              `${m.textFinal || ""} ${m.textStream || ""}${buf}`,
             ),
           }));
         }
@@ -12066,6 +12071,8 @@ export default function Tutor({
                     primaryText={getTutorMessageVisibleText(
                       latestAssistantMessage,
                     )}
+                    flowId={latestAssistantMessage.id}
+                    isFlowFinished={latestAssistantMessage.done}
                     primaryLang={
                       latestAssistantMessage.lang || targetLang || "es"
                     }
