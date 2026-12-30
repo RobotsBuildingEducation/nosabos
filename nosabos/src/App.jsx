@@ -166,7 +166,7 @@ import { clampCefrLevel, maxCefrLevel } from "./utils/phonicsLevel";
 import { isMasterUnlockActive } from "./utils/masterUnlock";
 import ActivityMenu from "./components/ActivityMenu";
 import FeedbackContactModal from "./components/FeedbackContactModal";
-import { seenInDocument } from "./utils/bitcoinIntro";
+import { countBitcoinRecipient, seenInDocument } from "./utils/bitcoinIntro";
 import { getAppFeedbackCopy } from "./utils/appFeedbackCopy";
 import { getActivityMenuLabels } from "./utils/activityMenuCopy";
 import QuestionActionArea from "./components/QuestionActionArea";
@@ -248,6 +248,16 @@ import {
   writeQuestPlate,
 } from "./utils/dailyPlate";
 import { isSaveKeyDue, startsSaveKeyPrompt } from "./utils/saveKeyPrompt";
+import {
+  newAccountSource,
+  rememberMembershipCheckout,
+  trackEvent,
+  trackEventOnce,
+  trackEventOncePerDay,
+  trackMembershipConfirmed,
+  trackMembershipTap,
+} from "./utils/appEvents";
+import { readPendingInviteCode } from "./utils/pendingInviteCode";
 import { SAVE_KEY_PRIORITY } from "./utils/saveKeyVoice";
 import { pickSettingsProgress } from "./utils/settingsProgress";
 import { storedSecretKey } from "./components/useGuestPassSharing";
@@ -3939,7 +3949,10 @@ export default function App() {
       const isFailure = isUnknown && status !== 429;
       setPatreonStatusError(isFailure ? "unavailable" : "");
       setPatreonCheckFailed(isFailure);
-      if (answer === "member") clearPatreonRestoreMiss({ npub: activeNpub });
+      if (answer === "member") {
+        clearPatreonRestoreMiss({ npub: activeNpub });
+        trackMembershipConfirmed(activeNpub);
+      }
       return answer;
     },
     [activeNpub],
@@ -4116,6 +4129,7 @@ export default function App() {
     waitingUrl.searchParams.set("patreon", "awaiting_subscription");
     waitingUrl.searchParams.set("plan", patreonPlan);
     window.history.replaceState(null, "", waitingUrl.toString());
+    rememberMembershipCheckout();
     window.location.assign(PATREON_CHECKOUT_URL);
   }, [patreonPlan, patreonResult]);
 
@@ -4150,6 +4164,7 @@ export default function App() {
       clearPatreonRestoreMiss({ npub: activeNpub });
       patreonLastCheckAtRef.current = Date.now();
       const returnMode = options?.returnMode === "drawer" ? "drawer" : "page";
+      trackMembershipTap(activeNpub, "connect", returnMode);
       beginPatreonDrawerReturn({
         returnPath: currentPatreonDrawerReturnPath(),
         npub: activeNpub,
@@ -4204,8 +4219,9 @@ export default function App() {
 
   const handlePatreonCheckout = useCallback(() => {
     if (typeof window === "undefined") return;
+    trackMembershipTap(activeNpub, "checkout", "page");
     window.location.assign(PATREON_CHECKOUT_URL);
-  }, []);
+  }, [activeNpub]);
 
   const handlePatreonDrawerCheckout = useCallback(() => {
     if (typeof window === "undefined" || !activeNpub) return;
@@ -4213,6 +4229,7 @@ export default function App() {
       returnPath: currentPatreonDrawerReturnPath(),
       npub: activeNpub,
     });
+    trackMembershipTap(activeNpub, "checkout", "drawer");
     window.location.assign(PATREON_CHECKOUT_URL);
   }, [activeNpub]);
 
@@ -5216,6 +5233,15 @@ export default function App() {
   /* ----------------------------------
      Identity bootstrap + user doc ensure
   ----------------------------------- */
+  const countNewAccount = (npub, supportLang, usedOwnKey = false) =>
+    trackEvent("account_created", {
+      source: newAccountSource(npub, {
+        hasInvite: Boolean(readPendingInviteCode()),
+        usedOwnKey,
+      }),
+      supportLang,
+    });
+
   const connectDID = async () => {
     const attempt = ++accountLoadAttemptRef.current;
     const isCurrentAccount = (id) =>
@@ -5284,6 +5310,7 @@ export default function App() {
           (writeErr) =>
             console.warn("[CONNECT_DID] new user setDoc error:", writeErr),
         );
+        countNewAccount(id, base.appLanguage);
       } else if (id) {
         console.log(
           "[CONNECT_DID] Found existing npub, loading user from DB...",
@@ -5344,6 +5371,9 @@ export default function App() {
             (writeErr) =>
               console.warn("[CONNECT_DID] setDoc background error:", writeErr),
           );
+          // An account finished on this device before is not a new one.
+          if (!wasCompleted)
+            countNewAccount(id, base.appLanguage, secretKeySignInNpub === id);
         }
       } else {
         console.log("[CONNECT_DID] No npub found, generating new keys...");
@@ -5376,6 +5406,7 @@ export default function App() {
             (writeErr) =>
               console.warn("[CONNECT_DID] new user setDoc error:", writeErr),
           );
+          countNewAccount(id, base.appLanguage);
         }
       }
 
@@ -6633,6 +6664,10 @@ export default function App() {
       );
 
       rememberLocalOnboardingCompletion(id, now);
+      trackEvent("onboarding_completed", {
+        supportLang: normalized.supportLang,
+        targetLang: normalized.targetLang,
+      });
 
       if (nameFields.displayName) {
         try {
@@ -7956,6 +7991,7 @@ export default function App() {
       if (!npub || !activeNpub || user?.identity === npub) return;
 
       patchUser?.({ identity: npub });
+      countBitcoinRecipient(npub);
 
       updateDoc(doc(database, "users", activeNpub), {
         identity: npub,
@@ -10808,8 +10844,27 @@ export default function App() {
   // Route a course to its surface — that's it. The user engages each surface
   // themselves (press connect in the Tutor, tap a lesson, start a card), so
   // the quest never auto-starts a session or picks the activity for them.
+  const trackFocusTask = useCallback(
+    (name, kind, step) =>
+      trackEventOncePerDay(
+        `${name}:${activeNpub}:${plateSnapshot.langKey}:${kind}`,
+        plateSnapshot.dayKey,
+        name,
+        {
+          mode: kind,
+          targetLang: plateSnapshot.langKey,
+          step,
+          total: plateSnapshot.courses.length,
+        },
+      ),
+    [activeNpub, plateSnapshot],
+  );
+
   const navigateToPlateCourse = useCallback(
     async (kind, { requestedMode = "" } = {}) => {
+      const focusTask = plateSnapshot.byKind[kind];
+      if (focusTask && !focusTask.done)
+        trackFocusTask("focus_task_started", kind, plateSnapshot.doneCount + 1);
       useGoalFocusStore.getState().clearFocus();
       useRepairFocusStore.getState().clearFocus();
       if (kind === "goal") {
@@ -11023,6 +11078,7 @@ export default function App() {
       toast,
       repairPlanToday,
       plateSnapshot,
+      trackFocusTask,
       resolvedTargetLang,
       appLanguage,
       activeNpub,
@@ -13739,14 +13795,22 @@ export default function App() {
   // The first finished task, on Today's Focus or not, makes the save-your-key
   // window due.
   useEffect(() => {
-    if (isLoadingApp || !activeNpub || !storedSecretKey()) return;
+    if (isLoadingApp || !activeNpub) return;
     if (!startsSaveKeyPrompt(user, plateSnapshot.dayKey)) return;
+    trackEventOnce(
+      `first:${activeNpub}`,
+      "first_activity_completed",
+      { targetLang: plateSnapshot.langKey },
+      { forever: true },
+    );
+    if (!storedSecretKey()) return;
     void updateSaveKeyPrompt({ dueAt: new Date().toISOString() });
     void loadSaveKeyModal().catch(() => {});
   }, [
     activeNpub,
     isLoadingApp,
     plateSnapshot.dayKey,
+    plateSnapshot.langKey,
     updateSaveKeyPrompt,
     user,
   ]);
@@ -13829,6 +13893,11 @@ export default function App() {
     if (courseKey && plateCourseCelebratedKeysRef.current.has(courseKey))
       return;
 
+    // A task opened from a menu instead of Today's Focus starts here, so
+    // nothing is finished without having started.
+    trackFocusTask("focus_task_started", justDone, plateSnapshot.doneCount);
+    trackFocusTask("focus_task_completed", justDone, plateSnapshot.doneCount);
+
     const next = getNextPlateCourse(plateSnapshot);
     const details =
       justDone === "goal"
@@ -13907,6 +13976,7 @@ export default function App() {
   }, [
     plateSnapshot,
     plateSessionActive,
+    trackFocusTask,
     endPlateSession,
     getGoalCompletionDetails,
     getRepairCompletionDetails,
@@ -13934,6 +14004,10 @@ export default function App() {
           plateSnapshot.dayKey,
         );
         if (!claimed) return;
+        trackEvent("focus_completed", {
+          targetLang: plateSnapshot.langKey,
+          total: plateSnapshot.courses.length,
+        });
         const store = useUserStore.getState();
         const isCurrentAccount =
           (store.user?.local_npub || store.user?.id || store.user?.identity) ===

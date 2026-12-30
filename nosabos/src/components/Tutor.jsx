@@ -258,6 +258,8 @@ import {
 } from "../utils/tutorLessonLaunch";
 import { getResponsesUrl } from "../utils/proxyEndpoints";
 import { getReportedMicIssue } from "../utils/micAccess";
+import { trackEvent } from "../utils/appEvents";
+import useVoiceCallEvents from "../hooks/useVoiceCallEvents";
 import { getMicAccessInlineText } from "../utils/micAccessCopy";
 import { optionalComponent } from "../utils/optionalComponent.js";
 
@@ -6750,6 +6752,9 @@ export default function Tutor({
       setUiState("idle");
       micAnalyserRef.current = null;
       micFloatBufRef.current = null;
+      // Mic trouble is counted where its help window opens.
+      if (!getReportedMicIssue(e))
+        trackEvent("voice_problem", { surface: "tutor", problem: "connect_failed" });
       setErr(
         getMicAccessInlineText(getReportedMicIssue(e), uiLang) ||
           e?.message ||
@@ -6773,6 +6778,7 @@ export default function Tutor({
       return { ok: true, handingOff: true, instruction: "The selected Tutor lesson is starting." };
     },
   });
+  useVoiceCallEvents("tutor", status, err, targetLang);
   useHandsFreeSurfaceCallReport("tutor", isActive && (status === "connected" || status === "connecting"));
   // What the voice guide says about this screen while the call is off.
   const tutorVoiceStage = !isActive
@@ -10536,7 +10542,6 @@ export default function Tutor({
           },
         });
         await syncTutorDailyGoalXpFromFirestore(npub);
-        logAnalyticsEvent("conversation_turn_xp", { xp: xpGain });
         return awardResult;
       } catch (error) {
         console.error("Failed to award Tutor turn XP:", error);
@@ -10600,6 +10605,8 @@ export default function Tutor({
       return;
     }
     const t = data?.type;
+    if (t === "session.closed")
+      trackEvent("voice_problem", { surface: "tutor", problem: "dropped" });
     const rid = data?.response_id || data?.response?.id || data?.id || null;
 
     if (t === "tool.call") {

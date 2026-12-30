@@ -10,3 +10,9 @@ export const BITCOIN_RECIPIENTS = [
     identityUrl: "https://girlsoncampus.org",
   },
 ];
+
+// The name to count a recipient under. No choice yet sends to the first one.
+export function bitcoinRecipientName(npub) {
+  if (!npub) return BITCOIN_RECIPIENTS[0].label;
+  return BITCOIN_RECIPIENTS.find((one) => one.npub === npub)?.label || "Other";
+}

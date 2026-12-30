@@ -230,7 +230,7 @@ const CALL_FUNCTIONS = [
 
 async function screen(file, extra = [], more = {}) {
   const gemini = fakeGemini();
-  const state = { hungUp: 0, graded: [], saved: [] };
+  const state = { events: [], hungUp: 0, graded: [], saved: [] };
   const track = { enabled: true };
   let id = 0;
   const deps = {
@@ -243,7 +243,7 @@ async function screen(file, extra = [], more = {}) {
     appLineRidRef: ref(null), lastTranscriptRef: ref({ text: "", ts: 0 }), lastUserMessageIdRef: ref(null),
     targetLangRef: ref("es"), supportLangRef: ref("en"), uid: () => `m${++id}`,
     setUiState: (value) => { state.ui = value; }, setMood: noop, setErr: noop, scheduleStreamFlush: noop,
-    logAnalyticsEvent: noop, startRecordingForRid: noop, finishRecordingForRid: noop,
+    logAnalyticsEvent: noop, trackEvent: (name, fields) => { state.events.push([name, fields]); }, startRecordingForRid: noop, finishRecordingForRid: noop,
     isHandsFreeBargeInActive: () => false, useHandsFreeVoiceStore: { getState: () => ({ active: false }) },
     persistUserTurn: async (text) => { state.saved.push(text); },
     evaluateAndMaybeAdvanceGoal: async (text) => { state.graded.push(text); },
@@ -298,6 +298,7 @@ test("Chat: a reply that never comes, and Gemini closing the call", async () => 
   assert.equal(chat.state.ui, "listening");
   await chat.gemini.say({ type: "session.closed" });
   assert.equal(chat.state.hungUp, 1);
+  assert.deepEqual(chat.state.events, [["voice_problem", { surface: "chat", problem: "dropped" }]]);
 });
 
 function placementTest() {

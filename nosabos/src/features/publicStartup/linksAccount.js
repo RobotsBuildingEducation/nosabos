@@ -2,6 +2,8 @@
 // would open already signed in and skip its landing page. Opening it from /links
 // sets that account aside first. "Create account" on the landing page picks it up
 // again, so nobody ends up with two, and nobody has to copy a key to get in.
+import { rememberAccountFromLinks } from "../../utils/appEvents.js";
+
 const SET_ASIDE_KEY = "links:account";
 
 // Whether this browser's account has already been set up in the app (App.jsx
@@ -52,5 +54,6 @@ export function recallLinksAccount(storage = localStorage) {
   storage.setItem("local_npub", account.npub);
   storage.setItem("uniqueId", account.npub);
   storage.removeItem(SET_ASIDE_KEY);
+  rememberAccountFromLinks(account.npub);
   return account;
 }

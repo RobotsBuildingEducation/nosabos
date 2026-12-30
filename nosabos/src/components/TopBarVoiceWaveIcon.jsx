@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from "react";
 import { Box, HStack } from "@chakra-ui/react";
 import { FiHeadphones } from "../paperIcons";
+import { oneColor } from "../paperIcons/tone";
+import { useThemeStore } from "../useThemeStore";
 import { getHandsFreeAudioGraph } from "../hooks/useHandsFreeVoiceStore";
 import { resolveTopBarVoiceVisualMode } from "../utils/handsFreeVoice";
 import {
@@ -93,7 +95,7 @@ function sampleAnalyserBands(analyser, freqCacheRef) {
 
 /**
  * Compact, icon-sized top-bar voice glyph with state-specific animations:
- * - Orchestrator off: static headphones, so the start button reads as
+ * - Orchestrator off: static headphones, gray or white by theme, so the start button reads as
  *   "turn on voice mode" and never reacts to standalone Tutor speech
  * - Speaking (the orchestrator itself is talking): 60fps speech-reactive
  *   4-bar sound waves
@@ -114,6 +116,7 @@ export default function TopBarVoiceWaveIcon({
   listeningSize,
   color = "currentColor",
 }) {
+  const isLight = useThemeStore((state) => state.themeMode === "light");
   const barRefs = useRef([]);
   const nebulaLayerRefs = useRef([]);
   const nebulaRingRefs = useRef([]);
@@ -399,7 +402,9 @@ export default function TopBarVoiceWaveIcon({
         display="inline-flex"
         alignItems="center"
         justifyContent="center"
-        color={color}
+        // Plain gray or white, never the colored drawing
+        color={isLight ? "#4a4744" : "#ffffff"}
+        sx={oneColor}
         aria-hidden="true"
       >
         <FiHeadphones size={numSize} />

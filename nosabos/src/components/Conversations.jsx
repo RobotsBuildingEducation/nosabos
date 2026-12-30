@@ -150,6 +150,8 @@ import {
 
 import { generateStarterPhrase, isFoundationStarterLevel } from "../utils/starterPhrase";
 import { getReportedMicIssue } from "../utils/micAccess";
+import { trackEvent } from "../utils/appEvents";
+import useVoiceCallEvents from "../hooks/useVoiceCallEvents";
 import { getMicAccessInlineText } from "../utils/micAccessCopy";
 
 const AUTO_DISCONNECT_MS = 30000;
@@ -2184,6 +2186,9 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       clearAutoStopTimer();
       await stop({ preservePause: resume });
       setUiState("idle");
+      // Mic trouble is counted where its help window opens.
+      if (!getReportedMicIssue(e))
+        trackEvent("voice_problem", { surface: "conversations", problem: "connect_failed" });
       setErr(
         getMicAccessInlineText(getReportedMicIssue(e), uiLang) ||
           e?.message ||
@@ -2198,6 +2203,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
   useHandsFreeCallControls({
     surface: "conversations", isActive, status, isMutedRef, start, stop, togglePause, toggleMute,
   });
+  useVoiceCallEvents("conversations", status, err, targetLang);
   useHandsFreeSurfaceCallReport("conversations", isActive && (status === "connected" || status === "connecting"));
   // What the voice guide says about this screen while the call is off.
   const conversationsVoiceStage = !isActive
@@ -3381,7 +3387,6 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
 
     try {
       await awardXp(npub, xpGain, targetLangRef.current);
-      logAnalyticsEvent("conversation_turn_xp", { xp: xpGain });
     } catch {}
   }
 
@@ -3467,6 +3472,7 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
     }
 
     if (t === "session.closed") {
+      trackEvent("voice_problem", { surface: "conversations", problem: "dropped" });
       void stop();
       return;
     }

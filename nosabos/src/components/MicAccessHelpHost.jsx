@@ -1,5 +1,6 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { clearMicAccessIssue, useMicAccessStore } from "../utils/micAccess";
+import { trackEvent } from "../utils/appEvents";
 import { detectInitialLanguage } from "../utils/initialLanguage";
 import { optionalComponent } from "../utils/optionalComponent.js";
 
@@ -15,6 +16,9 @@ const MicAccessHelpModal = lazy(
 export default function MicAccessHelpHost() {
   const issue = useMicAccessStore((state) => state.issue);
   const lang = useMicAccessStore((state) => state.lang);
+  useEffect(() => {
+    if (issue) trackEvent("voice_problem", { problem: `mic_${issue.kind}` });
+  }, [issue]);
   if (!issue) return null;
   return (
     <Suspense fallback={null}>

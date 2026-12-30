@@ -275,6 +275,7 @@ function prepareStart(env, surface, { provider = 'gemini', fail = false } = {}) 
     setAssessmentSummary: noop, setAssessmentScores: value => resetCalls.push(['scores',value]),
     assessmentDoneRef: ref(false), speechTurnsRef: ref([{ text: 'Me llamo Ana', durationMs: 500 }]), streamFlushTimerRef: ref(null),
     window: { AudioContext: class { close() { env.calls.push('audio.close'); } } }, getReportedMicIssue: () => null,
+    trackEvent: (name, fields) => env.calls.push([name, fields.problem]),
     getMicAccessInlineText: () => null, uiLang: 'en',
     buildLanguageInstructions: () => 'lesson instructions', buildProficiencyInstructions: () => 'assessment instructions',
     LANGUAGE_LOCALES: { es: 'es-MX', en: 'en-US' }, user: { progress: {} }, buildTurnNotes: () => 'saved lesson policy', buildTurnNotesRef: ref(() => 'saved lesson policy'), cefrLevelRef: ref('A1'),
@@ -351,6 +352,9 @@ for (const surface of ['Tutor','ProficiencyTest','RealTimeTest','Conversations']
       assert.equal(env.deps.pausedMessagesRef.current, snapshot);
       assert.match(env.state.error, /fake connection failure/);
       assert.equal(env.deps.pcRef.current, null);
+      // The placement test's calls are not counted.
+      if (surface !== 'ProficiencyTest')
+        assert.deepEqual(env.calls.filter(call => call[0] === 'voice_problem'), [['voice_problem', 'connect_failed']]);
     });
   }
 }
@@ -628,7 +632,7 @@ function conversation({ voice = null, script = () => false } = {}) {
     buildVoiceAppLineResponse, buildVoicePanelQuestionResponse, VOICE_PANEL_CLARIFICATION: 'voice_panel_clarification',
     getTurnRules: () => ({ level: 'A1' }),
     hasUnexpectedTutorTranscriptScript: script,
-    startRecordingForRid: noop, finishRecordingForRid: noop, scheduleStreamFlush: noop, logAnalyticsEvent: noop,
+    startRecordingForRid: noop, finishRecordingForRid: noop, scheduleStreamFlush: noop, logAnalyticsEvent: noop, trackEvent: noop,
     awardTurnXp: (text, line) => turns.push([text, line]),
     setMessages: change => { deps.messagesRef.current = change(deps.messagesRef.current); },
     setUiState: value => { env.state.ui = value; }, setErr: noop,

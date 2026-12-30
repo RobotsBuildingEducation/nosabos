@@ -137,6 +137,8 @@ import {
 import { buildCurriculumPromptContext } from "../utils/lessonCurriculum";
 import { getResponsesUrl } from "../utils/proxyEndpoints";
 import { getReportedMicIssue } from "../utils/micAccess";
+import { trackEvent } from "../utils/appEvents";
+import useVoiceCallEvents from "../hooks/useVoiceCallEvents";
 import { getMicAccessInlineText } from "../utils/micAccessCopy";
 
 const RESPONSES_URL = getResponsesUrl();
@@ -836,6 +838,7 @@ export default function RealTimeTest({
   const supportLangRef = useRef(supportLang);
   const goalLocalizationBusyRef = useRef(false);
   const targetLangRef = useRef(targetLang);
+  useVoiceCallEvents("chat", status, err, targetLang);
   const pauseMsRef = useRef(pauseMs);
   const practicePronunciationRef = useRef(practicePronunciation);
   const cefrLevelRef = useRef(cefrLevel);
@@ -1765,6 +1768,9 @@ export default function RealTimeTest({
       clearAutoStopTimer();
       await stop({ preservePause: resume });
       setUiState("idle");
+      // Mic trouble is counted where its help window opens.
+      if (!getReportedMicIssue(e))
+        trackEvent("voice_problem", { surface: "chat", problem: "connect_failed" });
       setErr(
         getMicAccessInlineText(getReportedMicIssue(e), uiLang) ||
           e?.message ||
@@ -3277,6 +3283,7 @@ Return ONLY JSON:
     }
 
     if (t === "session.closed") {
+      trackEvent("voice_problem", { surface: "chat", problem: "dropped" });
       void stop();
       return;
     }
