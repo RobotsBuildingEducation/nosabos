@@ -41,7 +41,6 @@ import {
   VStack,
   HStack,
   Text,
-  Badge,
   Heading,
   Alert,
     Flex,
@@ -109,6 +108,8 @@ import VoiceOrb from "./VoiceOrbNext";
 import CEFRLevelNavigator from "./CEFRLevelNavigator";
 import CourseProgressHeader from "./CourseProgressHeader";
 import PhonicsCardStack from "./PhonicsCardStack";
+import PhonicsTypeShape from "./PhonicsTypeShape";
+import { PHONICS_TYPE_COLORS, phonicsCardType, phonicsTextSize } from "./phonicsCardTypes";
 import { getPhonicsCourseProgress, canAccessPhonicsLevel, resolvePhonicsLevel } from "../utils/phonicsCourseProgress.js";
 import { generateSupplementalPhonicsDeck } from "../utils/phonicsDeckGeneration.js";
 import {
@@ -147,6 +148,8 @@ const ALPHABET_UI_TEXT = {
     consonant: "Consonant",
     sign: "Sign",
     sound: "Sound",
+    word: "Word",
+    phrase: "Phrase",
     practice: "Practice",
     playSound: "Play sound",
     playWord: "Play word",
@@ -553,48 +556,66 @@ ALPHABET_UI_TEXT.pt = {
 const PHONICS_EXTRA_UI_TEXT = {
   es: {
     sound: "Sonido",
+    word: "Palabra",
+    phrase: "Frase",
     deckComplete: "¡Mazo completado! Genera uno nuevo para seguir.",
     generateDeckError: "No se pudo generar un mazo nuevo. Inténtalo de nuevo.",
   },
   pt: {
     sound: "Som",
+    word: "Palavra",
+    phrase: "Frase",
     deckComplete: "Baralho concluído! Gere um novo para continuar.",
     generateDeckError: "Não foi possível gerar um novo baralho. Tente de novo.",
   },
   it: {
     sound: "Suono",
+    word: "Parola",
+    phrase: "Frase",
     deckComplete: "Mazzo completato! Generane uno nuovo per continuare.",
     generateDeckError: "Impossibile generare un nuovo mazzo. Riprova.",
   },
   fr: {
     sound: "Son",
+    word: "Mot",
+    phrase: "Phrase",
     deckComplete: "Paquet terminé ! Génère-en un nouveau pour continuer.",
     generateDeckError: "Impossible de générer un nouveau paquet. Réessaie.",
   },
   de: {
     sound: "Laut",
+    word: "Wort",
+    phrase: "Satz",
     deckComplete: "Stapel geschafft! Erzeuge einen neuen, um weiterzumachen.",
     generateDeckError:
       "Neuer Stapel konnte nicht erzeugt werden. Bitte erneut versuchen.",
   },
   ja: {
     sound: "音",
+    word: "単語",
+    phrase: "フレーズ",
     deckComplete: "デッキ完了！新しいデッキを作って続けましょう。",
     generateDeckError:
       "新しいデッキを生成できませんでした。もう一度お試しください。",
   },
   hi: {
     sound: "ध्वनि",
+    word: "शब्द",
+    phrase: "वाक्यांश",
     deckComplete: "डेक पूरा! जारी रखने के लिए नया बनाएँ।",
     generateDeckError: "नया डेक नहीं बन सका। कृपया फिर से प्रयास करें।",
   },
   ar: {
     sound: "صوت",
+    word: "كلمة",
+    phrase: "عبارة",
     deckComplete: "اكتملت المجموعة! أنشئ واحدة جديدة للمتابعة.",
     generateDeckError: "تعذّر إنشاء مجموعة جديدة. حاول مرة أخرى.",
   },
   zh: {
     sound: "音",
+    word: "词语",
+    phrase: "短句",
     deckComplete: "卡组完成！生成新的一组继续学习。",
     generateDeckError: "无法生成新卡组。请重试。",
   },
@@ -720,6 +741,13 @@ async function saveAlphabetProgress(
 
     const lastWords = existingProgress?.practicedWords || [];
 
+    // When the card was first collected; later attempts leave it alone.
+    const collectedAt =
+      existingProgress?.collectedAt ||
+      (existingProgress?.correctCount > 0
+        ? existingProgress.lastAttemptAt
+        : wasCorrect && serverTimestamp());
+
     // Keep track of last 10 practiced words
     const updatedWords = [...new Set([practiceWord, ...lastWords])].slice(
       0,
@@ -736,6 +764,7 @@ async function saveAlphabetProgress(
           correctCount: increment(wasCorrect ? 1 : 0),
           practicedWords: updatedWords,
           lastAttemptAt: serverTimestamp(),
+          ...(collectedAt ? { collectedAt } : {}),
           lastWord: practiceWord,
           lastWordMeaning:
             practiceWordMeaning ?? existingProgress?.lastWordMeaning ?? null,
@@ -860,6 +889,8 @@ function LetterCard({
   voiceReady = true,
   // { level, progress: { collected, total }, showIntro } from the deck screen.
   voiceContext = null,
+  // Told true while this card listens to or grades the learner.
+  onBusyChange,
 }) {
   const uiLang = normalizeSupportLanguage(appLanguage, DEFAULT_SUPPORT_LANGUAGE);
   const questionWorthRef = useRef(null);
@@ -925,22 +956,9 @@ function LetterCard({
     setCorrectCount(initialCorrectCount);
   }, [initialCorrectCount]);
 
-  const typeColor = useMemo(() => {
-    switch (letter.type) {
-      case "vowel":
-        return "purple";
-      case "consonant":
-        return "teal";
-      case "sign":
-        return "orange";
-      default:
-        return "gray";
-    }
-  }, [letter.type]);
-
-  const typeLabel =
-    uiText(uiLang, letter.type) ||
-    letter.type.charAt(0).toUpperCase() + letter.type.slice(1);
+  const cardType = useMemo(() => phonicsCardType(letter), [letter]);
+  const typeLabel = uiText(uiLang, cardType);
+  const typePaper = PHONICS_TYPE_COLORS[cardType].paper;
 
   const displayName = getLetterName(letter, uiLang);
   const sound = getLetterSound(letter, uiLang);
@@ -992,6 +1010,13 @@ function LetterCard({
     if (!voiceModeActive || !screenMicBusy) return undefined;
     return holdHandsFreeMic();
   }, [voiceModeActive, screenMicBusy]);
+
+  const isBusy = screenMicBusy || isGrading;
+  useEffect(() => {
+    if (!isBusy || !onBusyChange) return undefined;
+    onBusyChange(true);
+    return () => onBusyChange(false);
+  }, [isBusy, onBusyChange]);
 
   const checkAnswerWithAI = async (answer) => {
     setIsGrading(true);
@@ -1404,8 +1429,8 @@ function LetterCard({
           level: voiceContext?.level || "",
           progress: voiceContext?.progress || null,
           sound: letter.letter || "",
-          // Authored cards are all "Sound"; vowel/consonant/sign badges say more.
-          typeLabel: letter.type === "sound" ? "" : typeLabel,
+          // The card already is "the sound ..."; the other types say more.
+          typeLabel: cardType === "sound" ? "" : typeLabel,
           name: displayName,
           soundNote: sound,
           tip,
@@ -1590,123 +1615,126 @@ function LetterCard({
           w="100%"
           minW={0}
           h="100%"
-          align="center"
-          justify="center"
-          spacing={4}
+          align="stretch"
+          spacing={0}
           bg={APP_SURFACE_ELEVATED}
           border="1px solid"
           borderColor={APP_BORDER}
           borderRadius="48px"
           style={APP_SQUIRCLE_STYLE}
-          p={4}
+          overflow="hidden"
           boxShadow={APP_SHADOW}
           color={APP_TEXT_PRIMARY}
           position="relative"
           sx={{ backfaceVisibility: "hidden" }}
-          minH={{ base: "260px", md: "230px" }}
+          minH="290px"
         >
-          {/* Star counter */}
-          {correctCount === 0 ? null : (
-            <HStack spacing={1} position="absolute" top={3} left={3}>
-              <StarBlue size={14} />
-              <Text fontSize="xs" fontWeight="bold">
-                {correctCount}
+          {/* Its color and shape show the type of card, named in the corner */}
+          <VStack
+            flex="1"
+            align="stretch"
+            spacing={0}
+            bg={typePaper}
+            sx={{ "--phonics-paper": typePaper }}
+          >
+            <HStack minH="32px" mt={3.5} ps={6} pe={4} spacing={2} color="#2b231b">
+              <Text flex="1" minW={0} fontSize="sm" fontWeight="bold">
+                {typeLabel}
               </Text>
+              {correctCount === 0 ? null : (
+                <HStack spacing={1} pe={useDock ? 2 : 0}>
+                  <StarBlue size={14} />
+                  <Text fontSize="xs" fontWeight="bold">
+                    {correctCount}
+                  </Text>
+                </HStack>
+              )}
+              {!useDock && (
+                <Button
+                  size="sm"
+                  sx={fullColor}
+                  background={APP_SURFACE_ELEVATED}
+                  border="1px solid"
+                  borderColor={APP_BORDER_STRONG}
+                  boxShadow="0 2px 0 rgba(0, 0, 0, 0.2)"
+                  color={APP_TEXT_PRIMARY}
+                  leftIcon={
+                    onCardCollected && correctCount > 0 ? undefined : (
+                      <RiMicLine size={12} />
+                    )
+                  }
+                  onClick={
+                    onCardCollected && correctCount > 0
+                      ? handleNextTap
+                      : handlePracticeTap
+                  }
+                  isLoading={isGeneratingWord}
+                  fontSize="xs"
+                  _hover={{ bg: APP_SURFACE_MUTED }}
+                >
+                  {onCardCollected && correctCount > 0
+                    ? uiText(uiLang, "next")
+                    : uiText(uiLang, "practice")}
+                </Button>
+              )}
             </HStack>
-          )}
-
-          <HStack justify="space-between" w="100%">
-            <Badge
-              colorScheme={typeColor}
-              borderRadius="md"
-              px={2}
-              py={1}
-              style={APP_SQUIRCLE_STYLE}
-            >
-              {typeLabel}
-            </Badge>
-            <HStack spacing={2}>
-              <>
-                {!useDock && (
-                  <Button
-                    size="sm"
-                    sx={fullColor}
-                    background="transparent"
-                    border="1px solid"
-                    borderColor={APP_BORDER_STRONG}
-                    boxShadow="0px 2px 0px rgba(148, 163, 184, 0.35)"
-                    color={APP_TEXT_PRIMARY}
-                    leftIcon={
-                      onCardCollected && correctCount > 0 ? undefined : (
-                        <RiMicLine size={12} />
-                      )
-                    }
-                    onClick={
-                      onCardCollected && correctCount > 0
-                        ? handleNextTap
-                        : handlePracticeTap
-                    }
-                    isLoading={isGeneratingWord}
-                    fontSize="xs"
-                    _hover={{ bg: APP_SURFACE_MUTED }}
-                  >
-                    {onCardCollected && correctCount > 0
-                      ? uiText(uiLang, "next")
-                      : uiText(uiLang, "practice")}
-                  </Button>
-                )}
-              </>
-            </HStack>
-          </HStack>
-
-          <VStack spacing={3} align="center" textAlign="center" w="100%">
-            <Flex align="center" justify="center" w="100%" gap={3} minH="48px">
-              <VStack spacing={1} align="center" minW={0}>
-                <Text fontSize="2xl" fontWeight="bold" overflowWrap="anywhere">
+            <Flex flex="1" minH="184px" align="center" justify="center" pt={4} pb={8}>
+              <PhonicsTypeShape type={cardType}>
+                <Text {...phonicsTextSize(letter.letter)} maxW="100%" fontWeight="bold" overflowWrap="anywhere">
                   {letter.letter}
                 </Text>
                 {displayName ? (
-                  <Text fontSize="lg" fontWeight="semibold">
+                  <Text fontSize="md" lineHeight="1.25" fontWeight="semibold">
                     {displayName}
                   </Text>
                 ) : null}
-              </VStack>
-              {onPlay && (
-                <Flex
-                  as="button"
-                  flexShrink={0}
-                  aria-label={uiText(uiLang, "playSound")}
-                  align="center"
-                  justify="center"
-                  bg={APP_SURFACE_MUTED}
-                  border="1px solid"
-                  borderColor={APP_BORDER}
-                  borderRadius="full"
-                  p={2}
-                  _hover={{ bg: APP_SURFACE }}
-                  color={isLoading || isPlaying ? "teal.500" : APP_TEXT_PRIMARY}
-                  onClick={handlePlaySoundTap}
-                >
-                  {isLoading ? (
-                    <Spinner size={"xs"} />
-                  ) : (
-                    <FiVolume2 />
-                  )}
-                </Flex>
-              )}
+                {onPlay && (
+                  <Flex
+                    as="button"
+                    flexShrink={0}
+                    aria-label={uiText(uiLang, "playSound")}
+                    align="center"
+                    justify="center"
+                    bg={APP_SURFACE_MUTED}
+                    border="1px solid"
+                    borderColor={APP_BORDER}
+                    borderRadius="full"
+                    p={2}
+                    _hover={{ bg: APP_SURFACE }}
+                    color={isLoading || isPlaying ? "teal.500" : APP_TEXT_PRIMARY}
+                    onClick={handlePlaySoundTap}
+                  >
+                    {isLoading ? (
+                      <Spinner size={"xs"} />
+                    ) : (
+                      <FiVolume2 />
+                    )}
+                  </Flex>
+                )}
+              </PhonicsTypeShape>
             </Flex>
-
-            {sound ? (
-              <Text color={APP_TEXT_PRIMARY} fontSize="sm">
-                {sound}
-              </Text>
-            ) : null}
-            {tip ? (
-              <Text fontSize="2xs" color={APP_TEXT_SECONDARY}>
-                {tip}
-              </Text>
-            ) : null}
           </VStack>
+
+          {sound || tip ? (
+            <VStack
+              spacing={1}
+              px={7}
+              pt={3.5}
+              pb={6}
+              textAlign="center"
+            >
+              {sound ? (
+                <Text color={APP_TEXT_PRIMARY} fontSize="sm">
+                  {sound}
+                </Text>
+              ) : null}
+              {tip ? (
+                <Text fontSize="2xs" color={APP_TEXT_SECONDARY}>
+                  {tip}
+                </Text>
+              ) : null}
+            </VStack>
+          ) : null}
         </VStack>
 
         {/* Back Side - Practice Mode */}
@@ -1719,8 +1747,8 @@ function LetterCard({
           justify="center"
           spacing={3}
           bg={APP_SURFACE_ELEVATED}
-          border="1px solid"
-          borderColor={APP_BORDER_STRONG}
+          border="10px solid"
+          borderColor={typePaper}
           borderRadius="48px"
           style={APP_SQUIRCLE_STYLE}
           p={4}
@@ -1765,8 +1793,8 @@ function LetterCard({
           {isGeneratingWord && !practiceWord ? (
             <Spinner size="md" color="teal.400" my={2} />
           ) : (
-            <HStack spacing={2} align="center" justify="center" w="full">
-              <Text fontSize="2xl" fontWeight="black" color={APP_TEXT_PRIMARY} minW={0} overflowWrap="anywhere" textAlign="center">
+            <HStack spacing={2} align="center" justify="center" w="full" maxW="86%">
+              <Text fontSize={phonicsTextSize(practiceWord).fontSize === "lg" ? "lg" : "2xl"} fontWeight="black" color={APP_TEXT_PRIMARY} minW={0} overflowWrap="anywhere" textAlign="center">
                 {highlightedPracticeWord.map((part, index) => (
                   <Text
                     key={`${part.text}-${index}`}
@@ -1795,7 +1823,7 @@ function LetterCard({
           )}
 
           {showMeaning && (
-            <Text fontSize="sm" color={APP_TEXT_SECONDARY}>
+            <Text maxW="80%" textAlign="center" fontSize="sm" color={APP_TEXT_SECONDARY}>
               ({practiceWordMeaningText})
             </Text>
           )}
@@ -2004,6 +2032,10 @@ export default function AlphabetBootcamp({
   placementLevel = null,
   onFocusedPracticeUnavailable,
   pauseMs = 2000,
+  // True while a window is about to open over the deck: the voice lets it go first.
+  isVoiceHeld = false,
+  // Told true while a card listens to or grades the learner.
+  onBusyChange,
 }) {
   useSpeechReady();
   const uiLang = normalizeSupportLanguage(appLanguage, DEFAULT_SUPPORT_LANGUAGE);
@@ -2071,6 +2103,7 @@ export default function AlphabetBootcamp({
   const playbackRequestRef = useRef(0);
   const [playingId, setPlayingId] = useState(null);
   const [loadingId, setLoadingId] = useState(null);
+  // Card id → when it was collected here, before the save comes back.
   const localCompletionRef = useRef({});
   const completionScopeRef = useRef(null);
   const [savedCorrectCounts, setSavedCorrectCounts] = useState({});
@@ -2201,15 +2234,15 @@ export default function AlphabetBootcamp({
   // When a card is successfully practiced, move it from deck to collection
   const handleCardCollected = useCallback((letterId) => {
     setLevelSelection(previous => previous?.scope === scope ? previous : { scope, level: activeLevel });
-    localCompletionRef.current[letterId] = 1;
+    localCompletionRef.current[letterId] ??= Date.now();
     rememberCourseCounts({ [letterId]: 1 });
     setDeck((prevDeck) => {
       const cardIndex = prevDeck.findIndex((l) => l.id === letterId);
       if (cardIndex === -1) return prevDeck; // Already removed
 
       const card = prevDeck[cardIndex];
-      // Add to collection
-      setCollectedLetters((prev) => prev.some(item => item.id === card.id) ? prev : [...prev, card]);
+      // Add to the top of the collection
+      setCollectedLetters((prev) => prev.some(item => item.id === card.id) ? prev : [card, ...prev]);
 
       // Remove from deck
       return prevDeck.filter((l) => l.id !== letterId);
@@ -2341,7 +2374,10 @@ export default function AlphabetBootcamp({
     const apply = (cards, documents, initializeLevel = true, srsWords = [], provisional = false) => {
       if (cancelled) return;
       const known = knownCountsRef.current.scope === accountScope ? knownCountsRef.current.counts : {};
-      const optimistic = Object.entries({ ...known, ...localCompletionRef.current }).map(([letterId, correctCount]) => ({ letterId, correctCount, targetLang }));
+      const optimistic = [
+        ...Object.entries(known).map(([letterId, correctCount]) => ({ letterId, correctCount, targetLang })),
+        ...Object.entries(localCompletionRef.current).map(([letterId, collectedAt]) => ({ letterId, correctCount: 1, collectedAt, targetLang })),
+      ];
       const cachedRecords = generatedRecordsRef.current.scope === accountScope ? generatedRecordsRef.current.records : [];
       const records = [...documents, ...cachedRecords];
       const extras = restoreSupplementalPhonics(targetLang, uiLang, activeLevel, records);
@@ -2371,7 +2407,7 @@ export default function AlphabetBootcamp({
             return;
           }
           setDeck(artifact.cards.filter(card => !artifact.outcomes[card.id]?.success));
-          setCollectedLetters(artifact.cards.filter(card => artifact.outcomes[card.id]?.success));
+          setCollectedLetters(artifact.cards.filter(card => artifact.outcomes[card.id]?.success).reverse());
           setIsInitialized(true);
           return;
         }
@@ -2623,7 +2659,8 @@ export default function AlphabetBootcamp({
                     }
                     initialCorrectCount={savedCorrectCounts[deck[0].id] || 0}
                     onCardCollected={handleCardCollected}
-                    voiceReady={!deckProvisional}
+                    voiceReady={!deckProvisional && !isVoiceHeld}
+                    onBusyChange={onBusyChange}
                     voiceContext={activeCardVoiceContext}
                     isPlaying={playingId === deck[0].id}
                     isLoading={loadingId === deck[0].id}
@@ -2702,6 +2739,7 @@ export default function AlphabetBootcamp({
                       item.practiceWordMeaning
                     }
                     initialCorrectCount={savedCorrectCounts[item.id] || 0}
+                    onBusyChange={onBusyChange}
                     isPlaying={playingId === item.id}
                     isLoading={loadingId === item.id}
                     onPlay={handlePlayLetterAudio}

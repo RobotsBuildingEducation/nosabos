@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   hasFinishedTaskBefore,
   isSaveKeyDue,
+  isSaveKeyScreen,
   startsSaveKeyPrompt,
 } from "./saveKeyPrompt.js";
 import { getDailyQuestFlashcardTarget } from "./dailyQuestTargets.js";
@@ -88,4 +89,17 @@ test("it is shown once", () => {
   assert.equal(isSaveKeyDue({ saveKeyPrompt: { dueAt: at } }), true);
   assert.equal(isSaveKeyDue({ saveKeyPrompt: { dueAt: at, shownAt: at } }), false);
   assert.equal(asks(lessonToday, { saveKeyPrompt: { dueAt: at } }), false);
+});
+
+test("the window opens by itself on calm screens only", () => {
+  const opens = (pathMode, rest) => isSaveKeyScreen({ viewMode: "skillTree", pathMode, ...rest });
+  assert.equal(opens("plate"), true);
+  assert.equal(opens("alphabet"), true);
+  // Conversations: before, during or while pausing a call it waits.
+  assert.equal(opens("conversations"), false);
+  assert.equal(opens("conversations", { hasEndedCall: true }), true);
+  // These end with their own screen, which the window follows.
+  for (const mode of ["path", "flashcards", "tutor"])
+    assert.equal(opens(mode, { hasEndedCall: true }), false);
+  assert.equal(isSaveKeyScreen({ viewMode: "lesson", pathMode: "alphabet" }), false);
 });

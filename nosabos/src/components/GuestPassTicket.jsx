@@ -48,6 +48,7 @@ export default function GuestPassTicket({
     >
       <Box
         display="flex"
+        h="100%"
         minH={isCompact ? "56px" : "68px"}
         borderRadius="20px"
         overflow="hidden"

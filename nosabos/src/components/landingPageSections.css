@@ -52,6 +52,14 @@
 .lp-refresh .lp-showcase {
   padding: 90px 0 0;
 }
+.lp-refresh .lp-promises {
+  padding: 90px 0 80px;
+  border-bottom: 1px solid var(--lp-line);
+}
+/* About as tall as what is on its way, so the page doesn't jump. */
+.lp-promises-loading {
+  min-height: 660px;
+}
 .lp-section-heading {
   text-align: center;
   max-width: 650px;
@@ -798,6 +806,12 @@
   }
   .lp-refresh .lp-showcase {
     padding-top: 58px;
+  }
+  .lp-refresh .lp-promises {
+    padding: 58px 0 48px;
+  }
+  .lp-promises-loading {
+    min-height: 1000px;
   }
   .lp-section-heading {
     margin-bottom: 28px;

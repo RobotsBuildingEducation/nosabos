@@ -152,10 +152,17 @@ export default function GrowingVoiceWave({
     });
     resize();
     observer.observe(canvas);
+    // On a long page it only grows once someone scrolls to it, and rests when
+    // they have gone past.
+    const watch = new IntersectionObserver((entries) => {
+      cancelAnimationFrame(frame);
+      if (entries.at(-1).isIntersecting) frame = requestAnimationFrame(tick);
+    });
     if (reduceMotion) still();
-    else frame = requestAnimationFrame(tick);
+    else watch.observe(canvas);
     return () => {
       observer.disconnect();
+      watch.disconnect();
       cancelAnimationFrame(frame);
     };
   }, [isRtl, palette, reduceMotion]);

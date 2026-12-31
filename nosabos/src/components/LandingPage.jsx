@@ -1484,6 +1484,7 @@ const LandingPage = ({ onAuthenticated }) => {
         features={features}
         faqs={faqs}
         asksForName={asksForName}
+        hasInviteCode={inviteCode.hasCode}
       >
         {asksForName && (
           <>

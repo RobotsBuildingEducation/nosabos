@@ -1095,6 +1095,8 @@ export default function Conversations({
   onConnectionStatusChange,
   isActive = true,
   autoStartOnEntry = true,
+  // True while a window is about to open here: the voice guide lets it go first.
+  isVoiceHeld = false,
 }) {
   const aliveRef = useRef(false);
   const autoStopTimerRef = useRef(null);
@@ -2217,6 +2219,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
     conversationsVoiceStage
       ? {
           ...buildSpeakingSurfaceVoiceConfig({ surface: "conversations", stage: conversationsVoiceStage }),
+          ...(isVoiceHeld ? { ready: false } : {}),
           handlers: {
             nextItem: async () => {
               await waitForHandsFreeSpeechToFinish();

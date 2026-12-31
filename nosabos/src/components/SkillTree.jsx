@@ -2433,6 +2433,7 @@ export default function SkillTree({
   scrollToLatestUnlockedRef,
   scrollToLatestTrigger = 0,
   onVoiceConnectionStatusChange,
+  isConversationsVoiceHeld = false,
   bottomActionBarMinimized = false,
   onTutorFirstLessonComplete,
   onTutorDailyGoalCelebration,
@@ -3096,6 +3097,7 @@ export default function SkillTree({
                   onConnectionStatusChange={
                     handleConversationsConnectionStatusChange
                   }
+                  isVoiceHeld={isConversationsVoiceHeld}
                 />
               </Suspense>
             </FeatureErrorBoundary>

@@ -1,5 +1,5 @@
 import { readPublicPageCopy } from "../features/publicCopy/index.js";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useReducedMotion } from "framer-motion";
 import {
   BookmarkFull, Chart, Chat, Compass, Globe, Heart, Help, People, Wallet,
@@ -14,6 +14,12 @@ import CompanionRewardDance from "./CompanionRewardDance";
 import { PET_TYPES } from "../utils/petTypes";
 import { LANDING_PROFICIENCY_LEVELS, LANDING_PROFICIENCY_STATS } from "./landingProficiencyStats";
 import "./landingPageSections.css";
+
+// Brings ten languages of text along, so it loads after the hero. If it can't
+// load, the page simply goes on without it.
+const LandingPromisesSection = lazy(() =>
+  import("./LandingPromisesSection").catch(() => ({ default: () => null })),
+);
 
 function ProficiencyPreview({ words, lang }) {
   const numbers = new Intl.NumberFormat(lang);
@@ -196,6 +202,7 @@ export default function LandingPageSections({
   features,
   faqs,
   asksForName,
+  hasInviteCode,
   children,
 }) {
   const [activeTab, setActiveTab] = useState("speak");
@@ -252,6 +259,12 @@ export default function LandingPageSections({
   return (
     <div className="lp-refresh">
       <LandingLanguageAtlas copy={copy} lang={lang} />
+
+      <section className="lp-section lp-promises" aria-labelledby="lp-promises-title">
+        <Suspense fallback={<div className="lp-promises-loading" />}>
+          <LandingPromisesSection lang={lang} hasInviteCode={hasInviteCode} />
+        </Suspense>
+      </section>
 
       <section
         className="lp-section lp-showcase"

@@ -247,7 +247,12 @@ import {
   startPlateSession,
   writeQuestPlate,
 } from "./utils/dailyPlate";
-import { isSaveKeyDue, startsSaveKeyPrompt } from "./utils/saveKeyPrompt";
+import {
+  hasFinishedTaskBefore,
+  isSaveKeyDue,
+  isSaveKeyScreen,
+  startsSaveKeyPrompt,
+} from "./utils/saveKeyPrompt";
 import {
   newAccountSource,
   rememberMembershipCheckout,
@@ -491,7 +496,13 @@ const PaperPencilModal = lazy(() => import("./components/PaperPencilModal"));
 const GettingStartedModal = lazy(
   () => import("./components/GettingStartedModal"),
 );
-const loadSaveKeyModal = () => import("./components/SaveKeyModal");
+// Kept once loaded: a lazy component still holds its first render back.
+let loadedSaveKeyModal = null;
+const loadSaveKeyModal = () =>
+  import("./components/SaveKeyModal").then((module) => {
+    loadedSaveKeyModal = module.default;
+    return module;
+  });
 const SaveKeyModal = lazy(loadSaveKeyModal);
 const InviteRewardModal = lazy(() => import("./components/InviteRewardModal"));
 const InviteWelcomeCard = lazy(() => import("./components/InviteWelcomeCard"));
@@ -4696,8 +4707,23 @@ export default function App() {
   const [isBottomActionBarMinimized, setIsBottomActionBarMinimized] =
     useState(false);
 
+  // Whether a Conversations call ended since the screen was opened. A paused
+  // call has not ended, and one that never connected was not a call.
+  const [hasEndedCall, setHasEndedCall] = useState(false);
+  const wasCallConnectedRef = useRef(false);
+  useEffect(() => setHasEndedCall(false), [pathMode]);
+
   const handleVoiceConnectionStatusChange = useCallback((mode, status) => {
     if (mode !== "conversations" && mode !== "tutor") return;
+    if (mode === "conversations") {
+      if (status === "connected") wasCallConnectedRef.current = true;
+      if (status !== "disconnected") {
+        setHasEndedCall(false);
+      } else if (wasCallConnectedRef.current) {
+        wasCallConnectedRef.current = false;
+        setHasEndedCall(true);
+      }
+    }
     const nextStatus =
       status === "connecting" || status === "connected"
         ? status
@@ -13662,8 +13688,7 @@ export default function App() {
     void updateSaveKeyPrompt({ shownAt: new Date().toISOString() });
   };
 
-  // Last in the queue: a companion unlock makes it wait for a quiet moment at
-  // Today's Focus.
+  // Last in the queue: a companion unlock makes it wait for a quiet moment.
   const canAskToSaveKey = () =>
     isSaveKeyDue(useUserStore.getState()?.user) &&
     Boolean(storedSecretKey()) &&
@@ -13762,10 +13787,18 @@ export default function App() {
     canOpen: canOpenAtTodaysFocus,
     open: openInviteReward,
   };
-  // So is the save-your-key window, which the voice can also run.
+  // So is the save-your-key window, which the voice can also run. It opens in
+  // Phonics and Conversations too, but not while a card is listening.
+  const isPhonicsBusyRef = useRef(false);
+  const handlePhonicsBusyChange = useCallback((isBusy) => {
+    isPhonicsBusyRef.current = isBusy;
+  }, []);
   const saveKeyGateRef = useRef({});
   saveKeyGateRef.current = {
-    canOpen: () => !isLaunchingPlateCourse && canPresentQuietModal(),
+    canOpen: () =>
+      !isLaunchingPlateCourse &&
+      !isPhonicsBusyRef.current &&
+      canPresentQuietModal(),
     open: openSaveKey,
   };
 
@@ -14189,24 +14222,41 @@ export default function App() {
     !invitePasses.reward &&
     !saveKey.isOpen &&
     !isBootLoading &&
-    viewMode === "skillTree" &&
-    pathMode === "plate";
+    isSaveKeyScreen({ viewMode, pathMode, hasEndedCall });
+  // Today's Focus can still be bringing up something else, so the window waits a
+  // moment there. After a card or a call it follows right behind.
+  const saveKeyQuietMs = pathMode === "plate" ? 800 : 50;
   useEffect(() => {
     if (!isSaveKeyWaiting || !storedSecretKey()) return undefined;
     let quietSince = 0;
-    const timer = setInterval(() => {
+    let timer = null;
+    const check = () => {
       if (document.hidden || !saveKeyGateRef.current.canOpen()) {
         quietSince = 0;
         return;
       }
       if (!quietSince) quietSince = Date.now();
-      if (Date.now() - quietSince < 800) return;
+      if (Date.now() - quietSince < saveKeyQuietMs) return;
       clearInterval(timer);
       saveKeyGateRef.current.open();
-    }, 200);
+    };
+    timer = setInterval(check, 50);
+    check();
     return () => clearInterval(timer);
-  }, [isSaveKeyWaiting]);
-  // The voice lets this window go first instead of describing Today's Focus and
+  }, [isSaveKeyWaiting, saveKeyQuietMs]);
+  // Loaded while a new learner is still on their first task, so a slow
+  // connection doesn't hold it up.
+  useEffect(() => {
+    if (isLoadingApp || pathMode === "plate" || !storedSecretKey()) return;
+    const current = useUserStore.getState()?.user;
+    if (
+      current?.saveKeyPrompt?.shownAt ||
+      hasFinishedTaskBefore(current, plateSnapshot.dayKey)
+    )
+      return;
+    void loadSaveKeyModal().catch(() => {});
+  }, [isLoadingApp, pathMode, plateSnapshot.dayKey]);
+  // The voice lets this window go first instead of describing the screen and
   // being interrupted by it. If it can't open soon, the voice stops waiting.
   const [saveKeyHoldExpired, setSaveKeyHoldExpired] = useState(false);
   useEffect(() => {
@@ -14695,6 +14745,8 @@ export default function App() {
                   placementLevel={phonicsPlacementLevel}
                   onFocusedPracticeUnavailable={handlePhonicsFocusUnavailable}
                   pauseMs={user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS}
+                  isVoiceHeld={isVoiceHeldForSaveKey}
+                  onBusyChange={handlePhonicsBusyChange}
                 />
               </Suspense>
             </FeatureErrorBoundary>
@@ -14769,6 +14821,7 @@ export default function App() {
                     onVoiceConnectionStatusChange={
                       handleVoiceConnectionStatusChange
                     }
+                    isConversationsVoiceHeld={isVoiceHeldForSaveKey}
                     // Tutorial props
                     isTutorialComplete={hasCompletedSkillTreeTutorial}
                   />
@@ -16258,13 +16311,15 @@ function SaveKeyModalGate({ isOpen, ...props }) {
       ? { id: "save-key-loading", priority: SAVE_KEY_PRIORITY - 1, ready: false }
       : null,
   );
-  const hasEverOpened = useRef(false);
-  if (isOpen) hasEverOpened.current = true;
-  if (!hasEverOpened.current) return null;
+  // Chosen on the first open and kept, so the open window is never replaced.
+  const windowRef = useRef(null);
+  if (isOpen) windowRef.current ||= loadedSaveKeyModal || SaveKeyModal;
+  const Window = windowRef.current;
+  if (!Window) return null;
   return (
     <FeatureErrorBoundary>
       <Suspense fallback={null}>
-        <SaveKeyModal isOpen={isOpen} {...props} />
+        <Window isOpen={isOpen} {...props} />
       </Suspense>
     </FeatureErrorBoundary>
   );

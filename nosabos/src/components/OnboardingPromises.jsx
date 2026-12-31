@@ -2,7 +2,9 @@ import React, { useMemo } from "react";
 import {
   Box,
   Center,
+  Flex,
   HStack,
+  SimpleGrid,
   Text,
   VisuallyHidden,
   VStack,
@@ -45,13 +47,14 @@ const rise = keyframes`
   to { transform: translateY(0); opacity: 1; }
 `;
 
-function PromiseRow({ daily, copy, goal, numberColor, reduceMotion, index }) {
+function PromiseRow({ daily, copy, goal, numberColor, reduceMotion, index, isWide }) {
   const isLast = daily === LAST_DAILY;
   return (
-    <HStack
+    <Flex
       as="li"
-      spacing={3.5}
-      align="center"
+      direction={isWide ? { base: "row", lg: "column" } : "row"}
+      align={isWide ? { base: "center", lg: "stretch" } : "center"}
+      gap={3.5}
       py={2.5}
       animation={
         reduceMotion
@@ -61,19 +64,21 @@ function PromiseRow({ daily, copy, goal, numberColor, reduceMotion, index }) {
     >
       <Center
         flexDirection="column"
+        alignItems={isWide ? { base: "center", lg: "flex-start" } : "center"}
         flexShrink={0}
         w="56px"
         color={numberColor}
       >
-        <Text fontSize="26px" fontWeight="black" lineHeight="1">
+        <Text as="div" fontSize="26px" fontWeight="black" lineHeight="1">
           {daily}
         </Text>
-        <Text mt="2px" fontSize="11px" fontWeight="bold" lineHeight="1.1">
+        <Text as="div" mt="2px" fontSize="11px" fontWeight="bold" lineHeight="1.1">
           {copy.unit}
         </Text>
       </Center>
       <Box minW={0} flex="1">
         <Text
+          as="div"
           fontSize={isLast ? "lg" : undefined}
           fontWeight="bold"
           lineHeight="1.3"
@@ -101,6 +106,7 @@ function PromiseRow({ daily, copy, goal, numberColor, reduceMotion, index }) {
           </HStack>
         ) : null}
         <Text
+          as="div"
           mt={0.5}
           fontSize="sm"
           lineHeight="1.4"
@@ -111,17 +117,18 @@ function PromiseRow({ daily, copy, goal, numberColor, reduceMotion, index }) {
           {isLast && !goal ? copy.daily90NoGoalBody : copy[`daily${daily}Body`]}
         </Text>
       </Box>
-    </HStack>
+    </Flex>
   );
 }
 
 function TicketText({ title, body }) {
   return (
     <Box minW={0} py={1}>
-      <Text fontWeight="bold" lineHeight="1.3">
+      <Text as="div" fontWeight="bold" lineHeight="1.3">
         {title}
       </Text>
       <Text
+        as="div"
         mt={0.5}
         fontSize="sm"
         lineHeight="1.4"
@@ -135,12 +142,12 @@ function TicketText({ title, body }) {
 }
 
 // The free days every new account can unlock, and what inviting friends adds.
-function FreeDays({ lang, hasInviteCode }) {
+function FreeDays({ lang, hasInviteCode, isWide }) {
   const status = useMemo(() => emptyPassStatus(), []);
   const t = useMemo(() => invitePassesCopy(lang, status), [lang, status]);
   const isRtl = getLanguageDirection(lang) === "rtl";
   return (
-    <VStack align="stretch" spacing={3}>
+    <SimpleGrid columns={isWide ? { base: 1, lg: 2 } : 1} spacing={isWide ? { base: 3, lg: 5 } : 3}>
       <GuestPassTicket icon={LuGift} color="teal.500" isRtl={isRtl}>
         <TicketText
           title={t("setupFreeTitle", { count: status.starterDays })}
@@ -153,30 +160,37 @@ function FreeDays({ lang, hasInviteCode }) {
           body={t("invitedPassesBody")}
         />
       </GuestPassTicket>
-    </VStack>
+    </SimpleGrid>
   );
 }
 
 // Last onboarding step: nothing to fill in, just where the next 90 dailies lead
-// and what it costs to try.
+// and what it costs to try. The landing page shows it too: `isWide` puts the
+// promises side by side under the voice when there is room, as if it were a graph.
 export default function OnboardingPromises({
   lang,
   goal = "",
   hasInviteCode = false,
+  isWide = false,
 }) {
   const copy = onboardingPromisesCopy(lang);
   const reduceMotion = Boolean(useReducedMotion());
   const isLight = useThemeStore((state) => state.themeMode) === "light";
   return (
-    <VStack align="stretch" spacing={4} pb={2}>
+    <VStack align="stretch" spacing={isWide ? { base: 4, lg: 7 } : 4} pb={2}>
       <GrowingVoiceWave
         colors={VOICE_COLORS}
         label={copy.waveLabel}
         isRtl={getLanguageDirection(lang) === "rtl"}
         reduceMotion={reduceMotion}
-        h={{ base: "112px", sm: "136px" }}
+        h={{ base: "112px", sm: "136px", ...(isWide && { lg: "190px" }) }}
       />
-      <VStack as="ol" listStyleType="none" align="stretch" spacing={0}>
+      <SimpleGrid
+        as="ol"
+        listStyleType="none"
+        columns={isWide ? { base: 1, lg: PROMISE_DAILIES.length } : 1}
+        spacingX={6}
+      >
         {PROMISE_DAILIES.map((daily, index) => (
           <PromiseRow
             key={daily}
@@ -186,11 +200,12 @@ export default function OnboardingPromises({
             goal={daily === LAST_DAILY ? goal.trim() : ""}
             numberColor={NUMBER_COLORS[isLight ? "light" : "dark"][daily]}
             reduceMotion={reduceMotion}
+            isWide={isWide}
           />
         ))}
-      </VStack>
+      </SimpleGrid>
       {INVITE_PASSES_ENABLED ? (
-        <FreeDays lang={lang} hasInviteCode={hasInviteCode} />
+        <FreeDays lang={lang} hasInviteCode={hasInviteCode} isWide={isWide} />
       ) : null}
     </VStack>
   );
