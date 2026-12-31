@@ -2,6 +2,36 @@
 
 Started 2026-12-31. Nothing here is built yet. We add to this file as we learn and agree on more.
 
+## Start here if you are building this
+
+**Grammar is Flashcards with different cards.** Same deck screen, levels, reviews, saving, XP, voice and modals. When this plan does not say, do what Flashcards does.
+
+Only these things differ:
+
+| | Flashcards | Grammar |
+|---|---|---|
+| Cards | One shared list of words for every language | A written deck per language |
+| Front of the card | A word to translate | A sentence to change, join or choose |
+| Help | Shows the answer | Three hints, then the answer |
+| Checking | AI checks the meaning | Saved answers first, then AI checks the pattern |
+| Collected | When the review schedule marks it done | After three different sentences are right |
+| Daily number | Four to six | Always three |
+
+Before writing code:
+
+1. Read this whole file, then the Spanish list in [GRAMMAR_CARDS_PLAN.md](GRAMMAR_CARDS_PLAN.md).
+2. Read `FlashcardSkillTree.jsx`, `FlashcardPractice.jsx` and `persistFlashcardReview` in `App.jsx`. They are the model to follow.
+3. Use Phonics as the example for the daily focus and the secret key reminder. It is already wired into both.
+4. Follow the [Build order](#build-order).
+
+House rules:
+
+- Every new piece of text needs all ten app languages. A test checks the labels.
+- Flat colors only. No gradients, and no colored stripe on the left of cards.
+- Leaving a mode closes it completely, with the microphone off.
+- Speaking uses the same `useSpeechPractice` hook as Flashcards. Do not open the microphone any other way.
+- Do not commit, push or deploy unless asked. Other work is often open in the same folder, so touch only what this needs.
+
 ## In short
 
 - **Grammar** becomes its own mode, built like Flashcards: its own deck for each practice language, seven levels, and spaced reviews.
@@ -24,8 +54,10 @@ Started 2026-12-31. Nothing here is built yet. We add to this file as we learn a
 | The card | Its own look, answers and hints, different from vocabulary |
 | Number of cards | No fixed number. The map decides it. |
 | Levels | Every level covers all eight threads. No level is "the past tense level". |
+| Daily focus | Grammar is its own task |
+| Secret key reminder | Finishing Grammar counts as a first task, even on days when it is not in the daily focus |
 
-**Proposed, waiting for your yes**
+**Not confirmed yet. Build these as written unless told otherwise.**
 
 | Topic | Proposal | Section |
 |---|---|---|
@@ -33,7 +65,7 @@ Started 2026-12-31. Nothing here is built yet. We add to this file as we learn a
 | Reviews | One schedule per pattern. A card is collected after three different sentences. | [Reviews](#reviews) |
 | Memory and repair | Grammar mistakes bring back the matching card | [Memory and repair](#memory-and-repair) |
 | Goals | A goal picks from the written cards. AI never writes new ones. | [Goals](#goals) |
-| Daily focus | Grammar is its own task, about three cards | [Daily focus](#daily-focus) |
+| Daily focus size | Three cards, every day | [Daily focus](#daily-focus) |
 | Other languages | One map per language, starting with those closest to Spanish | [Other languages](#other-languages) |
 
 ## The content
@@ -65,7 +97,7 @@ Some patterns first appear as a ready-made phrase and are taught properly at a l
 
 ### How much writing this is
 
-At about six sentences per card, Spanish needs roughly 1,400 sentences. Every card also needs a name, a first hint and a short reason in all ten app languages. This writing is the largest part of the project, much larger than the code.
+The first version needs four sentences per card, about 940 for Spanish. Three are needed to collect a card, and the fourth keeps the next review fresh. More can be added later. Every card also needs a name, a first hint and a short reason in all ten app languages. This writing is the largest part of the project, much larger than the code.
 
 ## The card
 
@@ -200,19 +232,47 @@ Leaving the mode closes it fully, with the microphone off, like every other mode
 
 A level opens when the learner was placed there or has finished the grammar level before it. This matches Flashcards.
 
-**For memory, goals and the daily focus (phases 4 and 5)**
+**Saving a finished card**
+
+Write `persistGrammarReview` beside `persistFlashcardReview`, with the same steps: award XP, save the card, update the level total and count it for the day. Leave out the vocabulary achievements call. Repair and goal cards do not touch the normal schedule, as in Flashcards.
+
+**Daily focus and secret key reminder**
+
+Each of these lists names the tasks by hand. Missing one breaks something quietly.
+
+| Place | Add |
+|---|---|
+| `dailyPlate.js`: `QUEST_CANONICAL_ORDER` | `grammar`, right after `review` |
+| `dailyPlate.js`: `DAILY_PLATE_TARGETS` | `grammar: 3` |
+| `dailyPlate.js`: `DAILY_PLATE_ACTIVITY_FIELDS` | `grammar: "grammarDailyActivity"` |
+| `dailyPlate.js`: `DAILY_PLATE_ALL_ACTIVITY_FIELDS` | `grammarDailyActivity` |
+| `dailyPlate.js`: weights in `electDailyQuestCourses` | `grammar` in all three groups, starting at 1 |
+| `userDataSchema.js`: `DAILY_ACTIVITY_FIELDS` | `grammarDailyActivity` |
+| `dailyQuestState.js`: `QUEST_ACTIVITY_FIELDS` | `grammarDailyActivity` |
+| `saveKeyPrompt.js`: `FINISHED_AT` | `grammarDailyActivity: () => 3` |
+| `saveKeyPrompt.js`: `isSaveKeyScreen` | `pathMode === "grammar"` |
+| `starterPassHistory.js`: `PAST_TASK_TARGETS` | `grammarDailyActivity: 3` |
+| `learningIntelligenceModel.js`: `composeQuestKinds` | `grammar` in the allowed list, or the task is silently dropped |
+| `focusFlow.js`: `resolveActiveFocusCourse`, `getFocusNextHint` | Grammar's screen and its "up next" text |
+| `dailyPlateCopy.js` | Name and description in ten languages |
+| `dailyPlateHeadline.js`: `getPlateTaskSummary` | A topic for the headline |
+| `App.jsx`: `availableQuestKinds` | `grammar`, only when the language has a deck |
+| `App.jsx`: `navigateToPlateCourse` | Open the Grammar mode |
+| `App.jsx`: the voice "next task" code | Know that the Grammar mode is the `grammar` task |
+
+Leave `DAILY_PLATE_KINDS` and `DAILY_PLATE_COURSE_ORDER` alone. They are the first day's set.
+
+**Memory, repair and goals**
 
 | Place | Change |
 |---|---|
 | `companionMemory.js` | Add `grammar` to `REPAIR_MODES`. Give the labeling step the card labels. Send matching mistakes to Grammar. |
-| `srsMemoryBridgePure.js` | Keep Grammar mode answers out of vocabulary cards (needed in phase 2) |
+| `App.jsx`: the repair mode list and step routing | Open Grammar for a `grammar` step |
+| `srsMemoryBridgePure.js` | Keep Grammar mode answers out of vocabulary cards |
 | New `src/utils/grammarMemoryBridge.js` | Finds the matching card and moves its review |
-| `learningIntelligenceModel.js` | Add `grammar` to the goal modes, targets and screens, only for languages with a deck |
+| `learningIntelligenceModel.js` | Add `grammar` to `GOAL_MODES`, `GOAL_MODE_TARGETS` (2), `GOAL_SURFACES` and `GOAL_MODE_TO_SKILL`, only offered for languages with a deck |
+| `learningIntelligence.js` | Name Grammar in the instructions that choose a goal's modes |
 | `focusedPracticeDecks.js` | Build the small goal and repair decks from written cards |
-| `dailyPlate.js` | Add the task, its target and its own daily counter |
-| `focusFlow.js` | Know which screen the task is on, and its "up next" text |
-| `App.jsx` | Offer the task, open it, and move on when it is done |
-| `dailyPlateCopy.js` | The task's name in all ten app languages |
 
 ### Renaming Cards to Vocabulary
 
@@ -285,7 +345,7 @@ For matching to work, every card needs a short fixed label of 36 characters or f
 - When a weak spot has a matching card, Repair opens that card with three different sentences.
 - When it does not, Repair gives a short lesson, as today.
 
-**Watch out:** the path that turns mistakes into vocabulary cards skips Flashcards but not grammar. Grammar answers must be excluded, or one mistake could create a vocabulary card too. This belongs in phase 2, as soon as Grammar starts saving mistakes.
+**Watch out:** the path that turns mistakes into vocabulary cards skips Flashcards but not grammar. Grammar answers must be excluded, or one mistake could create a vocabulary card too.
 
 ### Goals
 
@@ -302,7 +362,7 @@ Goals only offer Grammar when the language has a deck.
 **For Grammar:**
 
 - It is its own task, so grammar and vocabulary each get their turn.
-- It asks for about three cards, because each one takes more thought.
+- It always asks for three cards, because each one takes more thought. The deck screen shows the same number, in the daily focus or not.
 - It takes one of the day's spots and does not make the day longer.
 - It is never part of a learner's first day.
 - It only appears when the language has a deck.
@@ -310,6 +370,22 @@ Goals only offer Grammar when the language has a deck.
 Grammar needs its own daily counter. Sharing the Flashcards counter would let grammar cards finish the vocabulary task.
 
 **Watch out:** finishing the whole daily set also unlocks guest passes, so test that with a Grammar task in the set.
+
+### Secret key reminder
+
+**How it works today:** after a new learner's first finished task, in any mode, the app asks them to save their secret key. It asks once. It does not matter whether the task was in that day's focus.
+
+**Why Grammar needs care:** Grammar is never in the first day's set, so a new learner who tries it is always doing it on their own. The "task complete" screen only appears for tasks in the day's focus. Without the changes above, finishing Grammar would show nothing, and the reminder would wait until they went back home.
+
+**What should happen:**
+
+1. A new learner opens Grammar on their own and finishes three cards.
+2. The third card closes.
+3. The reminder opens right there, in Grammar.
+
+It must not open over an open card or while the microphone is listening. An open card already blocks it, because the card is a modal.
+
+On days when Grammar is in the daily focus, the "task complete" screen comes first and the reminder follows it, as in Phonics.
 
 ### Score and skills
 
@@ -351,59 +427,30 @@ Three things to build in from the start, even while there is only Spanish:
 
 Arabic, Hindi and Chinese are not open for practice yet, so they need explanations but no decks.
 
-## Phases
+## Build order
 
-### 1. Try the feel
+The code can be built in one run. Each step should work before the next one starts.
 
-- About 12 Spanish A1 cards on the test page only, covering all four kinds
-- English explanations only
-- Real speaking, typing, hints and grading
+1. **Deck format and loader.** Constants, loader, tests, and Spanish Pre-A1 and A1.
+2. **Grading and review rules.** Pure code with tests, no screens.
+3. **The card.** Build it on the test page first, with all four kinds, hints, speaking and typing.
+4. **The mode.** Deck screen, levels, saving, reload, menu entry and voice.
+5. **Rename Cards to Vocabulary.**
+6. **Daily focus and secret key reminder.** Every row in the table.
+7. **Score, memory and repair.** A missed card can also bring back the earlier card it depends on, using `buildsOn`.
+8. **Goals.**
+9. **The rest of Spanish,** one level at a time, running the deck tests after each.
 
-**Done when:** you have played it and like it, and we know how well speech catches wrong endings.
+**Switching a language on:** keep one list of languages with a finished deck, `GRAMMAR_READY_LANGS`. The menu, daily focus, goals, repair and voice all read it. Spanish joins only when all seven levels are written. Otherwise someone placed at B2 would open Grammar and find nothing. Until then, use a local-only switch to see the mode.
 
-### 2. Build the mode, hidden
+**If the run has to stop early,** stop between steps. Writing 234 cards with explanations in ten languages may take several runs, and the list above keeps unfinished work away from learners.
 
-- The full mode with saved progress, levels, reviews and voice
-- Mistakes saved to memory, and answers counted in the Score
-- Spanish Pre-A1 and A1: 54 cards, in all ten app languages
-- Hidden behind a switch
+**Before learners get it:**
 
-**Done when:** a card can be learned, reviewed and collected, survives a reload, and vocabulary progress and the daily focus have not moved.
+- Play it with a real voice, and check how often speech fixes or mishears a wrong ending.
+- Have a native speaker check the Spanish.
 
-### 3. Finish Spanish and release
-
-- The other 180 cards, A2 to C2
-- A native speaker checks the deck
-- Cards is renamed Vocabulary in the same release
-
-Release only when all seven levels are ready. Otherwise someone placed at B2 would open Grammar and find nothing.
-
-**Done when:** every level has a full deck and the Spanish has been checked.
-
-### 4. Memory and repair
-
-- Mistakes in other modes bring back the matching card
-- Repair opens grammar cards
-- A miss can bring back the earlier card it depends on, using `buildsOn`
-
-**Done when:** a grammar mistake in Tutor makes the right card due, and the next day's Repair opens it.
-
-### 5. Goals and daily focus
-
-- Goals pick grammar cards
-- Grammar joins the daily tasks
-
-**Done when:** a day with a Grammar task can be finished from start to end, by hand and by voice, and guest passes still unlock.
-
-### 6. More languages
-
-One language at a time, each with its own map. This can start any time after phase 3 and does not have to wait for phases 4 and 5.
-
-### 7. Later
-
-- **Harder with practice:** one change, then two, then a question answered in the learner's own words
-- Grammar awards
-- Tutor and Conversations bringing up weak patterns
+**After Spanish:** other languages, one at a time. Later still: cards that get harder with practice, Grammar awards, and Tutor and Conversations bringing up weak patterns.
 
 ## Checks
 
@@ -421,6 +468,10 @@ One language at a time, each with its own map. This can start any time after pha
 - Every card label is unique, and every label mistakes can receive has a card.
 - A grammar mistake never creates a vocabulary card.
 - A language with no deck never gets a Grammar task, goal or repair.
+- Three finished Grammar cards make the secret key reminder due, with Grammar in the daily focus and without it. Two do not.
+- The reminder may open on the Grammar screen, and appears only once.
+- A Grammar task survives `composeQuestKinds`, counts to three, and finishes.
+- The first day's set is unchanged.
 
 The test command in `package.json` lists the phonics data folder by hand, so `src/data/grammar` must be added there too.
 
@@ -432,15 +483,16 @@ The test command in `package.json` lists the phonics data folder by hand, so `sr
 - A pair without English, such as Italian to Spanish
 - Voice commands inside and outside a lesson
 - A mistake made in Tutor, followed through to the next day's Repair
+- A brand-new account that only does Grammar: the reminder opens after the third card closes
+- A full daily focus with a Grammar task, by hand and by voice, and guest passes still unlock
 
 ## Still open
 
 | Question | My suggestion |
 |---|---|
-| Are the four card kinds and the hint steps right? | Yes, but decide after playing phase 1 |
-| Should sentence meanings be written by hand or translated on tap? | By hand, like the flashcards. It is about 14,000 short translations for Spanish. |
+| Are the four card kinds and the hint steps right? | Build them, then change them after playing |
+| Should sentence meanings be written by hand or translated on tap? | By hand, like the flashcards. That is about 9,400 short translations for Spanish. |
 | Lessons teach the subjunctive at C1, but the cards start it at B1. Change the lessons? | Leave the lessons alone for now |
-| Who checks the Spanish? | A native speaker, before phase 3 ends |
+| Who checks the Spanish? | A native speaker, before learners get it |
 | Which language comes after Spanish? | Portuguese, unless another one has many more learners |
-| Should Grammar be its own daily task, or share one with Flashcards? | Its own, so one never replaces the other |
 | Should finishing Grammar levels unlock levels in Tutor, as Flashcards does? | Not at first |
