@@ -17,6 +17,8 @@ import {
   skillEloForUser,
   skillProfileForUser,
   skillDisplayProfileForUser,
+  exactScoreForUser,
+  SCORE_LEVEL_BANDS,
 } from "./performanceEloModel.js";
 
 test("an easier missed question costs more Score across CEFR levels", () => {
@@ -125,6 +127,24 @@ test("complete beginners start at zero and earn their first Score point", () => 
     { id: "first", success: true, questionLevel: "Pre-A1" }, "Pre-A1");
   assert.equal(eloToScore(first.elo.rating), 1);
   assert.equal(practiceLevelForElo(0), "Pre-A1");
+});
+
+test("the starter jump from zero is paid once, even for questions quoted together at zero", () => {
+  const fresh = { onboarding: { completed: true }, xp: 0, streak: 0, progress: {} };
+  // A ten-line story opened as the very first practice: all quoted at 0.
+  const worths = Array.from({ length: 10 }, () =>
+    questionWorthForUser(fresh, "en", "Pre-A1", { difficultyScore: 5 }));
+  const answer = (bucket, worth, index) => applyGradedOutcome(bucket, {
+    id: `line-${index}`, success: true, questionLevel: "Pre-A1", worth, mode: "story",
+  }, "Pre-A1");
+  const first = answer({ elo: { rating: scoreToElo(0), scaleVersion: 4 } }, worths[0], 0);
+  assert.equal(first.elo.rating, scoreToElo(1));
+  const second = answer(first, worths[1], 1);
+  const requoted = questionWorthForUser(
+    { learningIntelligence: { en: first } }, "en", "Pre-A1", { difficultyScore: 5 });
+  assert.equal(second.elo.rating, first.elo.rating + requoted.gainBySupport.independent);
+  const story = worths.slice(1).reduce((bucket, worth, index) => answer(bucket, worth, index + 1), first);
+  assert.ok(eloToScore(story.elo.rating) <= 4, `ten lines reached ${eloToScore(story.elo.rating)}`);
 });
 
 test("freshly completed onboarding shows zero before a placement is saved", () => {
@@ -391,4 +411,37 @@ test("stored skill entries without the new statistics read untagged, not broken"
   } } } } };
   const profile = skillDisplayProfileForUser(legacy, "es");
   assert.ok(profile.every((entry) => entry.signal === null && entry.level === "A2"));
+});
+
+const atRating = (rating, skills) => ({ learningIntelligence: { es: { elo: { rating, scaleVersion: 4, ...(skills ? { skills } : {}) } } } });
+const answered = (offset) => ({ offset, count: 30, n: 20, surprise: 0, variance: 4 });
+
+test("the exact Score always agrees with the whole number on screen", () => {
+  for (let rating = 800; rating <= 2200; rating += 3.7) {
+    const user = atRating(rating), exact = exactScoreForUser(user, "es");
+    assert.equal(Math.floor(exact + 1e-8), eloForUser(user, "es"));
+  }
+  assert.equal(exactScoreForUser(atRating(2200), "es"), 100);
+  assert.equal(exactScoreForUser(atRating(800), "es"), 0);
+});
+
+test("skill arcs start where the Score is and move with each skill's own answers", () => {
+  const [floor] = SCORE_LEVEL_BANDS.B1;
+  const middle = 800 + (floor + 7) * 14; // halfway from B1 to B2
+  const untouched = skillDisplayProfileForUser(atRating(middle), "es");
+  assert.ok(untouched.every((entry) => entry.level === "B1" && Math.abs(entry.progress - 0.5) < 1e-9));
+  const practiced = bySkill(skillDisplayProfileForUser(atRating(middle, { speaking: answered(28), vocabulary: answered(-28) }), "es"));
+  assert.ok(practiced.speaking.progress > 0.5);
+  assert.ok(practiced.vocabulary.progress < 0.5);
+  assert.equal(practiced.grammar.progress, untouched[1].progress);
+});
+
+test("a skill arc is only full at the top of the Score", () => {
+  const nearlyB2 = 800 + (SCORE_LEVEL_BANDS.B1[1] + 0.9) * 14;
+  const ahead = bySkill(skillDisplayProfileForUser(atRating(nearlyB2, { speaking: answered(120), vocabulary: answered(-120) }), "es"));
+  assert.equal(ahead.speaking.level, "B1");
+  assert.ok(ahead.speaking.progress < 1);
+  assert.ok(ahead.vocabulary.progress < 0.5);
+  assert.ok(skillDisplayProfileForUser(atRating(2200, { speaking: answered(-60), vocabulary: answered(60) }), "es")
+    .every((entry) => entry.level === "C2" && entry.progress === 1));
 });

@@ -202,6 +202,16 @@ export function getScoreMilestoneProgress(score) {
   };
 }
 
+// How much of the line from the last reached landmark to the next one is done,
+// 0–1. Takes the Score with its fraction, so every graded answer shows.
+export function getNextMilestoneFill(exactScore) {
+  const exact = Number(exactScore);
+  if (!Number.isFinite(exact)) return 0;
+  const { current, next } = getScoreMilestoneProgress(Math.floor(exact + 1e-8));
+  if (!current || !next) return 0;
+  return Math.max(0, Math.min(1, (exact - current.score) / (next.score - current.score)));
+}
+
 export function getScoreMilestoneWindow(score) {
   const { reached } = getScoreMilestoneProgress(score);
   const visibleCount = Math.min(3, SCORE_MILESTONES.length);

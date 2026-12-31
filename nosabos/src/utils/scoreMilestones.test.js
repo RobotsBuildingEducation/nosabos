@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SCORE_LEVEL_BANDS } from "./performanceEloModel.js";
-import { getScoreMilestoneProgress, getScoreMilestoneWindow, SCORE_MILESTONES } from "./scoreMilestones.js";
+import { getNextMilestoneFill, getScoreMilestoneProgress, getScoreMilestoneWindow, SCORE_MILESTONES } from "./scoreMilestones.js";
 
 test("the horizontal capability trail covers every Score band in order", () => {
   const scores = SCORE_MILESTONES.map((item) => item.score);
@@ -39,4 +39,15 @@ test("the visible achievement window follows Score through the final milestone",
   assert.deepEqual(getScoreMilestoneWindow(0).map((item) => item.score), [1, 2, 4]);
   assert.deepEqual(getScoreMilestoneWindow(50).map((item) => item.score), [46, 49, 53]);
   assert.deepEqual(getScoreMilestoneWindow(100).map((item) => item.score), [92, 96, 100]);
+});
+
+test("the line to the next landmark fills with the fraction of the Score", () => {
+  assert.equal(getNextMilestoneFill(49), 0);
+  assert.equal(getNextMilestoneFill(51), 0.5);
+  assert.ok(Math.abs(getNextMilestoneFill(50.4) - 0.35) < 1e-9);
+  // Just short of the next landmark is nearly full, and reaching it starts the next line.
+  assert.ok(getNextMilestoneFill(52.99) > 0.99);
+  assert.equal(getNextMilestoneFill(53), 0);
+  // Nothing before the first landmark, nothing after the last.
+  for (const value of [0, 0.7, 100, null, undefined, NaN]) assert.equal(getNextMilestoneFill(value), 0);
 });

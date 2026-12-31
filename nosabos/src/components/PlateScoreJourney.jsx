@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React from "react";
 import {
   Box, HStack, IconButton, Popover, PopoverArrow, PopoverBody,
   PopoverContent, PopoverTrigger, Portal, Text, VStack,
@@ -11,8 +11,10 @@ import { APP_DAILY_QUEST_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
 import { LANGUAGE_FALLBACK_LABELS } from "../constants/languages";
 import { useThemeStore } from "../useThemeStore";
 import { CEFR_LEVELS, getCefrLevelDetails } from "../utils/cefrLevelInfo";
-import { getScoreMilestoneProgress, SCORE_MILESTONES } from "../utils/scoreMilestones";
+import { getNextMilestoneFill, getScoreMilestoneProgress } from "../utils/scoreMilestones";
 import { ImmersionTasksContent } from "./ImmersionTasksContent";
+import ScorePath from "./ScorePath";
+import SkillArcs from "./SkillArcs";
 
 const ICONS = {
   spark: FiZap, voice: FiMessageCircle, heart: FiHeart, people: FiUsers,
@@ -49,6 +51,7 @@ const INFO_COPY = {
     ],
     skillsTitle: "What the levels mean",
     skillsTags: "Every skill starts at the level your Score puts you at. When your answers show one clearly ahead or behind, it's marked ▲ {ahead} or ▼ {focus} and gets its own level.",
+    skillsArc: "The arc shows how close a skill is to its next level. It grows with good answers and can slip back a little after wrong ones.",
     skillsCefr: "Levels follow the CEFR, the international scale for language ability:",
   },
   es: {
@@ -61,6 +64,7 @@ const INFO_COPY = {
     ],
     skillsTitle: "Qué significan los niveles",
     skillsTags: "Cada habilidad empieza en el nivel que corresponde a tu puntuación. Cuando tus respuestas muestran una claramente por delante o por detrás, se marca como ▲ {ahead} o ▼ {focus} y recibe su propio nivel.",
+    skillsArc: "El arco muestra cuánto le falta a una habilidad para llegar al siguiente nivel. Crece con las buenas respuestas y puede bajar un poco con los errores.",
     skillsCefr: "Los niveles siguen el MCER, la escala internacional del dominio de idiomas:",
   },
   pt: {
@@ -73,6 +77,7 @@ const INFO_COPY = {
     ],
     skillsTitle: "O que os níveis significam",
     skillsTags: "Cada habilidade começa no nível que sua pontuação indica. Quando suas respostas mostram uma claramente à frente ou atrás, ela ganha ▲ {ahead} ou ▼ {focus} e seu próprio nível.",
+    skillsArc: "O arco mostra o quanto falta para uma habilidade chegar ao próximo nível. Ele cresce com boas respostas e pode recuar um pouco com os erros.",
     skillsCefr: "Os níveis seguem o QECR, a escala internacional de proficiência em idiomas:",
   },
   fr: {
@@ -85,6 +90,7 @@ const INFO_COPY = {
     ],
     skillsTitle: "Ce que veulent dire les niveaux",
     skillsTags: "Chaque compétence part du niveau qui correspond à ton score. Quand tes réponses en montrent une nettement en avance ou en retard, elle reçoit ▲ {ahead} ou ▼ {focus} et son propre niveau.",
+    skillsArc: "L'arc montre à quel point une compétence est proche du niveau suivant. Il grandit avec les bonnes réponses et peut reculer un peu après des erreurs.",
     skillsCefr: "Les niveaux suivent le CECRL, l'échelle internationale des compétences en langues :",
   },
   de: {
@@ -97,6 +103,7 @@ const INFO_COPY = {
     ],
     skillsTitle: "Was die Niveaus bedeuten",
     skillsTags: "Jede Fähigkeit startet auf dem Niveau deiner Punktzahl. Zeigen deine Antworten eine klar vorn oder hinten, bekommt sie ▲ {ahead} oder ▼ {focus} und ihr eigenes Niveau.",
+    skillsArc: "Der Bogen zeigt, wie nah eine Fähigkeit am nächsten Niveau ist. Er wächst mit guten Antworten und kann nach Fehlern etwas zurückgehen.",
     skillsCefr: "Die Niveaus folgen dem GER, der internationalen Skala für Sprachkenntnisse:",
   },
   it: {
@@ -109,6 +116,7 @@ const INFO_COPY = {
     ],
     skillsTitle: "Cosa significano i livelli",
     skillsTags: "Ogni abilità parte dal livello che corrisponde al tuo punteggio. Quando le tue risposte ne mostrano una nettamente avanti o indietro, riceve ▲ {ahead} o ▼ {focus} e un livello tutto suo.",
+    skillsArc: "L'arco mostra quanto un'abilità è vicina al livello successivo. Cresce con le risposte giuste e può calare un po' dopo gli errori.",
     skillsCefr: "I livelli seguono il QCER, la scala internazionale delle competenze linguistiche:",
   },
   ja: {
@@ -121,6 +129,7 @@ const INFO_COPY = {
     ],
     skillsTitle: "レベルの意味",
     skillsTags: "各スキルはスコアに対応するレベルから始まります。回答から明らかに進んでいる・遅れているスキルには ▲ {ahead} または ▼ {focus} が付き、独自のレベルが表示されます。",
+    skillsArc: "弧は、そのスキルが次のレベルにどれだけ近いかを示します。正しく答えると伸び、間違えると少し戻ることがあります。",
     skillsCefr: "レベルは言語能力の国際基準 CEFR に基づいています：",
   },
   zh: {
@@ -133,6 +142,7 @@ const INFO_COPY = {
     ],
     skillsTitle: "等级的含义",
     skillsTags: "每项技能都从与你分数对应的等级开始。当你的回答显示某项技能明显领先或落后时，它会标记为 ▲ {ahead} 或 ▼ {focus}，并显示自己的等级。",
+    skillsArc: "弧线显示该技能离下一等级还有多远。答得好会增长，答错后可能会稍微回落。",
     skillsCefr: "等级采用国际通用的语言能力标准 CEFR：",
   },
   ru: {
@@ -145,6 +155,7 @@ const INFO_COPY = {
     ],
     skillsTitle: "Что значат уровни",
     skillsTags: "Каждый навык начинается с уровня, который соответствует твоему счёту. Если по ответам видно, что навык заметно впереди или позади, он получает ▲ {ahead} или ▼ {focus} и свой уровень.",
+    skillsArc: "Дуга показывает, насколько навык близок к следующему уровню. Она растёт от верных ответов и может немного уменьшиться после ошибок.",
     skillsCefr: "Уровни соответствуют CEFR — международной шкале владения языком:",
   },
   ar: {
@@ -157,6 +168,7 @@ const INFO_COPY = {
     ],
     skillsTitle: "المستويات معناها إيه",
     skillsTags: "كل مهارة بتبدأ من المستوى اللي نقاطك بتحطك فيه. لما إجاباتك توضّح إن مهارة متقدمة أو متأخرة بشكل واضح، بتاخد ▲ {ahead} أو ▼ {focus} ومستوى خاص بيها.",
+    skillsArc: "القوس بيوضّح المهارة قرّبت قد إيه من المستوى اللي بعده. بيكبر مع الإجابات الصح وممكن يرجع شوية بعد الغلط.",
     skillsCefr: "المستويات ماشية على CEFR، المقياس الدولي لإتقان اللغات:",
   },
   hi: {
@@ -169,6 +181,7 @@ const INFO_COPY = {
     ],
     skillsTitle: "स्तरों का मतलब",
     skillsTags: "हर कौशल उस स्तर से शुरू होता है जो आपके स्कोर से मेल खाता है। जब आपके जवाब दिखाते हैं कि कोई कौशल साफ़ तौर पर आगे या पीछे है, तो उसे ▲ {ahead} या ▼ {focus} और अपना स्तर मिलता है।",
+    skillsArc: "चाप दिखाता है कि कोई कौशल अगले स्तर के कितने पास है। अच्छे जवाबों से यह बढ़ता है और गलत जवाबों के बाद थोड़ा घट सकता है।",
     skillsCefr: "स्तर CEFR पर आधारित हैं, जो भाषा दक्षता का अंतरराष्ट्रीय पैमाना है:",
   },
 };
@@ -243,6 +256,9 @@ function SkillLevelsInfo({ info, copy, appLanguage, currentLevels }) {
         {fillInfo(info.skillsTags, { ahead: copy.ahead, focus: copy.focus })}
       </Text>
       <Text fontSize="sm" lineHeight="1.5" color="var(--app-text-secondary)">
+        {info.skillsArc}
+      </Text>
+      <Text fontSize="sm" lineHeight="1.5" color="var(--app-text-secondary)">
         {info.skillsCefr}
       </Text>
       <VStack align="stretch" spacing={1}>
@@ -312,39 +328,17 @@ function SkillProfile({ skillProfile, copy, info, appLanguage, isLightTheme }) {
           <SkillLevelsInfo info={info} copy={copy} appLanguage={appLanguage} currentLevels={currentLevels} />
         </InfoPopover>
       </HStack>
-      <Box display="grid" gridTemplateColumns={{ base: "1fr", sm: "1fr 1fr" }} gap={2}>
-        {entries.map(({ skill, level, signal }) => {
-          const ahead = signal === "strength";
-          const behind = signal === "focus";
-          const label = SKILL_LABELS[skill]?.[appLanguage] || SKILL_LABELS[skill]?.en || skill;
-          return (
-            <HStack
-              key={skill}
-              justify="space-between"
-              spacing={2}
-              bg="var(--app-surface-muted)"
-              borderRadius="10px"
-              px={3}
-              py={1.5}
-              minW={0}
-            >
-              <Text fontSize="sm" fontWeight="semibold" color="var(--app-text-primary)" noOfLines={1}>
-                {label}
-              </Text>
-              <HStack spacing={1.5} flexShrink={0}>
-                {ahead || behind ? (
-                  <Text fontSize="10px" fontWeight="bold" color={ahead ? accentUp : accentDown}>
-                    {ahead ? `▲ ${copy.ahead}` : `▼ ${copy.focus}`}
-                  </Text>
-                ) : null}
-                <Text fontSize="xs" fontWeight="black" color="var(--app-text-secondary)" fontVariantNumeric="tabular-nums">
-                  {level}
-                </Text>
-              </HStack>
-            </HStack>
-          );
-        })}
-      </Box>
+      <SkillArcs
+        isLightTheme={isLightTheme}
+        skills={entries.map(({ skill, level, signal, progress = 0 }) => ({
+          skill,
+          level,
+          progress,
+          label: SKILL_LABELS[skill]?.[appLanguage] || SKILL_LABELS[skill]?.en || skill,
+          tag: signal === "strength" ? `▲ ${copy.ahead}` : signal === "focus" ? `▼ ${copy.focus}` : null,
+          tagColor: signal === "strength" ? accentUp : accentDown,
+        }))}
+      />
     </Box>
   );
 }
@@ -357,34 +351,12 @@ function displayLanguage(targetLang, appLanguage) {
   return LANGUAGE_FALLBACK_LABELS[targetLang] || targetLang;
 }
 
-export default function PlateScoreJourney({ score, targetLang = "es", appLanguage = "en", immersion = null, petType = "ghost", skillProfile = null }) {
+export default function PlateScoreJourney({ score, exactScore = score, targetLang = "es", appLanguage = "en", immersion = null, petType = "ghost", skillProfile = null }) {
   const isLightTheme = useThemeStore((s) => s.themeMode) === "light";
   const progress = getScoreMilestoneProgress(score);
   const copy = COPY[appLanguage] || COPY.en;
   const info = INFO_COPY[appLanguage] || INFO_COPY.en;
   const language = displayLanguage(targetLang, appLanguage);
-
-  const scrollContainerRef = useRef(null);
-  const activeMilestoneRef = useRef(null);
-
-  // Auto-scroll to center the active milestone on mount or score change
-  useEffect(() => {
-    const timeoutId = setTimeout(() => {
-      const container = scrollContainerRef.current;
-      const activeEl = activeMilestoneRef.current;
-      if (!container || !activeEl) return;
-
-      const containerWidth = container.clientWidth;
-      const targetLeft = activeEl.offsetLeft - containerWidth / 2 + activeEl.offsetWidth / 2;
-
-      container.scrollTo({
-        left: Math.max(0, targetLeft),
-        behavior: "smooth",
-      });
-    }, 60);
-
-    return () => clearTimeout(timeoutId);
-  }, [progress.score]);
 
   return (
     <Box
@@ -419,90 +391,14 @@ export default function PlateScoreJourney({ score, targetLang = "es", appLanguag
         </VStack>
       </HStack>
 
-      <Box
-        ref={scrollContainerRef}
-        position="relative"
-        mt={5}
-        mx={{ base: -4, md: -5 }}
-        px={{ base: 4, md: 5 }}
-        py={2}
-        overflowX="auto"
-        overflowY="hidden"
-        sx={{
-          scrollbarWidth: "none",
-          "&::-webkit-scrollbar": {
-            display: "none",
-          },
-          msOverflowStyle: "none",
-          WebkitOverflowScrolling: "touch",
-        }}
-      >
-        <Box position="relative" display="inline-block" minW="max-content" py={1}>
-          <Box
-            position="absolute"
-            top="23px"
-            left="48px"
-            right="48px"
-            h="4px"
-            bg="var(--app-border-strong)"
-            borderRadius="full"
-          />
-          <HStack align="start" spacing={3} position="relative" zIndex={1}>
-            {SCORE_MILESTONES.map((item) => {
-              const reached = item.score <= progress.score;
-              const current = item.score === (progress.current?.score || progress.next?.score);
-              const Icon = ICONS[item.icon] || FiStar;
-              const title = item[appLanguage] || item.en;
-
-              return (
-                <VStack
-                  key={item.score}
-                  ref={current ? activeMilestoneRef : null}
-                  data-current={current}
-                  as="article"
-                  align="center"
-                  spacing={1.5}
-                  w="96px"
-                  flexShrink={0}
-                >
-                  <Box
-                    w="42px"
-                    h="42px"
-                    display="flex"
-                    alignItems="center"
-                    justifyContent="center"
-                    borderRadius="full"
-                    border="2px solid"
-                    borderColor={reached ? (isLightTheme ? "#0891b2" : "#67e8f9") : "var(--app-border-strong)"}
-                    bg={reached ? (isLightTheme ? "#d8f4f6" : "#164e63") : "var(--app-surface-muted)"}
-                    color={reached ? (isLightTheme ? "#0e7490" : "#a5f3fc") : "var(--app-text-muted)"}
-                    boxShadow={current ? "0 0 0 4px rgba(34, 211, 238, 0.18)" : "none"}
-                  >
-                    <Icon size={19} aria-hidden="true" />
-                  </Box>
-                  <Text
-                    fontSize="xs"
-                    fontWeight="black"
-                    color={reached ? (isLightTheme ? "#0e7490" : "#a5f3fc") : "var(--app-text-muted)"}
-                  >
-                    {item.score}
-                  </Text>
-                  <Text
-                    fontSize="xs"
-                    textAlign="center"
-                    fontWeight={reached ? "bold" : "medium"}
-                    color={reached ? "var(--app-text-primary)" : "var(--app-text-secondary)"}
-                    lineHeight="1.25"
-                    minH="45px"
-                  >
-                    {title}
-                  </Text>
-                </VStack>
-              );
-            })}
-          </HStack>
-        </Box>
-      </Box>
+      <ScorePath
+        progress={progress}
+        fill={getNextMilestoneFill(exactScore)}
+        icons={ICONS}
+        fallbackIcon={FiStar}
+        appLanguage={appLanguage}
+        isLightTheme={isLightTheme}
+      />
 
       <SkillProfile
         skillProfile={skillProfile}

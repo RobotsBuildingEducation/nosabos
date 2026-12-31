@@ -3,52 +3,52 @@ export const ONBOARDING_STEPS_COPY = {
   en: {
     voiceTitle: "Tutor Voice",
     voiceDescription: "Pick a voice to hear it.",
-    detailsTitle: "Make it yours",
+    detailsTitle: "Set Your Goal",
   },
   es: {
     voiceTitle: "Voz del Tutor",
     voiceDescription: "Elige una voz para escucharla.",
-    detailsTitle: "Hazlo tuyo",
+    detailsTitle: "Define tu meta",
   },
   pt: {
     voiceTitle: "Voz do Tutor",
     voiceDescription: "Escolha uma voz para ouvi-la.",
-    detailsTitle: "Deixe do seu jeito",
+    detailsTitle: "Defina sua meta",
   },
   it: {
     voiceTitle: "Voce del Tutor",
     voiceDescription: "Scegli una voce per ascoltarla.",
-    detailsTitle: "Rendilo tuo",
+    detailsTitle: "Fissa il tuo obiettivo",
   },
   fr: {
     voiceTitle: "Voix du tuteur",
     voiceDescription: "Choisis une voix pour l’écouter.",
-    detailsTitle: "À ta façon",
+    detailsTitle: "Fixe ton objectif",
   },
   de: {
     voiceTitle: "Stimme des Tutors",
     voiceDescription: "Wähle eine Stimme, um sie zu hören.",
-    detailsTitle: "Ganz auf dich abgestimmt",
+    detailsTitle: "Lege dein Ziel fest",
   },
   ja: {
     voiceTitle: "チューターの声",
     voiceDescription: "声を選ぶと試聴できます。",
-    detailsTitle: "あなたに合わせよう",
+    detailsTitle: "目標を決めよう",
   },
   hi: {
     voiceTitle: "ट्यूटर की आवाज़",
     voiceDescription: "कोई आवाज़ चुनें और उसे सुनें।",
-    detailsTitle: "इसे अपने हिसाब से बनाएँ",
+    detailsTitle: "अपना लक्ष्य तय करें",
   },
   ar: {
     voiceTitle: "صوت المعلّم",
     voiceDescription: "اختار صوت عشان تسمعه.",
-    detailsTitle: "خلّيها على ذوقك",
+    detailsTitle: "حدّد هدفك",
   },
   zh: {
     voiceTitle: "导师声音",
     voiceDescription: "选择一个声音即可试听。",
-    detailsTitle: "打造你的专属学习",
+    detailsTitle: "设定你的目标",
   },
 };
 

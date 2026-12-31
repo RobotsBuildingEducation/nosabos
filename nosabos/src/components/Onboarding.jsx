@@ -433,7 +433,7 @@ export default function Onboarding({
               maxW="600px"
               mx="auto"
               w="100%"
-              minH={stepId === "details" ? "100%" : undefined}
+              minH={stepId === "promises" ? undefined : "100%"}
               display="flex"
               flexDirection="column"
             >
@@ -500,7 +500,7 @@ export default function Onboarding({
                   <Box ref={promisesEndRef} h="1px" aria-hidden="true" />
                 </>
               ) : stepId === "details" ? (
-                // Short enough to sit in the middle of the room that is left.
+                // Like the first step, it sits in the middle of the room that is left.
                 <Box display="flex" flexDirection="column" my="auto">
                   <VStack align="stretch" spacing={4} w="100%">
                     {/* Username */}
@@ -586,11 +586,7 @@ export default function Onboarding({
                   </VStack>
                 </Box>
               ) : (
-                <Box
-                  display="flex"
-                  flexDirection="column"
-                  mb={{ base: 4, md: 5 }}
-                >
+                <Box display="flex" flexDirection="column" my="auto">
                   <VStack align="stretch" spacing={4} w="100%">
                     {/* Support Language */}
                     <Box

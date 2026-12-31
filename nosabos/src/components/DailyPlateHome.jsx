@@ -64,6 +64,7 @@ import {
 } from "../utils/dailyPlateHeadline";
 import { loadLearningPath } from "../data/skillTree/index.js";
 import {
+  exactScoreForUser,
   scoreForUser,
   skillDisplayProfileForUser,
 } from "../utils/performanceEloModel";
@@ -1112,6 +1113,7 @@ export default function DailyPlateHome({
         </Box>
         <PlateScoreJourney
           score={currentScore}
+          exactScore={exactScoreForUser(user, targetLang)}
           skillProfile={currentSkillProfile}
           targetLang={targetLang}
           appLanguage={appLanguage}

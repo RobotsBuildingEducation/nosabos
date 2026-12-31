@@ -243,6 +243,17 @@ export function skillProfileForUser(user, targetLang) {
 // other practiced skills is real. Untagged skills read at the overall level,
 // so a small wobble near a band edge never shows a different level; a tagged
 // skill shows its own level only when it moves in the tag's direction.
+// How far a Score is through its CEFR band, 0–1, for the arc under each skill.
+// Only the top of the scale is ever full: a skill whose own estimate runs ahead
+// of the level shown stops just short, so a full arc always means finished.
+const ALMOST_FULL = 0.96;
+function levelProgress(score, level) {
+  const [floor, ceiling] = SCORE_LEVEL_BANDS[level];
+  if (score >= MAX_SCORE) return 1;
+  const next = ceiling === MAX_SCORE ? MAX_SCORE : ceiling + 1;
+  return Math.max(0, Math.min(ALMOST_FULL, (score - floor) / (next - floor)));
+}
+
 export function skillDisplayProfileForUser(user, targetLang) {
   const lang = String(targetLang || "es").toLowerCase();
   const base = internalEloForUser(user, lang);
@@ -283,15 +294,20 @@ export function skillDisplayProfileForUser(user, targetLang) {
       else if (z <= -SKILL_SIGNAL_Z) signal = "focus";
     }
     let level = overallLevel;
+    // Until a skill has enough answers of its own, it stands where the Score does.
+    const ownRating = entry.n >= SKILL_SIGNAL_MIN_EVIDENCE
+      ? Math.max(MIN_RATING, Math.min(MAX_RATING, base + entry.offset - meanOffset))
+      : base;
     if (signal) {
-      const own = practiceLevelForElo(eloToScore(
-        Math.max(MIN_RATING, Math.min(MAX_RATING, base + entry.offset - meanOffset)),
-      ));
+      const own = practiceLevelForElo(eloToScore(ownRating));
       const ownIndex = ELO_LEVELS.indexOf(own);
       if ((signal === "strength" && ownIndex > overallIndex) ||
           (signal === "focus" && ownIndex < overallIndex)) level = own;
     }
-    return { skill: entry.skill, level, signal, count: entry.count };
+    // At the very top of the Score there is nothing left to fill in.
+    const progress = base >= MAX_RATING && level === overallLevel
+      ? 1 : levelProgress(ratingToExactScore(ownRating), level);
+    return { skill: entry.skill, level, signal, count: entry.count, progress };
   });
 }
 const ELO_SUPPORT_WEIGHTS = Object.freeze({
@@ -322,6 +338,15 @@ export function eloToScore(value) {
   if (!Number.isFinite(rating)) return MIN_SCORE;
   // Fractional Elo changes accumulate before the next visible Score point.
   return Math.max(MIN_SCORE, Math.min(MAX_SCORE, Math.floor((rating - MIN_RATING) / ELO_PER_SCORE + 1e-8)));
+}
+
+// The Score with its fraction, for showing how far along the next step is.
+function ratingToExactScore(rating) {
+  return Math.max(MIN_SCORE, Math.min(MAX_SCORE, (rating - MIN_RATING) / ELO_PER_SCORE));
+}
+
+export function exactScoreForUser(user, targetLang) {
+  return ratingToExactScore(internalEloForUser(user, targetLang));
 }
 
 // Version 2 used a 1–700 Score. Preserve each CEFR band's relative position
@@ -544,8 +569,14 @@ export function applyGradedOutcome(bucket = {}, event, fallbackLevel = "A1", now
     ? practiceLevelForElo(difficultyScore) : questionLevel;
   const difficulty = difficultyRatingFor(questionLevel, difficultyScore);
   const kFactor = adaptiveKFactor(bucket, { rating, difficulty, success: event.success, now });
-  const delta = quotedDelta
-    ?? eloDelta({ rating, questionLevel, difficultyScore, success: event.success, support, kFactor });
+  // Every question quoted while the learner is at 0 carries the starter jump to
+  // Score 1. Only the first right answer earns it; the rest (say, the other
+  // lines of the same story) are worth what they are at the current rating.
+  const starterJumpSpent = event.success && quotedDelta !== null &&
+    event.worth.ratingAtGeneration === MIN_RATING && rating > MIN_RATING;
+  const delta = quotedDelta !== null && !starterJumpSpent
+    ? quotedDelta
+    : eloDelta({ rating, questionLevel, difficultyScore, success: event.success, support, kFactor });
   const nextRating = rating === MIN_RATING && event.success && quotedDelta === null
     ? scoreToElo(1)
     : Math.max(MIN_RATING, Math.min(MAX_RATING, rating + delta));
