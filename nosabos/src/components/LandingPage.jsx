@@ -1146,6 +1146,11 @@ const LandingPage = ({ onAuthenticated }) => {
       desc: copy.feature_score_desc || copy.feature_elo_desc,
     },
     {
+      icon: <Paper.Medal />,
+      title: copy.feature_challenges,
+      desc: copy.feature_challenges_desc,
+    },
+    {
       icon: <Paper.CalendarDone />,
       title: copy.feature_daily_quests,
       desc: copy.feature_daily_quests_desc,

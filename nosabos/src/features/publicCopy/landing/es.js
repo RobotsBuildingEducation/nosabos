@@ -54,6 +54,8 @@ export const copy = {
   "feature_score_desc": "Un modelo de calificación adaptativo que mide tu dominio real en cada respuesta y adapta la dificultad de los ejercicios.",
   "feature_elo": "Puntuación",
   "feature_elo_desc": "Un modelo de calificación adaptativo que mide tu dominio real en cada respuesta y adapta la dificultad de los ejercicios.",
+  "feature_challenges": "Retos",
+  "feature_challenges_desc": "Ponte a prueba en situaciones reales, como pedir comida. Al subir tu puntuación se abren nuevos retos, y los completas al aprobar la prueba del capítulo.",
   "feature_achievements": "Logros Multiplataforma",
   "feature_achievements_desc": "Obtén insignias y recompensas verificadas de finalización que se sincronizan sin problemas entre dispositivos.",
   "feature_teams": "Equipos de Aprendizaje",

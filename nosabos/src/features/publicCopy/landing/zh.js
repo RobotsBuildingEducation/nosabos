@@ -54,6 +54,8 @@ export const copy = {
   "feature_score_desc": "精准衡量每一次作答表现并动态调整题目难度的自适应评估算法。",
   "feature_elo": "动态评分",
   "feature_elo_desc": "精准衡量每一次作答表现并动态调整题目难度的自适应评估算法。",
+  "feature_challenges": "挑战",
+  "feature_challenges_desc": "挑战点餐等真实生活场景。评分提高后会开启新的挑战，通过章节测验即可完成。",
   "feature_achievements": "跨平台成就",
   "feature_achievements_desc": "获得经过验证的学习完成奖励与里程碑徽章，在多设备与平台间无缝同步。",
   "feature_teams": "学习团队",

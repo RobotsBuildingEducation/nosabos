@@ -54,6 +54,8 @@ export const copy = {
   "feature_score_desc": "Un modèle d'évaluation adaptatif qui évalue votre maîtrise réelle à chaque réponse et ajuste la difficulté en continu.",
   "feature_elo": "Score",
   "feature_elo_desc": "Un modèle d'évaluation adaptatif qui évalue votre maîtrise réelle à chaque réponse et ajuste la difficulté en continu.",
+  "feature_challenges": "Défis",
+  "feature_challenges_desc": "Mets-toi à l'épreuve dans des situations réelles, comme commander à manger. De nouveaux défis s'ouvrent quand ton score monte, et tu les termines en réussissant le quiz du chapitre.",
   "feature_achievements": "Succès Multiplateforme",
   "feature_achievements_desc": "Débloquez des récompenses et des badges de complétion vérifiés synchronisés en toute fluidité entre vos appareils.",
   "feature_teams": "Équipes d'Apprentissage",
