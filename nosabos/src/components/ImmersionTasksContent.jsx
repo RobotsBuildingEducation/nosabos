@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { keyframes } from "@emotion/react";
 import { Box, Button, HStack, Text, usePrefersReducedMotion, VStack } from "@chakra-ui/react";
-import { FiCheck, FiInfo } from "react-icons/fi";
+import { FiCheck, FiInfo } from "../paperIcons";
 import AnimatedEllipsis from "./AnimatedEllipsis";
 import CompanionRewardDance from "./CompanionRewardDance";
 import { useThemeStore } from "../useThemeStore";

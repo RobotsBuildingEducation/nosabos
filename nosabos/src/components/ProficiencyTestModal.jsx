@@ -5,13 +5,13 @@ import {
   HStack,
   Modal,
   ModalBody,
-  ModalCloseButton,
-  ModalContent,
+    ModalContent,
   ModalOverlay,
   Text,
   VStack,
 } from "@chakra-ui/react";
-import { CheckIcon } from "@chakra-ui/icons";
+import { ModalCloseButton } from "../paperIcons/chakra";
+import { CheckIcon } from "../paperIcons";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound, submitActionSound } from "../constants/sounds";
 import dogSticker from "../assets/10.webp";

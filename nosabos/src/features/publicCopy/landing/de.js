@@ -54,6 +54,8 @@ export const copy = {
   "feature_score_desc": "Ein adaptives Bewertungssystem, das deine tatsächliche Leistung bei jeder Antwort erfasst und die Aufgabenschwierigkeit dynamisch anpasst.",
   "feature_elo": "Score",
   "feature_elo_desc": "Ein adaptives Bewertungssystem, das deine tatsächliche Leistung bei jeder Antwort erfasst und die Aufgabenschwierigkeit dynamisch anpasst.",
+  "feature_challenges": "Herausforderungen",
+  "feature_challenges_desc": "Meistere Situationen aus dem echten Leben, zum Beispiel Essen bestellen. Neue Herausforderungen öffnen sich, wenn dein Score steigt, und mit dem bestandenen Kapitelquiz hast du sie geschafft.",
   "feature_achievements": "Plattformübergreifende Erfolge",
   "feature_achievements_desc": "Verdiene verifizierte Abschluss-Auszeichnungen und Meilenstein-Abzeichen, die nahtlos über alle Geräte synchronisiert werden.",
   "feature_teams": "Lernteams",

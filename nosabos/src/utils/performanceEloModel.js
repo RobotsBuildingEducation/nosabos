@@ -29,6 +29,11 @@ export const SCORE_SCALE_VERSION = 4;
 // new, returning, or misplaced learners calibrate faster before settling to K=4.
 const K_FACTOR = 4;
 const MAX_K_FACTOR = 10;
+// A Score holds still when this share of level-matched answers is right: above
+// it the Score rises, below it falls. Chess Elo sits at one half, which let
+// learners climb past material they were still getting wrong half of the time.
+export const HOLDING_ACCURACY = 0.7;
+const HOLDING_SHIFT = 400 * Math.log10(HOLDING_ACCURACY / (1 - HOLDING_ACCURACY));
 export const INITIAL_RD = 120;
 const MIN_RD = 40;
 const MAX_RD = 200;
@@ -164,6 +169,10 @@ const SKILL_STATS_DECAY = 0.98;
 export const SKILL_SIGNAL_Z = 2.2;
 export const SKILL_SIGNAL_MIN_EVIDENCE = 5;
 
+// How likely a learner whose Score is right for them is to answer correctly.
+const expectedSuccess = (rating, difficulty) =>
+  1 / (1 + 10 ** ((difficulty - HOLDING_SHIFT - rating) / 400));
+
 const round3 = (value) => Math.round(value * 1000) / 1000;
 
 function updateSkillOffsets(existingSkills = {}, { skill, rating, difficulty, success, supportWeight }) {
@@ -174,7 +183,7 @@ function updateSkillOffsets(existingSkills = {}, { skill, rating, difficulty, su
     ? Math.max(-SKILL_OFFSET_BOUND, Math.min(SKILL_OFFSET_BOUND, Number(current.offset)))
     : 0;
   const skillRating = Math.max(MIN_RATING, Math.min(MAX_RATING, rating + priorOffset));
-  const expected = 1 / (1 + 10 ** ((difficulty - skillRating) / 400));
+  const expected = expectedSuccess(skillRating, difficulty);
   const skillK = count < SKILL_K_EARLY_COUNT ? SKILL_K_EARLY : SKILL_K;
   const surprise = success ? (1 - expected) * supportWeight : -expected;
   const rawOffset = priorOffset * SKILL_OFFSET_RETENTION + skillK * surprise;
@@ -184,6 +193,8 @@ function updateSkillOffsets(existingSkills = {}, { skill, rating, difficulty, su
   // Display statistics: surprise against the overall rating alone, with the
   // binary outcome (support lowers the answer's WEIGHT, never its result, so
   // always-modeled modes like phonics are not biased toward "focus area").
+  // Skills are only compared with each other here, so this stays on the plain
+  // Elo curve that the tallies already saved were counted on.
   const overallExpected = 1 / (1 + 10 ** ((difficulty - rating) / 400));
   const weight = Math.max(0.1, Math.min(1, Number(supportWeight) || 1));
   const finite = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
@@ -243,6 +254,17 @@ export function skillProfileForUser(user, targetLang) {
 // other practiced skills is real. Untagged skills read at the overall level,
 // so a small wobble near a band edge never shows a different level; a tagged
 // skill shows its own level only when it moves in the tag's direction.
+// How far a Score is through its CEFR band, 0–1, for the arc under each skill.
+// Only the top of the scale is ever full: a skill whose own estimate runs ahead
+// of the level shown stops just short, so a full arc always means finished.
+const ALMOST_FULL = 0.96;
+function levelProgress(score, level) {
+  const [floor, ceiling] = SCORE_LEVEL_BANDS[level];
+  if (score >= MAX_SCORE) return 1;
+  const next = ceiling === MAX_SCORE ? MAX_SCORE : ceiling + 1;
+  return Math.max(0, Math.min(ALMOST_FULL, (score - floor) / (next - floor)));
+}
+
 export function skillDisplayProfileForUser(user, targetLang) {
   const lang = String(targetLang || "es").toLowerCase();
   const base = internalEloForUser(user, lang);
@@ -283,15 +305,20 @@ export function skillDisplayProfileForUser(user, targetLang) {
       else if (z <= -SKILL_SIGNAL_Z) signal = "focus";
     }
     let level = overallLevel;
+    // Until a skill has enough answers of its own, it stands where the Score does.
+    const ownRating = entry.n >= SKILL_SIGNAL_MIN_EVIDENCE
+      ? Math.max(MIN_RATING, Math.min(MAX_RATING, base + entry.offset - meanOffset))
+      : base;
     if (signal) {
-      const own = practiceLevelForElo(eloToScore(
-        Math.max(MIN_RATING, Math.min(MAX_RATING, base + entry.offset - meanOffset)),
-      ));
+      const own = practiceLevelForElo(eloToScore(ownRating));
       const ownIndex = ELO_LEVELS.indexOf(own);
       if ((signal === "strength" && ownIndex > overallIndex) ||
           (signal === "focus" && ownIndex < overallIndex)) level = own;
     }
-    return { skill: entry.skill, level, signal, count: entry.count };
+    // At the very top of the Score there is nothing left to fill in.
+    const progress = base >= MAX_RATING && level === overallLevel
+      ? 1 : levelProgress(ratingToExactScore(ownRating), level);
+    return { skill: entry.skill, level, signal, count: entry.count, progress };
   });
 }
 const ELO_SUPPORT_WEIGHTS = Object.freeze({
@@ -322,6 +349,15 @@ export function eloToScore(value) {
   if (!Number.isFinite(rating)) return MIN_SCORE;
   // Fractional Elo changes accumulate before the next visible Score point.
   return Math.max(MIN_SCORE, Math.min(MAX_SCORE, Math.floor((rating - MIN_RATING) / ELO_PER_SCORE + 1e-8)));
+}
+
+// The Score with its fraction, for showing how far along the next step is.
+function ratingToExactScore(rating) {
+  return Math.max(MIN_SCORE, Math.min(MAX_SCORE, (rating - MIN_RATING) / ELO_PER_SCORE));
+}
+
+export function exactScoreForUser(user, targetLang) {
+  return ratingToExactScore(internalEloForUser(user, targetLang));
 }
 
 // Version 2 used a 1–700 Score. Preserve each CEFR band's relative position
@@ -368,6 +404,12 @@ function storedRating(bucket) {
   return scoreToElo(bucket.elo.scaleVersion === 2
     ? migrateScoreV2(rating)
     : migrateLegacyEloRating(rating));
+}
+
+function storedBestRating(bucket) {
+  const best = bucket?.elo?.bestRating;
+  return bucket?.elo?.scaleVersion === SCORE_SCALE_VERSION && Number.isFinite(best)
+    ? Math.max(MIN_RATING, Math.min(MAX_RATING, best)) : null;
 }
 
 export function normalizeEloLevel(value, fallback = "A1") {
@@ -434,6 +476,14 @@ export function internalEloForUser(user, targetLang) {
 
 export const scoreForUser = eloForUser;
 
+// The highest Score since the learner's level was last set. It opens challenges,
+// so one that has opened never closes again when the Score dips.
+export function bestScoreForUser(user, targetLang) {
+  const lang = String(targetLang || "es").toLowerCase();
+  const rating = internalEloForUser(user, lang);
+  return eloToScore(Math.max(rating, storedBestRating(user?.learningIntelligence?.[lang]) ?? rating));
+}
+
 export function practiceLevelForElo(rating) {
   const score = Number.isFinite(Number(rating)) ? Number(rating) : SCORE_LEVEL_DEFAULTS.A1;
   return ELO_LEVELS.find((level) => score <= SCORE_LEVEL_BANDS[level][1]) || "C2";
@@ -450,7 +500,7 @@ function difficultyRatingFor(questionLevel, difficultyScore = null) {
 
 export function eloDelta({ rating, questionLevel, difficultyScore, success, support = "independent", kFactor = K_FACTOR }) {
   const difficulty = difficultyRatingFor(questionLevel, difficultyScore);
-  const expected = 1 / (1 + 10 ** ((difficulty - rating) / 400));
+  const expected = expectedSuccess(rating, difficulty);
   // A supported answer is evidence of partial capability, not independent
   // mastery. A miss always counts as a miss regardless of offered support.
   const supportWeight = ELO_SUPPORT_WEIGHTS[support] ?? ELO_SUPPORT_WEIGHTS.prompted;
@@ -544,8 +594,14 @@ export function applyGradedOutcome(bucket = {}, event, fallbackLevel = "A1", now
     ? practiceLevelForElo(difficultyScore) : questionLevel;
   const difficulty = difficultyRatingFor(questionLevel, difficultyScore);
   const kFactor = adaptiveKFactor(bucket, { rating, difficulty, success: event.success, now });
-  const delta = quotedDelta
-    ?? eloDelta({ rating, questionLevel, difficultyScore, success: event.success, support, kFactor });
+  // Every question quoted while the learner is at 0 carries the starter jump to
+  // Score 1. Only the first right answer earns it; the rest (say, the other
+  // lines of the same story) are worth what they are at the current rating.
+  const starterJumpSpent = event.success && quotedDelta !== null &&
+    event.worth.ratingAtGeneration === MIN_RATING && rating > MIN_RATING;
+  const delta = quotedDelta !== null && !starterJumpSpent
+    ? quotedDelta
+    : eloDelta({ rating, questionLevel, difficultyScore, success: event.success, support, kFactor });
   const nextRating = rating === MIN_RATING && event.success && quotedDelta === null
     ? scoreToElo(1)
     : Math.max(MIN_RATING, Math.min(MAX_RATING, rating + delta));
@@ -596,6 +652,7 @@ export function applyGradedOutcome(bucket = {}, event, fallbackLevel = "A1", now
     version: 1,
     elo: {
       rating: nextRating,
+      bestRating: Math.max(rating, nextRating, storedBestRating(bucket) ?? MIN_RATING),
       scaleVersion: SCORE_SCALE_VERSION,
       rd: nextRd,
       ...(Object.keys(nextSkills).length ? { skills: nextSkills } : {}),

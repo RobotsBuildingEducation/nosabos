@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import {
   Alert,
   AlertIcon,
@@ -16,6 +16,7 @@ import {
   normalizeSupportLanguage,
 } from "../constants/languages";
 import { APP_SQUIRCLE_SHAPE } from "../theme";
+import { trackEventOnce } from "../utils/appEvents";
 import { useThemeStore } from "../useThemeStore";
 import RandomCharacter from "./RandomCharacter";
 import { SUBSCRIPTION_RECOVERY_EXPIRED_COPY } from "./subscriptionRecoveryCopy";
@@ -354,6 +355,11 @@ export default function SubscriptionGate({
   // Guest Pass card and invite code form, below the membership.
   inviteOptions = null,
 }) {
+  useEffect(() => {
+    // Patreon sends people back here, so once per visit.
+    if (!embedded) trackEventOnce("paywall", "paywall_viewed");
+  }, [embedded]);
+
   const lang = normalizeSupportLanguage(appLanguage, DEFAULT_SUPPORT_LANGUAGE);
   const copy = SUBSCRIBE_COPY[lang] || SUBSCRIBE_COPY.en;
   const flowCopy =

@@ -6,12 +6,11 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
-import { CloseIcon } from "@chakra-ui/icons";
+import { CloseIcon } from "../paperIcons";
 import {
   Accordion,
   AccordionButton,
-  AccordionIcon,
-  AccordionItem,
+    AccordionItem,
   AccordionPanel,
   Box,
   Button,
@@ -23,6 +22,7 @@ import {
   Text,
   VStack,
 } from "@chakra-ui/react";
+import { AccordionIcon } from "../paperIcons/chakra";
 
 import { BitcoinWalletSection } from "./IdentityDrawer";
 import BitcoinIntroCarousel from "./BitcoinIntroCarousel";

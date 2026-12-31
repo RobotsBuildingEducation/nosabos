@@ -54,16 +54,25 @@ export function buildAuthoredPhonicsDeck(curriculumByLevel, coverageByLevel, tar
 }
 
 // Remote progress may supply counts, never practice text or explanations.
+const millisOf = value => value?.toMillis?.() ?? (Number.isFinite(value) ? value : null);
+
 export function partitionPhonicsProgress(cards, documents) {
   const counts = {};
+  const collectedAt = {};
   for (const document of documents) {
     if (document.targetLang !== cards[0]?.targetLang || !Number.isSafeInteger(document.correctCount) || document.correctCount <= 0) continue;
     counts[document.letterId] = Math.max(counts[document.letterId] || 0, document.correctCount);
+    // Records from before collectedAt only know their last attempt.
+    const time = millisOf(document.collectedAt) ?? millisOf(document.lastAttemptAt);
+    if (time !== null) collectedAt[document.letterId] = Math.min(collectedAt[document.letterId] ?? time, time);
   }
+  // Decks are played from the front, so without a time the later card is the newer one.
+  const place = new Map(cards.map((card, index) => [card.id, index]));
+  const newestFirst = (a, b) => (collectedAt[b.id] ?? 0) - (collectedAt[a.id] ?? 0) || place.get(b.id) - place.get(a.id);
   return {
     counts,
     remaining: cards.filter(card => !counts[card.id]),
-    collected: cards.filter(card => counts[card.id]),
+    collected: cards.filter(card => counts[card.id]).sort(newestFirst),
   };
 }
 

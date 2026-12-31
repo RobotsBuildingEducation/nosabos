@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { Button } from "@chakra-ui/react";
-import { LuHeart, LuTicket } from "react-icons/lu";
+import { LuHeart, LuTicket } from "../paperIcons";
 import { submitActionSound } from "../constants/sounds";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { PASS_CROSS_APP_ENABLED } from "../utils/invitePassConfig";

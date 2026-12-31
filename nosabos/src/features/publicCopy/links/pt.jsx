@@ -185,7 +185,7 @@ export const hero = {
   "titleLead": "Crie bolsas de estudo",
   "titleAccent": "aprendendo.",
   "body": "Aprender aqui vai além de desenvolver habilidades. Com identidade descentralizada e recursos opcionais, cada passo do seu progresso pode destinar uma pequena contribuição a quem você escolher, transformando o aprendizado do dia a dia em bolsas de estudo.",
-  "focusAreas": ["TUTOR DE IDIOMAS", "TUTOR DE\nPROGRAMAÇÃO", "PLANEJADOR DE\nDUPLA CIDADANIA", "INVESTIMENTOS E\nNEGÓCIOS"],
+  "focusAreas": ["TUTOR DE\nIDIOMAS", "TUTOR DE\nPROGRAMAÇÃO", "PLANEJADOR DE\nDUPLA CIDADANIA", "INVESTIMENTOS E\nNEGÓCIOS"],
   "nahuaStoryFocus": "JOGO DE HISTÓRIAS\nEM NÁUATLE",
   "nahuaStoryVerb": "JOGUE",
   "nahuaStoryKicker": "Jogo de histórias em náuatle",

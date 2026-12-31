@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from "react";
-import { useToast } from "@chakra-ui/react";
+import { } from "@chakra-ui/react";
+import { useToast } from "../paperIcons/chakra";
 import { inviteBaseUrl, PASS_CROSS_APP_ENABLED } from "../utils/invitePassConfig";
 import { buildInviteUrl } from "../utils/invitePassModel";
 

@@ -204,10 +204,7 @@ export default function PaperPencilModal({
           }}
         >
           <VStack spacing={{ base: 4, md: 5 }} align="stretch">
-            <NotebookIllustration
-              isLightTheme={isLightTheme}
-              maxH={{ base: "172px", sm: "196px" }}
-            />
+            <NotebookIllustration maxW={{ base: "333px", sm: "379px" }} />
 
             <Text
               fontSize={{ base: "xs", sm: "sm" }}

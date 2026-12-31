@@ -1,11 +1,6 @@
 import React from "react";
 import { Box, HStack, VStack, Text, Button, Badge } from "@chakra-ui/react";
-import {
-  RiArrowLeftLine,
-  RiArrowRightLine,
-  RiLockLine,
-  RiTrophyLine,
-} from "react-icons/ri";
+import { RiArrowLeftLine, RiArrowRightLine, RiLockLine, RiTrophyLine } from "../paperIcons";
 import { APP_SQUIRCLE_SHAPE } from "../theme";
 import { translations } from "../utils/translation";
 import { normalizeSupportLanguage } from "../constants/languages";

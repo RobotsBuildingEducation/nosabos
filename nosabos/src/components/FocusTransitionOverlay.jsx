@@ -9,8 +9,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Accordion,
   AccordionButton,
-  AccordionIcon,
-  AccordionItem,
+    AccordionItem,
   AccordionPanel,
   Box,
   Button,
@@ -19,12 +18,14 @@ import {
   Text,
   VStack,
 } from "@chakra-ui/react";
-import { CheckIcon } from "@chakra-ui/icons";
-import { FiArrowRight, FiBookOpen } from "react-icons/fi";
+import { AccordionIcon } from "../paperIcons/chakra";
+import { CheckIcon, FiArrowRight, FiBookOpen } from "../paperIcons";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { keyframes } from "@emotion/react";
 
+import ChallengeCompleteNote from "./ChallengeCompleteNote";
 import CompanionRewardDance from "./CompanionRewardDance";
+import { chapterCompleteText } from "../utils/chapterCompletion";
 import useHandsFreeVoiceStore, {
   useHandsFreeVoiceAdapter,
 } from "../hooks/useHandsFreeVoiceStore";
@@ -245,6 +246,10 @@ export default function FocusTransitionOverlay({
       ? celebration.reward.title
       : "";
 
+  // A lesson can also finish its chapter or complete a challenge.
+  const chapterTitle = celebration?.reward?.chapterTitle || "";
+  const challenge = celebration?.reward?.challenge || null;
+
   const ctaLabel = isCleared
     ? plateUiCopy(appLanguage, PLATE_CLOSE_COPY)
     : nextLabel
@@ -272,12 +277,14 @@ export default function FocusTransitionOverlay({
           itemKey: `transition:${isCleared ? "cleared" : `${celebration?.completed || ""}->${celebration?.next || ""}`}:${rewardXp}`,
           hostingStyle: isCleared
             ? "Celebrate enthusiastically in 1-2 short sentences that Today's Focus is completely cleared and mention the XP bonus. Ask if they are ready to wrap up; when they confirm, call advance_to_next_course."
-            : "Celebrate the completed course + XP in one upbeat sentence, announce the next course ('Up Next'), and ask 'Ready to jump in?'. When they confirm, call advance_to_next_course.",
+            : "Celebrate the completed course + XP in one upbeat sentence (with the finished chapter or completed challenge when there is one), announce the next course ('Up Next'), and ask 'Ready to jump in?'. When they confirm, call advance_to_next_course.",
           snapshot: {
             isCleared,
             completedCourse: completedLabel || celebration?.completed || "",
             rewardXp: isCleared ? DAILY_PLATE_BONUS_XP : rewardXp,
             rewardTitle,
+            finishedChapter: chapterTitle,
+            completedChallenge: challenge?.[appLanguage] || challenge?.en || "",
             nextCourse: nextLabel || celebration?.next || "",
             nextCourseKind: celebration?.next || "",
             nextHint,
@@ -577,7 +584,9 @@ export default function FocusTransitionOverlay({
                     >
                       {isCleared
                         ? plateUiCopy(appLanguage, PLATE_CLEARED_COPY)
-                        : plateUiCopy(appLanguage, PLATE_EXERCISE_COMPLETE_COPY)}
+                        : chapterTitle
+                          ? chapterCompleteText(appLanguage)
+                          : plateUiCopy(appLanguage, PLATE_EXERCISE_COMPLETE_COPY)}
                     </Text>
                   </MotionBox>
 
@@ -595,12 +604,12 @@ export default function FocusTransitionOverlay({
                           bg="rgba(255, 255, 255, 0.16)"
                           border="1px solid rgba(255, 255, 255, 0.26)"
                         >
-                          <Text fontSize="xs" fontWeight="bold" letterSpacing="0.01em">
+                          <Text fontSize="xs" fontWeight="bold" letterSpacing="0.01em" display="flex" alignItems="center" gap={1.5}>
                             {completedLabel}
                             {celebration?.progress
                               ? ` ${celebration.progress.count}/${celebration.progress.target}`
-                              : ""}{" "}
-                            ✓
+                              : ""}
+                            <CheckIcon boxSize="1em" />
                           </Text>
                         </Box>
                       ) : null}
@@ -633,12 +642,18 @@ export default function FocusTransitionOverlay({
                     </HStack>
                   )}
 
-                  {!isCleared && rewardTitle ? (
+                  {isCleared && chapterTitle ? (
+                    <Text fontSize="sm" fontWeight="semibold" pt={0.5}>
+                      {chapterCompleteText(appLanguage)} {chapterTitle}
+                    </Text>
+                  ) : !isCleared && (chapterTitle || rewardTitle) ? (
                     <Text fontSize="xs" opacity={0.82} noOfLines={1} pt={0.5}>
-                      {rewardTitle}
+                      {chapterTitle || rewardTitle}
                     </Text>
                   ) : null}
                 </VStack>
+
+                <ChallengeCompleteNote challenge={challenge} appLanguage={appLanguage} />
 
                 {/* Animated Journey Stepper — shows the continuous flow */}
                 {stepStates.length > 1 && (

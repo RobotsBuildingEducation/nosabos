@@ -45,6 +45,49 @@ export function companionMemorySummary(lang, concept) {
   return fill(memoryCopy(lang, SAVED_FOR_TOMORROW), { concept });
 }
 
+// The line under a menu assistant reply that was saved for review.
+export const ASSISTANT_REVIEW_COPY = {
+  saved: {
+    en: "Saved for review",
+    es: "Guardado para repasar",
+    pt: "Salvo para revisar",
+    fr: "Gardé pour réviser",
+    it: "Salvato per il ripasso",
+    de: "Zum Wiederholen gemerkt",
+    ja: "復習用に保存しました",
+    zh: "已保存，稍后复习",
+    ru: "Сохранено для повторения",
+    ar: "اتحفظ للمراجعة",
+    hi: "दोहराने के लिए सहेजा",
+  },
+  undo: {
+    en: "Undo",
+    es: "Deshacer",
+    pt: "Desfazer",
+    fr: "Annuler",
+    it: "Annulla",
+    de: "Rückgängig",
+    ja: "元に戻す",
+    zh: "撤销",
+    ru: "Отменить",
+    ar: "تراجع",
+    hi: "वापस लें",
+  },
+  removed: {
+    en: "Removed from review",
+    es: "Quitado del repaso",
+    pt: "Removido da revisão",
+    fr: "Retiré des révisions",
+    it: "Tolto dal ripasso",
+    de: "Aus der Wiederholung entfernt",
+    ja: "復習から外しました",
+    zh: "已从复习中移除",
+    ru: "Убрано из повторения",
+    ar: "اتشال من المراجعة",
+    hi: "दोहराने की सूची से हटाया",
+  },
+};
+
 // Labels for the richer memory card: what the learner answered, the correct
 // form, and the companion's improvement tip.
 export const MEMORY_CARD_COPY = {
@@ -73,6 +116,33 @@ export const MEMORY_CARD_COPY = {
     ru: "Исправление",
     ar: "التصحيح",
     hi: "सुधार",
+  },
+  answer: {
+    en: "Answer",
+    es: "Respuesta",
+    pt: "Resposta",
+    fr: "Réponse",
+    it: "Risposta",
+    de: "Antwort",
+    ja: "答え",
+    zh: "答案",
+    ru: "Ответ",
+    ar: "الإجابة",
+    hi: "उत्तर",
+  },
+  // Tag on a weak spot saved because the learner looked at the answer.
+  withHelp: {
+    en: "With help",
+    es: "Con ayuda",
+    pt: "Com ajuda",
+    fr: "Avec de l'aide",
+    it: "Con aiuto",
+    de: "Mit Hilfe",
+    ja: "ヘルプを使用",
+    zh: "看了答案",
+    ru: "С подсказкой",
+    ar: "بمساعدة",
+    hi: "मदद से",
   },
   noAnswer: {
     en: "No answer given",

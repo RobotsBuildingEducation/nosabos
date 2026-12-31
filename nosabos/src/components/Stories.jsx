@@ -20,8 +20,7 @@ import {
   VStack,
   HStack,
   Center,
-  useToast,
-  Badge,
+    Badge,
   IconButton,
   Spacer,
   Divider,
@@ -32,12 +31,9 @@ import {
   SlideFade,
   Spinner,
 } from "@chakra-ui/react";
+import { useToast } from "../paperIcons/chakra";
 import { motion } from "framer-motion";
-import { FaArrowLeft, FaStop, FaPen, FaMicrophone } from "react-icons/fa";
-import { FiRadio, FiHeadphones } from "react-icons/fi";
-import { MdOutlineTranslate } from "react-icons/md";
-import { FaWandMagicSparkles } from "react-icons/fa6";
-import { PiSpeakerHighDuotone } from "react-icons/pi";
+import { FaMicrophone, MdOutlineTranslate, PiSpeakerHighDuotone } from "../paperIcons";
 import { useNavigate } from "react-router-dom";
 import {
   doc,

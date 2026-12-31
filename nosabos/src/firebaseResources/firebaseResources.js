@@ -144,6 +144,16 @@ export function logAnalyticsEvent(name, parameters) {
   });
 }
 
+// Waits for the quiet start below, so an event during startup never pulls
+// Analytics in early.
+let markAnalyticsStarted;
+const analyticsStarted = new Promise((resolve) => {
+  markAnalyticsStarted = resolve;
+});
+export function logAnalyticsEventWhenIdle(name, parameters) {
+  void analyticsStarted.then(() => logAnalyticsEvent(name, parameters));
+}
+
 // Start Analytics (page views, sessions) on every page that loads Firebase,
 // but only once the full-screen loader is gone and the browser is idle, so it
 // never competes with startup downloads.
@@ -161,6 +171,7 @@ function startAnalyticsWhenIdle() {
   const scheduledAt = Date.now();
   const start = () => {
     void loadAnalytics();
+    markAnalyticsStarted();
   };
   const startWhenIdle = () => {
     if (typeof window.requestIdleCallback === "function") {

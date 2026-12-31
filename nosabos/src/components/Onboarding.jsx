@@ -26,10 +26,10 @@ import {
   Menu,
   MenuButton,
   MenuList,
-  MenuItemOption,
   MenuOptionGroup,
 } from "@chakra-ui/react";
-import { ChevronDownIcon, SettingsIcon } from "@chakra-ui/icons";
+import { ChevronDownIcon, SettingsIcon } from "../paperIcons";
+import { MenuItemOption } from "../paperIcons/chakra";
 import { submitActionSound, selectSound } from "../constants/sounds";
 import useSoundSettings, {
   DEFAULT_TUTOR_VOLUME,
@@ -433,6 +433,7 @@ export default function Onboarding({
               maxW="600px"
               mx="auto"
               w="100%"
+              minH={stepId === "promises" ? undefined : "100%"}
               display="flex"
               flexDirection="column"
             >
@@ -499,11 +500,8 @@ export default function Onboarding({
                   <Box ref={promisesEndRef} h="1px" aria-hidden="true" />
                 </>
               ) : stepId === "details" ? (
-                <Box
-                  display="flex"
-                  flexDirection="column"
-                  mb={{ base: 4, md: 5 }}
-                >
+                // Like the first step, it sits in the middle of the room that is left.
+                <Box display="flex" flexDirection="column" my="auto">
                   <VStack align="stretch" spacing={4} w="100%">
                     {/* Username */}
                     {asksForName && (
@@ -588,11 +586,7 @@ export default function Onboarding({
                   </VStack>
                 </Box>
               ) : (
-                <Box
-                  display="flex"
-                  flexDirection="column"
-                  mb={{ base: 4, md: 5 }}
-                >
+                <Box display="flex" flexDirection="column" my="auto">
                   <VStack align="stretch" spacing={4} w="100%">
                     {/* Support Language */}
                     <Box

@@ -633,7 +633,7 @@ function MangaCover({
   const focusAreas = [
     heroCopy.nahuaStoryFocus || "NAHUATL\nSTORY GAME",
     ...(heroCopy.focusAreas || [
-      "LANGUAGE TUTOR",
+      "LANGUAGE\nTUTOR",
       "CODING\nTUTOR",
       "DUAL CITIZENSHIP PLANNER",
       "INVESTING & BUSINESS",

@@ -2232,7 +2232,12 @@ export function buildMemoryHighlightCue(memoryHighlight = null) {
     return `Companion memory (mention once, in 1 short warm sentence, only if it fits right now): the learner repaired "${concept}"${fix} a few days ago and a quick follow-up check is due today — invite them to see if it stuck${memoryHighlight.hasRepairCourse ? " (it's part of today's Repair course)" : ""}. Never lecture.`;
   }
   const more = Number(memoryHighlight.count) > 1 ? ` and ${Number(memoryHighlight.count) - 1} other tricky spot(s)` : "";
-  return `Companion memory (mention once, in 1 short warm sentence, only if it fits right now): recently the learner slipped on "${concept}"${fix}${more}. ${memoryHighlight.hasRepairCourse ? "Today's Focus has a quick Repair for it — offer to fix that first (e.g. \"Last time you mixed up … — want to fix that first?\")." : "Say you remember it and will help them practice it when it comes up."} Never lecture.`;
+  const [happened, offer] = memoryHighlight.askedAssistant
+    ? ["asked the assistant about", "try it on their own (e.g. \"You asked about … — want to try it yourself?\")"]
+    : memoryHighlight.assisted
+    ? ["looked at the answer for", "try it on their own first (e.g. \"Last time you peeked at … — want to try it yourself?\")"]
+    : ["slipped on", "fix that first (e.g. \"Last time you mixed up … — want to fix that first?\")"];
+  return `Companion memory (mention once, in 1 short warm sentence, only if it fits right now): recently the learner ${happened} "${concept}"${fix}${more}. ${memoryHighlight.hasRepairCourse ? `Today's Focus has a quick Repair for it — offer to ${offer}.` : "Say you remember it and will help them practice it when it comes up."} Never lecture.`;
 }
 
 export function buildAdapterStatePrompt(

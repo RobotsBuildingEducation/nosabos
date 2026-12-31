@@ -9,8 +9,7 @@
 // session; this screen is where it starts and ends.
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { Box, Button, HStack, Text, VStack } from "@chakra-ui/react";
-import { CheckCircleIcon } from "@chakra-ui/icons";
-import { FiHeadphones, FiPlay, FiRotateCcw } from "react-icons/fi";
+import { CheckCircleIcon, FiHeadphones, FiPlay, FiRotateCcw } from "../paperIcons";
 import { motion, useReducedMotion } from "framer-motion";
 
 import { WaveBar } from "./WaveBar";
@@ -65,6 +64,8 @@ import {
 } from "../utils/dailyPlateHeadline";
 import { loadLearningPath } from "../data/skillTree/index.js";
 import {
+  bestScoreForUser,
+  exactScoreForUser,
   scoreForUser,
   skillDisplayProfileForUser,
 } from "../utils/performanceEloModel";
@@ -645,6 +646,7 @@ export default function DailyPlateHome({
     }
   }, [appLanguage, now]);
   const currentScore = scoreForUser(user, targetLang);
+  const targetKey = String(targetLang || "es").toLowerCase();
   const currentSkillProfile = useMemo(
     () => skillDisplayProfileForUser(user, targetLang),
     [user, targetLang],
@@ -1113,6 +1115,10 @@ export default function DailyPlateHome({
         </Box>
         <PlateScoreJourney
           score={currentScore}
+          exactScore={exactScoreForUser(user, targetLang)}
+          bestScore={bestScoreForUser(user, targetLang)}
+          finishedQuizzes={user?.progress?.courseProgress?.[targetKey]?.finishedQuizzes}
+          placement={user?.proficiencyPlacements?.[targetKey]}
           skillProfile={currentSkillProfile}
           targetLang={targetLang}
           appLanguage={appLanguage}

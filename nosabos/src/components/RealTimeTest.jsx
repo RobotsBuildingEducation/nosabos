@@ -29,30 +29,19 @@ import {
   VStack,
   Wrap,
   WrapItem,
-  useToast,
-  Flex,
+    Flex,
   Modal,
   ModalOverlay,
   ModalContent,
   ModalHeader,
-  ModalCloseButton,
-  ModalBody,
+    ModalBody,
   Spinner,
 } from "@chakra-ui/react";
+import { ModalCloseButton, useToast } from "../paperIcons/chakra";
 import {
-  FaMicrophone,
-  FaMicrophoneSlash,
-  FaPause,
-  FaPlay,
-  FaStop,
-  FaDice,
-  FaRegCommentDots,
-  FaExclamation,
-  FaCheck,
-} from "react-icons/fa";
-import { ImPhoneHangUp } from "react-icons/im";
-import { RiVolumeUpLine } from "react-icons/ri";
-import { MdOutlineTranslate } from "react-icons/md";
+  FaMicrophone, FaMicrophoneSlash, FaPause, FaPlay, FaDice, FaRegCommentDots, FaExclamation,
+  FaCheck, ImPhoneHangUp, RiVolumeUpLine, MdOutlineTranslate,
+} from "../paperIcons";
 
 import {
   doc,
@@ -117,6 +106,7 @@ import { openGeminiCall } from "../utils/geminiPracticeCall";
 import { extractCEFRLevel, getCEFRPromptHint } from "../utils/cefrUtils";
 import { getAdultBeginnerToneRule } from "../utils/adultBeginnerTone";
 import useSoundSettings from "../hooks/useSoundSettings";
+import useFlowingText from "../hooks/useFlowingText";
 import useHandsFreeVoiceStore, {
   noteHandsFreeAudioTap,
   noteHandsFreeHandAction,
@@ -147,6 +137,8 @@ import {
 import { buildCurriculumPromptContext } from "../utils/lessonCurriculum";
 import { getResponsesUrl } from "../utils/proxyEndpoints";
 import { getReportedMicIssue } from "../utils/micAccess";
+import { trackEvent } from "../utils/appEvents";
+import useVoiceCallEvents from "../hooks/useVoiceCallEvents";
 import { getMicAccessInlineText } from "../utils/micAccessCopy";
 
 const RESPONSES_URL = getResponsesUrl();
@@ -445,6 +437,8 @@ function AlignedBubble({
   primaryLabel,
   secondaryLabel,
   primaryText,
+  flowId, // the live reply's id: its words appear one by one
+  isFlowFinished = false,
   primaryLang = "en",
   secondaryText,
   secondaryLang = "en",
@@ -485,8 +479,9 @@ function AlignedBubble({
     });
   }
   const visiblePairs = filterPairsForPrimaryText(pairs, primaryText);
+  const flowingText = useFlowingText(primaryText, flowId, isFlowFinished);
   const primaryNodes = decorate(
-    buildAlignedNodes(primaryText, visiblePairs, "lhs"),
+    buildAlignedNodes(flowingText, visiblePairs, "lhs"),
   );
   const secondaryNodes = decorate(
     buildAlignedNodes(secondaryText, visiblePairs, "rhs"),
@@ -843,6 +838,7 @@ export default function RealTimeTest({
   const supportLangRef = useRef(supportLang);
   const goalLocalizationBusyRef = useRef(false);
   const targetLangRef = useRef(targetLang);
+  useVoiceCallEvents("chat", status, err, targetLang);
   const pauseMsRef = useRef(pauseMs);
   const practicePronunciationRef = useRef(practicePronunciation);
   const cefrLevelRef = useRef(cefrLevel);
@@ -1772,6 +1768,9 @@ export default function RealTimeTest({
       clearAutoStopTimer();
       await stop({ preservePause: resume });
       setUiState("idle");
+      // Mic trouble is counted where its help window opens.
+      if (!getReportedMicIssue(e))
+        trackEvent("voice_problem", { surface: "chat", problem: "connect_failed" });
       setErr(
         getMicAccessInlineText(getReportedMicIssue(e), uiLang) ||
           e?.message ||
@@ -3284,6 +3283,7 @@ Return ONLY JSON:
     }
 
     if (t === "session.closed") {
+      trackEvent("voice_problem", { surface: "chat", problem: "dropped" });
       void stop();
       return;
     }
@@ -3491,8 +3491,9 @@ Return ONLY JSON:
           streamBuffersRef.current.set(mid, "");
           updateMessage(mid, (m) => ({
             ...m,
+            // The words already on screen come first; `buf` is only the last piece.
             textStream: "",
-            textFinal: ((m.textFinal || "") + " " + buf).trim(),
+            textFinal: `${m.textFinal || ""} ${m.textStream || ""}${buf}`.trim(),
           }));
         }
         const finalResponseText = extractResponseOutputText(data?.response);
@@ -3546,7 +3547,11 @@ Return ONLY JSON:
   }
 
   function pushMessage(m) {
-    setMessages((p) => [...p, m]);
+    setMessages((p) => {
+      // Two pieces of one reply can arrive before the screen redraws.
+      if (p.some((existing) => existing.id === m.id)) return p;
+      return [...p, m];
+    });
   }
   function updateMessage(id, updater) {
     setMessages((p) => p.map((m) => (m.id === id ? updater(m) : m)));
@@ -4373,6 +4378,11 @@ Return ONLY JSON:
                   primaryText={`${latestAssistantMessage.textFinal || ""}${
                     latestAssistantMessage.textStream || ""
                   }`}
+                  flowId={latestAssistantMessage.id}
+                  isFlowFinished={
+                    latestAssistantMessage.done ||
+                    latestAssistantMessage.source === "hist"
+                  }
                   primaryLang={
                     latestAssistantMessage.lang || targetLang || "es"
                   }

@@ -1,4 +1,6 @@
 import { awardProgressionAchievements, pubkeyFromNpub } from "../utils/achievements.js";
+import { appSurface, trackEvent } from "../utils/appEvents.js";
+import { bitcoinRecipientName } from "../constants/bitcoinRecipients.js";
 // src/hooks/useNostrWalletStore.js
 // NIP-60 (Cashu Wallets) and NIP-61 (Nutzaps) implementation
 // Zustand store for global wallet state
@@ -34,6 +36,9 @@ function loadCashuModules() {
       throw error;
     }));
 }
+
+const trackBitcoin = (name, fields) =>
+  trackEvent(name, { surface: appSurface(), ...fields });
 
 // Polyfill Buffer for browser
 if (typeof window !== "undefined") {
@@ -402,6 +407,7 @@ export const useNostrWalletStore = create((set, get) => ({
         isWalletReady: true,
         isCreatingWallet: false,
       });
+      trackBitcoin("bitcoin_wallet_created");
 
       await verifyAndUpdateBalance();
       await get().resumePendingDeposit();
@@ -528,6 +534,7 @@ export const useNostrWalletStore = create((set, get) => ({
         }
 
         removePendingDeposit(ownerPubkey);
+        trackBitcoin("bitcoin_deposit_completed", { sats: pendingDeposit.amount });
         set({ invoice: "", errorMessage: null });
         const newBalance = await get().verifyAndUpdateBalance();
         console.log("[Wallet] Deposit successful!", proofs);
@@ -629,6 +636,7 @@ export const useNostrWalletStore = create((set, get) => ({
       };
 
       savePendingDeposit(user.pubkey, pendingDeposit);
+      trackBitcoin("bitcoin_deposit_started", { sats: amountInSats });
       set({ invoice: quote.request, errorMessage: null });
       monitorPendingDeposit(pendingDeposit, options);
       console.log("[Wallet] Invoice created with modern Cashu client");
@@ -761,6 +769,10 @@ export const useNostrWalletStore = create((set, get) => ({
 
       await nutzapEvent.sign(signer);
       const acknowledged = await nutzapEvent.publish();
+      trackBitcoin("bitcoin_sent", {
+        sats: amount,
+        recipient: bitcoinRecipientName(recipientNpub),
+      });
       if (acknowledged?.size > 0 && pubkeyFromNpub(ownerNpub) === nutzapEvent.pubkey && nutzapEvent.pubkey !== recipientHex.toLowerCase()) {
         void awardProgressionAchievements({ npub: ownerNpub, source: "nosabos", events: [{
           metric: "spent_sats", id: nutzapEvent.id, amount, status: "confirmed", purpose: "tip", sender: nutzapEvent.pubkey, recipient: recipientHex,
@@ -768,7 +780,8 @@ export const useNostrWalletStore = create((set, get) => ({
       }
       console.log("[Wallet] Nutzap published!");
 
-      await verifyAndUpdateBalance();
+      const balanceLeft = await verifyAndUpdateBalance();
+      if (balanceLeft < 1) trackBitcoin("bitcoin_ran_out");
 
       return true;
     } catch (e) {

@@ -30,23 +30,16 @@ import {
   ModalOverlay,
   ModalContent,
   ModalBody,
-  ModalCloseButton,
   ModalHeader,
   Text,
   VStack,
   Badge,
 } from "@chakra-ui/react";
-import { CloseIcon } from "@chakra-ui/icons";
+import { ModalCloseButton } from "../paperIcons/chakra";
 import {
-  FaMicrophone,
-  FaMicrophoneSlash,
-  FaPause,
-  FaPlay,
-  FaRegCommentDots,
-  FaStop,
-} from "react-icons/fa";
-import { ImPhoneHangUp } from "react-icons/im";
-import { LuBadgeCheck } from "react-icons/lu";
+  CloseIcon, FaMicrophone, FaMicrophoneSlash, FaPause, FaPlay, FaRegCommentDots,
+  ImPhoneHangUp, LuBadgeCheck,
+} from "../paperIcons";
 import { useNavigate } from "react-router-dom";
 import { doc, getDoc, runTransaction } from "firebase/firestore";
 import {
@@ -83,6 +76,7 @@ import {
 } from "../utils/softStopButton";
 import { TTS_LANG_TAG } from "../utils/tts";
 import useSoundSettings from "../hooks/useSoundSettings";
+import useFlowingText from "../hooks/useFlowingText";
 import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
 import { detectNativeVoiceEscapeIntent } from "../utils/handsFreeVoice";
 import { submitActionSound, completeSound } from "../constants/sounds";
@@ -1000,12 +994,15 @@ function UserBubble({ label, text, textLang = "en" }) {
 function AssistantBubble({
   label,
   text,
+  flowId, // the live reply's id: its words appear one by one
+  isFlowFinished = false,
   textLang = "en",
   containerRef,
   primaryTextRef,
   contentOpacity = 1,
   contentTransform = "translateY(0px) scale(1)",
 }) {
+  const flowingText = useFlowingText(text, flowId, isFlowFinished);
   if (!text) return null;
   const themeMode = useThemeStore((s) => s.themeMode);
   const isLightTheme = themeMode === "light";
@@ -1050,7 +1047,7 @@ function AssistantBubble({
             unicodeBidi: "plaintext",
           }}
         >
-          {text}
+          {flowingText}
         </Text>
       </Box>
     </Box>
@@ -1870,8 +1867,9 @@ export default function ProficiencyTest() {
           streamBuffersRef.current.set(mid, "");
           updateMessage(mid, (m) => ({
             ...m,
+            // The words already on screen come first; `buf` is only the last piece.
             textStream: "",
-            textFinal: ((m.textFinal || "") + " " + buf).trim(),
+            textFinal: `${m.textFinal || ""} ${m.textStream || ""}${buf}`.trim(),
           }));
         }
         const finalResponseText = extractResponseOutputText(data?.response);
@@ -3150,6 +3148,8 @@ Return ONLY valid JSON:
                   text={`${latestAssistantMessage.textFinal || ""}${
                     latestAssistantMessage.textStream || ""
                   }`}
+                  flowId={latestAssistantMessage.id}
+                  isFlowFinished={latestAssistantMessage.done}
                 />
               </Box>
             </Center>

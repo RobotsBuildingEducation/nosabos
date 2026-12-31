@@ -54,6 +54,8 @@ export const copy = {
   "feature_score_desc": "回答ごとに真の実力を測定し、問題の難易度をリアルタイムに最適化する適応型レート評価モデル。",
   "feature_elo": "スコア",
   "feature_elo_desc": "回答ごとに真の実力を測定し、問題の難易度をリアルタイムに最適化する適応型レート評価モデル。",
+  "feature_challenges": "チャレンジ",
+  "feature_challenges_desc": "食べ物の注文など、実生活で使える力に挑戦。スコアが上がると新しいチャレンジが開き、チャプターのクイズに合格すると達成です。",
   "feature_achievements": "クロスプラットフォーム実績",
   "feature_achievements_desc": "複数のデバイスやプラットフォーム間でシームレスに同期される、検証済みの修了バッジと実績を獲得。",
   "feature_teams": "学習チーム",

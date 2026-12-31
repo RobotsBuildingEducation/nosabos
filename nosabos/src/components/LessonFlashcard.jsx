@@ -18,26 +18,16 @@ import {
   Button,
   IconButton,
   Badge,
-  useToast,
-  Spinner,
+    Spinner,
 } from "@chakra-ui/react";
+import { useToast } from "../paperIcons/chakra";
 import QuestionActionArea from "./QuestionActionArea";
 import FeedbackRail from "./FeedbackRail";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  RiCheckLine,
-  RiCloseLine,
-  RiStarLine,
-  RiEyeLine,
-  RiVolumeUpLine,
-  RiKeyboardLine,
-  RiMicLine,
-  RiStopCircleLine,
-  RiBookmarkLine,
-  RiStackLine,
-} from "react-icons/ri";
-import { FiHelpCircle } from "react-icons/fi";
-import { MdOutlineSupportAgent, MdKeyboard } from "react-icons/md";
+  RiVolumeUpLine, RiKeyboardLine, RiMicLine, RiStackLine, MdOutlineSupportAgent, MdKeyboard,
+} from "../paperIcons";
+import { oneColor } from "../paperIcons/tone";
 import ReactMarkdown from "react-markdown";
 import VirtualKeyboard from "./VirtualKeyboard";
 import {
@@ -48,6 +38,7 @@ import {
   TTS_LANG_TAG,
 } from "../utils/tts";
 import { useSpeechPractice } from "../hooks/useSpeechPractice";
+import { parseAnswerVerdict } from "../utils/answerVerdict.js";
 import { callResponses, DEFAULT_RESPONSES_MODEL } from "../utils/llm";
 import { simplemodel } from "../firebaseResources/firebaseResources";
 import useSoundSettings from "../hooks/useSoundSettings";
@@ -605,6 +596,7 @@ export default function LessonFlashcard({
   xpAwarded = 0,
   onCorrect, // Returns the confirmed XP for a correct answer.
   onIncorrect, // ({ concept, userAnswer, correctAnswer }) => void
+  onReveal, // () => void — the answer side was shown before a correct answer
   onCollect, // (card) => void — add to unit deck
   onNext, // () => void — proceed to next question
   onSkip, // () => void
@@ -703,7 +695,8 @@ export default function LessonFlashcard({
         }),
       });
       const trimmed = (response || "").trim().toUpperCase();
-      const isYes = trimmed.startsWith("YES");
+      const isYes = parseAnswerVerdict(trimmed);
+      if (isYes === null) throw new Error("The answer check gave no verdict.");
       let xp = 5;
       if (isYes && trimmed.includes("|")) {
         const parts = trimmed.split("|");
@@ -737,6 +730,13 @@ export default function LessonFlashcard({
     }
   };
 
+  const revealReportedRef = useRef(false);
+  const reportReveal = () => {
+    if (revealReportedRef.current || (showResult && isCorrect)) return;
+    revealReportedRef.current = true;
+    onReveal?.();
+  };
+
   useImperativeHandle(ref, () => ({
     submit(rawAnswer) {
       const spoken = String(rawAnswer || "").trim();
@@ -749,6 +749,7 @@ export default function LessonFlashcard({
     },
     reveal() {
       setIsFlipped(true);
+      reportReveal();
       return { ok: true, answer };
     },
     next() {
@@ -818,6 +819,7 @@ export default function LessonFlashcard({
   };
 
   const handleFlip = () => {
+    if (!isFlipped) reportReveal();
     setIsFlipped(!isFlipped);
   };
 
@@ -1360,6 +1362,7 @@ Provide a brief response in ${LANG_NAME(supportLang)} with two parts:
                             icon={<MdKeyboard size={20} />}
                             size="md"
                             variant="outline"
+                            sx={showKeyboard ? oneColor : undefined}
                             bg={showKeyboard ? "blue.500" : APP_SURFACE_MUTED}
                             color={showKeyboard ? "white" : APP_TEXT_PRIMARY}
                             onClick={() => setShowKeyboard(!showKeyboard)}

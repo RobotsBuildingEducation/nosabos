@@ -327,6 +327,9 @@ export default function NutzapTransactionsDrawer({
   onClose,
   userLanguage = "en",
   visualStyle = "default",
+  // The app passes its paper icons in; the village keeps the plain ones
+  refreshIcon = <RepeatIcon />,
+  closeIcon,
 }) {
   const ndkInstance = useNostrWalletStore((state) => state.ndkInstance);
   const fallbackNdkRef = useRef(null);
@@ -463,13 +466,13 @@ export default function NutzapTransactionsDrawer({
         maxW={{ base: "90vw", md: "sm" }}
         w={{ base: "90vw", md: "sm" }}
       >
-        <DrawerCloseButton top={4} right={4} />
+        <DrawerCloseButton top={4} right={4}>{closeIcon}</DrawerCloseButton>
         <DrawerHeader pb={3} pr={24}>
           <HStack spacing={2}>
             <Text fontSize="lg">{copy.title}</Text>
             <IconButton
               aria-label={copy.refresh}
-              icon={<RepeatIcon />}
+              icon={refreshIcon}
               isLoading={loading && transactions.length > 0}
               onClick={loadTransactions}
               size="xs"

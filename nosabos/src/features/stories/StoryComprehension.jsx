@@ -3,9 +3,10 @@ import { getSpeechPracticeErrorFeedback } from "../../utils/speechPracticeFeedba
 import { getStoryDifficulty } from "./storyPrompts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Avatar, Badge, Box, Button, Center, Flex, HStack, Icon, IconButton, SimpleGrid, Spinner, Text, VisuallyHidden, VStack } from "@chakra-ui/react";
-import { FiHeadphones, FiMic, FiPlay, FiRadio, FiRotateCcw, FiVolume2 } from "react-icons/fi";
-import { FaStop } from "react-icons/fa";
-import { MdOutlineTranslate } from "react-icons/md";
+import {
+  FiHeadphones, FiMic, FiPlay, FiRotateCcw, FiVolume2, MdOutlineTranslate,
+  FiCheck, FiX,
+} from "../../paperIcons";
 import RadioSignal from "./RadioSignal";
 import { primeStoryAudioLevels } from "./storyAudioLevels";
 import { primeTTSAudio, TTS_LANG_TAG } from "../../utils/tts";
@@ -1273,7 +1274,7 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
                 isSpeaking={isSpeaking}
                 accentColor={accentColor}
                 showIndicator={true}
-                indicatorIcon={<Icon as={isLeft ? FiMic : FiHeadphones} />}
+                indicatorIcon={<Icon as={isLeft ? FiMic : FiHeadphones} boxSize="1.3em" />}
               />
               <VStack spacing={1}>
                 <Text fontWeight={isSpeaking ? "700" : "600"} fontSize="md" color="var(--app-text-primary)">
@@ -1534,21 +1535,21 @@ export default function StoryComprehension({ mode, targetLang, supportLang, targ
             boxShadow = "0 0 0 1px var(--chakra-colors-green-400), 0 4px 12px rgba(72, 187, 120, 0.2)";
             indicatorBg = "green.500";
             indicatorBorderColor = "green.500";
-            indicatorContent = "✓";
+            indicatorContent = <FiCheck size={13} />;
           } else if (isWrongSelection) {
             borderColor = "red.400";
             bg = "rgba(245, 101, 101, 0.16)";
             boxShadow = "0 0 0 1px var(--chakra-colors-red-400), 0 4px 12px rgba(245, 101, 101, 0.2)";
             indicatorBg = "red.500";
             indicatorBorderColor = "red.500";
-            indicatorContent = "✕";
+            indicatorContent = <FiX size={13} />;
           } else if (isSelected) {
             borderColor = "purple.400";
             bg = "rgba(128, 90, 213, 0.16)";
             boxShadow = "0 0 0 1px var(--chakra-colors-purple-400), 0 4px 12px rgba(128, 90, 213, 0.25)";
             indicatorBg = "purple.400";
             indicatorBorderColor = "purple.400";
-            indicatorContent = "✓";
+            indicatorContent = <FiCheck size={13} />;
           }
 
           return (

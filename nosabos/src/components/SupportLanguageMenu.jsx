@@ -1,8 +1,9 @@
 import { useId } from "react";
-import { ChevronDownIcon } from "@chakra-ui/icons";
 import {
-  Box, Button, HStack, Menu, MenuButton, MenuItemOption, MenuList, MenuOptionGroup, Portal, Text,
+  Box, Button, HStack, Menu, MenuButton, MenuList, MenuOptionGroup, Portal, Text,
 } from "@chakra-ui/react";
+import { MenuItemOption } from "../paperIcons/chakra";
+import { ChevronDownIcon } from "../paperIcons/shared";
 
 export default function SupportLanguageMenu({
   options, value, onChange, onTriggerClick, labelId, menuLabel, portalRef,

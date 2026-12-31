@@ -54,6 +54,8 @@ export const copy = {
   "feature_score_desc": "Un sistema di valutazione adattivo che misura la tua vera abilità a ogni risposta e adatta dinamicamente la difficoltà.",
   "feature_elo": "Punteggio",
   "feature_elo_desc": "Un sistema di valutazione adattivo che misura la tua vera abilità a ogni risposta e adatta dinamicamente la difficoltà.",
+  "feature_challenges": "Sfide",
+  "feature_challenges_desc": "Mettiti alla prova in situazioni reali, come ordinare da mangiare. Nuove sfide si aprono quando il tuo punteggio sale, e le completi superando il quiz del capitolo.",
   "feature_achievements": "Obiettivi Multipiattaforma",
   "feature_achievements_desc": "Ottieni badge e premi di completamento verificati sincronizzati perfettamente tra tutti i dispositivi.",
   "feature_teams": "Squadre di Apprendimento",

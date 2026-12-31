@@ -1,5 +1,8 @@
 export const LANDING_TUTOR_CONNECT_TIMEOUT_MS = 20_000;
 export const LANDING_TUTOR_TURN_LIMIT = 5;
+// Google charges for as long as it listens, so a demo nobody answers hangs up.
+// Long enough that the learner can still take their time.
+export const LANDING_TUTOR_ANSWER_TIMEOUT_MS = 180_000;
 
 const LANGUAGE_NAMES = {
   en: "English", es: "Spanish", pt: "Brazilian Portuguese", fr: "French",
@@ -139,6 +142,7 @@ export class LandingTutorDemoSession {
       const transcript = String(event.transcript || "").trim().slice(0, 1600);
       if (!transcript || run.waitingForResponse || !run.bridge) return;
       run.waitingForResponse = true;
+      this.cancel(run.answerTimer);
       run.bridge.setInputAudioEnabled(false);
       run.turn += 1;
       this.update({ status: "thinking", learnerText: transcript });
@@ -164,6 +168,7 @@ export class LandingTutorDemoSession {
       run.waitingForResponse = false;
       run.bridge?.setInputAudioEnabled(true);
       this.update({ status: "listening" });
+      run.answerTimer = this.schedule(() => this.finish(run), LANDING_TUTOR_ANSWER_TIMEOUT_MS);
     }
   }
 
@@ -171,6 +176,7 @@ export class LandingTutorDemoSession {
     if (this.run !== run) return;
     this.run = null;
     this.cancel(run.connectTimer);
+    this.cancel(run.answerTimer);
     run.controller.abort();
     if (run.bridge) void run.bridge.close().catch(() => {});
     this.onAudioGraph(null);

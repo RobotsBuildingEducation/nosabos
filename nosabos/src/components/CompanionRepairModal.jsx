@@ -14,17 +14,15 @@ import {
   HStack,
   Modal,
   ModalBody,
-  ModalCloseButton,
-  ModalContent,
+    ModalContent,
   ModalFooter,
   ModalHeader,
   ModalOverlay,
   Text,
   VStack,
 } from "@chakra-ui/react";
-import { PiSparkleFill } from "react-icons/pi";
-import { RiMagicLine } from "react-icons/ri";
-import { TbBookmarkPlus, TbBookmarkFilled } from "react-icons/tb";
+import { ModalCloseButton } from "../paperIcons/chakra";
+import { PiSparkleFill, RiMagicLine, TbBookmarkPlus, TbBookmarkFilled } from "../paperIcons";
 
 import { recordPlateActivity } from "../utils/dailyPlate";
 import { markMemoryReinforced } from "../utils/companionMemory";

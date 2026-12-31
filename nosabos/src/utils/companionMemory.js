@@ -539,14 +539,27 @@ function resolveNpub(npub) {
   return "";
 }
 
+const MEMORY_MAX_NOTES = 40;
+
+// Notes arrive newest first. Help is asked for far more often than answers are
+// missed, so when the log is full the oldest help notes leave before any mistake.
+function trimMemoryNotes(notes = []) {
+  const overflow = notes.length - MEMORY_MAX_NOTES;
+  if (overflow <= 0) return notes;
+  const dropped = new Set(notes.filter((n) => n?.assisted).slice(-overflow));
+  return notes.filter((n) => !dropped.has(n)).slice(0, MEMORY_MAX_NOTES);
+}
+
 function mergeMemoryNotes(remoteNotes = [], localNotes = []) {
   const notesById = new Map();
   [...remoteNotes, ...localNotes].forEach((note) =>
     notesById.set(note?.id || JSON.stringify(note), note),
   );
-  return Array.from(notesById.values())
-    .sort((a, b) => (Number(b?.createdAt) || 0) - (Number(a?.createdAt) || 0))
-    .slice(0, 40);
+  return trimMemoryNotes(
+    Array.from(notesById.values()).sort(
+      (a, b) => (Number(b?.createdAt) || 0) - (Number(a?.createdAt) || 0),
+    ),
+  );
 }
 
 function patchQuestDayIntoStore(langKey, dayKey, data = {}) {
@@ -759,6 +772,7 @@ function buildMemoryNote({
   sourceContext,
   cefrLevel,
   skillTag = "",
+  assisted = false,
   dayKey,
   now,
 }) {
@@ -791,6 +805,8 @@ function buildMemoryNote({
     skillTag: resolvedTag,
     cefrLevel: displayCEFRLevel(cefrLevel, "Pre-A1"),
     severity: 1,
+    // The learner was shown the answer instead of missing it.
+    assisted,
     recommendedRepairMode: repairModeForError(errorType),
     companionSummary: companionMemorySummary(
       normalizedSupportLang,
@@ -830,19 +846,28 @@ async function enrichNoteFields({
   supportLang,
   sourceMode,
   knownTags = [],
+  assisted = false,
+  helpText = "",
 }) {
   const targetName = langName(targetLang);
   const normalizedSupportLang = normalizeMemorySupportLang(supportLang);
   const supportName = langName(normalizedSupportLang);
   const languageGuard = supportLanguageGuard(normalizedSupportLang);
   const input = [
-    `A learner studying ${targetName} just slipped up during a ${sourceMode} exercise.`,
+    assisted
+      ? `A learner studying ${targetName} asked to see the answer during a ${sourceMode} exercise instead of answering on their own.`
+      : `A learner studying ${targetName} just slipped up during a ${sourceMode} exercise.`,
     `Prompt / concept: ${concept}`,
-    userAnswer
-      ? `What the learner answered: ${userAnswer}`
-      : `The learner could not produce an answer.`,
+    assisted
+      ? `They gave no wrong answer, so never say they made a mistake.`
+      : userAnswer
+        ? `What the learner answered: ${userAnswer}`
+        : `The learner could not produce an answer.`,
     expectedAnswer ? `Expected answer: ${expectedAnswer}` : "",
-    `Explain the slip warmly and concretely so a teammate could repair it tomorrow.`,
+    helpText ? `The help they were shown: ${helpText.slice(0, 600)}` : "",
+    assisted
+      ? `Name the skill or word they needed help with, warmly and concretely. Speak to the learner as "you", never "they" or "the learner".`
+      : `Explain the slip warmly and concretely so a teammate could repair it tomorrow.`,
     languageGuard,
     `Write "did" and "tip" in ${supportName}. Write "fix" in ${targetName} when it's a word/phrase, otherwise in ${supportName}.`,
     `Write "tag" as a short lowercase English canonical skill slug (<=36 chars, e.g. "grammar:ser-vs-estar", "grammar:preterite-ir", "vocab:cuenta", "phonics:rr") naming the underlying skill so repeated mistakes cluster together.`,
@@ -850,7 +875,7 @@ async function enrichNoteFields({
       ? `This learner's existing skill tags: ${JSON.stringify(knownTags)}. If this slip is the same underlying skill as one of them, return that exact tag verbatim; only invent a new tag for a genuinely different skill.`
       : "",
     `Return ONLY strict minified JSON, no markdown, exactly:`,
-    `{"did":"<${supportName} only: what specifically was wrong, <=14 words>","fix":"<the correct form or answer>","tip":"<${supportName} only: one short encouraging memory tip, <=16 words>","tag":"<lowercase skill slug>"}`,
+    `{"did":"<${supportName} only: what specifically ${assisted ? "you needed help with" : "was wrong"}, <=14 words>","fix":"<the correct form or answer>","tip":"<${supportName} only: one short encouraging memory tip, <=16 words>","tag":"<lowercase skill slug>"}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -1000,6 +1025,10 @@ export function getCachedMemorySummaryText(targetLang, supportLang = "en") {
   );
 }
 
+// How the learner got the answer, for the prompts that read the log.
+const helpFlag = (note) =>
+  note.sourceMode === "assistant" ? { askedTheAssistant: true } : { askedForTheAnswer: true };
+
 async function generateMemorySummaryText({ notes, langKey, supportLang }) {
   const targetName = langName(langKey);
   const supportName = langName(supportLang);
@@ -1018,7 +1047,9 @@ async function generateMemorySummaryText({ notes, langKey, supportLang }) {
     whatWentWrong: n.mistake || "",
     activity: n.sourceMode || "",
     status: memoryStatusLabel(supportLang, n.status),
-    timesMissed: n.severity || 1,
+    ...(n.assisted
+      ? helpFlag(n)
+      : { timesMissed: n.severity || 1 }),
   }));
   const input = [
     `You write the digest line at the top of a mistake log for a ${targetName} course. Here is the current log (JSON):`,
@@ -1112,6 +1143,11 @@ export async function getOrBuildMemorySummary({
  * instead of stacking near-identical notes. Returns the stored note (or null
  * when nothing was written).
  *
+ * `assisted` means the learner was shown the answer (the help button, a flipped
+ * card) rather than getting it wrong. It saves a weak spot like any other, but
+ * never counts as a wrong answer for the Score and never adds to a note that
+ * today already has. Missing the same thing afterwards does.
+ *
  * The base note is written immediately (so a capture is never lost), then a
  * cheap Flash-Lite pass enriches it in the background with what went wrong + a
  * tip. Callers fire-and-forget; the enrichment patch lands a moment later.
@@ -1129,6 +1165,8 @@ export async function captureCompanionMemory({
   sourceContext,
   skillTag = "",
   gradedOutcome = true,
+  assisted = false,
+  helpText = "", // what the help said, so the note can name the right answer
   now = new Date(),
 }) {
   // Tutor, Conversations, and Flashcards capture without an npub prop; resolve
@@ -1144,7 +1182,7 @@ export async function captureCompanionMemory({
       sourceContext,
       expectedAnswer,
     });
-  if (gradedOutcome) {
+  if (gradedOutcome && !assisted) {
     void recordGradedOutcome({
       npub: resolveNpub(npub), targetLang, success: false,
       questionLevel: cefrLevel, worth: questionWorth, mode: sourceMode, concept,
@@ -1157,7 +1195,7 @@ export async function captureCompanionMemory({
       id: `goal-slip:${Date.now()}:${sourceMode}`, goalId: goalFocus.blueprint.goalId,
       target: concept, skillTag: resolvedSkillTag,
       observation: userAnswer || "", expectedAnswer: expectedAnswer || "", mode: goalFocus.blueprint.mode,
-      domain: sourceMode, success: false, support: "prompted",
+      domain: sourceMode, success: false, support: assisted ? "modeled" : "prompted",
     } });
     // Let clean lexical slips from Goal practice flow into FSRS flashcards too
     // (still bounded by daily/active caps and clean lexical gates).
@@ -1210,6 +1248,8 @@ export async function captureCompanionMemory({
           normalizeConceptKey(n.concept) === conceptKey)),
   );
 
+  if (assisted && dupeIndex >= 0) return notes[dupeIndex];
+
   let stored;
   let shouldEnrich = false;
   if (dupeIndex >= 0) {
@@ -1218,6 +1258,7 @@ export async function captureCompanionMemory({
     const supportLanguageChanged =
       normalizeMemorySupportLang(existing.supportLang) !==
       normalizedSupportLang;
+    const needsNewText = supportLanguageChanged || Boolean(existing.assisted);
     stored = {
       ...existing,
       supportLang: normalizedSupportLang,
@@ -1229,9 +1270,11 @@ export async function captureCompanionMemory({
         normalizedSupportLang,
         trimmedConcept,
       ),
-      mistake: supportLanguageChanged ? "" : existing.mistake || "",
-      tip: supportLanguageChanged ? "" : existing.tip || "",
-      enriched: supportLanguageChanged ? false : existing.enriched,
+      // A miss after help is a real mistake now, so describe it as one.
+      assisted: false,
+      mistake: needsNewText ? "" : existing.mistake || "",
+      tip: needsNewText ? "" : existing.tip || "",
+      enriched: needsNewText ? false : existing.enriched,
     };
     shouldEnrich =
       !stored.enriched ||
@@ -1248,6 +1291,7 @@ export async function captureCompanionMemory({
       sourceContext,
       cefrLevel,
       skillTag: inheritedTag,
+      assisted,
       dayKey,
       now,
     });
@@ -1256,7 +1300,7 @@ export async function captureCompanionMemory({
   }
 
   // Keep the log small even within a single heavy day.
-  const trimmed = notes.slice(0, 40);
+  const trimmed = trimMemoryNotes(notes);
   await persistBucket(npub, langKey, {
     notes: trimmed,
     lastPrunedDayKey: bucket.lastPrunedDayKey,
@@ -1266,7 +1310,7 @@ export async function captureCompanionMemory({
     id: `${stored.id}:${stored.severity}`, target: stored.concept, skillTag: stored.skillTag || "",
     expectedAnswer: stored.expectedAnswer,
     observation: stored.userAnswer, mode: stored.recommendedRepairMode, domain: stored.errorType,
-    severity: stored.severity, success: false, support: "prompted",
+    severity: stored.severity, success: false, support: assisted ? "modeled" : "prompted",
   } }).catch(error => console.warn("Repair intelligence save failed:", error));
 
   // Responsibly sync clean word/phrase slips into Flashcard SRS (nudges an
@@ -1301,7 +1345,7 @@ export async function captureCompanionMemory({
     void enrichNoteFields({
       concept: trimmedConcept,
       userAnswer: stored.userAnswer,
-      expectedAnswer: stored.expectedAnswer,
+      expectedAnswer: stored.expectedAnswer || stored.correction,
       targetLang: langKey,
       supportLang: normalizedSupportLang,
       sourceMode,
@@ -1309,6 +1353,8 @@ export async function captureCompanionMemory({
         useUserStore.getState?.()?.user || {},
         langKey,
       ),
+      assisted,
+      helpText,
     }).then((fields) =>
       enrichAndPatchNote({
         npub,
@@ -1322,6 +1368,191 @@ export async function captureCompanionMemory({
   }
 
   return stored;
+}
+
+/* -----------------------------------
+   Questions typed to the menu assistant
+----------------------------------- */
+// That chat is open ended, so this is picky on purpose: only a question about
+// one specific word or rule is saved, and anything unclear is left out. The note
+// is all it writes (no Score, no flashcard), so Undo takes everything back.
+const ASSISTANT_NOTES_PER_DAY = 3;
+const removedAssistantTopics = new Set(); // undone since the app opened
+let assistantQuestionQueue = Promise.resolve();
+
+// Compare wording without accents, capitals or punctuation.
+function plainWords(text) {
+  return String(text || "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+function assistantTopicKeys(langKey, { skillTag, expectedAnswer }) {
+  return [skillTag, plainWords(expectedAnswer)]
+    .filter(Boolean)
+    .map((topic) => `${langKey}|${topic}`);
+}
+
+// A check that hangs would hold up the next question's.
+const ASSISTANT_CHECK_LIMIT_MS = 40000;
+const askWithinLimit = (input) => {
+  let timer;
+  return Promise.race([
+    callResponses({ input }),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, ASSISTANT_CHECK_LIMIT_MS, "");
+    }),
+  ]).finally(() => clearTimeout(timer));
+};
+
+async function readAssistantQuestion({ question, reply, history, wordBreakdown, langKey, supportLang, knownTags, savedToday }) {
+  const targetName = langName(langKey);
+  const supportName = langName(supportLang);
+  const parsed = parseBlueprintJson(await askWithinLimit([
+    `A learner of ${targetName} typed something to the study assistant in their language app. Decide whether it shows ONE specific thing in ${targetName} they did not know and should practice tomorrow.`,
+    `Save it only when they ask about one specific ${targetName} word, phrase or grammar point: how to say it, what it means, or when or why it is used.`,
+    `Do NOT save: questions about the app, study plans or advice; culture or facts; small talk or thanks; ${targetName} they wrote just to chat; broad requests (a whole topic, a list of words, "teach me the past tense"); long texts to write or translate; questions about another language. If you are unsure, do not save.`,
+    wordBreakdown ? `They are using the word-breakdown mode, where a short phrase on its own means "how do I say this?".` : "",
+    savedToday.length
+      ? `Already saved from this chat today: ${JSON.stringify(savedToday.map((n) => `${n.concept} = ${n.expectedAnswer}`))}. If this continues one of them (another form of that word, another example, more detail), do not save it again.`
+      : "",
+    history ? `Earlier messages, only to understand the question:\n${history.slice(-1200)}` : "",
+    `What they typed:\n${question}`,
+    `What the assistant answered:\n${reply.slice(0, 1500)}`,
+    knownTags.length
+      ? `Existing skill tags: ${JSON.stringify(knownTags)}. If this is the same word or rule as one of them, return that exact tag.`
+      : "",
+    supportLanguageGuard(supportLang),
+    `"prompt" is a small practice cue in ${supportName} whose answer is "answer". For a word or phrase, only its plain ${supportName} translation, like a dictionary entry ("bread"): no riddle, no description, no "how do you say". For grammar, one concrete sentence or situation to put into ${targetName} ("I went to the market yesterday"), never the name or description of a rule. Never write the ${targetName} answer in it.`,
+    `Return ONLY strict minified JSON, no markdown. Either {"save":false} or exactly:`,
+    `{"save":true,"kind":"word" or "grammar","prompt":"<${supportName} only, <=12 words>","answer":"<the ${targetName} word or short phrase they needed, copied from the assistant's answer, <=6 words>","did":"<${supportName} only: what you asked about, speaking to the learner as "you", <=14 words>","tip":"<${supportName} only: one short encouraging memory tip, <=16 words>","tag":"<lowercase English skill slug, <=36 chars, e.g. "vocab:pan", "grammar:ser-vs-estar">"}`,
+  ].filter(Boolean).join("\n")));
+  if (parsed?.save !== true) return null;
+
+  const concept = String(parsed.prompt || "").trim();
+  const expectedAnswer = String(parsed.answer || "").trim();
+  const answerWords = plainWords(expectedAnswer);
+  if (!concept || concept.length > 120 || !answerWords || expectedAnswer.length > 80) return null;
+  if (plainWords(concept) === answerWords) return null; // the cue would be the answer
+  if (!plainWords(`${question} ${reply}`).includes(answerWords)) return null; // never invent one
+  if (!memoryTextMatchesSupportLanguage(concept, supportLang)) return null;
+
+  const grammar = parsed.kind === "grammar";
+  const tag = normalizeSkillTag(parsed.tag);
+  const fields = {
+    mistake: String(parsed.did || "").trim().slice(0, 200),
+    tip: String(parsed.tip || "").trim().slice(0, 200),
+  };
+  return {
+    concept,
+    expectedAnswer,
+    errorType: grammar ? "grammar" : "vocabulary",
+    // A tag the learner already has means "the same thing": keep it.
+    skillTag: knownTags.includes(tag)
+      ? tag
+      : (!grammar && deriveFallbackSkillTag({ errorType: "vocabulary", expectedAnswer })) || tag,
+    ...(enrichmentMatchesSupportLanguage(fields, supportLang) ? fields : { mistake: "", tip: "" }),
+  };
+}
+
+async function saveAssistantQuestion({ targetLang, supportLang, question, reply, history = "", wordBreakdown = false, npub, now }) {
+  const langKey = normalizePlateLang(targetLang);
+  const normalizedSupportLang = normalizeMemorySupportLang(supportLang);
+  const dayKey = getCompanionDayKey(now);
+  // Past this length it is a text to work on, not a question.
+  if (!question || question.length > 300 || !reply || !dayKey) return null;
+
+  const user = () => useUserStore.getState?.()?.user || {};
+  const savedToday = readBucket(user(), langKey).notes.filter(
+    (n) => n.createdDayKey === dayKey && n.sourceMode === "assistant",
+  );
+  if (savedToday.length >= ASSISTANT_NOTES_PER_DAY) return null;
+
+  const found = await readAssistantQuestion({
+    question, reply, history, wordBreakdown, langKey,
+    supportLang: normalizedSupportLang,
+    knownTags: collectKnownSkillTags(user(), langKey),
+    savedToday,
+  });
+  if (!found || resolveNpub() !== npub) return null; // someone else signed in meanwhile
+  if (assistantTopicKeys(langKey, found).some((key) => removedAssistantTopics.has(key))) return null;
+
+  // Follow-ups, and anything already waiting for review, stay one note.
+  const bucket = readBucket(user(), langKey);
+  const alreadyWaiting = bucket.notes.some(
+    (n) =>
+      n.status !== MEMORY_STATUS.reinforced &&
+      n.status !== MEMORY_STATUS.expired &&
+      (!n.expiresAfterDayKey || n.expiresAfterDayKey >= dayKey) &&
+      ((found.skillTag && n.skillTag === found.skillTag) ||
+        plainWords(n.expectedAnswer || n.correction) === plainWords(found.expectedAnswer) ||
+        normalizeConceptKey(n.concept) === normalizeConceptKey(found.concept)),
+  );
+  if (alreadyWaiting) return null;
+
+  const note = {
+    ...buildMemoryNote({
+      ...found,
+      targetLang: langKey,
+      supportLang: normalizedSupportLang,
+      sourceMode: "assistant",
+      sourceContext: "assistant",
+      cefrLevel: performanceContextFor(user(), langKey).suggestedQuestionLevel,
+      assisted: true,
+      dayKey,
+      now,
+    }),
+    errorType: found.errorType,
+    recommendedRepairMode: repairModeForError(found.errorType),
+    mistake: found.mistake,
+    tip: found.tip,
+    enriched: true,
+  };
+  await persistBucket(npub, langKey, {
+    notes: trimMemoryNotes([note, ...bucket.notes]),
+    lastPrunedDayKey: bucket.lastPrunedDayKey,
+  });
+  try {
+    useNotesStore.getState?.().triggerDoneAnimation?.();
+  } catch {
+    /* non-fatal: the note is already saved */
+  }
+  return note;
+}
+
+/**
+ * Save a weak spot from a question typed to the menu assistant, once its answer
+ * is complete. Returns the new note, or null when there was nothing to save.
+ * One at a time, so a quick follow-up sees the note before it.
+ */
+export function captureAssistantQuestion({ now = new Date(), ...args }) {
+  const npub = resolveNpub();
+  const saving = assistantQuestionQueue
+    .then(() => saveAssistantQuestion({ ...args, npub, now }))
+    .catch((error) => {
+      console.warn("Assistant question save failed:", error);
+      return null;
+    });
+  assistantQuestionQueue = saving;
+  return saving;
+}
+
+/** Undo for the line under the assistant's reply. */
+export async function removeAssistantNote({ targetLang, noteId }) {
+  const langKey = normalizePlateLang(targetLang);
+  const bucket = readBucket(useUserStore.getState?.()?.user || {}, langKey);
+  const note = bucket.notes.find((n) => n.id === noteId);
+  // Missing it since then makes it a real mistake, which Undo leaves alone.
+  if (!note?.assisted) return false;
+  for (const key of assistantTopicKeys(langKey, note)) removedAssistantTopics.add(key);
+  await persistBucket(resolveNpub(), langKey, {
+    notes: bucket.notes.filter((n) => n.id !== noteId),
+    lastPrunedDayKey: bucket.lastPrunedDayKey,
+  });
+  return true;
 }
 
 const memoryLocalizationInflight = new Map();
@@ -1370,6 +1601,7 @@ export async function ensureCompanionMemoryLocalization({
         targetLang: langKey,
         supportLang: normalizedSupportLang,
         sourceMode: note.sourceMode,
+        assisted: Boolean(note.assisted),
       });
       const fields =
         generatedFields ||
@@ -1918,6 +2150,8 @@ export function getVoiceMemoryHighlight(user, targetLang, { courses = [], now = 
     concept: String(lead.concept || "").slice(0, 120),
     correction: String(lead.correction || lead.expectedAnswer || "").slice(0, 120),
     isCheck: isNoteDueForVerification(lead, todayKey),
+    assisted: Boolean(lead.assisted),
+    askedAssistant: Boolean(lead.assisted) && lead.sourceMode === "assistant",
     count: ranked.length,
     hasRepairCourse: Array.isArray(courses)
       ? courses.some((course) => course?.kind === "repair" && !course?.done)
@@ -1932,7 +2166,7 @@ function repairItemsFromNotes(ranked = [], now = new Date()) {
   return ranked.map((n) => ({
     memoryId: n.id,
     concept: n.concept,
-    expectedAnswer: n.expectedAnswer || "",
+    expectedAnswer: n.expectedAnswer || n.correction || "",
     userAnswer: n.userAnswer || "",
     errorType: n.errorType,
     skillTag: n.skillTag || "",
@@ -1946,7 +2180,7 @@ function repairItemsFromNotes(ranked = [], now = new Date()) {
     // instead of just naming the concept. Free-form per sourceMode.
     sourceContext: n.sourceContext || "",
     originalConcept: n.concept,
-    originalAnswer: n.expectedAnswer || "",
+    originalAnswer: n.expectedAnswer || n.correction || "",
     cefrLevel: n.cefrLevel,
     summary: n.companionSummary || "",
   }));
@@ -2621,6 +2855,7 @@ function buildBatchInput({
     improvementTip: n.tip || "",
     errorType: n.errorType,
     severity: n.severity || 1,
+    ...(n.assisted ? helpFlag(n) : {}),
     ...(isNoteDueForVerification(n, todayKey)
       ? { isVerificationCheck: true }
       : {}),
@@ -2635,7 +2870,7 @@ function buildBatchInput({
   return [
     `You are the learner's friendly language-learning companion (a small pet character) for a ${targetName} course.`,
     `Write the "message" and every "tip" in ${supportName}. Write each practice "prompt" and "answer" in ${targetName}.`,
-    `These are the weak spots the learner struggled with most recently (JSON). If an item has isVerificationCheck:true, the learner repaired it a few days ago — give them a fresh, less-hinted transfer check to verify retention:`,
+    `These are the weak spots the learner struggled with most recently (JSON). An item with askedForTheAnswer:true was not a mistake: they looked at the answer, so give them a chance to produce it on their own. One with askedTheAssistant:true was a question they typed to the study assistant, not a mistake either. If an item has isVerificationCheck:true, the learner repaired it a few days ago — give them a fresh, less-hinted transfer check to verify retention:`,
     JSON.stringify(notes),
     completion,
     carry,

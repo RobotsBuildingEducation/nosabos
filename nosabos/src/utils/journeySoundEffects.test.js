@@ -150,7 +150,7 @@ test("JourneyRecordingModal wires selectSound and submitActionSound", () => {
 
   // Record again button
   assert.ok(
-    fileContent.includes('import { MdReplay } from "react-icons/md";'),
+    /import \{[^}]*\bMdReplay\b[^}]*\} from "\.\.\/paperIcons"/.test(fileContent),
     "JourneyRecordingModal should import MdReplay",
   );
   assert.ok(

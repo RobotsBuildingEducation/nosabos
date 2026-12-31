@@ -9,7 +9,7 @@ import {
   Text,
   IconButton,
 } from "@chakra-ui/react";
-import { MdClose, MdBackspace, MdSpaceBar } from "react-icons/md";
+import { MdClose, MdBackspace, MdSpaceBar } from "../paperIcons";
 import { APP_SQUIRCLE_SHAPE } from "../theme";
 
 // Japanese Hiragana keyboard layout

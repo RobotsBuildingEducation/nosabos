@@ -44,6 +44,10 @@ export default function FeedbackContactModal({
   isOpen,
   onClose,
   language = DEFAULT_SUPPORT_LANGUAGE,
+  // The app passes its paper icons in; the other pages keep the plain ones
+  mailIcon = <GmailIcon size={18} />,
+  InstagramIcon = FaInstagram,
+  closeIcon,
   title,
   body,
   emailSubject = "Feedback",
@@ -74,7 +78,7 @@ export default function FeedbackContactModal({
         <ModalHeader textAlign="center" sx={TIGHT_HEADER_SX}>
           <Text>{title}</Text>
         </ModalHeader>
-        <ModalCloseButton />
+        <ModalCloseButton>{closeIcon}</ModalCloseButton>
         <ModalBody pb={2} sx={TIGHT_BODY_SX}>
           <Text color="var(--app-text-secondary)">{body}</Text>
         </ModalBody>
@@ -90,7 +94,7 @@ export default function FeedbackContactModal({
               w="100%"
               minH="52px"
               px={7}
-              leftIcon={<Icon as={FaInstagram} boxSize="20px" />}
+              leftIcon={<Icon as={InstagramIcon} boxSize="20px" />}
               bg="linear-gradient(135deg, #833ab4, #c13584, #f77737)"
               color="white"
               boxShadow="0px 4px 0px #7a245d"
@@ -118,7 +122,7 @@ export default function FeedbackContactModal({
               w="100%"
               minH="52px"
               px={7}
-              leftIcon={<GmailIcon size={18} />}
+              leftIcon={mailIcon}
               bg="var(--app-surface-elevated)"
               color="var(--app-text-primary)"
               border="1px solid"

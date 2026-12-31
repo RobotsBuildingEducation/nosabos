@@ -11,16 +11,15 @@ import {
   ListItem,
   Modal,
   ModalBody,
-  ModalCloseButton,
-  ModalContent,
+    ModalContent,
   ModalHeader,
   ModalOverlay,
   Text,
   useDisclosure,
-  useToast,
-  VStack,
+    VStack,
 } from "@chakra-ui/react";
-import { CloseIcon } from "@chakra-ui/icons";
+import { ModalCloseButton, useToast } from "../../paperIcons/chakra";
+import { CloseIcon } from "../../paperIcons";
 import {
   addMembersToTeam,
   createTeam,

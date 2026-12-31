@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Box, Button, HStack, Icon, Text, VStack } from "@chakra-ui/react";
 import {
   FaArrowRight, FaBitcoin, FaGlobeAmericas, FaGraduationCap, FaQrcode, FaSchool, FaUserGraduate,
-} from "react-icons/fa";
+} from "../paperIcons";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound, submitActionSound } from "../constants/sounds";
 import { getLanguageDirection } from "../constants/languages";

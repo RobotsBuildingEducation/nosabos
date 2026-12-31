@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Button, HStack, Menu, MenuButton, MenuItemOption, MenuList, MenuOptionGroup, Portal } from "@chakra-ui/react";
-import { ChevronDown, Mic, Square } from "lucide-react";
+import { Button, HStack, Menu, MenuButton, MenuList, MenuOptionGroup, Portal } from "@chakra-ui/react";
+import { MenuItemOption } from "../paperIcons/chakra";
+import { ChevronDown, Stop } from "../paperIcons/strokes";
+import { Mic } from "../paperIcons/things";
 import VoiceOrb from "./VoiceOrbNext";
 import VoiceWaveIcon from "./VoiceWaveIcon";
 import { getPracticeLanguageOptions, LANGUAGE_LOCALES } from "../constants/languages";
@@ -150,7 +152,7 @@ export default function LandingTutorDemo({ copy, lang, visible = true }) {
       </div>
       <div className="lp-demo-controls">
         <button type="button" onClick={active ? () => controllerRef.current?.stop() : start}>
-          {active ? <Square size={14} /> : <Mic size={15} />}
+          {active ? <Stop size={14} /> : <Mic size={17} />}
           {active ? session.status === "connecting" ? words.cancel : words.stop
             : session.status === "idle" ? words.start : words.retry}
         </button>

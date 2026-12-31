@@ -3,7 +3,7 @@ import test from "node:test";
 import fs from "node:fs";
 import vm from "node:vm";
 import { buildLandingTutorInstructions, getLandingTutorError, LandingTutorDemoSession,
-  LANDING_TUTOR_CONNECT_TIMEOUT_MS, LANDING_TUTOR_TURN_LIMIT } from "./landingTutorDemo.js";
+  LANDING_TUTOR_ANSWER_TIMEOUT_MS, LANDING_TUTOR_CONNECT_TIMEOUT_MS, LANDING_TUTOR_TURN_LIMIT } from "./landingTutorDemo.js";
 
 function fakeClock() {
   let now = 0, id = 0;
@@ -182,6 +182,26 @@ test("connected lessons have no countdown or one-minute cutoff", async () => {
   assert.equal(h.controller.state.status, "listening", "the learner can take their time");
   h.controller.stop();
   assert.equal(h.closes, 1);
+});
+
+test("a demo nobody answers hangs up, and each answer gets the full wait", async () => {
+  const h = harness();
+  await h.controller.start();
+  h.event({ type: "response.done", response_id: "opening" });
+  h.clock.advance(LANDING_TUTOR_ANSWER_TIMEOUT_MS - 1);
+  assert.equal(h.controller.state.status, "listening");
+  h.event({ type: "conversation.item.input_audio_transcription.completed", transcript: "hola" });
+  assert.equal(h.clock.size, 0, "the wait ends with the answer");
+  h.event({ type: "response.done", response_id: "feedback" });
+  h.event({ type: "response.done", response_id: "second-word" });
+  // Background noise is not an answer.
+  h.event({ type: "conversation.item.input_audio_transcription.completed", transcript: " " });
+  h.clock.advance(LANDING_TUTOR_ANSWER_TIMEOUT_MS - 1);
+  assert.equal(h.controller.state.status, "listening");
+  h.clock.advance(1);
+  assert.equal(h.controller.state.status, "ended");
+  assert.equal(h.closes, 1);
+  assert.equal(h.clock.size, 0);
 });
 
 test("cancel and a connection timeout abort pending startup, reject stale events, and close late bridges", async () => {

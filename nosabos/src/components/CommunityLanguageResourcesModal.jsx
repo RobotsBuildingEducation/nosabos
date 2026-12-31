@@ -5,16 +5,15 @@ import {
   Link,
   Modal,
   ModalBody,
-  ModalCloseButton,
-  ModalContent,
+    ModalContent,
   ModalFooter,
   ModalHeader,
   ModalOverlay,
   Text,
   VStack,
 } from "@chakra-ui/react";
-import { FiExternalLink } from "react-icons/fi";
-import { LuHeartHandshake } from "react-icons/lu";
+import { ModalCloseButton } from "../paperIcons/chakra";
+import { FiExternalLink, LuHeartHandshake } from "../paperIcons/shared";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
   getLanguageDirection,

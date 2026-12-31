@@ -28,16 +28,14 @@ import {
   Spinner,
 } from "@chakra-ui/react";
 import {
-  PiSpeakerHighDuotone,
-  PiLightningDuotone,
-  PiStopDuotone,
-} from "react-icons/pi";
-import { FaMicrophone } from "react-icons/fa";
+  PiSpeakerHighDuotone, PiLightningDuotone, PiStopDuotone, FaMicrophone, MdKeyboard, MdMenuBook,
+  FiArrowRight,
+  FiCheck,
+} from "../paperIcons";
 import { doc, onSnapshot } from "firebase/firestore";
-import { MdKeyboard, MdMenuBook } from "react-icons/md";
-import { FiArrowRight, FiHelpCircle } from "react-icons/fi";
 import useUserStore from "../hooks/useUserStore";
 import { createReadingSpeechRecorder } from "../utils/readingSpeechRecorder";
+import { useToast } from "../paperIcons/chakra";
 import { canRecordSpeech, transcribeAnswer } from "../utils/spokenAnswer";
 import { getSpeechPracticeErrorFeedback } from "../utils/speechPracticeFeedback";
 import { WaveBar } from "./WaveBar";
@@ -936,6 +934,7 @@ export default function History({
     [userLanguage],
   );
   const t = useT(uiLang);
+  const toast = useToast();
   const user = useUserStore((s) => s.user);
   const preparedQuestion = usePreparedLessonQuestion("reading", lesson);
   const playSound = useSoundSettings((s) => s.playSound);
@@ -1854,6 +1853,7 @@ export default function History({
       isCorrect = submittedAnswer === reviewQuestion.answer;
     } else {
       // Text / fill-in-the-blank: AI evaluation
+      let verdict;
       setIsCheckingAnswer(true);
       try {
         const prompt = [
@@ -1875,15 +1875,29 @@ export default function History({
           `Reply with ONLY valid JSON: {"correct":true} or {"correct":false}`,
         ].join("\n");
         const raw = await callResponses({ model: MODEL, input: prompt });
-        const parsed = safeParseJSON(raw);
-        isCorrect = parsed?.correct === true;
-      } catch {
-        // Fallback to exact match on error
-        isCorrect =
-          submittedAnswer.trim().toLowerCase() ===
-          reviewQuestion.answer.trim().toLowerCase();
+        verdict = safeParseJSON(raw)?.correct;
       } finally {
         setIsCheckingAnswer(false);
+      }
+      isCorrect =
+        verdict === true ||
+        // Without a verdict, only an exact match can be called right.
+        (typeof verdict !== "boolean" &&
+          submittedAnswer.trim().toLowerCase() ===
+            String(reviewQuestion.answer || "").trim().toLowerCase());
+      if (!isCorrect && typeof verdict !== "boolean") {
+        // The check itself failed: the answer stays for the learner to resend.
+        toast({
+          title: t("flashcard_eval_error_title"),
+          description: t("flashcard_eval_error_desc"),
+          status: "error",
+          duration: 3000,
+        });
+        setReviewCorrect(null);
+        return {
+          ok: false,
+          error: "The answer could not be checked. It was not marked wrong. Ask the learner to try again.",
+        };
       }
     }
 
@@ -3424,7 +3438,7 @@ Return ONLY valid JSON:
                       }
                       flexShrink={0}
                     >
-                      ✓
+                      <FiCheck size={16} />
                     </Flex>
                     <Box flex="1" minW={0}>
                       <Text

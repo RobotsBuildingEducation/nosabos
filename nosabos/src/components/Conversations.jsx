@@ -26,8 +26,7 @@ import {
   IconButton,
   Modal,
   ModalBody,
-  ModalCloseButton,
-  ModalContent,
+    ModalContent,
   ModalHeader,
   ModalOverlay,
   Text,
@@ -38,21 +37,12 @@ import {
   useDisclosure,
   useBreakpointValue,
 } from "@chakra-ui/react";
+import { ModalCloseButton } from "../paperIcons/chakra";
 import { layoutWithLines, prepareWithSegments } from "@chenglou/pretext";
 import {
-  FaMicrophone,
-  FaMicrophoneSlash,
-  FaPause,
-  FaPlay,
-  FaStop,
-  FaCheckCircle,
-  FaDice,
-  FaRegCommentDots,
-} from "react-icons/fa";
-import { ImPhoneHangUp } from "react-icons/im";
-import { MdOutlineTranslate } from "react-icons/md";
-import { FiSettings } from "react-icons/fi";
-import { RiVolumeUpLine } from "react-icons/ri";
+  FaMicrophone, FaMicrophoneSlash, FaPause, FaPlay, FaCheckCircle, FaDice, FaRegCommentDots,
+  ImPhoneHangUp, MdOutlineTranslate, FiSettings, RiVolumeUpLine,
+} from "../paperIcons";
 import ConversationAccountDrawer from "./ConversationAccountDrawer";
 
 import { doc, setDoc, getDoc, increment, updateDoc } from "firebase/firestore";
@@ -128,6 +118,7 @@ import {
   getRandomFallbackTopic,
 } from "../data/conversationTopics";
 import useSoundSettings from "../hooks/useSoundSettings";
+import useFlowingText from "../hooks/useFlowingText";
 import useHandsFreeVoiceStore, {
   useHandsFreeCallControls,
   useHandsFreeSurfaceCallReport,
@@ -159,6 +150,8 @@ import {
 
 import { generateStarterPhrase, isFoundationStarterLevel } from "../utils/starterPhrase";
 import { getReportedMicIssue } from "../utils/micAccess";
+import { trackEvent } from "../utils/appEvents";
+import useVoiceCallEvents from "../hooks/useVoiceCallEvents";
 import { getMicAccessInlineText } from "../utils/micAccessCopy";
 
 const AUTO_DISCONNECT_MS = 30000;
@@ -675,6 +668,8 @@ function buildAlignedNodes(text, pairs, side /* 'lhs' | 'rhs' */) {
 
 function AlignedBubble({
   primaryText,
+  flowId, // the live reply's id: its words appear one by one
+  isFlowFinished = false,
   primaryLang = "en",
   secondaryText,
   secondaryLang = "en",
@@ -715,8 +710,9 @@ function AlignedBubble({
     });
   }
   const visiblePairs = filterPairsForPrimaryText(pairs, primaryText);
+  const flowingText = useFlowingText(primaryText, flowId, isFlowFinished);
   const primaryNodes = decorate(
-    buildAlignedNodes(primaryText, visiblePairs, "lhs"),
+    buildAlignedNodes(flowingText, visiblePairs, "lhs"),
   );
   const secondaryNodes = decorate(
     buildAlignedNodes(secondaryText, visiblePairs, "rhs"),
@@ -1099,6 +1095,8 @@ export default function Conversations({
   onConnectionStatusChange,
   isActive = true,
   autoStartOnEntry = true,
+  // True while a window is about to open here: the voice guide lets it go first.
+  isVoiceHeld = false,
 }) {
   const aliveRef = useRef(false);
   const autoStopTimerRef = useRef(null);
@@ -2190,6 +2188,9 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
       clearAutoStopTimer();
       await stop({ preservePause: resume });
       setUiState("idle");
+      // Mic trouble is counted where its help window opens.
+      if (!getReportedMicIssue(e))
+        trackEvent("voice_problem", { surface: "conversations", problem: "connect_failed" });
       setErr(
         getMicAccessInlineText(getReportedMicIssue(e), uiLang) ||
           e?.message ||
@@ -2204,6 +2205,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
   useHandsFreeCallControls({
     surface: "conversations", isActive, status, isMutedRef, start, stop, togglePause, toggleMute,
   });
+  useVoiceCallEvents("conversations", status, err, targetLang);
   useHandsFreeSurfaceCallReport("conversations", isActive && (status === "connected" || status === "connecting"));
   // What the voice guide says about this screen while the call is off.
   const conversationsVoiceStage = !isActive
@@ -2217,6 +2219,7 @@ Respond with ONLY the topic text in ${responseLang}. No quotes, no JSON, no expl
     conversationsVoiceStage
       ? {
           ...buildSpeakingSurfaceVoiceConfig({ surface: "conversations", stage: conversationsVoiceStage }),
+          ...(isVoiceHeld ? { ready: false } : {}),
           handlers: {
             nextItem: async () => {
               await waitForHandsFreeSpeechToFinish();
@@ -3387,7 +3390,6 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
 
     try {
       await awardXp(npub, xpGain, targetLangRef.current);
-      logAnalyticsEvent("conversation_turn_xp", { xp: xpGain });
     } catch {}
   }
 
@@ -3473,6 +3475,7 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
     }
 
     if (t === "session.closed") {
+      trackEvent("voice_problem", { surface: "conversations", problem: "dropped" });
       void stop();
       return;
     }
@@ -3686,8 +3689,9 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
           streamBuffersRef.current.set(mid, "");
           updateMessage(mid, (m) => ({
             ...m,
+            // The words already on screen come first; `buf` is only the last piece.
             textStream: "",
-            textFinal: ((m.textFinal || "") + " " + buf).trim(),
+            textFinal: `${m.textFinal || ""} ${m.textStream || ""}${buf}`.trim(),
           }));
         }
         const finalResponseText = extractResponseOutputText(data?.response);
@@ -4225,6 +4229,8 @@ Respond with ONLY a JSON object: {"en": "goal in English (max 15 words)", "es": 
                     primaryText={`${latestAssistantMessage.textFinal || ""}${
                       latestAssistantMessage.textStream || ""
                     }`}
+                    flowId={latestAssistantMessage.id}
+                    isFlowFinished={latestAssistantMessage.done}
                     primaryLang={latestAssistantMessage.lang || targetLang || "es"}
                     secondaryText={
                       showTranslations

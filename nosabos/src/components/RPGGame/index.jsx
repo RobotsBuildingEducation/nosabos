@@ -16,28 +16,25 @@ import {
   IconButton,
   Wrap,
   WrapItem,
-  useToast,
-  useBreakpointValue,
+    useBreakpointValue,
   Modal,
   ModalOverlay,
   ModalContent,
   ModalHeader,
   ModalBody,
-  ModalCloseButton,
-  useDisclosure,
+    useDisclosure,
   Tooltip,
   Image,
   SimpleGrid,
 } from "@chakra-ui/react";
-import { ArrowBackIcon, CloseIcon } from "@chakra-ui/icons";
-import { useNavigate } from "react-router-dom";
-import { MdOutlineSupportAgent, MdTranslate, MdUndo } from "react-icons/md";
+import { ModalCloseButton, useToast } from "../../paperIcons/chakra";
+import { Bulb, placeIcon } from "../../paperIcons/places";
 import {
-  FaCheckCircle,
-  FaExclamationCircle,
-  FaMicrophone,
-} from "react-icons/fa";
-import { FiLock } from "react-icons/fi";
+  ArrowBackIcon, CloseIcon, MdOutlineSupportAgent, MdTranslate, MdUndo, FaCheckCircle,
+  FaExclamationCircle, FaMicrophone, FiLock,
+  RiStarFill,
+} from "../../paperIcons";
+import { useNavigate } from "react-router-dom";
 import { WaveBar } from "../WaveBar";
 import * as Tone from "tone";
 import * as THREE from "three";
@@ -8026,12 +8023,16 @@ export default function RPGGame({
                         isLoading={loadingScenarioId === choice.id}
                         loadingText={ui.loading}
                       >
-                        <Text fontSize="3xl" mb={1}>
-                          {choice.emoji ||
-                            SCENARIO_EMOJIS[choice.id] ||
-                            Object.values(SCENARIO_EMOJIS)[idx % 2] ||
-                            "🎮"}
-                        </Text>
+                        <Box
+                          as={placeIcon(
+                            choice.emoji ||
+                              SCENARIO_EMOJIS[choice.id] ||
+                              Object.values(SCENARIO_EMOJIS)[idx % 2] ||
+                              "🎮",
+                          )}
+                          size={40}
+                          mb={2}
+                        />
                         <Text fontSize="md" fontWeight="bold">
                           {choice.name[supportLang] || choice.name.en}
                         </Text>
@@ -9317,7 +9318,7 @@ export default function RPGGame({
                         {...supportTextProps}
                         sx={mergeBidiSx(supportTextProps)}
                       >
-                        💡 {ui.speechIdea}:{" "}
+                        <Bulb size="1.4em" style={{ display: "inline-block", verticalAlign: "-0.3em" }} /> {ui.speechIdea}:{" "}
                         <Box
                           as="span"
                           fontStyle="italic"
@@ -9561,9 +9562,10 @@ export default function RPGGame({
             }
           >
             {!scenario?.authoredEpisode && (
-              <Text fontSize="4xl">
-                {scenario?.emoji || SCENARIO_EMOJIS[scenarioId] || "🏆"}
-              </Text>
+              <Box
+                as={placeIcon(scenario?.emoji || SCENARIO_EMOJIS[scenarioId])}
+                size={56}
+              />
             )}
             <Text
               color={isLightTheme ? rpgTextPrimary : "yellow.300"}
@@ -9602,20 +9604,15 @@ export default function RPGGame({
             )}
             {scenario?.authoredEpisode && (
               <>
-                <Text
-                  fontSize="3xl"
-                  color="yellow.300"
-                  letterSpacing="5px"
-                  sx={{
-                    WebkitTextStroke: "1px #8a6d3b",
-                    textShadow: "0 1px 0 rgba(73, 52, 26, 0.22)",
-                  }}
-                >
-                  {"★".repeat(authoredStars)}
-                  <Box as="span" color="transparent" opacity={0.72}>
-                    {"★".repeat(3 - authoredStars)}
-                  </Box>
-                </Text>
+                <HStack spacing={2} role="img" aria-label={`${authoredStars}/3`}>
+                  {[1, 2, 3].map((n) => (
+                    <RiStarFill
+                      key={n}
+                      size={38}
+                      style={n <= authoredStars ? undefined : { filter: "grayscale(1)", opacity: 0.28 }}
+                    />
+                  ))}
+                </HStack>
                 <VStack spacing={1} w="100%">
                   <Text fontSize="lg" fontWeight="bold" color={isLightTheme ? rpgTextPrimary : "white"}>
                     {Math.round((authoredScore / 800) * 100)}%

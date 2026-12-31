@@ -54,6 +54,8 @@ export const copy = {
   "feature_score_desc": "Um modelo de classificação adaptativo que mede seu domínio real a cada resposta e ajusta a dificuldade dinamicamente.",
   "feature_elo": "Pontuação",
   "feature_elo_desc": "Um modelo de classificação adaptativo que mede seu domínio real a cada resposta e ajusta a dificuldade dinamicamente.",
+  "feature_challenges": "Desafios",
+  "feature_challenges_desc": "Encare situações reais, como pedir comida. Novos desafios se abrem conforme sua pontuação sobe, e você os conclui ao passar no teste do capítulo.",
   "feature_achievements": "Conquistas Multiplataforma",
   "feature_achievements_desc": "Conquiste emblemas e marcos de conclusão verificados que sincronizam perfeitamente entre dispositivos.",
   "feature_teams": "Equipes de Aprendizagem",

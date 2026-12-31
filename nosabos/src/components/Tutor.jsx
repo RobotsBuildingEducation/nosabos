@@ -7,6 +7,7 @@ import {
   closeRealtimeTransport,
 } from "../utils/realtimeSessionControls.js";
 import useGoalFocusStore from "../hooks/useGoalFocusStore";
+import useFlowingText from "../hooks/useFlowingText";
 import { awardTutorLevelAchievements } from "../utils/achievements.js";
 import { tutorLevelFromCompletions } from "../achievements/proficiencyCompletion.js";
 import { isContentUnlockedByPlacement } from "../utils/proficiencyPlacement.js";
@@ -35,8 +36,7 @@ import React, {
 import {
   Accordion,
   AccordionButton,
-  AccordionIcon,
-  AccordionItem,
+    AccordionItem,
   AccordionPanel,
   Badge,
   Box,
@@ -48,8 +48,7 @@ import {
   IconButton,
   Modal,
   ModalBody,
-  ModalCloseButton,
-  ModalContent,
+    ModalContent,
   ModalFooter,
   ModalHeader,
   ModalOverlay,
@@ -64,29 +63,14 @@ import {
   useBreakpointValue,
   useMediaQuery,
 } from "@chakra-ui/react";
+import { ModalCloseButton, AccordionIcon } from "../paperIcons/chakra";
 import { AnimatePresence, motion } from "framer-motion";
 import { layoutWithLines, prepareWithSegments } from "@chenglou/pretext";
 import {
-  FaMicrophone,
-  FaMicrophoneSlash,
-  FaPause,
-  FaPlay,
-  FaStop,
-  FaRegCommentDots,
-} from "react-icons/fa";
-import { ImPhoneHangUp } from "react-icons/im";
-import { MdOutlineTranslate } from "react-icons/md";
-import { LuChartColumnIncreasing } from "react-icons/lu";
-import {
-  RiArrowLeftLine,
-  RiArrowRightLine,
-  RiBookOpenLine,
-  RiCheckLine,
-  RiLockLine,
-  RiRoadMapLine,
-  RiTrophyLine,
-  RiVolumeUpLine,
-} from "react-icons/ri";
+  FaMicrophone, FaMicrophoneSlash, FaPause, FaPlay, FaRegCommentDots, ImPhoneHangUp,
+  MdOutlineTranslate, LuChartColumnIncreasing, RiArrowLeftLine, RiArrowRightLine, RiBookOpenLine,
+  RiCheckLine, RiLockLine, RiRoadMapLine, RiTrophyLine, RiVolumeUpLine,
+} from "../paperIcons";
 
 import {
   collection,
@@ -264,6 +248,10 @@ import {
   nativeModalMotionProps,
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
+import {
+  chapterCompleteText,
+  chapterFinishedBy,
+} from "../utils/chapterCompletion";
 import { buildGameReviewContext } from "../utils/gameReviewContext";
 import { waitForGameLoaderExploration } from "../utils/gameLoaderTiming";
 import { GAME_LOADING_MESSAGES } from "../utils/gameLoadingMessages";
@@ -274,6 +262,8 @@ import {
 } from "../utils/tutorLessonLaunch";
 import { getResponsesUrl } from "../utils/proxyEndpoints";
 import { getReportedMicIssue } from "../utils/micAccess";
+import { trackEvent } from "../utils/appEvents";
+import useVoiceCallEvents from "../hooks/useVoiceCallEvents";
 import { getMicAccessInlineText } from "../utils/micAccessCopy";
 import { optionalComponent } from "../utils/optionalComponent.js";
 
@@ -2580,6 +2570,8 @@ function buildAlignedNodes(text, pairs, side /* 'lhs' | 'rhs' */) {
 
 function AlignedBubble({
   primaryText,
+  flowId, // the live reply's id: its words appear one by one
+  isFlowFinished = false,
   primaryLang = "en",
   secondaryText,
   secondaryLang = "en",
@@ -2622,8 +2614,9 @@ function AlignedBubble({
     });
   }
   const visiblePairs = filterPairsForPrimaryText(pairs, primaryText);
+  const flowingText = useFlowingText(primaryText, flowId, isFlowFinished);
   const primaryNodes = decorate(
-    buildAlignedNodes(primaryText, visiblePairs, "lhs"),
+    buildAlignedNodes(flowingText, visiblePairs, "lhs"),
   );
   const secondaryNodes = decorate(
     buildAlignedNodes(secondaryText, visiblePairs, "rhs"),
@@ -5088,6 +5081,8 @@ export default function Tutor({
     if (!launch?.lesson || tutorGameCompletionInFlightRef.current) return;
 
     tutorGameCompletionInFlightRef.current = true;
+    // Read before saving: the last task of the day ends the guided session.
+    const inFocusFlow = Boolean(plateSessionActiveRef.current);
     setTutorGameLaunch((current) =>
       current ? { ...current, phase: "completing" } : current,
     );
@@ -5098,10 +5093,14 @@ export default function Tutor({
         : await completeTutorLessonFromXp(launch.lesson, launch.unit);
 
     tutorGameCompletionInFlightRef.current = false;
+    // The celebrations wait for this signal.
+    dispatchTutorCompletionSequenceSettled();
     if (completed) {
       tutorGameLaunchTokenRef.current += 1;
       setTutorGameLaunch(null);
-      openTutorPath();
+      // In Today's Focus the next thing is its own card, which the lesson list
+      // would hold back.
+      if (!inFocusFlow) openTutorPath();
       return;
     }
 
@@ -6763,6 +6762,9 @@ export default function Tutor({
       setUiState("idle");
       micAnalyserRef.current = null;
       micFloatBufRef.current = null;
+      // Mic trouble is counted where its help window opens.
+      if (!getReportedMicIssue(e))
+        trackEvent("voice_problem", { surface: "tutor", problem: "connect_failed" });
       setErr(
         getMicAccessInlineText(getReportedMicIssue(e), uiLang) ||
           e?.message ||
@@ -6786,6 +6788,7 @@ export default function Tutor({
       return { ok: true, handingOff: true, instruction: "The selected Tutor lesson is starting." };
     },
   });
+  useVoiceCallEvents("tutor", status, err, targetLang);
   useHandsFreeSurfaceCallReport("tutor", isActive && (status === "connected" || status === "connecting"));
   // What the voice guide says about this screen while the call is off.
   const tutorVoiceStage = !isActive
@@ -9553,6 +9556,9 @@ export default function Tutor({
       lesson.id,
       nextProgressLessons,
     );
+    const chapterTitle =
+      chapterFinishedBy(lesson.id, tutorPathUnits, tutorUserProgress.lessons)
+        ?.title || null;
     await stop();
     if (!nextTutorLesson && unit?.cefrLevel) {
       const currentLevelIndex = TUTOR_CEFR_LEVELS.indexOf(unit.cefrLevel);
@@ -9625,6 +9631,7 @@ export default function Tutor({
               kind: "speak",
               title: getTutorDisplayText(lesson.title, uiLang),
               xpEarned: xpRequired,
+              chapterTitle: getTutorDisplayText(chapterTitle, uiLang),
             },
           }),
         );
@@ -9660,6 +9667,7 @@ export default function Tutor({
           xpEarned: xpRequired,
           lessonId: lesson.id,
           unitTitle: unit?.title,
+          chapterTitle,
         });
         if (isTutorStarterAgendaLesson(lesson)) {
           pendingFirstLessonCompletionFlowRef.current = true;
@@ -10549,7 +10557,6 @@ export default function Tutor({
           },
         });
         await syncTutorDailyGoalXpFromFirestore(npub);
-        logAnalyticsEvent("conversation_turn_xp", { xp: xpGain });
         return awardResult;
       } catch (error) {
         console.error("Failed to award Tutor turn XP:", error);
@@ -10613,6 +10620,8 @@ export default function Tutor({
       return;
     }
     const t = data?.type;
+    if (t === "session.closed")
+      trackEvent("voice_problem", { surface: "tutor", problem: "dropped" });
     const rid = data?.response_id || data?.response?.id || data?.id || null;
 
     if (t === "tool.call") {
@@ -11367,9 +11376,10 @@ export default function Tutor({
           streamBuffersRef.current.set(mid, "");
           updateMessage(mid, (m) => ({
             ...m,
+            // The words already on screen come first; `buf` is only the last piece.
             textStream: "",
             textFinal: sanitizeTutorAssistantText(
-              `${m.textFinal || ""} ${buf}`,
+              `${m.textFinal || ""} ${m.textStream || ""}${buf}`,
             ),
           }));
         }
@@ -12083,6 +12093,8 @@ export default function Tutor({
                     primaryText={getTutorMessageVisibleText(
                       latestAssistantMessage,
                     )}
+                    flowId={latestAssistantMessage.id}
+                    isFlowFinished={latestAssistantMessage.done}
                     primaryLang={
                       latestAssistantMessage.lang || targetLang || "es"
                     }
@@ -12998,18 +13010,20 @@ export default function Tutor({
                   fontWeight="bold"
                   lineHeight="1.15"
                 >
-                  {tutorCopy(uiLang, {
-                    en: "Lesson Complete!",
-                    es: "¡Lección completada!",
-                    pt: "Lição concluída!",
-                    it: "Lezione completata!",
-                    fr: "Leçon terminée !",
-                    de: "Lektion abgeschlossen!",
-                    ja: "レッスン完了！",
-                    hi: "पाठ पूरा हुआ!",
-                    ar: "الدرس اكتمل!",
-                    zh: "课程完成！",
-                  })}
+                  {completedTutorLessonData?.chapterTitle
+                    ? chapterCompleteText(uiLang)
+                    : tutorCopy(uiLang, {
+                        en: "Lesson Complete!",
+                        es: "¡Lección completada!",
+                        pt: "Lição concluída!",
+                        it: "Lezione completata!",
+                        fr: "Leçon terminée !",
+                        de: "Lektion abgeschlossen!",
+                        ja: "レッスン完了！",
+                        hi: "पाठ पूरा हुआ!",
+                        ar: "الدرس اكتمل!",
+                        zh: "课程完成！",
+                      })}
                 </Text>
                 <Text
                   fontSize={{
@@ -13018,7 +13032,11 @@ export default function Tutor({
                   }}
                   opacity={0.9}
                 >
-                  {getTutorDisplayText(completedTutorLessonData?.title, uiLang)}
+                  {getTutorDisplayText(
+                    completedTutorLessonData?.chapterTitle ||
+                      completedTutorLessonData?.title,
+                    uiLang,
+                  )}
                 </Text>
               </VStack>
               <Box

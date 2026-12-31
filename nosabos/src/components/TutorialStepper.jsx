@@ -12,18 +12,8 @@ import {
   PopoverBody,
   useBreakpointValue,
 } from "@chakra-ui/react";
-import { CheckIcon } from "@chakra-ui/icons";
-import {
-  FaBook,
-  FaGraduationCap,
-  FaBookOpen,
-  FaTheaterMasks,
-  FaMicrophone,
-  FaGamepad,
-} from "react-icons/fa";
-import { RiBook2Line, RiPencilLine } from "react-icons/ri";
-import { MdOutlineDescription } from "react-icons/md";
-import { TbLanguage } from "react-icons/tb";
+import { CheckIcon, FaBook } from "../paperIcons";
+import PaperModuleIcon from "./PaperModuleIcon";
 
 const APP_SURFACE = "var(--app-surface)";
 const APP_SURFACE_ELEVATED = "var(--app-surface-elevated)";
@@ -33,10 +23,9 @@ const APP_TEXT_PRIMARY = "var(--app-text-primary)";
 const APP_TEXT_SECONDARY = "var(--app-text-secondary)";
 const APP_TEXT_MUTED = "var(--app-text-muted)";
 
-// Module configuration with icons, colors, and descriptions
+// Module configuration with colors and descriptions
 const MODULE_CONFIG = {
   vocabulary: {
-    icon: RiBook2Line,
     color: "#10B981",
     label: {
       en: "Vocabulary",
@@ -76,7 +65,6 @@ const MODULE_CONFIG = {
     },
   },
   grammar: {
-    icon: RiPencilLine,
     color: "#3B82F6",
     label: {
       en: "Grammar",
@@ -116,7 +104,6 @@ const MODULE_CONFIG = {
     },
   },
   reading: {
-    icon: FaBookOpen,
     color: "#F59E0B",
     label: {
       en: "Reading",
@@ -156,7 +143,6 @@ const MODULE_CONFIG = {
     },
   },
   stories: {
-    icon: MdOutlineDescription,
     color: "#EC4899",
     label: {
       en: "Stories",
@@ -196,7 +182,6 @@ const MODULE_CONFIG = {
     },
   },
   realtime: {
-    icon: FaMicrophone,
     color: "#8B5CF6",
     label: {
       en: "Chat",
@@ -236,7 +221,6 @@ const MODULE_CONFIG = {
     },
   },
   game: {
-    icon: FaGamepad,
     color: "#F97316",
     label: {
       en: "Game",
@@ -313,7 +297,6 @@ export default function TutorialStepper({
         >
           {modules.map((module, index) => {
             const config = MODULE_CONFIG[module];
-            const Icon = config?.icon || FaBook;
             const isCompleted = completedModules.includes(module);
             const isCurrent = module === validModule;
 
@@ -378,8 +361,15 @@ export default function TutorialStepper({
                             boxSize={{ base: 4, md: 5 }}
                             color="white"
                           />
+                        ) : config ? (
+                          <PaperModuleIcon
+                            module={module}
+                            size={isMobile ? 28 : 34}
+                            // Still to come: the same cut-out, set back a little
+                            opacity={isCurrent ? 1 : 0.75}
+                          />
                         ) : (
-                          <Icon
+                          <FaBook
                             size={isMobile ? 16 : 20}
                             color={
                               isCurrent

@@ -67,3 +67,15 @@ export function isSaveKeyDue(user) {
   const prompt = user?.saveKeyPrompt;
   return Boolean(prompt?.dueAt && !prompt.shownAt);
 }
+
+// Where the window may open by itself: Today's Focus, and the two modes that end
+// without a "task complete" screen for it to follow. In Conversations it waits
+// for a call to end, so it never talks over one.
+export function isSaveKeyScreen({ viewMode, pathMode, hasEndedCall = false }) {
+  if (viewMode !== "skillTree") return false;
+  return (
+    pathMode === "plate" ||
+    pathMode === "alphabet" ||
+    (pathMode === "conversations" && hasEndedCall)
+  );
+}

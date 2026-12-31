@@ -1,8 +1,7 @@
 import React, { useMemo, useState } from "react";
 import {
   Alert,
-  AlertIcon,
-  Box,
+    Box,
   Button,
   ButtonGroup,
   Center,
@@ -11,6 +10,7 @@ import {
   Stack,
   Text,
 } from "@chakra-ui/react";
+import { AlertIcon } from "../paperIcons/chakra";
 import {
   DEFAULT_SUPPORT_LANGUAGE,
   normalizeSupportLanguage,

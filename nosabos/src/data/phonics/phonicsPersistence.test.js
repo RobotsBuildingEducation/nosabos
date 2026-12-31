@@ -35,12 +35,36 @@ test('concurrent phonics attempts and repeating a word never erase a completed c
   ]);
   assert.equal(records.get(reference).correctCount, 4);
   assert.equal(records.get(reference).attempts, 5);
+  assert.ok(!('collectedAt' in records.get(reference)), 'an old card without a time is never stamped as new');
   await saveAlphabetPracticeWord('account-a', 'de', id, 'Rad', { ja: '車輪' });
   assert.equal(records.get(reference).correctCount, 4);
   assert.equal(records.get(reference).attempts, 5);
   await saveAlphabetProgress('account-b', 'de', id, 'Rad', true, { hi: 'पहिया' });
   assert.equal(records.get(doc({}, 'users', 'account-b', 'alphabetPractice', `de_${id}`)).correctCount, 1);
   assert.equal(records.get(reference).correctCount, 4);
+});
+
+test('a card keeps the moment it was first collected', async () => {
+  let record;
+  let now = 0;
+  const { saveAlphabetProgress } = new Function('database', 'doc', 'getDoc', 'setDoc', 'increment', 'serverTimestamp',
+    saves + '\nreturn { saveAlphabetProgress };')({}, (_database, ...segments) => segments.join('/'),
+    async () => ({ exists: () => Boolean(record), data: () => record }),
+    async (reference, fields) => {
+      if (!reference.includes('alphabetPractice')) return;
+      record = { ...record, ...fields, correctCount: (record?.correctCount || 0) + fields.correctCount };
+    }, amount => amount, () => now);
+  const attempt = (time, correct) => { now = time; return saveAlphabetProgress('account-a', 'de', 'rad', 'Rad', correct); };
+  await attempt(1, false);
+  assert.ok(!('collectedAt' in record), 'a miss does not collect the card');
+  await attempt(2, true);
+  await attempt(3, true);
+  await attempt(4, false);
+  assert.equal(record.collectedAt, 2);
+  assert.equal(record.lastAttemptAt, 4);
+  record = { correctCount: 1, lastAttemptAt: 5 };
+  await attempt(6, true);
+  assert.equal(record.collectedAt, 5, 'cards from before this field keep their last known time');
 });
 
 test('generated definitions commit atomically without erasing attempts, and rejected saves stay rejected', async () => {

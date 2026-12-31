@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { bitcoinRecipientName } from "../constants/bitcoinRecipients.js";
+import { appSurface, trackEvent } from "./appEvents.js";
 
 // The Bitcoin intro is shown once per account, across the language app and
 // NahuaStory. The user document keeps users/{npub}.bitcoinIntro, and this
@@ -38,10 +40,18 @@ export function rememberBitcoinIntro(npub) {
   for (const listener of listeners) listener();
 }
 
+export function countBitcoinRecipient(npub) {
+  trackEvent("bitcoin_recipient_chosen", {
+    recipient: bitcoinRecipientName(npub),
+    surface: appSurface(),
+  });
+}
+
 // Finishing the last step: remembered here and on the account. source names
 // the app it was finished in.
 export function markBitcoinIntroSeen(npub, source) {
   rememberBitcoinIntro(npub);
+  trackEvent("bitcoin_intro_completed", { surface: appSurface() });
   if (!npub) return;
   void Promise.all([
     import("firebase/firestore"),

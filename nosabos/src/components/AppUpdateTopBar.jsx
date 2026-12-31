@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Button, HStack, Icon } from "@chakra-ui/react";
-import { IoSparkles } from "react-icons/io5";
+import { IoSparkles } from "../paperIcons";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { selectSound } from "../constants/sounds";
 import { getUpdateCopy } from "../pwa/updateCopy.js";

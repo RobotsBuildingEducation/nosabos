@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Badge, Box, Button, Flex, HStack, Modal, ModalBody, ModalCloseButton,
-  ModalContent, ModalFooter, ModalOverlay, SimpleGrid,
+  Badge, Box, Button, Flex, HStack, Modal, ModalBody,   ModalContent, ModalFooter, ModalOverlay, SimpleGrid,
   Text, VStack, useColorMode,
 } from "@chakra-ui/react";
+import { ModalCloseButton } from "../paperIcons/chakra";
 import { motion, useReducedMotion } from "framer-motion";
 import { SORTED_ACHIEVEMENTS, normalizeAchievementLocale } from "./catalog.js";
 import { achievementText, localizeAchievement } from "./copy.js";

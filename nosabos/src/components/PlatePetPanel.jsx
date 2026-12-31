@@ -23,13 +23,8 @@ import {
   useDisclosure,
 } from "@chakra-ui/react";
 import {
-  FiHeart,
-  FiLock,
-  FiTrendingDown,
-  FiTrendingUp,
-} from "react-icons/fi";
-import { MdShowChart } from "react-icons/md";
-import { TbDeviceGamepad3, TbEdit } from "react-icons/tb";
+  FiHeart, FiLock, FiTrendingDown, FiTrendingUp, MdShowChart, TbDeviceGamepad3, TbEdit,
+} from "../paperIcons";
 import {
   WaveBar,
   WAVE_BAR_PROGRESS_END,

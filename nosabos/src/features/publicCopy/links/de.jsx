@@ -186,7 +186,7 @@ export const hero = {
   "titleLead": "Mit Lernen",
   "titleAccent": "Stipendien schaffen.",
   "body": "Hier geht Lernen über den Aufbau von Fähigkeiten hinaus. Mit dezentraler Identität und optionalen Funktionen kann jeder Lernfortschritt einen kleinen Beitrag an eine Person deiner Wahl senden und so alltägliches Lernen in Stipendien verwandeln.",
-  "focusAreas": ["SPRACHTUTOR", "PROGRAMMIER-\nTUTOR", "PLANER FÜR DOPPELTE\nSTAATSBÜRGER\u00ADSCHAFT", "INVESTIEREN &\nBUSINESS"],
+  "focusAreas": ["SPRACH-\nTUTOR", "PROGRAMMIER-\nTUTOR", "PLANER FÜR DOPPELTE\nSTAATSBÜRGER\u00ADSCHAFT", "INVESTIEREN &\nBUSINESS"],
   "nahuaStoryFocus": "NAHUATL-\nSTORY-SPIEL",
   "nahuaStoryVerb": "SPIELEN",
   "nahuaStoryKicker": "Nahuatl-Story-Spiel",

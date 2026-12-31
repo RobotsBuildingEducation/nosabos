@@ -54,6 +54,8 @@ export const copy = {
   "feature_score_desc": "An adaptive rating model that tracks your true ability on every answer and dynamically adapts question difficulty.",
   "feature_elo": "Score",
   "feature_elo_desc": "An adaptive rating model that tracks your true ability on every answer and dynamically adapts question difficulty.",
+  "feature_challenges": "Challenges",
+  "feature_challenges_desc": "Take on real-life skills, like ordering food. New ones open as your Score grows, and passing a chapter quiz completes them.",
   "feature_achievements": "Cross-Platform Achievements",
   "feature_achievements_desc": "Earn verified completion awards and milestone badges that sync seamlessly across devices and platforms.",
   "feature_teams": "Learning Teams",

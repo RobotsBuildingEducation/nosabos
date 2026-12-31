@@ -1,5 +1,5 @@
 import { INK, P } from "./brush";
-import { cut, disc, oval, slab } from "./maps/props";
+import { cut, disc, oval, slab } from "./cuts";
 
 // Everything that can be found, carried and handed over: the same things the
 // lessons name in episodes/itemArt.js, cut out of paper. The origin is the

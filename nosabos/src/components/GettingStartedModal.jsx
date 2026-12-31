@@ -9,10 +9,10 @@ import {
   ModalContent,
   ModalOverlay,
   Text,
-  useToast,
-  VStack,
+    VStack,
 } from "@chakra-ui/react";
-import { LuCopy, LuKeyRound, LuSettings } from "react-icons/lu";
+import { useToast } from "../paperIcons/chakra";
+import { LuCopy, LuKeyRound, LuSettings } from "../paperIcons";
 import useSoundSettings from "../hooks/useSoundSettings";
 import { submitActionSound } from "../constants/sounds";
 import RandomCharacter from "./RandomCharacter";

@@ -79,6 +79,18 @@ test('saved progress cannot replace authored words or leak another support langu
   assert.equal(merged.counts[cards[0].id], 6, 'optimistic completion cannot reduce acknowledged progress');
 });
 
+test('collected cards come back newest first', () => {
+  const cards = getAuthoredPhonicsDeck('de', 'hi', 'B2');
+  const at = (index, fields) => ({ letterId: cards[index].id, targetLang: 'de', correctCount: 1, ...fields });
+  const time = value => ({ toMillis: () => value });
+  const order = records => partitionPhonicsProgress(cards, records).collected.map(card => cards.indexOf(card));
+  // Practicing card 0 again later does not move it.
+  assert.deepEqual(order([at(0, { collectedAt: time(10), lastAttemptAt: time(99) }), at(1, { collectedAt: time(30) }), at(2, { collectedAt: time(20) })]), [1, 2, 0]);
+  // Older records only have their last attempt, and a save on its way has no time yet.
+  assert.deepEqual(order([at(0, { lastAttemptAt: time(50) }), at(1, { lastAttemptAt: time(40) }), at(2, { collectedAt: null }), at(2, { collectedAt: 60 })]), [2, 0, 1]);
+  assert.deepEqual(order([at(0), at(1), at(3)]), [3, 1, 0]);
+});
+
 test('authored decks only count after every canonical card is completed; retries retain event IDs', () => {
   const cards = getAuthoredPhonicsDeck('de', 'hi', 'B2');
   const records = cards.map(card => ({ letterId: card.id, targetLang: 'de', correctCount: 1 }));

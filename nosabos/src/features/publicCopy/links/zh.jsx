@@ -163,7 +163,7 @@ export const hero = {
   "titleLead": "边学边",
   "titleAccent": "创造奖学金。",
   "body": "在这里，学习不只是掌握技能。借助去中心化身份和自愿开启的功能，你每前进一步，都可以向自己选择的人送出一笔小额支持，让日常学习转化为奖学金。",
-  "focusAreas": ["语言导师", "编程导师", "双重国籍规划", "投资与商业"],
+  "focusAreas": ["语言\n导师", "编程\n导师", "双重国籍\n规划", "投资\n与商业"],
   "nahuaStoryFocus": "纳瓦特尔语\n故事游戏",
   "nahuaStoryVerb": "游玩",
   "nahuaStoryKicker": "纳瓦特尔语故事游戏",

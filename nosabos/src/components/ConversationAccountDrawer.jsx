@@ -2,11 +2,11 @@ import React from "react";
 import {
   Drawer,
   DrawerBody,
-  DrawerCloseButton,
-  DrawerContent,
+    DrawerContent,
   DrawerHeader,
   DrawerOverlay,
 } from "@chakra-ui/react";
+import { DrawerCloseButton } from "../paperIcons/chakra";
 import BottomDrawerDragHandle from "./BottomDrawerDragHandle";
 import useBottomDrawerSwipeDismiss from "../hooks/useBottomDrawerSwipeDismiss";
 import { ConversationSettingsPanel } from "./ConversationSettingsDrawer";

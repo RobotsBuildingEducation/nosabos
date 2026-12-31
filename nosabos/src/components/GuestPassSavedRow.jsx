@@ -1,5 +1,5 @@
 import React from "react";
-import { LuGift } from "react-icons/lu";
+import { LuGift } from "../paperIcons";
 import { canStillEarn } from "../utils/invitePassModel";
 import GuestPassInfoRow from "./GuestPassInfoRow";
 

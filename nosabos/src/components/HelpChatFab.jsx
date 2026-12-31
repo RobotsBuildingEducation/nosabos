@@ -19,8 +19,7 @@ import {
   Tooltip,
   VStack,
   useDisclosure,
-  useToast,
-  Link as ChakraLink,
+    Link as ChakraLink,
   Heading,
   UnorderedList,
   OrderedList,
@@ -31,8 +30,7 @@ import {
   DrawerHeader,
   DrawerOverlay,
   DrawerContent,
-  DrawerCloseButton,
-  Switch,
+    Switch,
   FormControl,
   FormLabel,
   Divider,
@@ -41,16 +39,10 @@ import {
   Textarea,
   Spinner,
 } from "@chakra-ui/react";
+import { DrawerCloseButton, useToast } from "../paperIcons/chakra";
 import {
-  FaPaperPlane,
-  FaStop,
-  FaMicrophone,
-  FaSave,
-  FaTrash,
-  FaBars,
-  FaPlus,
-} from "react-icons/fa";
-import { MdOutlineSupportAgent } from "react-icons/md";
+  FaMicrophone, FaSave, FaTrash, FaBars, FaPlus, MdOutlineSupportAgent, FiSend, RiVolumeUpLine,
+} from "../paperIcons";
 import VoiceWaveIcon from "./VoiceWaveIcon";
 import { TTS_LANG_TAG, getTTSPlayer, startTTSPlayback } from "../utils/tts";
 import useSpeechReady from "../hooks/useSpeechReady";
@@ -83,8 +75,6 @@ import remarkGfm from "remark-gfm";
 import { simplemodel } from "../firebaseResources/firebaseResources";
 import { translations } from "../utils/translation";
 import { getGermanCopy } from "../utils/germanCopy";
-import { FiSend } from "react-icons/fi";
-import { RiVolumeUpLine } from "react-icons/ri";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useUserStore from "../hooks/useUserStore";
 import { selectSound, submitActionSound, clickSound } from "../constants/sounds";
@@ -104,6 +94,8 @@ import {
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
 import { buildAssistantLanguagePolicy } from "../utils/assistantLanguagePolicy";
+import { captureAssistantQuestion, removeAssistantNote } from "../utils/companionMemory";
+import { ASSISTANT_REVIEW_COPY, memoryCopy } from "../utils/companionMemoryCopy";
 import {
   buildMorphemeBreakdownPrompt,
   buildMorphemeTranslationPlanPrompt,
@@ -873,7 +865,8 @@ const HelpChatFab = forwardRef(
         title:
           ordered.find((m) => m.role === "user")?.text?.slice(0, 50) ||
           helpUi.savedChatTitle,
-        messages: ordered,
+        // The review line belongs to this visit; its note may be gone later.
+        messages: ordered.map((message) => ({ ...message, review: null })),
         savedAt: Date.now(),
         targetLang: progress?.targetLang || "es",
       };
@@ -1180,8 +1173,33 @@ const HelpChatFab = forwardRef(
       return String(candidate).trim();
     }, []);
 
+    // A question about one specific word or rule becomes a review note. Runs
+    // after the reply, so the chat never waits for it.
+    const saveQuestionForReview = async ({ question, reply, history, messageId }) => {
+      const targetLang = normalizePracticeLanguage(progress?.targetLang, "es");
+      const note = await captureAssistantQuestion({
+        targetLang, supportLang: uiLang, question, reply, history, wordBreakdown: morphemeMode,
+      });
+      if (!note) return;
+      updateMessageById(messageId, (m) => ({
+        ...m,
+        review: { noteId: note.id, targetLang },
+      }));
+    };
+
+    const undoReview = async (message) => {
+      const { noteId, targetLang } = message.review;
+      const removed = await removeAssistantNote({ targetLang, noteId });
+      updateMessageById(message.id, (m) => ({
+        ...m,
+        review: removed ? { removed: true } : null,
+      }));
+    };
+
     const handleSend = useCallback(
-      async (overrideText) => {
+      // Only typed questions can be saved for review: voice mode sends its own
+      // wording and the learner may not be looking at the chat.
+      async (overrideText, { typed = true } = {}) => {
         const question = normalizeQuestion(overrideText, input);
         if (!question || sending) return;
 
@@ -1306,6 +1324,9 @@ const HelpChatFab = forwardRef(
               text: finalMorphemeText,
               done: true,
             }));
+            if (typed && !stopRef.current) {
+              void saveQuestionForReview({ question, reply: finalMorphemeText, messageId: assistantId });
+            }
             return finalMorphemeText;
           }
 
@@ -1331,6 +1352,9 @@ const HelpChatFab = forwardRef(
 
           // Mark as done (don't overwrite text; we've already streamed it)
           patchLastAssistant((m) => ({ ...m, done: true }));
+          if (typed && !stopRef.current) {
+            void saveQuestionForReview({ question, reply: fullText.trim(), history: historyBlock, messageId: assistantId });
+          }
           return fullText.trim();
         } catch (e) {
           console.error("HelpChat streaming error:", e);
@@ -1359,6 +1383,7 @@ const HelpChatFab = forwardRef(
         morphemeMode,
         helpUi,
         progress?.targetLang,
+        saveQuestionForReview,
         sending,
         input,
         toast,
@@ -1917,7 +1942,7 @@ const HelpChatFab = forwardRef(
         return new Promise((resolve) => {
           setTimeout(async () => {
             try {
-              const reply = await handleSend(payload);
+              const reply = await handleSend(payload, { typed: false });
               resolve(typeof reply === "string" ? reply : "");
             } catch {
               resolve("");
@@ -2524,6 +2549,38 @@ const HelpChatFab = forwardRef(
                                         <Markdown>{gloss}</Markdown>
                                       </Box>
                                     )}
+                                    {m.review ? (
+                                      <HStack
+                                        role="status"
+                                        spacing={2}
+                                        mt={2}
+                                        fontSize="xs"
+                                        color={isLightTheme ? APP_TEXT_MUTED : "gray.400"}
+                                      >
+                                        <Text>
+                                          {memoryCopy(
+                                            uiLang,
+                                            m.review.removed
+                                              ? ASSISTANT_REVIEW_COPY.removed
+                                              : ASSISTANT_REVIEW_COPY.saved,
+                                          )}
+                                        </Text>
+                                        {m.review.removed ? null : (
+                                          <Button
+                                            size="xs"
+                                            variant="ghost"
+                                            colorScheme="gray"
+                                            textDecoration="underline"
+                                            onClick={() => {
+                                              playSound(clickSound);
+                                              void undoReview(m);
+                                            }}
+                                          >
+                                            {memoryCopy(uiLang, ASSISTANT_REVIEW_COPY.undo)}
+                                          </Button>
+                                        )}
+                                      </HStack>
+                                    ) : null}
                                   </Box>
                                 </HStack>
                               </Box>

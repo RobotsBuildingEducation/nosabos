@@ -31,15 +31,11 @@ import {
   HStack,
   Text,
   Button,
-  useToast,
 } from "@chakra-ui/react";
+import { useToast } from "../paperIcons/chakra";
 import { keyframes } from "@emotion/react";
 import { motion, AnimatePresence, useInView } from "framer-motion";
-import {
-  RiArrowDownLine,
-  RiCheckLine,
-  RiLockLine,
-} from "react-icons/ri";
+import { RiArrowDownLine, RiCheckLine, LockMark } from "../paperIcons";
 import {
   loadAllFlashcards,
   loadFlashcardsForLevel,
@@ -476,7 +472,7 @@ const FlashcardCard = React.memo(function FlashcardCard({
             transform="translate(-50%, -50%)"
             opacity={isLightTheme ? 0.3 : 0.5}
           >
-            <RiLockLine
+            <LockMark
               size={80}
               color={isLightTheme ? "rgba(96,77,56,0.54)" : "white"}
             />

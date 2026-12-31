@@ -77,8 +77,7 @@ import {
   Switch,
   Text,
   Textarea,
-  useToast,
-  VStack,
+    VStack,
   Tab,
   TabList,
   Tabs,
@@ -93,8 +92,7 @@ import {
   ModalHeader,
   ModalFooter,
   ModalBody,
-  ModalCloseButton,
-  Divider,
+    Divider,
   Flex,
   Button,
   ButtonGroup,
@@ -102,8 +100,7 @@ import {
   MenuButton,
   MenuList,
   MenuItem,
-  MenuItemOption,
-  MenuOptionGroup,
+    MenuOptionGroup,
   Portal,
   Badge,
   Tooltip,
@@ -111,56 +108,16 @@ import {
   useBreakpointValue,
   useMediaQuery,
 } from "@chakra-ui/react";
+import { ModalCloseButton, MenuItemOption, useToast } from "./paperIcons/chakra";
 import {
-  SettingsIcon,
-  ChevronDownIcon,
-  ChevronUpIcon,
-  CheckCircleIcon,
-  CloseIcon,
-  InfoOutlineIcon,
-  ExternalLinkIcon,
-} from "@chakra-ui/icons";
-import { CiUser, CiEdit } from "react-icons/ci";
-import { MdOutlineSupportAgent, MdShowChart } from "react-icons/md";
-import {
-  RiSpeakLine,
-  RiBook2Line,
-  RiBookmarkFill,
-  RiBookmarkLine,
-  RiRoadMapLine,
-  RiFileList3Line,
-  RiChat3Line,
-  RiGamepadLine,
-} from "react-icons/ri";
-import {
-  LuBadgeCheck,
-  LuBookOpen,
-  LuShuffle,
-  LuLanguages,
-  LuKeyRound,
-  LuCalendarDays,
-  LuCalendarCheck2,
-} from "react-icons/lu";
-import {
-  PiCardsBold,
-  PiPath,
-  PiUsers,
-  PiUsersBold,
-  PiUsersThreeBold,
-  PiSealQuestionDuotone,
-  PiDotsNineBold,
-} from "react-icons/pi";
-import {
-  FiClock,
-  FiCompass,
-  FiHeadphones,
-  FiPause,
-  FiPlay,
-  FiTarget,
-  FiX,
-} from "react-icons/fi";
-import { FaCalendarAlt, FaCalendarCheck } from "react-icons/fa";
-import { TbHeartHandshake } from "react-icons/tb";
+  SettingsIcon, ChevronDownIcon, CloseIcon, InfoOutlineIcon, ExternalLinkIcon, CiEdit,
+  MdOutlineSupportAgent, RiSpeakLine, RiBook2Line, RiBookmarkFill, RiBookmarkLine, BookmarkSaved, RiChat3Line,
+  RiGamepadLine, LuBadgeCheck, LuBookOpen, LuShuffle, LuLanguages, PiCardsBold, PiPath,
+  PiSealQuestionDuotone, PiDotsNineBold, menuDotsColor, FiClock, FiPause, FiPlay, FiX, FaCalendarAlt,
+  FaCalendarCheck, TbHeartHandshake,
+  PaperLetter, FaInstagram,
+  RiStarFill,
+} from "./paperIcons";
 
 import {
   collection,
@@ -209,7 +166,7 @@ import { clampCefrLevel, maxCefrLevel } from "./utils/phonicsLevel";
 import { isMasterUnlockActive } from "./utils/masterUnlock";
 import ActivityMenu from "./components/ActivityMenu";
 import FeedbackContactModal from "./components/FeedbackContactModal";
-import { seenInDocument } from "./utils/bitcoinIntro";
+import { countBitcoinRecipient, seenInDocument } from "./utils/bitcoinIntro";
 import { getAppFeedbackCopy } from "./utils/appFeedbackCopy";
 import { getActivityMenuLabels } from "./utils/activityMenuCopy";
 import QuestionActionArea from "./components/QuestionActionArea";
@@ -229,7 +186,6 @@ import {
 } from "./components/invitePassesCopy";
 import useInvitePasses from "./hooks/useInvitePasses";
 import { useNostrWalletStore } from "./hooks/useNostrWalletStore";
-import { LuKey } from "react-icons/lu";
 import { loadAuthoredPhonicsFocusCards } from "./data/phonics/loader.js";
 
 import JourneyMilestoneGate from "./components/JourneyMilestoneGate";
@@ -291,8 +247,24 @@ import {
   startPlateSession,
   writeQuestPlate,
 } from "./utils/dailyPlate";
-import { isSaveKeyDue, startsSaveKeyPrompt } from "./utils/saveKeyPrompt";
+import {
+  hasFinishedTaskBefore,
+  isSaveKeyDue,
+  isSaveKeyScreen,
+  startsSaveKeyPrompt,
+} from "./utils/saveKeyPrompt";
+import {
+  newAccountSource,
+  rememberMembershipCheckout,
+  trackEvent,
+  trackEventOnce,
+  trackEventOncePerDay,
+  trackMembershipConfirmed,
+  trackMembershipTap,
+} from "./utils/appEvents";
+import { readPendingInviteCode } from "./utils/pendingInviteCode";
 import { SAVE_KEY_PRIORITY } from "./utils/saveKeyVoice";
+import { pickSettingsProgress } from "./utils/settingsProgress";
 import { storedSecretKey } from "./components/useGuestPassSharing";
 import { needsIntroTutorial } from "./utils/introTutorial";
 import {
@@ -334,13 +306,22 @@ import {
   hasCompletedLessonXp,
 } from "./utils/lessonProgress";
 import { awardXp } from "./utils/utils";
-import { ELO_LEVELS, scoreForUser } from "./utils/performanceEloModel";
+import {
+  ELO_LEVELS,
+  bestScoreForUser,
+  scoreForUser,
+} from "./utils/performanceEloModel";
+import {
+  chapterCompleteText,
+  chapterFinishedBy,
+} from "./utils/chapterCompletion";
+import { challengeCompletedBy } from "./utils/scoreMilestones";
+import ChallengeCompleteNote from "./components/ChallengeCompleteNote";
 import { seedPlacementElo } from "./utils/proficiencySelfAssessment";
 import {
   buildFlashcardReviewUpdate,
   getLocalDayKey,
 } from "./utils/flashcardReview";
-import { RiArrowLeftLine } from "react-icons/ri";
 import SessionTimerBadge, {
   DailyGoalRingBadge,
 } from "./components/SessionTimerBadge";
@@ -406,13 +387,14 @@ import {
   shouldSubscribeToCourseProgressMode,
   toCourseLevelKey,
 } from "./utils/courseProgress";
-import { hydrateCourseProgress } from "./utils/courseProgressFirestore";
+import {
+  countFinishedQuizzes,
+  hydrateCourseProgress,
+} from "./utils/courseProgressFirestore";
 import {
   takeBootRead,
   userRootBootKey,
 } from "./firebaseResources/bootPrefetch.js";
-import { BsCalendar2DateFill } from "react-icons/bs";
-import { TbLanguage } from "react-icons/tb";
 import {
   sparkleSound,
   submitActionSound,
@@ -527,7 +509,13 @@ const PaperPencilModal = lazy(() => import("./components/PaperPencilModal"));
 const GettingStartedModal = lazy(
   () => import("./components/GettingStartedModal"),
 );
-const loadSaveKeyModal = () => import("./components/SaveKeyModal");
+// Kept once loaded: a lazy component still holds its first render back.
+let loadedSaveKeyModal = null;
+const loadSaveKeyModal = () =>
+  import("./components/SaveKeyModal").then((module) => {
+    loadedSaveKeyModal = module.default;
+    return module;
+  });
 const SaveKeyModal = lazy(loadSaveKeyModal);
 const InviteRewardModal = lazy(() => import("./components/InviteRewardModal"));
 const InviteWelcomeCard = lazy(() => import("./components/InviteWelcomeCard"));
@@ -1007,7 +995,7 @@ function CelebrationOrb({
   size = 120,
   accentGradient = "linear(135deg, yellow.300, yellow.400, orange.400)",
   particleColor = "yellow.200",
-  icon = "★",
+  icon = <RiStarFill size={52} />,
 }) {
   return (
     <Box position="relative" w={`${size}px`} h={`${size}px`}>
@@ -3985,7 +3973,10 @@ export default function App() {
       const isFailure = isUnknown && status !== 429;
       setPatreonStatusError(isFailure ? "unavailable" : "");
       setPatreonCheckFailed(isFailure);
-      if (answer === "member") clearPatreonRestoreMiss({ npub: activeNpub });
+      if (answer === "member") {
+        clearPatreonRestoreMiss({ npub: activeNpub });
+        trackMembershipConfirmed(activeNpub);
+      }
       return answer;
     },
     [activeNpub],
@@ -4162,6 +4153,7 @@ export default function App() {
     waitingUrl.searchParams.set("patreon", "awaiting_subscription");
     waitingUrl.searchParams.set("plan", patreonPlan);
     window.history.replaceState(null, "", waitingUrl.toString());
+    rememberMembershipCheckout();
     window.location.assign(PATREON_CHECKOUT_URL);
   }, [patreonPlan, patreonResult]);
 
@@ -4196,6 +4188,7 @@ export default function App() {
       clearPatreonRestoreMiss({ npub: activeNpub });
       patreonLastCheckAtRef.current = Date.now();
       const returnMode = options?.returnMode === "drawer" ? "drawer" : "page";
+      trackMembershipTap(activeNpub, "connect", returnMode);
       beginPatreonDrawerReturn({
         returnPath: currentPatreonDrawerReturnPath(),
         npub: activeNpub,
@@ -4250,8 +4243,9 @@ export default function App() {
 
   const handlePatreonCheckout = useCallback(() => {
     if (typeof window === "undefined") return;
+    trackMembershipTap(activeNpub, "checkout", "page");
     window.location.assign(PATREON_CHECKOUT_URL);
-  }, []);
+  }, [activeNpub]);
 
   const handlePatreonDrawerCheckout = useCallback(() => {
     if (typeof window === "undefined" || !activeNpub) return;
@@ -4259,6 +4253,7 @@ export default function App() {
       returnPath: currentPatreonDrawerReturnPath(),
       npub: activeNpub,
     });
+    trackMembershipTap(activeNpub, "checkout", "drawer");
     window.location.assign(PATREON_CHECKOUT_URL);
   }, [activeNpub]);
 
@@ -4725,8 +4720,23 @@ export default function App() {
   const [isBottomActionBarMinimized, setIsBottomActionBarMinimized] =
     useState(false);
 
+  // Whether a Conversations call ended since the screen was opened. A paused
+  // call has not ended, and one that never connected was not a call.
+  const [hasEndedCall, setHasEndedCall] = useState(false);
+  const wasCallConnectedRef = useRef(false);
+  useEffect(() => setHasEndedCall(false), [pathMode]);
+
   const handleVoiceConnectionStatusChange = useCallback((mode, status) => {
     if (mode !== "conversations" && mode !== "tutor") return;
+    if (mode === "conversations") {
+      if (status === "connected") wasCallConnectedRef.current = true;
+      if (status !== "disconnected") {
+        setHasEndedCall(false);
+      } else if (wasCallConnectedRef.current) {
+        wasCallConnectedRef.current = false;
+        setHasEndedCall(true);
+      }
+    }
     const nextStatus =
       status === "connecting" || status === "connected"
         ? status
@@ -5092,6 +5102,9 @@ export default function App() {
   useEffect(() => () => lessonPreparationRef.current?.dispose(), []);
 
   const pendingLessonCompletionRef = useRef(null);
+  // True while a passed quiz shows its result. Its completion window waits for
+  // the learner to leave that screen.
+  const quizResultOpenRef = useRef(false);
   const lessonCompletionSequenceActiveRef = useRef(false);
   const plateSessionActiveRef = useRef(false);
   const plateSnapshotRef = useRef(null);
@@ -5262,6 +5275,15 @@ export default function App() {
   /* ----------------------------------
      Identity bootstrap + user doc ensure
   ----------------------------------- */
+  const countNewAccount = (npub, supportLang, usedOwnKey = false) =>
+    trackEvent("account_created", {
+      source: newAccountSource(npub, {
+        hasInvite: Boolean(readPendingInviteCode()),
+        usedOwnKey,
+      }),
+      supportLang,
+    });
+
   const connectDID = async () => {
     const attempt = ++accountLoadAttemptRef.current;
     const isCurrentAccount = (id) =>
@@ -5282,10 +5304,6 @@ export default function App() {
         localStorage.getItem("displayName") || ""
       ).trim();
       console.log("[CONNECT_DID] Read local_npub from localStorage:", id);
-      console.log(
-        "[CONNECT_DID] Read local_nsec from localStorage:",
-        localStorage.getItem("local_nsec")?.substring(0, 20) + "...",
-      );
       const secretKeySignInNpub = getSecretKeySignInNpub();
       const accountSwitchNpub = getAccountSwitchNpub();
       const explicitReturningAccountNpub =
@@ -5334,6 +5352,7 @@ export default function App() {
           (writeErr) =>
             console.warn("[CONNECT_DID] new user setDoc error:", writeErr),
         );
+        countNewAccount(id, base.appLanguage);
       } else if (id) {
         console.log(
           "[CONNECT_DID] Found existing npub, loading user from DB...",
@@ -5394,6 +5413,9 @@ export default function App() {
             (writeErr) =>
               console.warn("[CONNECT_DID] setDoc background error:", writeErr),
           );
+          // An account finished on this device before is not a new one.
+          if (!wasCompleted)
+            countNewAccount(id, base.appLanguage, secretKeySignInNpub === id);
         }
       } else {
         console.log("[CONNECT_DID] No npub found, generating new keys...");
@@ -5426,6 +5448,7 @@ export default function App() {
             (writeErr) =>
               console.warn("[CONNECT_DID] new user setDoc error:", writeErr),
           );
+          countNewAccount(id, base.appLanguage);
         }
       }
 
@@ -6470,16 +6493,9 @@ export default function App() {
       localStorage.setItem("progress", JSON.stringify(next));
     } catch {}
 
-    // Strip subcollection-backed data from the progress field before writing
-    // to the user document. languageLessons, tutorLanguageLessons, and languageFlashcards live in
-    // their own subcollections and must not be duplicated (stale) in the doc.
-    const {
-      languageLessons: _ll,
-      tutorLanguageLessons: _tll,
-      languageFlashcards: _lf,
-      courseProgress: _courseProgress,
-      ...progressForFirestore
-    } = next;
+    // Only the settings themselves: never this screen's copy of XP totals, or
+    // of lesson and flashcard progress, which lives in subcollections.
+    const progressForFirestore = pickSettingsProgress(next);
 
     const writeSettings = () =>
       setDoc(
@@ -6690,6 +6706,10 @@ export default function App() {
       );
 
       rememberLocalOnboardingCompletion(id, now);
+      trackEvent("onboarding_completed", {
+        supportLang: normalized.supportLang,
+        targetLang: normalized.targetLang,
+      });
 
       if (nameFields.displayName) {
         try {
@@ -7225,8 +7245,25 @@ export default function App() {
     await persistFlashcardReview(card);
   };
 
+  const openPendingLessonCompletion = useCallback(() => {
+    setTimeout(() => {
+      // The last answer can reach the daily goal by itself. Closing that
+      // celebration opens this one, so leave it waiting until then.
+      if (plateCelebrationBlockersRef.current.celebrateOpen) return;
+      if (pendingLessonCompletionRef.current) {
+        setShowCompletionModal(true);
+        pendingLessonCompletionRef.current = null;
+      }
+    }, 150);
+  }, []);
+
   // Handle returning to skill tree
   const handleReturnToSkillTree = useCallback(() => {
+    if (quizResultOpenRef.current) {
+      quizResultOpenRef.current = false;
+      setScrollToLatestTrigger((prev) => prev + 1);
+      openPendingLessonCompletion();
+    }
     tutorialGamePreparationTokenRef.current += 1;
     setViewMode("skillTree");
     setActiveLesson(null);
@@ -7250,7 +7287,7 @@ export default function App() {
       localStorage.setItem("viewMode", "skillTree");
       localStorage.removeItem("activeLesson");
     }
-  }, [resolvedTargetLang]);
+  }, [openPendingLessonCompletion, resolvedTargetLang]);
 
   const handleGoalLessonComplete = useCallback(() => {
     // Stay on the answered question while the plate conductor opens the
@@ -7345,6 +7382,30 @@ export default function App() {
           resolvedLevel;
         const languageKey = String(lessonLang || "es").toLowerCase();
 
+        // Bigger wins this lesson brings, worked out before saving it: the
+        // chapter it finishes and the challenge its quiz completes.
+        const learner = useUserStore.getState()?.user;
+        const chapterUnits = await loadLearningPath(
+          lessonLang,
+          completedLessonLevel,
+        ).catch(() => []);
+        const chapterTitle =
+          chapterFinishedBy(
+            activeLesson.id,
+            chapterUnits,
+            learner?.progress?.languageLessons?.[languageKey],
+          )?.title || null;
+        const challenge = activeLesson.isFinalQuiz
+          ? challengeCompletedBy(activeLesson.id, {
+              score: scoreForUser(learner, languageKey),
+              bestScore: bestScoreForUser(learner, languageKey),
+              finishedQuizzes:
+                learner?.progress?.courseProgress?.[languageKey]
+                  ?.finishedQuizzes,
+              placement: learner?.proficiencyPlacements?.[languageKey],
+            })
+          : null;
+
         // Decided before saving: the save itself counts today's Learn task.
         const deferToFocusFlow =
           Boolean(plateSessionActiveRef.current) &&
@@ -7363,6 +7424,9 @@ export default function App() {
             kind: "learn",
             title: localizedLessonTitle,
             xpEarned: earnedXp,
+            chapterTitle:
+              chapterTitle?.[appLanguage] || chapterTitle?.en || "",
+            challenge,
           };
           lessonCompletionSequenceActiveRef.current = false;
         }
@@ -7431,6 +7495,8 @@ export default function App() {
 
         const lessonData = {
           title: activeLesson.title,
+          chapterTitle,
+          challenge,
           xpEarned: earnedXp,
           lessonId: activeLesson.id,
           targetLang: lessonLang,
@@ -7450,6 +7516,13 @@ export default function App() {
           pendingTutorialBitcoinModalRef.current = true;
         }
 
+        if (reason === "quiz_passed") {
+          // Still on the result: leaving it opens the completion window. Left
+          // before the save landed: open it now.
+          if (!quizResultOpenRef.current) openPendingLessonCompletion();
+          return;
+        }
+
         handleReturnToSkillTree();
 
         // Scroll to latest unlocked lesson after returning to skill tree
@@ -7457,15 +7530,7 @@ export default function App() {
           setScrollToLatestTrigger((prev) => prev + 1);
         }
 
-        setTimeout(() => {
-          // The last answer can reach the daily goal by itself. Closing that
-          // celebration opens this one, so leave it waiting until then.
-          if (plateCelebrationBlockersRef.current.celebrateOpen) return;
-          if (pendingLessonCompletionRef.current) {
-            setShowCompletionModal(true);
-            pendingLessonCompletionRef.current = null;
-          }
-        }, 150);
+        openPendingLessonCompletion();
       } catch (err) {
         console.error("Failed to complete lesson:", err);
         lessonCompletionTriggeredRef.current = false;
@@ -7479,6 +7544,7 @@ export default function App() {
       appLanguage,
       handleReturnToSkillTree,
       openPendingDailyGoalCelebration,
+      openPendingLessonCompletion,
       pathMode,
       patchUser,
       resolveNpub,
@@ -8013,6 +8079,7 @@ export default function App() {
       if (!npub || !activeNpub || user?.identity === npub) return;
 
       patchUser?.({ identity: npub });
+      countBitcoinRecipient(npub);
 
       updateDoc(doc(database, "users", activeNpub), {
         identity: npub,
@@ -9046,6 +9113,31 @@ export default function App() {
     viewMode,
   ]);
 
+  // Passing a chapter's quiz finishes it. Passing it again changes nothing.
+  const handleQuizPassed = useCallback(() => {
+    if (
+      !activeLesson?.isFinalQuiz ||
+      activeSkillTreeLessonProgress?.status === "completed" ||
+      lessonCompletionTriggeredRef.current
+    )
+      return;
+    quizResultOpenRef.current = true;
+    triggerLessonCompletion("quiz_passed", { xpEarned: activeLesson.xpReward });
+  }, [
+    activeLesson,
+    activeSkillTreeLessonProgress?.status,
+    triggerLessonCompletion,
+  ]);
+
+  const handleExitQuiz = useCallback(
+    ({ passed = false } = {}) => {
+      // A pass whose save failed gets one more try on the way out.
+      if (passed) handleQuizPassed();
+      handleReturnToSkillTree();
+    },
+    [handleQuizPassed, handleReturnToSkillTree],
+  );
+
   // CEFR level configuration (shared across modes)
   const CEFR_LEVELS = ["Pre-A1", "A1", "A2", "B1", "B2", "C1", "C2"];
   const CEFR_LEVEL_COUNTS = {
@@ -10021,6 +10113,30 @@ export default function App() {
     };
   }, [activeCourseSummaryReady, activeNpub, normalizedTargetLang, patchUser]);
 
+  // Quizzes finished before challenges existed are counted once per language.
+  const quizzesCounted =
+    user?.progress?.courseProgress?.[normalizedTargetLang]?.quizzesCounted ===
+    true;
+  useEffect(() => {
+    if (
+      isLoadingApp ||
+      !activeNpub ||
+      !normalizedTargetLang ||
+      !activeCourseSummaryReady ||
+      quizzesCounted
+    )
+      return;
+    countFinishedQuizzes(database, activeNpub, normalizedTargetLang).catch(
+      (error) => console.error("Counting finished quizzes failed:", error),
+    );
+  }, [
+    activeCourseSummaryReady,
+    activeNpub,
+    isLoadingApp,
+    normalizedTargetLang,
+    quizzesCounted,
+  ]);
+
   // Keep the compact summary live on every learning surface. Detailed
   // proficiency slices subscribe only while their mode is selected; visited
   // levels remain cached in Zustand for an immediate return paint.
@@ -10744,6 +10860,8 @@ export default function App() {
         kind: detail.kind,
         title: typeof detail.title === "string" ? detail.title : "",
         xpEarned: Number(detail.xpEarned) || 0,
+        chapterTitle:
+          typeof detail.chapterTitle === "string" ? detail.chapterTitle : "",
       };
     };
     window.addEventListener("plate:courseReward", handleCourseReward);
@@ -10865,8 +10983,27 @@ export default function App() {
   // Route a course to its surface — that's it. The user engages each surface
   // themselves (press connect in the Tutor, tap a lesson, start a card), so
   // the quest never auto-starts a session or picks the activity for them.
+  const trackFocusTask = useCallback(
+    (name, kind, step) =>
+      trackEventOncePerDay(
+        `${name}:${activeNpub}:${plateSnapshot.langKey}:${kind}`,
+        plateSnapshot.dayKey,
+        name,
+        {
+          mode: kind,
+          targetLang: plateSnapshot.langKey,
+          step,
+          total: plateSnapshot.courses.length,
+        },
+      ),
+    [activeNpub, plateSnapshot],
+  );
+
   const navigateToPlateCourse = useCallback(
     async (kind, { requestedMode = "" } = {}) => {
+      const focusTask = plateSnapshot.byKind[kind];
+      if (focusTask && !focusTask.done)
+        trackFocusTask("focus_task_started", kind, plateSnapshot.doneCount + 1);
       useGoalFocusStore.getState().clearFocus();
       useRepairFocusStore.getState().clearFocus();
       if (kind === "goal") {
@@ -11080,6 +11217,7 @@ export default function App() {
       toast,
       repairPlanToday,
       plateSnapshot,
+      trackFocusTask,
       resolvedTargetLang,
       appLanguage,
       activeNpub,
@@ -12979,11 +13117,19 @@ export default function App() {
           priority: 122,
           itemKey: `lesson-complete:${completedLessonData?.lessonId || "lesson"}:${completedLessonData?.xpEarned || 0}`,
           hostingStyle:
-            "Warmly celebrate completing the lesson in 1 upbeat sentence (mentioning the lesson title and XP earned), then ask if they're ready to continue. Call next_item (or skip_item) to close the completion screen and continue.",
+            "Warmly celebrate completing the lesson in 1 upbeat sentence (mentioning the lesson title and XP earned, and the finished chapter or completed challenge when there is one), then ask if they're ready to continue. Call next_item (or skip_item) to close the completion screen and continue.",
           snapshot: {
             lessonTitle:
               completedLessonData?.title?.[appLanguage] ||
               completedLessonData?.title?.en ||
+              "",
+            finishedChapter:
+              completedLessonData?.chapterTitle?.[appLanguage] ||
+              completedLessonData?.chapterTitle?.en ||
+              "",
+            completedChallenge:
+              completedLessonData?.challenge?.[appLanguage] ||
+              completedLessonData?.challenge?.en ||
               "",
             xpEarned: completedLessonData?.xpEarned || 0,
             totalXp: completedLessonData?.totalXp || userProgress?.totalXp || 0,
@@ -13663,8 +13809,7 @@ export default function App() {
     void updateSaveKeyPrompt({ shownAt: new Date().toISOString() });
   };
 
-  // Last in the queue: a companion unlock makes it wait for a quiet moment at
-  // Today's Focus.
+  // Last in the queue: a companion unlock makes it wait for a quiet moment.
   const canAskToSaveKey = () =>
     isSaveKeyDue(useUserStore.getState()?.user) &&
     Boolean(storedSecretKey()) &&
@@ -13763,10 +13908,18 @@ export default function App() {
     canOpen: canOpenAtTodaysFocus,
     open: openInviteReward,
   };
-  // So is the save-your-key window, which the voice can also run.
+  // So is the save-your-key window, which the voice can also run. It opens in
+  // Phonics and Conversations too, but not while a card is listening.
+  const isPhonicsBusyRef = useRef(false);
+  const handlePhonicsBusyChange = useCallback((isBusy) => {
+    isPhonicsBusyRef.current = isBusy;
+  }, []);
   const saveKeyGateRef = useRef({});
   saveKeyGateRef.current = {
-    canOpen: () => !isLaunchingPlateCourse && canPresentQuietModal(),
+    canOpen: () =>
+      !isLaunchingPlateCourse &&
+      !isPhonicsBusyRef.current &&
+      canPresentQuietModal(),
     open: openSaveKey,
   };
 
@@ -13796,14 +13949,22 @@ export default function App() {
   // The first finished task, on Today's Focus or not, makes the save-your-key
   // window due.
   useEffect(() => {
-    if (isLoadingApp || !activeNpub || !storedSecretKey()) return;
+    if (isLoadingApp || !activeNpub) return;
     if (!startsSaveKeyPrompt(user, plateSnapshot.dayKey)) return;
+    trackEventOnce(
+      `first:${activeNpub}`,
+      "first_activity_completed",
+      { targetLang: plateSnapshot.langKey },
+      { forever: true },
+    );
+    if (!storedSecretKey()) return;
     void updateSaveKeyPrompt({ dueAt: new Date().toISOString() });
     void loadSaveKeyModal().catch(() => {});
   }, [
     activeNpub,
     isLoadingApp,
     plateSnapshot.dayKey,
+    plateSnapshot.langKey,
     updateSaveKeyPrompt,
     user,
   ]);
@@ -13886,6 +14047,11 @@ export default function App() {
     if (courseKey && plateCourseCelebratedKeysRef.current.has(courseKey))
       return;
 
+    // A task opened from a menu instead of Today's Focus starts here, so
+    // nothing is finished without having started.
+    trackFocusTask("focus_task_started", justDone, plateSnapshot.doneCount);
+    trackFocusTask("focus_task_completed", justDone, plateSnapshot.doneCount);
+
     const next = getNextPlateCourse(plateSnapshot);
     const details =
       justDone === "goal"
@@ -13964,6 +14130,7 @@ export default function App() {
   }, [
     plateSnapshot,
     plateSessionActive,
+    trackFocusTask,
     endPlateSession,
     getGoalCompletionDetails,
     getRepairCompletionDetails,
@@ -13991,6 +14158,10 @@ export default function App() {
           plateSnapshot.dayKey,
         );
         if (!claimed) return;
+        trackEvent("focus_completed", {
+          targetLang: plateSnapshot.langKey,
+          total: plateSnapshot.courses.length,
+        });
         const store = useUserStore.getState();
         const isCurrentAccount =
           (store.user?.local_npub || store.user?.id || store.user?.identity) ===
@@ -14172,24 +14343,41 @@ export default function App() {
     !invitePasses.reward &&
     !saveKey.isOpen &&
     !isBootLoading &&
-    viewMode === "skillTree" &&
-    pathMode === "plate";
+    isSaveKeyScreen({ viewMode, pathMode, hasEndedCall });
+  // Today's Focus can still be bringing up something else, so the window waits a
+  // moment there. After a card or a call it follows right behind.
+  const saveKeyQuietMs = pathMode === "plate" ? 800 : 50;
   useEffect(() => {
     if (!isSaveKeyWaiting || !storedSecretKey()) return undefined;
     let quietSince = 0;
-    const timer = setInterval(() => {
+    let timer = null;
+    const check = () => {
       if (document.hidden || !saveKeyGateRef.current.canOpen()) {
         quietSince = 0;
         return;
       }
       if (!quietSince) quietSince = Date.now();
-      if (Date.now() - quietSince < 800) return;
+      if (Date.now() - quietSince < saveKeyQuietMs) return;
       clearInterval(timer);
       saveKeyGateRef.current.open();
-    }, 200);
+    };
+    timer = setInterval(check, 50);
+    check();
     return () => clearInterval(timer);
-  }, [isSaveKeyWaiting]);
-  // The voice lets this window go first instead of describing Today's Focus and
+  }, [isSaveKeyWaiting, saveKeyQuietMs]);
+  // Loaded while a new learner is still on their first task, so a slow
+  // connection doesn't hold it up.
+  useEffect(() => {
+    if (isLoadingApp || pathMode === "plate" || !storedSecretKey()) return;
+    const current = useUserStore.getState()?.user;
+    if (
+      current?.saveKeyPrompt?.shownAt ||
+      hasFinishedTaskBefore(current, plateSnapshot.dayKey)
+    )
+      return;
+    void loadSaveKeyModal().catch(() => {});
+  }, [isLoadingApp, pathMode, plateSnapshot.dayKey]);
+  // The voice lets this window go first instead of describing the screen and
   // being interrupted by it. If it can't open soon, the voice stops waiting.
   const [saveKeyHoldExpired, setSaveKeyHoldExpired] = useState(false);
   useEffect(() => {
@@ -14678,6 +14866,8 @@ export default function App() {
                   placementLevel={phonicsPlacementLevel}
                   onFocusedPracticeUnavailable={handlePhonicsFocusUnavailable}
                   pauseMs={user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS}
+                  isVoiceHeld={isVoiceHeldForSaveKey}
+                  onBusyChange={handlePhonicsBusyChange}
                 />
               </Suspense>
             </FeatureErrorBoundary>
@@ -14752,6 +14942,7 @@ export default function App() {
                     onVoiceConnectionStatusChange={
                       handleVoiceConnectionStatusChange
                     }
+                    isConversationsVoiceHeld={isVoiceHeldForSaveKey}
                     // Tutorial props
                     isTutorialComplete={hasCompletedSkillTreeTutorial}
                   />
@@ -14998,7 +15189,8 @@ export default function App() {
                                   }
                                 }
                                 onSkip={switchToRandomLessonMode}
-                                onExitQuiz={handleReturnToSkillTree}
+                                onQuizPassed={handleQuizPassed}
+                                onExitQuiz={handleExitQuiz}
                                 onSendHelpRequest={handleSendToHelpChat}
                                 lessonEarnedXp={activeLessonEarnedXp}
                               />
@@ -15044,7 +15236,8 @@ export default function App() {
                                   }
                                 }
                                 onSkip={switchToRandomLessonMode}
-                                onExitQuiz={handleReturnToSkillTree}
+                                onQuizPassed={handleQuizPassed}
+                                onExitQuiz={handleExitQuiz}
                                 onSendHelpRequest={handleSendToHelpChat}
                                 lessonEarnedXp={activeLessonEarnedXp}
                               />
@@ -15666,7 +15859,8 @@ export default function App() {
           <ModalBody
             py={{ base: hasRoomyPhoneViewport ? 6 : 5, md: 12 }}
             px={{ base: hasRoomyPhoneViewport ? 6 : 5, md: 8 }}
-            overflow="hidden"
+            overflowX="hidden"
+            overflowY="auto"
           >
             <VStack
               spacing={{ base: hasRoomyPhoneViewport ? 5 : 4, md: 6 }}
@@ -15700,17 +15894,19 @@ export default function App() {
                   fontWeight="bold"
                   lineHeight="1.15"
                 >
-                  {uiCopy(appLanguage, {
-                    en: "Lesson Complete!",
-                    es: "¡Lección Completada!",
-                    pt: "Lição concluída!",
-                    it: "Lezione Completata!",
-                    fr: "Leçon terminée !",
-                    ja: "レッスン完了！",
-                    hi: "पाठ पूरा हुआ!",
-                    ar: "الدرس اكتمل!",
-                    zh: "课程完成！",
-                  })}
+                  {completedLessonData?.chapterTitle
+                    ? chapterCompleteText(appLanguage)
+                    : uiCopy(appLanguage, {
+                        en: "Lesson Complete!",
+                        es: "¡Lección Completada!",
+                        pt: "Lição concluída!",
+                        it: "Lezione Completata!",
+                        fr: "Leçon terminée !",
+                        ja: "レッスン完了！",
+                        hi: "पाठ पूरा हुआ!",
+                        ar: "الدرس اكتمل!",
+                        zh: "课程完成！",
+                      })}
                 </Text>
                 <Text
                   fontSize={{
@@ -15719,10 +15915,17 @@ export default function App() {
                   }}
                   opacity={0.9}
                 >
-                  {completedLessonData?.title?.[appLanguage] ||
-                    completedLessonData?.title?.en}
+                  {(completedLessonData?.chapterTitle ||
+                    completedLessonData?.title)?.[appLanguage] ||
+                    (completedLessonData?.chapterTitle ||
+                      completedLessonData?.title)?.en}
                 </Text>
               </VStack>
+
+              <ChallengeCompleteNote
+                challenge={completedLessonData?.challenge}
+                appLanguage={appLanguage}
+              />
 
               {/* XP Award Display */}
               <Box
@@ -15934,7 +16137,6 @@ export default function App() {
             <VStack spacing={6} textAlign="center">
               <CelebrationOrb
                 size={140}
-                icon="★"
                 accentGradient="linear(135deg, green.300, green.400, teal.400)"
                 particleColor="green.200"
               />
@@ -16242,13 +16444,15 @@ function SaveKeyModalGate({ isOpen, ...props }) {
       ? { id: "save-key-loading", priority: SAVE_KEY_PRIORITY - 1, ready: false }
       : null,
   );
-  const hasEverOpened = useRef(false);
-  if (isOpen) hasEverOpened.current = true;
-  if (!hasEverOpened.current) return null;
+  // Chosen on the first open and kept, so the open window is never replaced.
+  const windowRef = useRef(null);
+  if (isOpen) windowRef.current ||= loadedSaveKeyModal || SaveKeyModal;
+  const Window = windowRef.current;
+  if (!Window) return null;
   return (
     <FeatureErrorBoundary>
       <Suspense fallback={null}>
-        <SaveKeyModal isOpen={isOpen} {...props} />
+        <Window isOpen={isOpen} {...props} />
       </Suspense>
     </FeatureErrorBoundary>
   );
@@ -16566,6 +16770,9 @@ function BottomActionBar({
       body={feedbackCopy.body}
       emailSubject="Piyali feedback"
       onSelectSound={playFeedbackSelectSound}
+      mailIcon={<PaperLetter size={22} />}
+      InstagramIcon={FaInstagram}
+      closeIcon={<FiX size="1.15em" />}
     />
   );
   const settingsLabel = menuLabels.settings;
@@ -16799,15 +17006,9 @@ function BottomActionBar({
         // voice status and controls live in the menu's header slot.
         <Box position="relative" display="inline-flex" overflow="visible">
           {notesIsDone ? (
-            <RiBookmarkFill
-              size={20}
-              color="var(--chakra-colors-yellow-400, #D69E2E)"
-            />
+            <BookmarkSaved size={20} />
           ) : (
-            <PiDotsNineBold
-              size={22}
-              color={isLightTheme ? "#1f1912" : "var(--app-text-primary)"}
-            />
+            <PiDotsNineBold size={22} color={menuDotsColor(isLightTheme)} />
           )}
           {hasPendingTeamInvite && (
             <Box

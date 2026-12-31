@@ -32,206 +32,55 @@ import {
   ModalContent,
   ModalHeader,
   ModalBody,
-  ModalCloseButton,
-  Flex,
+    Flex,
   Center,
   useBreakpointValue,
   Accordion,
   AccordionItem,
   AccordionButton,
   AccordionPanel,
-  AccordionIcon,
 } from "@chakra-ui/react";
-import { CloseIcon } from "@chakra-ui/icons";
+import { ModalCloseButton, AccordionIcon } from "../paperIcons/chakra";
 import {
-  LuBlocks,
-  LuChartColumnIncreasing,
-  LuSparkles,
-} from "react-icons/lu";
+  LuBlocks, LuChartColumnIncreasing, LuSparkles, RiLockLine, RiCheckLine, RiStarLine,
+  RiTrophyLine, RiBookOpenLine, RiHistoryLine, RiHandHeartLine, RiUserVoiceLine, RiQuestionLine,
+  RiQuestionAnswerLine, RiHeartLine, RiNumbersLine, RiRestaurantLine, RiTimeLine, RiCalendarLine,
+  RiTeamLine, RiMapPinLine, RiCompassLine, RiBusLine, RiShoppingCartLine, RiShirtLine,
+  RiPaletteLine, RiEmotionLine, RiFootballLine, RiMusicLine, RiBook2Line, RiHistoryFill,
+  RiSuitcaseLine, RiCloudyLine, RiBodyScanLine, RiHeartPulseLine, RiPlantLine, RiGlobalLine,
+  RiLightbulbLine, RiMegaphoneLine, RiNewspaperLine, RiBriefcaseLine, RiQuillPenLine,
+  RiPaintBrushLine, RiClapperboardLine, RiSmartphoneLine, RiFlaskLine, RiBitCoinLine,
+  RiScalesLine, RiEarthLine, RiUserAddLine, RiChatSmileLine, RiPhoneLine,
+  RiMoneyDollarCircleLine, RiCakeLine, RiSunLine, RiMoonLine, RiShoppingBag3Line, RiHome4Line,
+  RiFlightTakeoffLine, RiWalkLine, RiRunLine, RiRoadMapLine, RiDirectionLine, RiStore2Line,
+  RiShoppingBasketLine, RiAppleLine, RiLeafLine, RiTShirt2Line, RiDoorLine, RiAlarmLine,
+  RiCalendarCheckLine, RiCalendarEventLine, RiCalendar2Line, RiTimer2Line, RiHourglassLine,
+  RiParentLine, RiUserHeartLine, RiGroupLine, RiBrushLine, RiContrastLine, RiDropLine,
+  RiFridgeLine, RiKnifeLine, RiBookReadLine, RiBook3Line, RiBookletLine, RiArticleLine,
+  RiFileTextLine, RiDraftLine, RiFileList3Line, RiHospitalLine, RiStethoscopeLine,
+  RiMentalHealthLine, RiHeartAddLine, RiFirstAidKitLine, RiGraduationCapLine, RiSchoolLine,
+  RiPencilRulerLine, RiGovernmentLine, RiAuctionLine, RiBarChartLine, RiLineChartLine,
+  RiPieChartLine, RiPresentationLine, RiMicLine, RiVoiceprintLine, RiSpeakerLine,
+  RiChatQuoteLine, RiMessageLine, RiQuestionAnswerFill, RiFeedbackFill, RiDiscussFill,
+  RiChatCheckLine, RiUserSmileLine, RiEmotionHappyLine, RiEmotionNormalLine,
+  RiEmotionUnhappyLine, RiThumbUpLine, RiThumbDownLine, RiHeart3Line, RiDislikeLine, RiEye2Line,
+  RiEyeLine, RiUserLine, RiUser3Line, RiAccountCircleLine, RiMapLine, RiBuilding4Line,
+  RiBuildingLine, RiCommunityLine, RiCarLine, RiSailboatLine, RiCompass3Line, RiNavigationLine,
+  RiSignpostLine, RiRestaurant2Line, RiGamepadLine, RiBasketballLine, RiCameraLine,
+  RiGalleryLine, RiImage2Line, RiMedalLine, RiAwardLine, RiVipCrownLine, RiLightbulbFlashLine,
+  RiNodeTree, RiFocus3Line, RiCheckboxCircleLine, RiTodoLine, RiPlayListAddLine, RiFileEditLine,
+  RiEditLine, RiEdit2Line, RiInkBottleLine, RiPenNibLine, RiMarkPenLine, RiArtboardLine,
+  RiDashboardLine, RiPieChart2Line, RiStockLine, RiBriefcase4Line, RiBriefcase5Line,
+  RiSuitcase2Line, RiAncientGateLine, RiBuilding2Line, RiSparklingLine, RiSparklingFill,
+  RiStarSmileLine, RiFireLine, RiTreeLine, RiSeedlingLine, RiRecycleLine, RiGlobeLine,
+  RiCompass2Line, RiFlagLine, RiFlag2Line, RiMedalFill, RiAwardFill, RiCheckboxLine, FiTarget,
+} from "../paperIcons/path";
 import CEFRLevelNavigator from "./CEFRLevelNavigator";
+import PaperModuleIcon from "./PaperModuleIcon";
 import CourseProgressHeader from "./CourseProgressHeader";
 import { useThemeStore } from "../useThemeStore";
 import { APP_SQUIRCLE_SHAPE } from "../theme";
 import { isMasterUnlockActive } from "../utils/masterUnlock";
-import {
-  RiLockLine,
-  RiCheckLine,
-  RiStarLine,
-  RiTrophyLine,
-  RiBookOpenLine,
-  RiPencilLine,
-  RiHistoryLine,
-  RiHandHeartLine,
-  RiUserVoiceLine,
-  RiQuestionLine,
-  RiQuestionAnswerLine,
-  RiHeartLine,
-  RiNumbersLine,
-  RiRestaurantLine,
-  RiTimeLine,
-  RiCalendarLine,
-  RiTeamLine,
-  RiMapPinLine,
-  RiCompassLine,
-  RiBusLine,
-  RiShoppingCartLine,
-  RiShirtLine,
-  RiPaletteLine,
-  RiEmotionLine,
-  RiFootballLine,
-  RiMusicLine,
-  RiBook2Line,
-  RiHistoryFill,
-  RiSuitcaseLine,
-  RiCloudyLine,
-  RiBodyScanLine,
-  RiHeartPulseLine,
-  RiPlantLine,
-  RiGlobalLine,
-  RiLightbulbLine,
-  RiMegaphoneLine,
-  RiNewspaperLine,
-  RiBriefcaseLine,
-  RiQuillPenLine,
-  RiPaintBrushLine,
-  RiClapperboardLine,
-  RiSmartphoneLine,
-  RiFlaskLine,
-  RiBitCoinLine,
-  RiScalesLine,
-  RiEarthLine,
-  // Additional icons for more variety
-  RiUserAddLine,
-  RiChatSmileLine,
-  RiPhoneLine,
-  RiMoneyDollarCircleLine,
-  RiCakeLine,
-  RiSunLine,
-  RiMoonLine,
-  RiShoppingBag3Line,
-  RiHome4Line,
-  RiFlightTakeoffLine,
-  RiWalkLine,
-  RiRunLine,
-  RiRoadMapLine,
-  RiDirectionLine,
-  RiStore2Line,
-  RiShoppingBasketLine,
-  RiAppleLine,
-  RiLeafLine,
-  RiTShirt2Line,
-  RiDoorLine,
-  RiAlarmLine,
-  RiCalendarCheckLine,
-  RiCalendarEventLine,
-  RiCalendar2Line,
-  RiTimer2Line,
-  RiHourglassLine,
-  RiParentLine,
-  RiUserHeartLine,
-  RiGroupLine,
-  RiBrushLine,
-  RiContrastLine,
-  RiDropLine,
-  RiFridgeLine,
-  RiKnifeLine,
-  RiBookReadLine,
-  RiBook3Line,
-  RiBookletLine,
-  RiArticleLine,
-  RiFileTextLine,
-  RiDraftLine,
-  RiFileList3Line,
-  RiHospitalLine,
-  RiStethoscopeLine,
-  RiMentalHealthLine,
-  RiHeartAddLine,
-  RiFirstAidKitLine,
-  RiGraduationCapLine,
-  RiSchoolLine,
-  RiPencilRulerLine,
-  RiGovernmentLine,
-  RiAuctionLine,
-  RiBarChartLine,
-  RiLineChartLine,
-  RiPieChartLine,
-  RiPresentationLine,
-  RiMicLine,
-  RiVoiceprintLine,
-  RiSpeakerLine,
-  RiChatQuoteLine,
-  RiMessageLine,
-  RiQuestionAnswerFill,
-  RiFeedbackFill,
-  RiDiscussFill,
-  RiChatCheckLine,
-  RiUserSmileLine,
-  RiEmotionHappyLine,
-  RiEmotionNormalLine,
-  RiEmotionUnhappyLine,
-  RiThumbUpLine,
-  RiThumbDownLine,
-  RiHeart3Line,
-  RiDislikeLine,
-  RiEye2Line,
-  RiEyeLine,
-  RiUserLine,
-  RiUser3Line,
-  RiAccountCircleLine,
-  RiMapLine,
-  RiBuilding4Line,
-  RiBuildingLine,
-  RiCommunityLine,
-  RiCarLine,
-  RiSailboatLine,
-  RiCompass3Line,
-  RiNavigationLine,
-  RiSignpostLine,
-  RiRestaurant2Line,
-  RiGamepadLine,
-  RiBasketballLine,
-  RiCameraLine,
-  RiGalleryLine,
-  RiImage2Line,
-  RiMedalLine,
-  RiAwardLine,
-  RiVipCrownLine,
-  RiLightbulbFlashLine,
-  RiNodeTree,
-  RiFocus3Line,
-  RiCheckboxCircleLine,
-  RiTodoLine,
-  RiPlayListAddLine,
-  RiFileEditLine,
-  RiEditLine,
-  RiEdit2Line,
-  RiInkBottleLine,
-  RiPenNibLine,
-  RiMarkPenLine,
-  RiArtboardLine,
-  RiDashboardLine,
-  RiPieChart2Line,
-  RiStockLine,
-  RiBriefcase4Line,
-  RiBriefcase5Line,
-  RiSuitcase2Line,
-  RiAncientGateLine,
-  RiBuilding2Line,
-  RiSparklingLine,
-  RiSparklingFill,
-  RiStarSmileLine,
-  RiFireLine,
-  RiTreeLine,
-  RiSeedlingLine,
-  RiRecycleLine,
-  RiGlobeLine,
-  RiCompass2Line,
-  RiFlagLine,
-  RiFlag2Line,
-  RiMedalFill,
-  RiAwardFill,
-  RiCheckboxLine,
-} from "react-icons/ri";
 import {
   loadLearningPath,
   loadMultiLevelLearningPath,
@@ -242,7 +91,6 @@ import {
   getLanguageDirection,
   normalizeSupportLanguage,
 } from "../constants/languages";
-import { FiTarget } from "react-icons/fi";
 import { WaveBar } from "./WaveBar";
 import LessonObjectiveText from "./LessonObjectiveText.jsx";
 import {
@@ -253,9 +101,6 @@ import { getLessonProgressPercent } from "../utils/lessonProgress";
 import { getSkillTreeLessonStatus, createUnitRenderProgressSelector } from "../utils/skillTreeRenderProgress";
 import { CEFR_LEVELS } from "../data/flashcards/constants";
 import { isContentUnlockedByPlacement } from "../utils/proficiencyPlacement.js";
-import { MdOutlineDescription } from "react-icons/md";
-import { FaMicrophone } from "react-icons/fa";
-import { TbLanguage } from "react-icons/tb";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useModalStore from "../hooks/useModalStore";
 import { selectSound } from "../constants/sounds";
@@ -466,16 +311,6 @@ const CEFR_LEVEL_COLORS = {
   B2: "orange",
   C1: "red",
   C2: "pink",
-};
-
-// Icon mapping for different learning modes
-const MODE_ICONS = {
-  vocabulary: RiBook2Line,
-  grammar: RiPencilLine,
-  realtime: FaMicrophone,
-  stories: MdOutlineDescription,
-  reading: RiBookOpenLine,
-  game: RiGamepadLine,
 };
 
 // Map vocabulary library topics to contextual icons
@@ -1206,6 +1041,8 @@ const LessonNode = React.memo(function LessonNode({
                 size={36}
                 color={iconColor}
                 style={{
+                  // a row of bright locks would outshine the lesson they're on
+                  opacity: isLocked ? 0.45 : 1,
                   filter: !isLocked
                     ? isLightTheme
                       ? "drop-shadow(0 1px 2px rgba(118, 92, 60, 0.18))"
@@ -2205,7 +2042,6 @@ export function LessonDetailModal({
 
                 <Flex gap={2} flexWrap="wrap">
                   {lesson.modes.map((mode) => {
-                    const Icon = MODE_ICONS[mode] || RiStarLine;
                     const modeKey = `mode_${mode}`;
                     const modeName =
                       t(modeKey) !== modeKey ? t(modeKey) : mode;
@@ -2235,7 +2071,14 @@ export function LessonDetailModal({
                             : "0 2px 6px rgba(0, 0, 0, 0.25)"
                         }
                       >
-                        <Icon size={14} />
+                        <PaperModuleIcon
+                          module={mode}
+                          size={24}
+                          // Taller than the label without making the tag taller
+                          my="-4px"
+                          marginInlineStart="-4px"
+                          fallback={<RiStarLine size={14} />}
+                        />
                         <Text
                           textTransform={
                             resolvedSupportLang === "ar"
@@ -2590,6 +2433,7 @@ export default function SkillTree({
   scrollToLatestUnlockedRef,
   scrollToLatestTrigger = 0,
   onVoiceConnectionStatusChange,
+  isConversationsVoiceHeld = false,
   bottomActionBarMinimized = false,
   onTutorFirstLessonComplete,
   onTutorDailyGoalCelebration,
@@ -3253,6 +3097,7 @@ export default function SkillTree({
                   onConnectionStatusChange={
                     handleConversationsConnectionStatusChange
                   }
+                  isVoiceHeld={isConversationsVoiceHeld}
                 />
               </Suspense>
             </FeatureErrorBoundary>

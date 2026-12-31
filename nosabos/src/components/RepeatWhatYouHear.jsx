@@ -13,8 +13,7 @@ import {
   VStack,
 } from "@chakra-ui/react";
 import { SortableArea, SortableList, SortableItem } from "./dnd/Sortable";
-import { PiSpeakerHighDuotone } from "react-icons/pi";
-import { MdOutlineSupportAgent } from "react-icons/md";
+import { PiSpeakerHighDuotone, MdOutlineSupportAgent } from "../paperIcons";
 import ReactMarkdown from "react-markdown";
 import FeedbackRail from "./FeedbackRail";
 import QuestionActionArea from "./QuestionActionArea";

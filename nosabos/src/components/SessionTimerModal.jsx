@@ -16,15 +16,15 @@ import {
   Input,
   Modal,
   ModalBody,
-  ModalCloseButton,
-  ModalContent,
+    ModalContent,
   ModalFooter,
   ModalHeader,
   ModalOverlay,
   Text,
   VStack,
 } from "@chakra-ui/react";
-import { FiClock, FiPause, FiPlay, FiRotateCcw, FiX } from "react-icons/fi";
+
+import { FiClock, FiPause, FiPlay, FiRotateCcw, FiX } from "../paperIcons";
 import useSoundSettings from "../hooks/useSoundSettings";
 import useEscapeToClose from "../hooks/useEscapeToClose";
 import { useThemeStore } from "../useThemeStore";

@@ -46,7 +46,7 @@ import {
   saveVillageAccount,
 } from "./villageAccount.js";
 import {
-  markBitcoinIntroSeen, rememberBitcoinIntro, seenInDocument, useBitcoinIntroSeen,
+  countBitcoinRecipient, markBitcoinIntroSeen, rememberBitcoinIntro, seenInDocument, useBitcoinIntroSeen,
 } from "../../utils/bitcoinIntro.js";
 import { getVillageCopy } from "./villageCopy.js";
 import {
@@ -742,6 +742,7 @@ export default function NahuatlVillage() {
     cue("select");
   }, []);
   const chooseRecipient = useCallback((npub) => {
+    if (npub && npub !== recipientRef.current) countBitcoinRecipient(npub);
     recipientRef.current = npub;
     setRecipient(npub);
     const owner = accountRef.current?.npub;

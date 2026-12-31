@@ -9,7 +9,7 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Box, Button, HStack, Text } from "@chakra-ui/react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { FiAlertTriangle, FiHelpCircle } from "react-icons/fi";
+import { FiAlertTriangle, FiHelpCircle } from "../paperIcons";
 
 import useHandsFreeVoiceStore from "../hooks/useHandsFreeVoiceStore";
 import { confirmationCardCopy } from "../utils/handsFreeVoice";

@@ -46,6 +46,8 @@ Firebase progress is scoped to the account and target language. Reads accept pos
 
 Legacy completion records and previously earned achievements are retained. The existing historical achievement scan still reads the legacy alphabet files. Legacy letter IDs are not silently treated as proof of completing newly authored words or advanced pronunciation objectives. The new collections have their own progress IDs.
 
+Collected cards are shown newest first, by the `collectedAt` time of their first success (older records fall back to `lastAttemptAt`).
+
 An achievement observer waits for acknowledged server snapshots and checks the entire target's seven-level manifest. A deck event requires every canonical card in that collection, and uses its stable deck ID so repeats and support-language changes cannot create duplicate milestone credit. The all-phonics-cards award requires the full canonical manifest for that target. Expanding a collection retains previous card successes and previously earned awards; the added exercises start incomplete. Placement does not complete cards.
 
 After completion, **New round** requests six new level-specific units without discarding collected cards. **Next level** remains a separate action. Generated definitions and localized copy are saved atomically in the account's `alphabetPractice` collection. They reload only for their original target, support language and level. Missing translations, wrong-script explanations, repeated words and incomplete batches are rejected; there is no English fallback. Switching accounts or levels cancels applying an outstanding request. A failed save leaves the existing collection intact.

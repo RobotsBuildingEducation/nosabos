@@ -10,8 +10,7 @@ import React, {
 import {
   Accordion,
   AccordionButton,
-  AccordionIcon,
-  AccordionItem,
+    AccordionItem,
   AccordionPanel,
   AlertDialog,
   AlertDialogBody,
@@ -24,8 +23,7 @@ import {
   Divider,
   Drawer,
   DrawerBody,
-  DrawerCloseButton,
-  DrawerContent,
+    DrawerContent,
   DrawerHeader,
   DrawerOverlay,
   Flex,
@@ -37,18 +35,14 @@ import {
   Text,
   VStack,
   useBreakpointValue,
-  useToast,
 } from "@chakra-ui/react";
+import { AccordionIcon, useToast } from "../paperIcons/chakra";
 import { QRCodeSVG } from "qrcode.react";
-import { BsQrCode } from "react-icons/bs";
-import { SiCashapp } from "react-icons/si";
-import { IoIosMore } from "react-icons/io";
-import { MdInstallMobile, MdOutlineFileUpload } from "react-icons/md";
-import { CiSquarePlus } from "react-icons/ci";
-import { LuBadgeCheck, LuDoorOpen, LuKeyRound } from "react-icons/lu";
-import { RxExternalLink } from "react-icons/rx";
-import { LuKey } from "react-icons/lu";
-import { FaKey } from "react-icons/fa";
+import {
+  BsQrCode, SiCashapp, IoIosMore, MdInstallMobile, MdOutlineFileUpload, CiSquarePlus,
+  LuBadgeCheck, LuDoorOpen, LuKeyRound, RxExternalLink, FaKey,
+  RepeatIcon, FiX,
+} from "../paperIcons";
 import { doc, updateDoc } from "firebase/firestore";
 
 import { database } from "../firebaseResources/firebaseResources";
@@ -507,9 +501,9 @@ export function IdentityPanel({
       if (typeof auth !== "function")
         throw new Error("auth(nsec) is not available.");
       const res = await auth(nsec);
-      const npub = res?.user?.npub || localStorage.getItem("local_npub");
-      if (!npub?.startsWith("npub"))
-        throw new Error("Could not derive npub from the secret key.");
+      // Only a key that really signed in may replace the saved one.
+      const npub = res?.user?.npub;
+      if (!npub) throw new Error(t?.toast_invalid_key || "Invalid key");
 
       await endPatreonBrowserSession().catch((error) => {
         console.warn("Unable to reset Patreon session before key switch:", error);
@@ -2201,6 +2195,8 @@ export function BitcoinWalletSection({
         onClose={() => setTransactionsDrawerOpen(false)}
         userLanguage={walletLang}
         visualStyle={visualStyle}
+        refreshIcon={<RepeatIcon />}
+        closeIcon={<FiX size="1.15em" />}
       />
     </Box>
   );

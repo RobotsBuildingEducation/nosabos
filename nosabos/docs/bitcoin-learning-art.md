@@ -7,3 +7,5 @@
 The illustration shares the ethos artwork's forest-green ink, warm paper, sage, ochre and terracotta. Book stitching, page edges, metal engraving and the woven bookmark provide detail without separate decorative stickers. The Bitcoin symbol is drawn as vector paths, with no dependency on a font or icon library.
 
 The transparent SVG uses a 480 × 360 viewBox, without external resources, bitmaps, filters or animation. Both landing pages preserve its 4:3 ratio. Dark mode selects `bitcoin-learning-dark.svg`, using deep teal folio pages, pale sage network lines and warm brass metal on a transparent background. The coding landing uses its localized image label; Piyali treats the drawing as decorative beside the scholarship description.
+
+Since 2026-12-29 the Piyali landing page draws its own paper version of this picture and of the three in `public/images/ethos/` (`src/paperIcons/landingScenes.js`). The SVG files stay here for Robots Building Education.

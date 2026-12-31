@@ -16,6 +16,9 @@ let remoteDoc = null;
 let goalFocus = null;
 let srsCalls = [];
 let evidenceCalls = [];
+let gradedCalls = [];
+let aiReplies = null; // answers for the assistant check, in order
+let aiPrompts = [];
 
 const userStore = {
   getState: () => ({
@@ -41,6 +44,11 @@ globalThis.__companionMemTest = {
   },
   recordSrsReinforce: async () => ({ action: "reinforced" }),
   lockIns: [],
+  recordGraded: (args) => gradedCalls.push(args),
+  nextAiReply: (input) => {
+    aiPrompts.push(input);
+    return aiReplies?.shift();
+  },
   recordEvidence: async (args) => {
     evidenceCalls.push(args);
     return {};
@@ -50,7 +58,7 @@ globalThis.__companionMemTest = {
 const imports = {
   "./learningIntelligence": `
     const currentGoalFocus = () => globalThis.__companionMemTest.getGoalFocus();
-    const recordGradedOutcome = async () => null;
+    const recordGradedOutcome = async (args) => { globalThis.__companionMemTest.recordGraded(args); return null; };
     const recordLearningEvidence = (args) => globalThis.__companionMemTest.recordEvidence(args);
     const repairSummaryFor = () => ({});
     const consolidateRepairGuidance = async () => null;
@@ -87,7 +95,7 @@ const imports = {
     const REPAIR_COPY = { title: { en: "Repair" }, intro: { en: "Intro" } };
   `,
   "./llm": `
-    const callResponses = async () => JSON.stringify({
+    const callResponses = async ({ input }) => globalThis.__companionMemTest.nextAiReply(input) ?? JSON.stringify({
       did: "Used wrong past form",
       fix: "fui",
       tip: "Ir uses fui in preterite",
@@ -125,6 +133,9 @@ function resetState() {
   goalFocus = null;
   srsCalls = [];
   evidenceCalls = [];
+  gradedCalls = [];
+  aiReplies = null;
+  aiPrompts = [];
   globalThis.__companionMemTest.lockIns.length = 0;
 }
 
@@ -393,4 +404,159 @@ test("hydrateCompanionBucket preserves and merges weekly recap stats across relo
     mem.getMemoryWeeklyStats(localUser, "es", new Date("2026-10-05T12:00:00")),
     { repaired: 3, lockedIn: 1, reopened: 0 },
   );
+});
+
+const helpWith = (extra = {}) => mem.captureCompanionMemory({
+  npub: "npub-test", targetLang: "es", sourceMode: "vocabulary",
+  concept: "the bill", expectedAnswer: "la cuenta", cefrLevel: "A1",
+  assisted: true, now: new Date("2026-10-01T12:00:00"), ...extra,
+});
+const miss = (extra = {}) => helpWith({ assisted: false, userAnswer: "el papel", ...extra });
+
+test("looking at the answer saves a weak spot for tomorrow without touching the Score", async () => {
+  resetState();
+  const saved = await helpWith();
+  assert.equal(saved.assisted, true);
+  assert.equal(saved.severity, 1);
+  assert.equal(gradedCalls.length, 0);
+  assert.equal(evidenceCalls[0].event.support, "modeled");
+  assert.equal(srsCalls.length, 1);
+  const tomorrow = mem.getReusableMemory(localUser, "es", new Date("2026-10-02T12:00:00"));
+  assert.deepEqual(tomorrow.map((n) => n.id), [saved.id]);
+  const plan = mem.buildRepairPlan({ user: localUser, targetLang: "es", now: new Date("2026-10-02T12:00:00") });
+  assert.equal(plan.items[0].expectedAnswer, "la cuenta");
+
+  await miss({ concept: "the table", expectedAnswer: "la mesa" });
+  assert.equal(gradedCalls.length, 1, "a real miss still counts");
+});
+
+test("help on something already saved today adds nothing", async () => {
+  resetState();
+  const wrong = await miss();
+  await helpWith();
+  await helpWith();
+  const notes = mem.getCompanionNotes(localUser, "es");
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].id, wrong.id);
+  assert.equal(notes[0].severity, 1);
+  assert.equal(notes[0].assisted, false);
+});
+
+test("missing it after seeing the answer turns the note into a real mistake", async () => {
+  resetState();
+  await helpWith();
+  await miss();
+  const notes = mem.getCompanionNotes(localUser, "es");
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].assisted, false);
+  assert.equal(notes[0].severity, 2);
+  assert.equal(notes[0].userAnswer, "el papel");
+});
+
+test("a full log drops old help notes before any mistake", async () => {
+  resetState();
+  const now = new Date("2026-10-01T12:00:00");
+  await miss({ concept: "oldest mistake", expectedAnswer: "el error", now: new Date(now.getTime() - 86400000) });
+  for (let i = 0; i < 45; i += 1) {
+    await helpWith({ concept: `word ${i}`, expectedAnswer: `palabra ${i}`, now: new Date(now.getTime() + i * 1000) });
+  }
+  const notes = mem.getCompanionNotes(localUser, "es");
+  assert.equal(notes.length, 40);
+  assert.ok(notes.some((n) => n.concept === "oldest mistake"));
+  assert.ok(notes.some((n) => n.concept === "word 44"));
+  assert.ok(!notes.some((n) => n.concept === "word 0"));
+});
+
+const asked = (question, reply, answer, more = {}) => {
+  aiReplies = [answer && JSON.stringify({ save: true, kind: "word", did: "You asked for a word", tip: "Say it aloud", ...answer })
+    || '{"save":false}'];
+  return mem.captureAssistantQuestion({ targetLang: "es", supportLang: "en", question, reply, ...more });
+};
+
+test("a question about one word becomes a review note and touches nothing else", async () => {
+  resetState();
+  const note = await asked("how do I say bread?", "Bread is **pan**.", { prompt: "bread", answer: "pan", tag: "vocab:bread" });
+  assert.deepEqual(
+    [note.concept, note.expectedAnswer, note.sourceMode, note.assisted, note.errorType, note.recommendedRepairMode, note.skillTag, note.severity],
+    ["bread", "pan", "assistant", true, "vocabulary", "flashcards", "vocab:pan", 1],
+  );
+  assert.equal(mem.getCompanionNotes(localUser, "es").length, 1);
+  assert.deepEqual([gradedCalls.length, srsCalls.length, evidenceCalls.length], [0, 0, 0]);
+
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const [item] = mem.buildRepairPlan({ user: localUser, targetLang: "es", now: tomorrow }).items;
+  assert.deepEqual([item.concept, item.expectedAnswer], ["bread", "pan"]);
+  assert.equal(mem.getVoiceMemoryHighlight(localUser, "es", { now: tomorrow }).askedAssistant, true);
+});
+
+test("anything unclear, invented or given away is not saved", async () => {
+  resetState();
+  assert.equal(await asked("how do I change my goal?", "Open settings.", null), null);
+  assert.equal(await asked("bread?", "Bread is pan.", { prompt: "bread", answer: "torta" }), null, "answer isn't in the reply");
+  assert.equal(await asked("bread?", "Bread is pan.", { prompt: "Pan!", answer: "pan" }), null, "cue is the answer");
+  assert.equal(await asked("bread?", "Bread is pan.", { prompt: "", answer: "pan" }), null);
+  aiReplies = ["not json"];
+  assert.equal(await mem.captureAssistantQuestion({ targetLang: "es", supportLang: "en", question: "bread?", reply: "pan" }), null);
+  const checks = aiPrompts.length;
+  assert.equal(await asked("translate this: ".padEnd(301, "x"), "pan", { prompt: "bread", answer: "pan" }), null);
+  assert.equal(aiPrompts.length, checks, "a long text is never even checked");
+  assert.equal(mem.getCompanionNotes(localUser, "es").length, 0);
+});
+
+test("follow-ups stay one note, also when they arrive together", async () => {
+  resetState();
+  const reply = "Use **fui** for a finished trip. For tú it is **fuiste**.";
+  aiReplies = [
+    { prompt: "I went (yesterday)", answer: "fui" },
+    { prompt: "you went (yesterday)", answer: "fuiste" },
+  ].map((fields) => JSON.stringify({ save: true, kind: "grammar", tag: "grammar:preterite-ir", ...fields }));
+  const ask = (question) => mem.captureAssistantQuestion({ targetLang: "es", supportLang: "en", question, reply });
+  const [first, second] = await Promise.all([ask("why fui and not era?"), ask("and for tú?")]);
+  assert.equal(first.recommendedRepairMode, "lesson");
+  assert.equal(second, null);
+  assert.match(aiPrompts[1], /grammar:preterite-ir/, "the second check knows the first note");
+  assert.equal(mem.getCompanionNotes(localUser, "es").length, 1);
+
+  resetState();
+  assert.equal((await asked("butterfly?", "mariposa", { prompt: "butterfly", answer: "mariposa" })).skillTag, "vocab:mariposa");
+  const plural = { prompt: "butterflies", answer: "las mariposas", tag: "vocab:mariposa" };
+  assert.equal(await asked("and the plural?", "las mariposas", plural), null, "another form of the same word");
+  assert.match(aiPrompts.at(-1), /butterfly = mariposa/);
+});
+
+test("three questions a day at most, and the fourth costs no check", async () => {
+  resetState();
+  for (const [prompt, answer] of [["bread", "pan"], ["water", "agua"], ["milk", "leche"]]) {
+    assert.ok(await asked(`${prompt}?`, answer, { prompt, answer }));
+  }
+  const checks = aiPrompts.length;
+  assert.equal(await asked("cheese?", "queso", { prompt: "cheese", answer: "queso" }), null);
+  assert.equal(aiPrompts.length, checks);
+  const nextDay = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  assert.ok(await asked("cheese?", "queso", { prompt: "cheese", answer: "queso" }, { now: nextDay }));
+});
+
+test("Undo removes the note for good, but never a real mistake", async () => {
+  resetState();
+  const apple = { prompt: "apple", answer: "manzana" };
+  const note = await asked("apple?", "manzana", apple);
+  assert.equal(await mem.removeAssistantNote({ targetLang: "es", noteId: note.id }), true);
+  assert.equal(mem.getCompanionNotes(localUser, "es").length, 0);
+  assert.equal(await asked("apple again?", "manzana", apple), null, "a follow-up doesn't bring it back");
+
+  const kept = await asked("pear?", "pera", { prompt: "pear", answer: "pera" });
+  await mem.captureCompanionMemory({
+    npub: "npub-test", targetLang: "es", sourceMode: "flashcard", concept: "pear", userAnswer: "pero", expectedAnswer: "pera",
+  });
+  assert.equal(await mem.removeAssistantNote({ targetLang: "es", noteId: kept.id }), false);
+  assert.equal(mem.getCompanionNotes(localUser, "es")[0].assisted, false);
+});
+
+test("a question answered after switching accounts is dropped", async () => {
+  resetState();
+  aiReplies = [JSON.stringify({ save: true, kind: "word", prompt: "plum", answer: "ciruela" })];
+  const pending = mem.captureAssistantQuestion({ targetLang: "es", supportLang: "en", question: "plum?", reply: "ciruela" });
+  localUser = { ...localUser, id: "npub-other" };
+  assert.equal(await pending, null);
+  assert.equal(mem.getCompanionNotes(localUser, "es").length, 0);
 });

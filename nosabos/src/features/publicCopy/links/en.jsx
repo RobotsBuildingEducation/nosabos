@@ -181,7 +181,7 @@ export const hero = {
   "titleLead": "Create scholarships",
   "titleAccent": "with learning.",
   "body": "Learning here does more than build skills. With decentralized identity and opt-in features, the steps you take to make progress can send a little change to someone you choose—turning everyday learning into scholarships.",
-  "focusAreas": ["LANGUAGE TUTOR", "CODING\nTUTOR", "DUAL CITIZENSHIP PLANNER", "INVESTING & BUSINESS"],
+  "focusAreas": ["LANGUAGE\nTUTOR", "CODING\nTUTOR", "DUAL CITIZENSHIP PLANNER", "INVESTING & BUSINESS"],
   "nahuaStoryFocus": "NAHUATL\nSTORY GAME",
   "nahuaStoryVerb": "PLAY",
   "nahuaStoryKicker": "Nahuatl story game",

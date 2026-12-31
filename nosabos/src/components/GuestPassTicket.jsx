@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Box, Center } from "@chakra-ui/react";
 import { motion, useReducedMotion } from "framer-motion";
-import { LuGift } from "react-icons/lu";
+import { LuGift } from "../paperIcons/shared";
 import { APP_SQUIRCLE_SHAPE } from "../theme";
 import { PET_TYPES } from "../utils/petTypes";
 import CelebratingVoiceOrb from "./CelebratingVoiceOrb";
@@ -48,6 +48,7 @@ export default function GuestPassTicket({
     >
       <Box
         display="flex"
+        h="100%"
         minH={isCompact ? "56px" : "68px"}
         borderRadius="20px"
         overflow="hidden"

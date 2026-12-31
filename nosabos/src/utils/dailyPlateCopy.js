@@ -3,9 +3,9 @@
 // Shared localized copy + course metadata for the Daily Plate surfaces
 // (DailyPlate card, DailyPlateHome, and App's session conductor). Lives
 // outside the component files so Fast Refresh keeps working.
-import { PiCardsBold, PiPath } from "react-icons/pi";
-import { RiBook2Line, RiChat3Line, RiMagicLine } from "react-icons/ri";
-import { LuLanguages } from "react-icons/lu";
+import {
+  PiCardsBold, PiPath, RiBook2Line, RiChat3Line, RiMagicLine, LuLanguages,
+} from "../paperIcons";
 
 import {
   DEFAULT_SUPPORT_LANGUAGE,

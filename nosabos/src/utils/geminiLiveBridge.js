@@ -2513,7 +2513,12 @@ class GeminiLiveRealtimeBridge {
 
     const hasModelTurn = !!serverContent.modelTurn;
     const hasOutput = hasModelTurn || !!serverContent.outputTranscription?.text;
-    if (hasOutput && this.activeResponse && this.serverTurnComplete) {
+    // Gemini sends the words separately from the voice, so the last ones can
+    // arrive after the reply was closed. With the mic shut and nothing heard
+    // from the learner, words without a voice can only be the end of this reply.
+    const isLateCaption =
+      !hasModelTurn && !this.inputAudioEnabled && !this.inputTranscript.trim();
+    if (hasOutput && this.activeResponse && this.serverTurnComplete && !isLateCaption) {
       // The server already ended this reply; its audio is only still playing
       // here. New output is a new turn (usually Gemini answering the learner
       // on its own), never more of the old reply, so the app gets to decide
