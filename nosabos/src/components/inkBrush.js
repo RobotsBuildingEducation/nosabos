@@ -73,3 +73,25 @@ export const around = (cx, cy, radius, start, drift = 0) => (at) => {
   const r = radius + drift * Math.sin(at / radius / 2);
   return [cx + Math.cos(angle) * r, cy + Math.sin(angle) * r, Math.cos(angle), Math.sin(angle)];
 };
+
+// Along any curve given as a list of points close together.
+export function throughPoints(points) {
+  const ends = [0];
+  for (let i = 1; i < points.length; i += 1) {
+    ends.push(ends[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
+  }
+  const length = ends[ends.length - 1];
+  const spot = (at) => {
+    let i = 1;
+    while (i < ends.length - 1 && ends[i] < at) i += 1;
+    const t = Math.max(0, Math.min(1, (at - ends[i - 1]) / (ends[i] - ends[i - 1] || 1)));
+    return [0, 1].map((axis) => points[i - 1][axis] + (points[i][axis] - points[i - 1][axis]) * t);
+  };
+  const along = (at) => {
+    const [x, y] = spot(at);
+    const [ax, ay] = spot(Math.max(0, at - 0.6)), [bx, by] = spot(Math.min(length, at + 0.6));
+    const run = Math.hypot(bx - ax, by - ay) || 1;
+    return [x, y, -(by - ay) / run, (bx - ax) / run];
+  };
+  return { length, along };
+}

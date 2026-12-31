@@ -6,6 +6,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  setDoc,
   where,
   writeBatch,
 } from "firebase/firestore";
@@ -14,6 +15,7 @@ import {
   COURSE_PROGRESS_COLLECTION,
   buildCourseProgressSummary,
   getProgressDocumentLevel,
+  isChallengeLesson,
   mergeCourseProgressSummaries,
 } from "./courseProgress.js";
 import {
@@ -47,6 +49,36 @@ async function commitMigrationWrites(database, writes) {
     });
     await batch.commit();
   }
+}
+
+/**
+ * Adds the quizzes finished before challenges existed to the summary the home
+ * screen reads. Runs once per practice language; later ones are added as each
+ * lesson is completed.
+ */
+export async function countFinishedQuizzes(database, userId, targetLang = "es") {
+  const languageKey = String(targetLang || "es").toLowerCase();
+  const snapshot = await getDocs(
+    query(
+      collection(database, "users", userId, "languageLessons"),
+      where("targetLang", "==", languageKey),
+      where("status", "==", "completed"),
+    ),
+  );
+  const finishedQuizzes = {};
+  snapshot.forEach((documentSnapshot) => {
+    const { lessonId, tutorAgendaProgress } = documentSnapshot.data();
+    if (!tutorAgendaProgress && isChallengeLesson(lessonId))
+      finishedQuizzes[lessonId] = true;
+  });
+  await setDoc(
+    doc(database, "users", userId, COURSE_PROGRESS_COLLECTION, languageKey),
+    {
+      ...(Object.keys(finishedQuizzes).length ? { finishedQuizzes } : {}),
+      quizzesCounted: true,
+    },
+    { merge: true },
+  );
 }
 
 /**

@@ -19,6 +19,7 @@ import { LESSON_COUNTS, getLessonLevelFromId } from "./cefrProgress.js";
 import {
   COURSE_PROGRESS_COLLECTION,
   COURSE_PROGRESS_SCHEMA_VERSION,
+  isChallengeLesson,
   normalizeCourseLevel,
   toCourseLevelKey,
 } from "./courseProgress.js";
@@ -566,12 +567,17 @@ export async function completeLesson(
           if (lessonLevel) {
             transaction.set(
               summaryRef,
-              getCourseSummaryCompletionPatch(
-                languageKey,
-                "skillTree",
-                lessonLevel,
-                !wasCompleted,
-              ),
+              {
+                ...getCourseSummaryCompletionPatch(
+                  languageKey,
+                  "skillTree",
+                  lessonLevel,
+                  !wasCompleted,
+                ),
+                ...(isChallengeLesson(lessonId)
+                  ? { finishedQuizzes: { [lessonId]: true } }
+                  : {}),
+              },
               { merge: true },
             );
           }

@@ -319,6 +319,9 @@ export default function FlashcardPractice({
   // effect re-runs.
   const companionCapturedRef = useRef(null);
   const eloCapturedRef = useRef(null);
+  // The card whose answer was shown before it was answered. Kept apart from
+  // the miss above so a wrong answer after peeking still counts as a miss.
+  const revealCapturedRef = useRef(null);
   const questionWorthRef = useRef(null);
   const questionWorthPromiseRef = useRef(Promise.resolve(null));
   useEffect(() => {
@@ -336,6 +339,7 @@ export default function FlashcardPractice({
     if (!isOpen) {
       companionCapturedRef.current = null;
       eloCapturedRef.current = null;
+      revealCapturedRef.current = null;
       return;
     }
     if (showResult && isCorrect && assessmentMode === "ai") {
@@ -714,7 +718,8 @@ export default function FlashcardPractice({
     // it once per card-open, deduped against that path via companionCapturedRef.
     if (
       rating === "again" &&
-      companionCapturedRef.current !== (card?.id || "")
+      companionCapturedRef.current !== (card?.id || "") &&
+      revealCapturedRef.current !== (card?.id || "")
     ) {
       companionCapturedRef.current = card?.id || "";
       captureCompanionMemory({
@@ -769,7 +774,8 @@ export default function FlashcardPractice({
     if (
       abandonedAttempt &&
       !showResult &&
-      companionCapturedRef.current !== (card?.id || "")
+      companionCapturedRef.current !== (card?.id || "") &&
+      revealCapturedRef.current !== (card?.id || "")
     ) {
       companionCapturedRef.current = card?.id || "";
       captureCompanionMemory({
@@ -927,6 +933,29 @@ export default function FlashcardPractice({
     }
   };
 
+  // Companion brain: flipping an unanswered card to its answer means the word
+  // wasn't there yet, so it is saved to practice like a miss, once per card.
+  const saveRevealToMemory = (answer) => {
+    const cardId = card?.id || "";
+    if (
+      revealCapturedRef.current === cardId ||
+      companionCapturedRef.current === cardId
+    ) {
+      return;
+    }
+    revealCapturedRef.current = cardId;
+    void captureCompanionMemory({
+      targetLang,
+      supportLang: effectiveCardLanguage,
+      sourceMode: "flashcard",
+      concept: getConceptText(card, effectiveCardLanguage),
+      expectedAnswer: answer,
+      cefrLevel: card?.cefrLevel,
+      sourceContext: "flashcard-reveal",
+      assisted: true,
+    }).catch((error) => console.warn("Reveal memory save failed:", error));
+  };
+
   // `fresh`: the caller just reset the card in this same handler (voice
   // retry), so this render's flipped/answer state is already stale.
   const revealAnswer = async (requestSelfAssessment = false, { fresh = false } = {}) => {
@@ -953,12 +982,15 @@ export default function FlashcardPractice({
     }
     streamingRef.current = true;
 
+    const peeking = !fresh && !showResult;
+
     // Sayings have a fixed answer in the deck, so there is nothing to ask.
     const saying = authoredSaying(card, targetLang);
     let resolvedTranslation = saying;
     try {
       if (saying) {
         setStreamedAnswer(saying);
+        if (peeking) saveRevealToMemory(saying);
         return saying;
       }
       const result = await simplemodel.generateContentStream(
@@ -979,6 +1011,9 @@ export default function FlashcardPractice({
         fullText += chunkText;
         resolvedTranslation = fullText.trim();
         setStreamedAnswer(resolvedTranslation);
+      }
+      if (peeking && streamingRef.current && resolvedTranslation) {
+        saveRevealToMemory(resolvedTranslation);
       }
     } catch (error) {
       console.error("Gemini streaming error:", error);

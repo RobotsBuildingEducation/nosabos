@@ -7,7 +7,7 @@ import * as model from "./learningIntelligenceModel.js";
 import { applyUserGradedOutcome } from "./performanceEloModel.js";
 import * as pet from "./dailyGoalPet.js";
 import * as schema from "./userDataSchema.js";
-import { COURSE_PROGRESS_COLLECTION, COURSE_PROGRESS_SCHEMA_VERSION, normalizeCourseLevel, toCourseLevelKey } from "./courseProgress.js";
+import { COURSE_PROGRESS_COLLECTION, COURSE_PROGRESS_SCHEMA_VERSION, isChallengeLesson, normalizeCourseLevel, toCourseLevelKey } from "./courseProgress.js";
 import { LESSON_COUNTS, getLessonLevelFromId } from "./cefrProgress.js";
 
 // Exercise the real XP transaction with an isolated, serialized Firestore boundary.
@@ -206,7 +206,7 @@ const lessonDependencies = {
   ...firestore, database: {}, awardXp, SKILL_STATUS: { COMPLETED: "completed" },
   deleteField: () => ({ deleteField: true }), increment: (incrementBy) => ({ incrementBy }),
   COURSE_PROGRESS_COLLECTION, COURSE_PROGRESS_SCHEMA_VERSION, LESSON_COUNTS,
-  getLessonLevelFromId, normalizeCourseLevel, toCourseLevelKey,
+  getLessonLevelFromId, isChallengeLesson, normalizeCourseLevel, toCourseLevelKey,
 };
 const completeLesson = Function(...Object.keys(lessonDependencies),
   `${["getLessonCourseLevel", "getCourseSummaryCompletionPatch", "completeLesson"].map(declaration).join("\n")}\nreturn completeLesson;`,
@@ -237,6 +237,7 @@ test("finishing a lesson saves its completion and its XP together", async () => 
   assert.equal(records[LESSON].status, "completed");
   assert.equal(records[LESSON].lessonStartXp, undefined);
   assert.equal(records[SUMMARY].skillTree.levels.a1.completed, 1);
+  assert.equal(records[SUMMARY].finishedQuizzes, undefined, "Only quizzes complete challenges");
   const saved = records["users/learner"];
   assert.equal(saved.xp, 65);
   assert.equal(saved.progress.totalXp, 65);
@@ -245,6 +246,12 @@ test("finishing a lesson saves its completion and its XP together", async () => 
   assert.equal(award.languageXp, 25);
   assert.equal(localUser.xp, 65);
   assert.deepEqual(seen, [40], "The lesson is marked done before its XP reaches the screen");
+});
+
+test("finishing a chapter's quiz is remembered for its challenge", async () => {
+  startedLesson();
+  await completeLesson("learner", "lesson-a1-11-quiz", 60, "en", "A1", { receiptKey: "quiz-1" });
+  assert.deepEqual(records[SUMMARY].finishedQuizzes, { "lesson-a1-11-quiz": true });
 });
 
 test("a failed lesson save leaves nothing half done, and a retry completes it", async () => {

@@ -1,46 +1,36 @@
-import React, { useEffect, useMemo, useRef } from "react";
-import { Box, HStack, Text, VStack } from "@chakra-ui/react";
+import React, { useLayoutEffect, useMemo, useRef } from "react";
+import { Box, HStack, Text } from "@chakra-ui/react";
 import { useSeenOnce } from "../hooks/useSeenOnce";
-import { SCORE_MILESTONES } from "../utils/scoreMilestones";
-import { around, inkStroke, straight } from "./inkBrush";
+import { FiCheck, FiLock } from "../paperIcons";
+import { CHALLENGE_QUIZZES } from "../utils/challengeQuizzes";
+import { CIRCLE, RING, RINGS, challengeIcon } from "./challengeArt";
+import { inkStroke } from "./inkBrush";
 import InkStroke from "./InkStroke";
 import { scoreTones } from "./scoreTones";
 
-const CELL = 96;
-const GAP = 12;
-const CIRCLE = 44;
+const AIR = 6; // clear space between a circle and the line
+const BRUSH = 14; // width of the strip a line is painted in
+const LINK = 22;
+const GAP = LINK + AIR * 2;
 // The stretch being walked right now gets extra room, so its progress is easy to read.
-const STRETCH = 84;
-const AIR = 7; // clear space between a circle and the line
-const BRUSH = 14; // height of the strip a line is painted in
-const LINK = CELL + GAP - CIRCLE - AIR * 2;
-const ROAD = LINK + STRETCH;
+const ROAD = 58;
+// Room for about three rows. The rest is a swipe away, up for what is done and
+// down for what is still to come.
+const WINDOW = 288;
+const TOP = 8; // from the header down to the first row
+const EDGE = "linear-gradient(transparent, #000 10px, #000 calc(100% - 22px), transparent)";
 
-const lineBox = (width) => ({
-  position: "absolute",
-  top: `${(CIRCLE - BRUSH) / 2}px`,
-  h: `${BRUSH}px`,
-  w: `${width}px`,
-  // Plain CSS, so it follows the reading direction of the page.
-  style: { insetInlineStart: `calc(50% + ${CIRCLE / 2 + AIR}px)` },
-});
+const down = (at) => [BRUSH / 2, at, 1, 0];
+const bare = (length) => `M${BRUSH / 2} 0V${length}`;
 
-// A few brushed circles and lines, used in turn so that neighbours differ.
-const RING = CIRCLE / 2 - 2.6;
-const RINGS = [2.2, 2.75, 1.85, 2.5, 3.05].map((start, i) => {
-  const sweep = Math.PI * 2 * (0.95 + (i % 3) * 0.012);
-  const at = (angle) => `${(22 + Math.cos(angle) * RING).toFixed(2)} ${(22 + Math.sin(angle) * RING).toFixed(2)}`;
-  return {
-    d: inkStroke({ along: around(22, 22, RING, start, -0.9), length: sweep * RING, width: 4.4, seed: 11 + i * 7, dry: 0.42, steps: 26 }),
-    guide: `M${at(start)}A${RING} ${RING} 0 0 1 ${at(start + Math.PI)}A${RING} ${RING} 0 0 1 ${at(start + sweep)}`,
-  };
-});
-const LINKS = [3, 8, 21, 34].map((seed) => inkStroke({ along: straight(BRUSH / 2), length: LINK, width: 3, seed, dry: 0.45 }));
+// A few brushed lines, used in turn so that neighbours differ.
+const LINKS = [3, 8, 21, 34].map((seed) => inkStroke({ along: down, length: LINK, width: 3, seed, dry: 0.45 }));
 
-function Strip({ width, children, ...rest }) {
+// Fills the space from one circle to the next, also when long text makes a row taller.
+function Strip({ length, children, ...rest }) {
   return (
-    <Box {...lineBox(width)} {...rest}>
-      <Box as="svg" viewBox={`0 0 ${width} ${BRUSH}`} display="block" w="100%" h="100%" overflow="visible" aria-hidden="true" sx={{ "[dir='rtl'] &": { transform: "scaleX(-1)" } }}>
+    <Box position="absolute" top={`${CIRCLE + AIR}px`} bottom={`${AIR}px`} w={`${BRUSH}px`} style={{ insetInlineStart: `${(CIRCLE - BRUSH) / 2}px` }} {...rest}>
+      <Box as="svg" viewBox={`0 0 ${BRUSH} ${length}`} preserveAspectRatio="none" display="block" w="100%" h="100%" overflow="visible" aria-hidden="true">
         {children}
       </Box>
     </Box>
@@ -51,135 +41,137 @@ function NextLine({ fill, seen, tones, label }) {
   // A touch of ink always shows, so the first answers on a new stretch count.
   const length = fill > 0 ? Math.max(11, fill * ROAD) : 0;
   const stroke = useMemo(
-    () => inkStroke({ along: straight(BRUSH / 2), length, width: Math.min(8.5, 3.5 + length * 0.2), seed: 5, dry: Math.min(0.5, 34 / Math.max(1, length)), steps: 20 }),
+    () => inkStroke({ along: down, length, width: Math.min(8.5, 3.5 + length * 0.2), seed: 5, dry: Math.min(0.5, 34 / Math.max(1, length)), steps: 20 }),
     [length],
   );
   return (
     <Strip
-      width={ROAD}
+      length={ROAD}
       role="progressbar"
       aria-label={label}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(fill * 100)}
-      data-score-stretch
     >
-      <path d={`M0 ${BRUSH / 2}H${ROAD}`} stroke={tones.track} strokeWidth="1.5" strokeLinecap="round" />
-      <InkStroke d={stroke} color={tones.accent} guide={`M-3 ${BRUSH / 2}H${length + 3}`} painted={seen} seconds={1.2} delay={0.65} />
+      <path d={bare(ROAD)} stroke={tones.track} strokeWidth="1.5" strokeLinecap="round" />
+      <InkStroke d={stroke} color={tones.accent} guide={`M${BRUSH / 2} -3V${length + 3}`} painted={seen} seconds={1.2} delay={0.65} />
     </Strip>
   );
 }
 
-// The trail of things a learner can do, one landmark after another: an ensō, the
-// circle drawn in one stroke of the brush, for what is reached, a stroke still
-// being painted for the stretch being walked, and pale circles for what is ahead.
-export default function ScorePath({ progress, fill, icons, fallbackIcon, appLanguage, isLightTheme }) {
+// The line is the Score, painted down as far as it has come. The circles on it
+// are challenges: gray with a lock until the Score gets there, honey while it is
+// in progress, and an ensō, the circle drawn in one stroke of the brush, once it
+// is completed. Nothing here is pressed: the Score and the quizzes move it all.
+export default function ScorePath({ challenges, progress, fill, appLanguage, isLightTheme, copy }) {
   const [ref, seen] = useSeenOnce();
-  const scrollRef = useRef(null);
+  const placedRef = useRef(false);
   const tones = scoreTones(isLightTheme);
-  const reachedCount = progress.reached.length;
-  const last = reachedCount - 1;
+  const last = progress.reached.length - 1;
+  const lastDone = challenges.map((item) => item.state).lastIndexOf("done");
 
-  // Bring the stretch being walked to the middle. Measured on screen, so it
-  // works in both reading directions.
-  useEffect(() => {
-    const timeoutId = setTimeout(() => {
-      const box = scrollRef.current;
-      const target = box?.querySelector("[data-score-stretch]") || box?.querySelector("[data-current='true']") || box?.querySelector("article");
-      if (!target) return;
-      const a = box.getBoundingClientRect(), b = target.getBoundingClientRect();
-      box.scrollBy({ left: b.left + b.width / 2 - (a.left + a.width / 2), behavior: "smooth" });
-    }, 60);
-    return () => clearTimeout(timeoutId);
-  }, [progress.score]);
+  // Opens at the learner's place on the line, with the challenge before it on top
+  // and the next one to unlock at the bottom, and follows when the Score moves.
+  // Always starts on a whole row. Only this box scrolls, never the page.
+  useLayoutEffect(() => {
+    const box = ref.current;
+    const here = box?.querySelector("[data-here]");
+    if (!here) return;
+    const calm = !placedRef.current || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    placedRef.current = true;
+    box.scrollBy({ top: here.getBoundingClientRect().top - box.getBoundingClientRect().top - TOP, behavior: calm ? "auto" : "smooth" });
+  }, [ref, progress.score, appLanguage]);
 
   return (
-    <Box ref={ref} mt={5} mx={{ base: -4, md: -5 }}>
-      <Box
-        ref={scrollRef}
-        position="relative"
-        px={{ base: 4, md: 5 }}
-        py={2}
-        overflowX="auto"
-        overflowY="hidden"
-        sx={{
-          scrollbarWidth: "none",
-          "&::-webkit-scrollbar": { display: "none" },
-          msOverflowStyle: "none",
-          WebkitOverflowScrolling: "touch",
-        }}
-      >
-        <HStack align="start" spacing={`${GAP}px`} display="inline-flex" minW="max-content">
-          {SCORE_MILESTONES.map((item, index) => {
-            const reached = index <= last;
-            const current = reached ? index === last : reachedCount === 0 && index === 0;
-            const next = SCORE_MILESTONES[index + 1];
-            const walking = reached && index === last && Boolean(next);
-            const Icon = icons[item.icon] || fallbackIcon;
-            return (
-              <VStack
-                key={item.score}
-                data-current={current}
-                as="article"
-                position="relative"
-                align="center"
-                spacing={2}
-                w={`${CELL}px`}
-                flexShrink={0}
-                marginInlineEnd={walking ? `${STRETCH}px` : undefined}
-              >
-                {walking ? (
-                  <NextLine fill={fill} seen={seen} tones={tones} label={next[appLanguage] || next.en} />
-                ) : next ? (
-                  <Strip width={LINK}>
-                    {reached
-                      ? <InkStroke d={LINKS[index % LINKS.length]} color={tones.accent} />
-                      : <path d={`M0 ${BRUSH / 2}H${LINK}`} stroke={tones.track} strokeWidth="1.5" strokeLinecap="round" />}
-                  </Strip>
-                ) : null}
-                <Box position="relative" w={`${CIRCLE}px`} h={`${CIRCLE}px`} display="grid" placeItems="center" color="var(--app-text-primary)">
-                  <Box as="svg" viewBox={`0 0 ${CIRCLE} ${CIRCLE}`} position="absolute" inset={0} w="100%" h="100%" overflow="visible" aria-hidden="true">
-                    {reached ? (
-                      <InkStroke
-                        d={RINGS[index % RINGS.length].d}
-                        guide={current ? RINGS[index % RINGS.length].guide : undefined}
-                        color={tones.accent}
-                        reach={8}
-                        painted={seen}
-                        seconds={0.9}
-                      />
-                    ) : (
-                      <circle cx={CIRCLE / 2} cy={CIRCLE / 2} r={RING} fill="none" stroke={tones.track} strokeWidth="1.5" />
-                    )}
-                  </Box>
-                  <Box display="grid" placeItems="center" opacity={reached ? 1 : 0.38} filter={reached ? undefined : "grayscale(1)"}>
-                    <Icon size={18} aria-hidden="true" />
-                  </Box>
+    <Box
+      ref={ref}
+      role="region"
+      aria-label={copy.challenges}
+      tabIndex={0}
+      mt={1}
+      maxH={`${WINDOW}px`}
+      overflowY="auto"
+      overflowX="hidden"
+      borderRadius="12px"
+      _focusVisible={{ outline: "none", boxShadow: "outline" }}
+      sx={{
+        scrollbarWidth: "none",
+        "&::-webkit-scrollbar": { display: "none" },
+        msOverflowStyle: "none",
+        WebkitOverflowScrolling: "touch",
+        // Comes to rest on a whole row, never on half a title under the header.
+        scrollSnapType: "y proximity",
+        scrollPaddingTop: `${TOP}px`,
+        "& li": { scrollSnapAlign: "start" },
+        // Rows slip away at the edges instead of being cut through.
+        maskImage: EDGE,
+        WebkitMaskImage: EDGE,
+      }}
+    >
+      <Box as="ol" listStyleType="none" m={0} px={0} pt={`${TOP}px`} pb={5}>
+        {challenges.map((item, index) => {
+          const next = challenges[index + 1];
+          const done = item.state === "done", open = item.state === "open";
+          const reached = index <= last;
+          const walking = reached && index === last && Boolean(next);
+          const quiz = CHALLENGE_QUIZZES[item.lesson];
+          const name = item[appLanguage] || item.en;
+          const Icon = done || open ? challengeIcon(item) : FiLock;
+          return (
+            <HStack
+              as="li"
+              key={item.score}
+              data-state={item.state}
+              data-here={index === Math.max(0, last - 1) || undefined}
+              align="start"
+              spacing={3}
+              position="relative"
+              pb={walking ? `${ROAD + AIR * 2}px` : next ? `${GAP}px` : 0}
+            >
+              {walking ? (
+                <NextLine fill={fill} seen={seen} tones={tones} label={next[appLanguage] || next.en} />
+              ) : next ? (
+                <Strip length={LINK}>
+                  {reached
+                    ? <InkStroke d={LINKS[index % LINKS.length]} color={tones.accent} />
+                    : <path d={bare(LINK)} stroke={tones.track} strokeWidth="1.5" strokeLinecap="round" />}
+                </Strip>
+              ) : null}
+              <Box position="relative" flexShrink={0} w={`${CIRCLE}px`} h={`${CIRCLE}px`} display="grid" placeItems="center" color="var(--app-text-primary)">
+                <Box as="svg" viewBox={`0 0 ${CIRCLE} ${CIRCLE}`} position="absolute" inset={0} w="100%" h="100%" overflow="visible" aria-hidden="true">
+                  {done ? (
+                    <InkStroke
+                      d={RINGS[index % RINGS.length].d}
+                      guide={index === lastDone ? RINGS[index % RINGS.length].guide : undefined}
+                      color={tones.accent}
+                      reach={8}
+                      painted={seen}
+                      seconds={0.9}
+                    />
+                  ) : (
+                    <circle cx={CIRCLE / 2} cy={CIRCLE / 2} r={RING} fill="none" stroke={open ? tones.going : tones.rest} strokeWidth={open ? 2.25 : 1.5} />
+                  )}
                 </Box>
-                <Text
-                  fontSize="xs"
-                  lineHeight="1"
-                  fontWeight="semibold"
-                  letterSpacing="0.04em"
-                  fontVariantNumeric="tabular-nums"
-                  color={reached ? tones.accentText : "var(--app-text-muted)"}
-                >
-                  {item.score}
+                <Box display="grid" placeItems="center" opacity={done || open ? 1 : 0.45} filter={done || open ? undefined : "grayscale(1)"}>
+                  <Icon size={18} aria-hidden="true" />
+                </Box>
+              </Box>
+              <Box flex="1" minW={0} minH={`${CIRCLE}px`} display="flex" flexDirection="column" justifyContent="center">
+                <Text fontSize="sm" fontWeight="semibold" lineHeight="1.35" color={done || open ? "var(--app-text-primary)" : "var(--app-text-secondary)"}>
+                  {name}
                 </Text>
-                <Text
-                  fontSize="xs"
-                  textAlign="center"
-                  fontWeight="medium"
-                  color={reached ? "var(--app-text-primary)" : "var(--app-text-secondary)"}
-                  lineHeight="1.35"
-                  minH="48px"
-                >
-                  {item[appLanguage] || item.en}
+                <Text mt="1px" fontSize="xs" lineHeight="1.4" color={open ? tones.goingText : "var(--app-text-secondary)"}>
+                  {done ? copy.done : open ? quiz?.[appLanguage] || quiz?.en || copy.open : copy.opensAt.replace("{score}", item.score)}
                 </Text>
-              </VStack>
-            );
-          })}
-        </HStack>
+              </Box>
+              {done ? (
+                <Box flexShrink={0} h={`${CIRCLE}px`} display="grid" placeItems="center" color={tones.accentText}>
+                  <FiCheck size={18} aria-hidden="true" />
+                </Box>
+              ) : null}
+            </HStack>
+          );
+        })}
       </Box>
     </Box>
   );

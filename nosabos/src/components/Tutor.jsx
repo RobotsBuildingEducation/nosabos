@@ -248,6 +248,10 @@ import {
   nativeModalMotionProps,
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
+import {
+  chapterCompleteText,
+  chapterFinishedBy,
+} from "../utils/chapterCompletion";
 import { buildGameReviewContext } from "../utils/gameReviewContext";
 import { waitForGameLoaderExploration } from "../utils/gameLoaderTiming";
 import { GAME_LOADING_MESSAGES } from "../utils/gameLoadingMessages";
@@ -5077,6 +5081,8 @@ export default function Tutor({
     if (!launch?.lesson || tutorGameCompletionInFlightRef.current) return;
 
     tutorGameCompletionInFlightRef.current = true;
+    // Read before saving: the last task of the day ends the guided session.
+    const inFocusFlow = Boolean(plateSessionActiveRef.current);
     setTutorGameLaunch((current) =>
       current ? { ...current, phase: "completing" } : current,
     );
@@ -5087,10 +5093,14 @@ export default function Tutor({
         : await completeTutorLessonFromXp(launch.lesson, launch.unit);
 
     tutorGameCompletionInFlightRef.current = false;
+    // The celebrations wait for this signal.
+    dispatchTutorCompletionSequenceSettled();
     if (completed) {
       tutorGameLaunchTokenRef.current += 1;
       setTutorGameLaunch(null);
-      openTutorPath();
+      // In Today's Focus the next thing is its own card, which the lesson list
+      // would hold back.
+      if (!inFocusFlow) openTutorPath();
       return;
     }
 
@@ -9546,6 +9556,9 @@ export default function Tutor({
       lesson.id,
       nextProgressLessons,
     );
+    const chapterTitle =
+      chapterFinishedBy(lesson.id, tutorPathUnits, tutorUserProgress.lessons)
+        ?.title || null;
     await stop();
     if (!nextTutorLesson && unit?.cefrLevel) {
       const currentLevelIndex = TUTOR_CEFR_LEVELS.indexOf(unit.cefrLevel);
@@ -9618,6 +9631,7 @@ export default function Tutor({
               kind: "speak",
               title: getTutorDisplayText(lesson.title, uiLang),
               xpEarned: xpRequired,
+              chapterTitle: getTutorDisplayText(chapterTitle, uiLang),
             },
           }),
         );
@@ -9653,6 +9667,7 @@ export default function Tutor({
           xpEarned: xpRequired,
           lessonId: lesson.id,
           unitTitle: unit?.title,
+          chapterTitle,
         });
         if (isTutorStarterAgendaLesson(lesson)) {
           pendingFirstLessonCompletionFlowRef.current = true;
@@ -12995,18 +13010,20 @@ export default function Tutor({
                   fontWeight="bold"
                   lineHeight="1.15"
                 >
-                  {tutorCopy(uiLang, {
-                    en: "Lesson Complete!",
-                    es: "¡Lección completada!",
-                    pt: "Lição concluída!",
-                    it: "Lezione completata!",
-                    fr: "Leçon terminée !",
-                    de: "Lektion abgeschlossen!",
-                    ja: "レッスン完了！",
-                    hi: "पाठ पूरा हुआ!",
-                    ar: "الدرس اكتمل!",
-                    zh: "课程完成！",
-                  })}
+                  {completedTutorLessonData?.chapterTitle
+                    ? chapterCompleteText(uiLang)
+                    : tutorCopy(uiLang, {
+                        en: "Lesson Complete!",
+                        es: "¡Lección completada!",
+                        pt: "Lição concluída!",
+                        it: "Lezione completata!",
+                        fr: "Leçon terminée !",
+                        de: "Lektion abgeschlossen!",
+                        ja: "レッスン完了！",
+                        hi: "पाठ पूरा हुआ!",
+                        ar: "الدرس اكتمل!",
+                        zh: "课程完成！",
+                      })}
                 </Text>
                 <Text
                   fontSize={{
@@ -13015,7 +13032,11 @@ export default function Tutor({
                   }}
                   opacity={0.9}
                 >
-                  {getTutorDisplayText(completedTutorLessonData?.title, uiLang)}
+                  {getTutorDisplayText(
+                    completedTutorLessonData?.chapterTitle ||
+                      completedTutorLessonData?.title,
+                    uiLang,
+                  )}
                 </Text>
               </VStack>
               <Box

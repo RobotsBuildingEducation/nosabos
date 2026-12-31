@@ -18,8 +18,11 @@ import {
   skillProfileForUser,
   skillDisplayProfileForUser,
   exactScoreForUser,
+  bestScoreForUser,
+  HOLDING_ACCURACY,
   SCORE_LEVEL_BANDS,
 } from "./performanceEloModel.js";
+import { seedPlacementElo } from "./proficiencySelfAssessment.js";
 
 test("an easier missed question costs more Score across CEFR levels", () => {
   const rating = scoreToElo(46); // B1 learner
@@ -37,6 +40,32 @@ test("a harder correct answer gives more Elo than a same-level correct answer", 
   const b1Correct = eloDelta({ rating, questionLevel: "B1", success: true });
   assert.ok(b1Correct > a1Correct);
   assert.ok(a1Correct > 0);
+});
+
+test("the Score holds at seven right answers in ten and falls at five in ten", () => {
+  const rating = scoreToElo(21); // exactly as hard as an A1 question
+  const change = (rightAnswers) =>
+    rightAnswers * eloDelta({ rating, questionLevel: "A1", success: true }) +
+    (10 - rightAnswers) * eloDelta({ rating, questionLevel: "A1", success: false });
+  assert.equal(HOLDING_ACCURACY, 0.7);
+  assert.ok(Math.abs(change(7)) < 1e-9);
+  assert.ok(change(8) > 0);
+  assert.ok(change(6) < 0);
+  assert.ok(change(5) < change(6));
+});
+
+test("a dip keeps the best Score, and picking a level starts it over", () => {
+  const user = (bucket) => ({ learningIntelligence: { es: bucket } });
+  const start = { elo: { rating: scoreToElo(21) - 6, scaleVersion: 4 } };
+  let bucket = start;
+  for (let i = 0; i < 12; i += 1) {
+    bucket = applyGradedOutcome(bucket, { id: `miss-${i}`, questionLevel: "A1", success: false }, "A1");
+  }
+  assert.ok(eloForUser(user(bucket), "es") < 21);
+  assert.equal(bestScoreForUser(user(bucket), "es"), 21);
+  assert.equal(bestScoreForUser(user(start), "es"), 21);
+  const restarted = seedPlacementElo(bucket, { level: "Pre-A1", source: "completely_new" });
+  assert.equal(bestScoreForUser(user(restarted), "es"), 0);
 });
 
 test("a question keeps its quoted Elo gain and loss after the learner rating changes", () => {
@@ -192,12 +221,12 @@ test("fine grained Elo slows visible progression and preserves difficulty weight
   for (let index = 0; index < 4; index += 1) {
     bucket = applyGradedOutcome(bucket, { id: `b1-${index}`, success: true, questionLevel: "B1" }, "B1");
   }
-  assert.ok(eloToScore(bucket.elo.rating) <= 49);
-  assert.ok(eloToScore(bucket.elo.rating) >= 47);
+  assert.ok(bucket.elo.rating > scoreToElo(46));
+  assert.ok(eloToScore(bucket.elo.rating) <= 47);
   assert.equal(bucket.elo.totalGraded, 4);
   const afterMiss = applyGradedOutcome(bucket, { id: "miss", success: false, questionLevel: "C2" }, "B1");
   assert.ok(afterMiss.elo.rating < bucket.elo.rating);
-  assert.equal(eloToScore(afterMiss.elo.rating), eloToScore(bucket.elo.rating));
+  assert.ok(bucket.elo.rating - afterMiss.elo.rating < 1, "missing a far harder question costs little");
   const user = { learningIntelligence: { de: afterMiss } };
   assert.equal(internalEloForUser(user, "de"), afterMiss.elo.rating);
   assert.equal(eloForUser(user, "de"), eloToScore(afterMiss.elo.rating));

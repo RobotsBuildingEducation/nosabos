@@ -78,6 +78,7 @@ export function seedPlacementElo(bucket = {}, { level, rating, source, selectedI
     elo: {
       ...bucket.elo,
       rating: scoreToElo(initialRating),
+      bestRating: scoreToElo(initialRating),
       scaleVersion: SCORE_SCALE_VERSION,
       rd: INITIAL_RD,
       totalGraded,

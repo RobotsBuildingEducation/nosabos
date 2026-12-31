@@ -89,7 +89,10 @@ export const Quiz = picture((b) => {
 export const Help = picture((b) => { ball(b, 0, 0, 50, 49, P.sky, 9); b.ink("M-18 -13C-20 -36 20 -38 19 -13C19 2 1 2 1 14", 12, { ...mark, tip: 0.9 }); b.dot(1, 30, 7.5, 7.5, INK); }, { mark: marks.help });
 const tag = "M-30 -52L30 -53L31 50L1 26L-30 51Z";
 export const Bookmark = picture((b) => cut(b, tag, PAPER, 10), { mark: marks.bookmark });
-export const BookmarkFull = picture((b) => { cut(b, tag, P.coral, 9.5); line(b, "M-18 -38L-18 8", 6, "#ffd9cd"); });
+const fullTag = (color, shine) => picture((b) => { cut(b, tag, color, 9.5); line(b, "M-18 -38L-18 8", 6, shine); });
+export const BookmarkFull = fullTag(P.coral, "#ffd9cd");
+// What the menu button turns into while a note is being saved.
+export const BookmarkSaved = fullTag("#ecc94b", "#fff6c9");
 export const BookmarkPlus = picture((b) => { cut(b, tag, PAPER, 9.5); line(b, "M0 -32L0 2M-17 -15L17 -15", 10); });
 export const Copy = picture((b) => { cut(b, block(-46, -50, 62, 70, 9), P.pale); cut(b, block(-16, -22, 62, 72, 9), PAPER); line(b, "M-1 2L31 1M-1 19L31 18M-1 34L16 34", 6.5); }, { mark: marks.copy });
 export const Notes = picture((b) => page(b, PAPER, () => line(b, "M-22 -28L2 -29M-22 -8L22 -9M-22 11L22 10M-22 30L8 30", 7), P.sky));

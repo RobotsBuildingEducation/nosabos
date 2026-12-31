@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import parser from "@babel/parser";
-import { COURSE_PROGRESS_COLLECTION, COURSE_PROGRESS_SCHEMA_VERSION, normalizeCourseLevel, toCourseLevelKey, createEmptyCourseProgressSummary } from "./courseProgress.js";
+import { COURSE_PROGRESS_COLLECTION, COURSE_PROGRESS_SCHEMA_VERSION, isChallengeLesson, normalizeCourseLevel, toCourseLevelKey, createEmptyCourseProgressSummary } from "./courseProgress.js";
 import { LESSON_COUNTS, getLessonLevelFromId } from "./cefrProgress.js";
 import { piyaliCompletionProof } from "./piyaliAchievementProgress.js";
 import { earnedProgressionIds } from "../achievements/progressionEvidence.js";
@@ -38,7 +38,7 @@ test("real lesson and Tutor transactions increment achievements once and retry f
     let fail = true;
     const dependencies = { doc: (_db, ...parts) => parts.join("/"), database, SKILL_STATUS: { COMPLETED: "completed" },
       serverTimestamp: () => "saved", deleteField: () => null, normalizeCourseLevel, getLessonLevelFromId,
-      COURSE_PROGRESS_COLLECTION, COURSE_PROGRESS_SCHEMA_VERSION, LESSON_COUNTS, toCourseLevelKey, increment: incrementBy => ({ incrementBy }),
+      COURSE_PROGRESS_COLLECTION, COURSE_PROGRESS_SCHEMA_VERSION, LESSON_COUNTS, isChallengeLesson, toCourseLevelKey, increment: incrementBy => ({ incrementBy }),
       runTransaction: async (_db, run) => {
         if (fail) throw new Error("test offline");
         const writes = [];

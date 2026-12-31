@@ -68,6 +68,12 @@ export function getProgressDocumentLevel(mode, data = {}, documentId = "") {
   );
 }
 
+// The lessons that complete a challenge on the Score's linked bar: the tutorial
+// and every chapter's quiz.
+export function isChallengeLesson(lessonId) {
+  return lessonId === "lesson-tutorial-1" || /-quiz$/.test(String(lessonId || ""));
+}
+
 function getModeTotal(mode, level) {
   if (mode === "flashcards") return CEFR_LEVEL_COUNTS[level] || 0;
   if (mode === "skillTree") return LESSON_COUNTS[level] || 0;

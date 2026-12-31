@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { around, inkStroke, straight } from "./inkBrush.js";
+import { around, inkStroke, straight, throughPoints } from "./inkBrush.js";
 
 const numbers = (d) => d.match(/-?\d+(\.\d+)?/g).map(Number);
 const xs = (d) => numbers(d).filter((_, i) => i % 2 === 0);
@@ -31,4 +31,13 @@ test("a stroke looks the same every time, and nothing means no ink", () => {
   assert.equal(inkStroke(brush), inkStroke(brush));
   assert.notEqual(inkStroke(brush), inkStroke({ ...brush, seed: 5 }));
   assert.equal(inkStroke({ ...brush, length: 0 }), "");
+});
+
+test("a curve through points can be followed from its first point to its last", () => {
+  const { length, along } = throughPoints([[0, 0], [30, 40], [30, 100]]);
+  assert.equal(length, 110);
+  assert.deepEqual(along(0).slice(0, 2), [0, 0]);
+  assert.deepEqual(along(50).slice(0, 2), [30, 40]);
+  assert.deepEqual(along(110).slice(0, 2), [30, 100]);
+  for (const at of [0, 25, 50, 80, 110]) assert.ok(Math.abs(Math.hypot(...along(at).slice(2)) - 1) < 1e-9);
 });

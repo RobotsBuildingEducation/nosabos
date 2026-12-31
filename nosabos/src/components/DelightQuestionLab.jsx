@@ -3228,9 +3228,9 @@ function extractDelightMemoryItem(question, response) {
           ? question.options?.[response.selectedIndex] || ""
           : "";
       return {
-        concept: question.prompt || question.targetRole || "",
+        concept: question.line || "",
         userAnswer: selected,
-        expectedAnswer: question.options?.[question.correctIndex] || "",
+        expectedAnswer: question.options?.[question.answerIndex] || "",
       };
     }
     case "sentence_shapeshifter": {
@@ -3252,29 +3252,26 @@ function extractDelightMemoryItem(question, response) {
     }
     case "morphology_forge": {
       return {
-        concept: question.sentence || question.root || question.answer || "",
-        userAnswer: (response?.assembled || []).join(""),
-        expectedAnswer: question.answer || "",
+        concept: question.sentence || "",
+        userAnswer: (response?.pieceIndices || [])
+          .map((index) => question.pieces?.[index] || "")
+          .join(""),
+        expectedAnswer: question.answerWord || "",
       };
     }
     case "three_clue_mystery": {
       return {
         concept: (question.clues || []).join(" • "),
-        userAnswer: response?.guess || "",
+        userAnswer: response?.text || "",
         expectedAnswer: question.answer || "",
       };
     }
     case "listen_difference": {
-      const selectedPair =
-        response?.selectedIndex != null
-          ? question.pairs?.[response.selectedIndex]?.wordA || ""
-          : "";
-      const correctPair =
-        question.pairs?.find((p) => p.isCorrect)?.wordA || question.answer || "";
       return {
-        concept: question.sentence || "Listening discrimination",
-        userAnswer: selectedPair,
-        expectedAnswer: correctPair,
+        concept: question.contrast || (question.options || []).join(" / "),
+        userAnswer: question.options?.[response?.selectedIndex] || "",
+        expectedAnswer:
+          question.options?.[question.answerIndex] || question.audioText || "",
       };
     }
     case "three_word_challenge": {
@@ -3294,7 +3291,7 @@ function extractDelightMemoryItem(question, response) {
     default: {
       return {
         concept: question.sentence || question.prompt || question.instruction || "",
-        userAnswer: String(response?.text || response?.replacement || response?.guess || ""),
+        userAnswer: String(response?.text || response?.replacement || ""),
         expectedAnswer: String(question.answer || ""),
       };
     }
@@ -3405,6 +3402,7 @@ export default function DelightQuestionLab({
   const [assistantSupportText, setAssistantSupportText] = useState("");
   const [isLoadingAssistantSupport, setIsLoadingAssistantSupport] = useState(false);
   const [isAssistantOpen, setIsAssistantOpen] = useState(false);
+  const helpRequestRef = useRef(0);
 
   useEffect(() => {
     if (isFinalQuiz) {
@@ -3604,6 +3602,7 @@ export default function DelightQuestionLab({
     setResult(null);
     setRecentXp(0);
     setRevealedClues(1);
+    helpRequestRef.current += 1; // help still on its way was for the old question
     setAssistantSupportText("");
     setIsLoadingAssistantSupport(false);
     setIsAssistantOpen(false);
@@ -3632,6 +3631,27 @@ export default function DelightQuestionLab({
     }
   }, [answerLocked, result]);
 
+  // Being shown the answer saves a weak spot too, worded like a wrong answer so
+  // help and a miss on one question stay one note.
+  const solvedRef = useRef(false);
+  solvedRef.current = result === true;
+  const saveHelpToMemory = useCallback((helpedQuestion, helpText) => {
+    if (solvedRef.current) return; // already solved, just curious
+    const { concept, expectedAnswer } = extractDelightMemoryItem(helpedQuestion, null);
+    void captureCompanionMemory({
+      npub,
+      targetLang,
+      supportLang,
+      sourceMode: moduleType === "vocabulary" ? "vocabulary" : "grammar",
+      concept: concept || helpedQuestion.sentence || helpedQuestion.instruction || "",
+      expectedAnswer,
+      cefrLevel: helpedQuestion.questionLevel || cefrLevel,
+      sourceContext: helpedQuestion.variant || moduleType || "delight_question",
+      assisted: true,
+      helpText,
+    }).catch((error) => console.warn("Help memory save failed:", error));
+  }, [cefrLevel, moduleType, npub, supportLang, targetLang]);
+
   const handleAskAssistant = useCallback(async ({ keepOpen = false } = {}) => {
     if (isFinalQuiz || !question) return "";
     if (isAssistantOpen) {
@@ -3646,6 +3666,10 @@ export default function DelightQuestionLab({
     setIsLoadingAssistantSupport(true);
     setAssistantSupportText("");
     let generatedOutput = "";
+    const request = helpRequestRef.current;
+    const showHelp = (text) => {
+      if (helpRequestRef.current === request) setAssistantSupportText(text);
+    };
 
     try {
       const targetName = getDelightLanguageName(targetLang);
@@ -3802,13 +3826,13 @@ export default function DelightQuestionLab({
       const solution = question.variant === "morphology_forge"
         ? `**${question.answerPieces.join(" + ")} → ${question.answerWord}**\n\n${question.sentence.replace("___", question.answerWord)}\n\n`
         : "";
-      setAssistantSupportText(solution);
+      showHelp(solution);
 
       const response = await callResponses({
         model: DEFAULT_RESPONSES_MODEL,
         input: prompt,
         onChunk: (accumulated) => {
-          if (accumulated) setAssistantSupportText(solution + accumulated);
+          if (accumulated) showHelp(solution + accumulated);
         },
       });
       generatedOutput =
@@ -3816,7 +3840,10 @@ export default function DelightQuestionLab({
         (response ||
           t("vocab_assistant_error") ||
           "I couldn't load help right now. Please try again.");
-      setAssistantSupportText(generatedOutput);
+      showHelp(generatedOutput);
+      if (response || solution) {
+        saveHelpToMemory(question, solution + (response || ""));
+      }
     } catch (error) {
       console.error("Failed to generate assistant support:", error);
       generatedOutput =
@@ -3824,9 +3851,10 @@ export default function DelightQuestionLab({
           ? `**${question.answerPieces.join(" + ")} → ${question.answerWord}**\n\n${question.sentence.replace("___", question.answerWord)}`
           : t("vocab_assistant_error") ||
             "I couldn't load help right now. Please try again.";
-      setAssistantSupportText(generatedOutput);
+      showHelp(generatedOutput);
+      if (question.variant === "morphology_forge") saveHelpToMemory(question, generatedOutput);
     } finally {
-      setIsLoadingAssistantSupport(false);
+      if (helpRequestRef.current === request) setIsLoadingAssistantSupport(false);
     }
     return generatedOutput;
   }, [
@@ -3842,6 +3870,7 @@ export default function DelightQuestionLab({
     playSound,
     question,
     revealedClues,
+    saveHelpToMemory,
     sentenceShapeshifterCopy.helpRequest,
     supportLang,
     t,

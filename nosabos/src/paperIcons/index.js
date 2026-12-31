@@ -56,6 +56,7 @@ export {
   Help as FiHelpCircle,
   Bookmark as RiBookmarkLine,
   BookmarkFull as RiBookmarkFill, BookmarkFull as TbBookmarkFilled,
+  BookmarkSaved,
   BookmarkPlus as TbBookmarkPlus,
   Copy as LuCopy,
   Gear as LuSettings, Gear as FiSettings,

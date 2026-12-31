@@ -111,7 +111,7 @@ import {
 import { ModalCloseButton, MenuItemOption, useToast } from "./paperIcons/chakra";
 import {
   SettingsIcon, ChevronDownIcon, CloseIcon, InfoOutlineIcon, ExternalLinkIcon, CiEdit,
-  MdOutlineSupportAgent, RiSpeakLine, RiBook2Line, RiBookmarkFill, RiBookmarkLine, RiChat3Line,
+  MdOutlineSupportAgent, RiSpeakLine, RiBook2Line, RiBookmarkFill, RiBookmarkLine, BookmarkSaved, RiChat3Line,
   RiGamepadLine, LuBadgeCheck, LuBookOpen, LuShuffle, LuLanguages, PiCardsBold, PiPath,
   PiSealQuestionDuotone, PiDotsNineBold, menuDotsColor, FiClock, FiPause, FiPlay, FiX, FaCalendarAlt,
   FaCalendarCheck, TbHeartHandshake,
@@ -306,7 +306,17 @@ import {
   hasCompletedLessonXp,
 } from "./utils/lessonProgress";
 import { awardXp } from "./utils/utils";
-import { ELO_LEVELS, scoreForUser } from "./utils/performanceEloModel";
+import {
+  ELO_LEVELS,
+  bestScoreForUser,
+  scoreForUser,
+} from "./utils/performanceEloModel";
+import {
+  chapterCompleteText,
+  chapterFinishedBy,
+} from "./utils/chapterCompletion";
+import { challengeCompletedBy } from "./utils/scoreMilestones";
+import ChallengeCompleteNote from "./components/ChallengeCompleteNote";
 import { seedPlacementElo } from "./utils/proficiencySelfAssessment";
 import {
   buildFlashcardReviewUpdate,
@@ -377,7 +387,10 @@ import {
   shouldSubscribeToCourseProgressMode,
   toCourseLevelKey,
 } from "./utils/courseProgress";
-import { hydrateCourseProgress } from "./utils/courseProgressFirestore";
+import {
+  countFinishedQuizzes,
+  hydrateCourseProgress,
+} from "./utils/courseProgressFirestore";
 import {
   takeBootRead,
   userRootBootKey,
@@ -5089,6 +5102,9 @@ export default function App() {
   useEffect(() => () => lessonPreparationRef.current?.dispose(), []);
 
   const pendingLessonCompletionRef = useRef(null);
+  // True while a passed quiz shows its result. Its completion window waits for
+  // the learner to leave that screen.
+  const quizResultOpenRef = useRef(false);
   const lessonCompletionSequenceActiveRef = useRef(false);
   const plateSessionActiveRef = useRef(false);
   const plateSnapshotRef = useRef(null);
@@ -7229,8 +7245,25 @@ export default function App() {
     await persistFlashcardReview(card);
   };
 
+  const openPendingLessonCompletion = useCallback(() => {
+    setTimeout(() => {
+      // The last answer can reach the daily goal by itself. Closing that
+      // celebration opens this one, so leave it waiting until then.
+      if (plateCelebrationBlockersRef.current.celebrateOpen) return;
+      if (pendingLessonCompletionRef.current) {
+        setShowCompletionModal(true);
+        pendingLessonCompletionRef.current = null;
+      }
+    }, 150);
+  }, []);
+
   // Handle returning to skill tree
   const handleReturnToSkillTree = useCallback(() => {
+    if (quizResultOpenRef.current) {
+      quizResultOpenRef.current = false;
+      setScrollToLatestTrigger((prev) => prev + 1);
+      openPendingLessonCompletion();
+    }
     tutorialGamePreparationTokenRef.current += 1;
     setViewMode("skillTree");
     setActiveLesson(null);
@@ -7254,7 +7287,7 @@ export default function App() {
       localStorage.setItem("viewMode", "skillTree");
       localStorage.removeItem("activeLesson");
     }
-  }, [resolvedTargetLang]);
+  }, [openPendingLessonCompletion, resolvedTargetLang]);
 
   const handleGoalLessonComplete = useCallback(() => {
     // Stay on the answered question while the plate conductor opens the
@@ -7349,6 +7382,30 @@ export default function App() {
           resolvedLevel;
         const languageKey = String(lessonLang || "es").toLowerCase();
 
+        // Bigger wins this lesson brings, worked out before saving it: the
+        // chapter it finishes and the challenge its quiz completes.
+        const learner = useUserStore.getState()?.user;
+        const chapterUnits = await loadLearningPath(
+          lessonLang,
+          completedLessonLevel,
+        ).catch(() => []);
+        const chapterTitle =
+          chapterFinishedBy(
+            activeLesson.id,
+            chapterUnits,
+            learner?.progress?.languageLessons?.[languageKey],
+          )?.title || null;
+        const challenge = activeLesson.isFinalQuiz
+          ? challengeCompletedBy(activeLesson.id, {
+              score: scoreForUser(learner, languageKey),
+              bestScore: bestScoreForUser(learner, languageKey),
+              finishedQuizzes:
+                learner?.progress?.courseProgress?.[languageKey]
+                  ?.finishedQuizzes,
+              placement: learner?.proficiencyPlacements?.[languageKey],
+            })
+          : null;
+
         // Decided before saving: the save itself counts today's Learn task.
         const deferToFocusFlow =
           Boolean(plateSessionActiveRef.current) &&
@@ -7367,6 +7424,9 @@ export default function App() {
             kind: "learn",
             title: localizedLessonTitle,
             xpEarned: earnedXp,
+            chapterTitle:
+              chapterTitle?.[appLanguage] || chapterTitle?.en || "",
+            challenge,
           };
           lessonCompletionSequenceActiveRef.current = false;
         }
@@ -7435,6 +7495,8 @@ export default function App() {
 
         const lessonData = {
           title: activeLesson.title,
+          chapterTitle,
+          challenge,
           xpEarned: earnedXp,
           lessonId: activeLesson.id,
           targetLang: lessonLang,
@@ -7454,6 +7516,13 @@ export default function App() {
           pendingTutorialBitcoinModalRef.current = true;
         }
 
+        if (reason === "quiz_passed") {
+          // Still on the result: leaving it opens the completion window. Left
+          // before the save landed: open it now.
+          if (!quizResultOpenRef.current) openPendingLessonCompletion();
+          return;
+        }
+
         handleReturnToSkillTree();
 
         // Scroll to latest unlocked lesson after returning to skill tree
@@ -7461,15 +7530,7 @@ export default function App() {
           setScrollToLatestTrigger((prev) => prev + 1);
         }
 
-        setTimeout(() => {
-          // The last answer can reach the daily goal by itself. Closing that
-          // celebration opens this one, so leave it waiting until then.
-          if (plateCelebrationBlockersRef.current.celebrateOpen) return;
-          if (pendingLessonCompletionRef.current) {
-            setShowCompletionModal(true);
-            pendingLessonCompletionRef.current = null;
-          }
-        }, 150);
+        openPendingLessonCompletion();
       } catch (err) {
         console.error("Failed to complete lesson:", err);
         lessonCompletionTriggeredRef.current = false;
@@ -7483,6 +7544,7 @@ export default function App() {
       appLanguage,
       handleReturnToSkillTree,
       openPendingDailyGoalCelebration,
+      openPendingLessonCompletion,
       pathMode,
       patchUser,
       resolveNpub,
@@ -9051,6 +9113,31 @@ export default function App() {
     viewMode,
   ]);
 
+  // Passing a chapter's quiz finishes it. Passing it again changes nothing.
+  const handleQuizPassed = useCallback(() => {
+    if (
+      !activeLesson?.isFinalQuiz ||
+      activeSkillTreeLessonProgress?.status === "completed" ||
+      lessonCompletionTriggeredRef.current
+    )
+      return;
+    quizResultOpenRef.current = true;
+    triggerLessonCompletion("quiz_passed", { xpEarned: activeLesson.xpReward });
+  }, [
+    activeLesson,
+    activeSkillTreeLessonProgress?.status,
+    triggerLessonCompletion,
+  ]);
+
+  const handleExitQuiz = useCallback(
+    ({ passed = false } = {}) => {
+      // A pass whose save failed gets one more try on the way out.
+      if (passed) handleQuizPassed();
+      handleReturnToSkillTree();
+    },
+    [handleQuizPassed, handleReturnToSkillTree],
+  );
+
   // CEFR level configuration (shared across modes)
   const CEFR_LEVELS = ["Pre-A1", "A1", "A2", "B1", "B2", "C1", "C2"];
   const CEFR_LEVEL_COUNTS = {
@@ -10026,6 +10113,30 @@ export default function App() {
     };
   }, [activeCourseSummaryReady, activeNpub, normalizedTargetLang, patchUser]);
 
+  // Quizzes finished before challenges existed are counted once per language.
+  const quizzesCounted =
+    user?.progress?.courseProgress?.[normalizedTargetLang]?.quizzesCounted ===
+    true;
+  useEffect(() => {
+    if (
+      isLoadingApp ||
+      !activeNpub ||
+      !normalizedTargetLang ||
+      !activeCourseSummaryReady ||
+      quizzesCounted
+    )
+      return;
+    countFinishedQuizzes(database, activeNpub, normalizedTargetLang).catch(
+      (error) => console.error("Counting finished quizzes failed:", error),
+    );
+  }, [
+    activeCourseSummaryReady,
+    activeNpub,
+    isLoadingApp,
+    normalizedTargetLang,
+    quizzesCounted,
+  ]);
+
   // Keep the compact summary live on every learning surface. Detailed
   // proficiency slices subscribe only while their mode is selected; visited
   // levels remain cached in Zustand for an immediate return paint.
@@ -10749,6 +10860,8 @@ export default function App() {
         kind: detail.kind,
         title: typeof detail.title === "string" ? detail.title : "",
         xpEarned: Number(detail.xpEarned) || 0,
+        chapterTitle:
+          typeof detail.chapterTitle === "string" ? detail.chapterTitle : "",
       };
     };
     window.addEventListener("plate:courseReward", handleCourseReward);
@@ -13004,11 +13117,19 @@ export default function App() {
           priority: 122,
           itemKey: `lesson-complete:${completedLessonData?.lessonId || "lesson"}:${completedLessonData?.xpEarned || 0}`,
           hostingStyle:
-            "Warmly celebrate completing the lesson in 1 upbeat sentence (mentioning the lesson title and XP earned), then ask if they're ready to continue. Call next_item (or skip_item) to close the completion screen and continue.",
+            "Warmly celebrate completing the lesson in 1 upbeat sentence (mentioning the lesson title and XP earned, and the finished chapter or completed challenge when there is one), then ask if they're ready to continue. Call next_item (or skip_item) to close the completion screen and continue.",
           snapshot: {
             lessonTitle:
               completedLessonData?.title?.[appLanguage] ||
               completedLessonData?.title?.en ||
+              "",
+            finishedChapter:
+              completedLessonData?.chapterTitle?.[appLanguage] ||
+              completedLessonData?.chapterTitle?.en ||
+              "",
+            completedChallenge:
+              completedLessonData?.challenge?.[appLanguage] ||
+              completedLessonData?.challenge?.en ||
               "",
             xpEarned: completedLessonData?.xpEarned || 0,
             totalXp: completedLessonData?.totalXp || userProgress?.totalXp || 0,
@@ -15068,7 +15189,8 @@ export default function App() {
                                   }
                                 }
                                 onSkip={switchToRandomLessonMode}
-                                onExitQuiz={handleReturnToSkillTree}
+                                onQuizPassed={handleQuizPassed}
+                                onExitQuiz={handleExitQuiz}
                                 onSendHelpRequest={handleSendToHelpChat}
                                 lessonEarnedXp={activeLessonEarnedXp}
                               />
@@ -15114,7 +15236,8 @@ export default function App() {
                                   }
                                 }
                                 onSkip={switchToRandomLessonMode}
-                                onExitQuiz={handleReturnToSkillTree}
+                                onQuizPassed={handleQuizPassed}
+                                onExitQuiz={handleExitQuiz}
                                 onSendHelpRequest={handleSendToHelpChat}
                                 lessonEarnedXp={activeLessonEarnedXp}
                               />
@@ -15736,7 +15859,8 @@ export default function App() {
           <ModalBody
             py={{ base: hasRoomyPhoneViewport ? 6 : 5, md: 12 }}
             px={{ base: hasRoomyPhoneViewport ? 6 : 5, md: 8 }}
-            overflow="hidden"
+            overflowX="hidden"
+            overflowY="auto"
           >
             <VStack
               spacing={{ base: hasRoomyPhoneViewport ? 5 : 4, md: 6 }}
@@ -15770,17 +15894,19 @@ export default function App() {
                   fontWeight="bold"
                   lineHeight="1.15"
                 >
-                  {uiCopy(appLanguage, {
-                    en: "Lesson Complete!",
-                    es: "¡Lección Completada!",
-                    pt: "Lição concluída!",
-                    it: "Lezione Completata!",
-                    fr: "Leçon terminée !",
-                    ja: "レッスン完了！",
-                    hi: "पाठ पूरा हुआ!",
-                    ar: "الدرس اكتمل!",
-                    zh: "课程完成！",
-                  })}
+                  {completedLessonData?.chapterTitle
+                    ? chapterCompleteText(appLanguage)
+                    : uiCopy(appLanguage, {
+                        en: "Lesson Complete!",
+                        es: "¡Lección Completada!",
+                        pt: "Lição concluída!",
+                        it: "Lezione Completata!",
+                        fr: "Leçon terminée !",
+                        ja: "レッスン完了！",
+                        hi: "पाठ पूरा हुआ!",
+                        ar: "الدرس اكتمل!",
+                        zh: "课程完成！",
+                      })}
                 </Text>
                 <Text
                   fontSize={{
@@ -15789,10 +15915,17 @@ export default function App() {
                   }}
                   opacity={0.9}
                 >
-                  {completedLessonData?.title?.[appLanguage] ||
-                    completedLessonData?.title?.en}
+                  {(completedLessonData?.chapterTitle ||
+                    completedLessonData?.title)?.[appLanguage] ||
+                    (completedLessonData?.chapterTitle ||
+                      completedLessonData?.title)?.en}
                 </Text>
               </VStack>
+
+              <ChallengeCompleteNote
+                challenge={completedLessonData?.challenge}
+                appLanguage={appLanguage}
+              />
 
               {/* XP Award Display */}
               <Box
@@ -16873,10 +17006,7 @@ function BottomActionBar({
         // voice status and controls live in the menu's header slot.
         <Box position="relative" display="inline-flex" overflow="visible">
           {notesIsDone ? (
-            <RiBookmarkFill
-              size={20}
-              color="var(--chakra-colors-yellow-400, #D69E2E)"
-            />
+            <BookmarkSaved size={20} />
           ) : (
             <PiDotsNineBold size={22} color={menuDotsColor(isLightTheme)} />
           )}

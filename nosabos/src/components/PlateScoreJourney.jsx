@@ -1,39 +1,31 @@
-import React from "react";
+import React, { useRef, useState } from "react";
 import {
   Box, HStack, IconButton, Popover, PopoverArrow, PopoverBody,
   PopoverContent, PopoverTrigger, Portal, Text, VStack,
 } from "@chakra-ui/react";
-import {
-  FiBookOpen, FiCalendar, FiCompass, FiHeadphones, FiHeart, FiHome, FiInfo, FiMapPin,
-  FiMessageCircle, FiPenTool, FiStar, FiUsers, FiBriefcase, FiZap, FiCoffee,
-} from "../paperIcons";
+import { FiInfo } from "../paperIcons";
 import { APP_DAILY_QUEST_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
 import { LANGUAGE_FALLBACK_LABELS } from "../constants/languages";
 import { useThemeStore } from "../useThemeStore";
 import { CEFR_LEVELS, getCefrLevelDetails } from "../utils/cefrLevelInfo";
-import { getNextMilestoneFill, getScoreMilestoneProgress } from "../utils/scoreMilestones";
+import { getChallenges, getNextMilestoneFill, getScoreMilestoneProgress } from "../utils/scoreMilestones";
 import { ImmersionTasksContent } from "./ImmersionTasksContent";
+import ScoreInfo from "./ScoreInfo";
 import ScorePath from "./ScorePath";
 import SkillArcs from "./SkillArcs";
 
-const ICONS = {
-  spark: FiZap, voice: FiMessageCircle, heart: FiHeart, people: FiUsers,
-  ear: FiHeadphones, book: FiBookOpen, calendar: FiCalendar, food: FiCoffee,
-  home: FiHome, note: FiPenTool, map: FiMapPin, story: FiBookOpen,
-  compass: FiCompass, work: FiBriefcase, star: FiStar,
-};
 const COPY = {
-  en: { score: "Score", skills: "Your skills", ahead: "Strength", focus: "Focus area" },
-  es: { score: "Puntuación", skills: "Tus habilidades", ahead: "Fuerte", focus: "Por reforzar" },
-  pt: { score: "Pontuação", skills: "Suas habilidades", ahead: "Ponto forte", focus: "Para reforçar" },
-  fr: { score: "Score", skills: "Tes compétences", ahead: "Point fort", focus: "À renforcer" },
-  de: { score: "Punktzahl", skills: "Deine Fähigkeiten", ahead: "Stärke", focus: "Ausbaufähig" },
-  it: { score: "Punteggio", skills: "Le tue abilità", ahead: "Punto forte", focus: "Da rinforzare" },
-  ja: { score: "スコア", skills: "スキル", ahead: "得意", focus: "伸ばしどころ" },
-  zh: { score: "分数", skills: "你的技能", ahead: "强项", focus: "待加强" },
-  ru: { score: "Счёт", skills: "Твои навыки", ahead: "Сильная сторона", focus: "Над чем работать" },
-  ar: { score: "النقاط", skills: "مهاراتك", ahead: "نقطة قوة", focus: "محتاجة شغل" },
-  hi: { score: "स्कोर", skills: "आपके कौशल", ahead: "मज़बूत", focus: "सुधार करें" },
+  en: { score: "Score", challenges: "Challenges", done: "Completed", open: "Open", opensAt: "Unlocks at Score {score}", skills: "Your skills", ahead: "Strength", focus: "Focus area" },
+  es: { score: "Puntuación", challenges: "Retos", done: "Completado", open: "Abierto", opensAt: "Se abre con puntuación {score}", skills: "Tus habilidades", ahead: "Fuerte", focus: "Por reforzar" },
+  pt: { score: "Pontuação", challenges: "Desafios", done: "Concluído", open: "Aberto", opensAt: "Abre com pontuação {score}", skills: "Suas habilidades", ahead: "Ponto forte", focus: "Para reforçar" },
+  fr: { score: "Score", challenges: "Défis", done: "Terminé", open: "Ouvert", opensAt: "S'ouvre au score {score}", skills: "Tes compétences", ahead: "Point fort", focus: "À renforcer" },
+  de: { score: "Punktzahl", challenges: "Herausforderungen", done: "Geschafft", open: "Offen", opensAt: "Öffnet sich bei Punktzahl {score}", skills: "Deine Fähigkeiten", ahead: "Stärke", focus: "Ausbaufähig" },
+  it: { score: "Punteggio", challenges: "Sfide", done: "Completata", open: "Aperta", opensAt: "Si apre al punteggio {score}", skills: "Le tue abilità", ahead: "Punto forte", focus: "Da rinforzare" },
+  ja: { score: "スコア", challenges: "チャレンジ", done: "達成", open: "挑戦できます", opensAt: "スコア{score}で開きます", skills: "スキル", ahead: "得意", focus: "伸ばしどころ" },
+  zh: { score: "分数", challenges: "挑战", done: "已完成", open: "已开启", opensAt: "分数达到 {score} 时开启", skills: "你的技能", ahead: "强项", focus: "待加强" },
+  ru: { score: "Счёт", challenges: "Испытания", done: "Пройдено", open: "Открыто", opensAt: "Откроется при счёте {score}", skills: "Твои навыки", ahead: "Сильная сторона", focus: "Над чем работать" },
+  ar: { score: "النقاط", challenges: "التحديات", done: "اكتمل", open: "مفتوح", opensAt: "بيفتح عند {score} نقطة", skills: "مهاراتك", ahead: "نقطة قوة", focus: "محتاجة شغل" },
+  hi: { score: "स्कोर", challenges: "चुनौतियाँ", done: "पूरी हुई", open: "खुली है", opensAt: "स्कोर {score} पर खुलेगी", skills: "आपके कौशल", ahead: "मज़बूत", focus: "सुधार करें" },
 };
 
 // Info popovers. {language} is the practice language's display name; {ahead}
@@ -44,11 +36,15 @@ const INFO_COPY = {
   en: {
     scoreAria: "About your Score", skillsAria: "About skill levels",
     scoreTitle: "How your Score works",
-    scoreBody: [
-      "Your Score (0–100) estimates what you can really do in {language}. Like a chess rating, every graded answer moves it, in any activity.",
-      "Harder questions earn more, and missing an easy one costs more. Finishing activities alone doesn't raise it; answering well does.",
-      "Each milestone on this card is something learners can usually do at that Score. Reaching it means you've shown the skill it takes.",
-    ],
+    scoreIntro: "Your Score (0–100) estimates what you can really do in {language}. Your answers move it, not the number of lessons you finish.",
+    timeTitle: "It takes time to be accurate",
+    timeBody: "It jumps around at first, then settles as you answer more questions.",
+    weightTitle: "Hard questions raise it more",
+    weightBody: "Missing an easy one lowers it more.",
+    easy: "Easy",
+    hard: "Hard",
+    milestoneTitle: "Your Score unlocks challenges",
+    milestoneBody: "Pass that chapter's quiz to complete one. If your Score drops, unfinished ones lock again.",
     skillsTitle: "What the levels mean",
     skillsTags: "Every skill starts at the level your Score puts you at. When your answers show one clearly ahead or behind, it's marked ▲ {ahead} or ▼ {focus} and gets its own level.",
     skillsArc: "The arc shows how close a skill is to its next level. It grows with good answers and can slip back a little after wrong ones.",
@@ -57,11 +53,15 @@ const INFO_COPY = {
   es: {
     scoreAria: "Sobre tu puntuación", skillsAria: "Sobre los niveles",
     scoreTitle: "Cómo funciona tu puntuación",
-    scoreBody: [
-      "Tu puntuación (0–100) estima lo que de verdad puedes hacer en {language}. Como una puntuación de ajedrez, cada respuesta calificada la mueve, en cualquier actividad.",
-      "Las preguntas difíciles suman más y fallar una fácil resta más. Terminar actividades no la sube por sí solo; responder bien, sí.",
-      "Cada hito de esta tarjeta es algo que se suele poder hacer con esa puntuación. Alcanzarlo significa que has demostrado la habilidad que requiere.",
-    ],
+    scoreIntro: "Tu puntuación (0–100) estima lo que de verdad puedes hacer en {language}. La mueven tus respuestas, no la cantidad de lecciones que terminas.",
+    timeTitle: "Necesita tiempo para ser precisa",
+    timeBody: "Al principio cambia mucho y se estabiliza a medida que respondes más preguntas.",
+    weightTitle: "Las preguntas difíciles la suben más",
+    weightBody: "Fallar una fácil la baja más.",
+    easy: "Fácil",
+    hard: "Difícil",
+    milestoneTitle: "Tu puntuación abre retos",
+    milestoneBody: "Aprueba la prueba final de ese capítulo para completarlo. Si tu puntuación baja, los que no hayas completado se vuelven a cerrar.",
     skillsTitle: "Qué significan los niveles",
     skillsTags: "Cada habilidad empieza en el nivel que corresponde a tu puntuación. Cuando tus respuestas muestran una claramente por delante o por detrás, se marca como ▲ {ahead} o ▼ {focus} y recibe su propio nivel.",
     skillsArc: "El arco muestra cuánto le falta a una habilidad para llegar al siguiente nivel. Crece con las buenas respuestas y puede bajar un poco con los errores.",
@@ -70,11 +70,15 @@ const INFO_COPY = {
   pt: {
     scoreAria: "Sobre sua pontuação", skillsAria: "Sobre os níveis",
     scoreTitle: "Como funciona sua pontuação",
-    scoreBody: [
-      "Sua pontuação (0–100) estima o que você realmente consegue fazer em {language}. Como uma pontuação de xadrez, cada resposta avaliada a movimenta, em qualquer atividade.",
-      "Perguntas difíceis valem mais, e errar uma fácil custa mais. Só concluir atividades não a aumenta; responder bem, sim.",
-      "Cada marco deste cartão é algo que geralmente se consegue fazer com essa pontuação. Alcançá-lo significa que você mostrou a habilidade que ele exige.",
-    ],
+    scoreIntro: "Sua pontuação (0–100) estima o que você realmente consegue fazer em {language}. São suas respostas que a movem, não a quantidade de lições concluídas.",
+    timeTitle: "Leva tempo para ficar precisa",
+    timeBody: "No começo ela muda bastante e vai se estabilizando conforme você responde mais perguntas.",
+    weightTitle: "Perguntas difíceis aumentam mais",
+    weightBody: "Errar uma fácil diminui mais.",
+    easy: "Fácil",
+    hard: "Difícil",
+    milestoneTitle: "Sua pontuação abre desafios",
+    milestoneBody: "Passe no teste final do capítulo para concluir um. Se sua pontuação cair, os que você não concluiu se fecham de novo.",
     skillsTitle: "O que os níveis significam",
     skillsTags: "Cada habilidade começa no nível que sua pontuação indica. Quando suas respostas mostram uma claramente à frente ou atrás, ela ganha ▲ {ahead} ou ▼ {focus} e seu próprio nível.",
     skillsArc: "O arco mostra o quanto falta para uma habilidade chegar ao próximo nível. Ele cresce com boas respostas e pode recuar um pouco com os erros.",
@@ -83,11 +87,15 @@ const INFO_COPY = {
   fr: {
     scoreAria: "À propos de ton score", skillsAria: "À propos des niveaux",
     scoreTitle: "Comment fonctionne ton score",
-    scoreBody: [
-      "Ton score (0–100) estime ce que tu sais vraiment faire en {language}. Comme un classement aux échecs, chaque réponse notée le fait bouger, quelle que soit l'activité.",
-      "Les questions difficiles rapportent plus, et rater une question facile coûte plus. Terminer des activités ne suffit pas à le faire monter ; bien répondre, si.",
-      "Chaque étape de cette carte correspond à ce qu'on sait généralement faire avec ce score. L'atteindre, c'est avoir montré la compétence qu'elle demande.",
-    ],
+    scoreIntro: "Ton score (0–100) estime ce que tu sais vraiment faire en {language}. Ce sont tes réponses qui le font bouger, pas le nombre de leçons terminées.",
+    timeTitle: "Il lui faut du temps pour être précis",
+    timeBody: "Au début, il varie beaucoup, puis il se stabilise à mesure que tu réponds à des questions.",
+    weightTitle: "Les questions difficiles le font monter davantage",
+    weightBody: "Rater une question facile le fait baisser davantage.",
+    easy: "Facile",
+    hard: "Difficile",
+    milestoneTitle: "Ton score ouvre des défis",
+    milestoneBody: "Réussis le quiz final du chapitre pour en terminer un. Si ton score baisse, ceux qui ne sont pas terminés se referment.",
     skillsTitle: "Ce que veulent dire les niveaux",
     skillsTags: "Chaque compétence part du niveau qui correspond à ton score. Quand tes réponses en montrent une nettement en avance ou en retard, elle reçoit ▲ {ahead} ou ▼ {focus} et son propre niveau.",
     skillsArc: "L'arc montre à quel point une compétence est proche du niveau suivant. Il grandit avec les bonnes réponses et peut reculer un peu après des erreurs.",
@@ -96,11 +104,15 @@ const INFO_COPY = {
   de: {
     scoreAria: "Über deine Punktzahl", skillsAria: "Über die Niveaus",
     scoreTitle: "So funktioniert deine Punktzahl",
-    scoreBody: [
-      "Deine Punktzahl (0–100) schätzt, was du auf {language} wirklich kannst. Wie eine Schach-Wertung bewegt sie jede bewertete Antwort, in jeder Aktivität.",
-      "Schwierige Fragen bringen mehr, und eine leichte zu verpassen kostet mehr. Aktivitäten nur abzuschließen hebt sie nicht – gut zu antworten schon.",
-      "Jeder Meilenstein auf dieser Karte ist etwas, das man mit dieser Punktzahl meist kann. Ihn zu erreichen heißt, dass du die nötige Fähigkeit gezeigt hast.",
-    ],
+    scoreIntro: "Deine Punktzahl (0–100) schätzt, was du auf {language} wirklich kannst. Deine Antworten bewegen sie, nicht die Zahl der abgeschlossenen Lektionen.",
+    timeTitle: "Sie braucht Zeit, um genau zu werden",
+    timeBody: "Am Anfang schwankt sie stark und pendelt sich ein, je mehr Fragen du beantwortest.",
+    weightTitle: "Schwere Fragen bringen mehr",
+    weightBody: "Eine leichte falsch zu beantworten kostet mehr.",
+    easy: "Leicht",
+    hard: "Schwer",
+    milestoneTitle: "Deine Punktzahl öffnet Herausforderungen",
+    milestoneBody: "Bestehe das Abschlussquiz des Kapitels, um eine zu schaffen. Sinkt deine Punktzahl, schließen sich die noch nicht geschafften wieder.",
     skillsTitle: "Was die Niveaus bedeuten",
     skillsTags: "Jede Fähigkeit startet auf dem Niveau deiner Punktzahl. Zeigen deine Antworten eine klar vorn oder hinten, bekommt sie ▲ {ahead} oder ▼ {focus} und ihr eigenes Niveau.",
     skillsArc: "Der Bogen zeigt, wie nah eine Fähigkeit am nächsten Niveau ist. Er wächst mit guten Antworten und kann nach Fehlern etwas zurückgehen.",
@@ -109,11 +121,15 @@ const INFO_COPY = {
   it: {
     scoreAria: "Info sul punteggio", skillsAria: "Info sui livelli",
     scoreTitle: "Come funziona il tuo punteggio",
-    scoreBody: [
-      "Il tuo punteggio (0–100) stima cosa sai fare davvero in {language}. Come un punteggio negli scacchi, ogni risposta valutata lo sposta, in qualsiasi attività.",
-      "Le domande difficili valgono di più, e sbagliarne una facile costa di più. Completare le attività da solo non lo alza; rispondere bene sì.",
-      "Ogni traguardo di questa scheda è qualcosa che di solito si sa fare con quel punteggio. Raggiungerlo vuol dire che hai dimostrato l'abilità che richiede.",
-    ],
+    scoreIntro: "Il tuo punteggio (0–100) stima cosa sai fare davvero in {language}. A muoverlo sono le tue risposte, non il numero di lezioni completate.",
+    timeTitle: "Ci vuole tempo perché sia preciso",
+    timeBody: "All'inizio cambia molto, poi si stabilizza man mano che rispondi ad altre domande.",
+    weightTitle: "Le domande difficili lo alzano di più",
+    weightBody: "Sbagliarne una facile lo abbassa di più.",
+    easy: "Facile",
+    hard: "Difficile",
+    milestoneTitle: "Il tuo punteggio apre sfide",
+    milestoneBody: "Supera il quiz finale del capitolo per completarne una. Se il punteggio scende, quelle non completate si richiudono.",
     skillsTitle: "Cosa significano i livelli",
     skillsTags: "Ogni abilità parte dal livello che corrisponde al tuo punteggio. Quando le tue risposte ne mostrano una nettamente avanti o indietro, riceve ▲ {ahead} o ▼ {focus} e un livello tutto suo.",
     skillsArc: "L'arco mostra quanto un'abilità è vicina al livello successivo. Cresce con le risposte giuste e può calare un po' dopo gli errori.",
@@ -122,11 +138,15 @@ const INFO_COPY = {
   ja: {
     scoreAria: "スコアについて", skillsAria: "レベルについて",
     scoreTitle: "スコアのしくみ",
-    scoreBody: [
-      "スコア（0〜100）は、{language}で実際にできることの推定値です。チェスのレーティングのように、どのアクティビティでも採点された回答ごとに変動します。",
-      "難しい問題ほど大きく上がり、簡単な問題を間違えると大きく下がります。アクティビティを終えるだけでは上がらず、正しく答えることで上がります。",
-      "このカードの各マイルストーンは、そのスコアで一般的にできることです。到達すれば、それに必要な力を示したことになります。",
-    ],
+    scoreIntro: "スコア（0〜100）は、{language}で実際にできることの推定値です。終えたレッスンの数ではなく、あなたの回答で変わります。",
+    timeTitle: "正確になるまで時間がかかります",
+    timeBody: "最初は大きく上下しますが、答えるほど落ち着いていきます。",
+    weightTitle: "難しい問題ほど大きく上がります",
+    weightBody: "簡単な問題を間違えると大きく下がります。",
+    easy: "簡単",
+    hard: "難しい",
+    milestoneTitle: "スコアが上がるとチャレンジが開きます",
+    milestoneBody: "その章の最終クイズに合格すると達成です。スコアが下がると、未達成のものはまた閉じます。",
     skillsTitle: "レベルの意味",
     skillsTags: "各スキルはスコアに対応するレベルから始まります。回答から明らかに進んでいる・遅れているスキルには ▲ {ahead} または ▼ {focus} が付き、独自のレベルが表示されます。",
     skillsArc: "弧は、そのスキルが次のレベルにどれだけ近いかを示します。正しく答えると伸び、間違えると少し戻ることがあります。",
@@ -135,11 +155,15 @@ const INFO_COPY = {
   zh: {
     scoreAria: "关于分数", skillsAria: "关于等级",
     scoreTitle: "分数如何计算",
-    scoreBody: [
-      "你的分数（0–100）估算你用{language}实际能做到的事。就像国际象棋等级分，任何活动中每一道评分题都会让它变化。",
-      "难题加分更多，答错简单题扣分更多。只完成活动不会加分，答得好才会。",
-      "这张卡片上的每个里程碑，都是在该分数时通常能做到的事。达到它，说明你已展示出所需的能力。",
-    ],
+    scoreIntro: "你的分数（0–100）估算你用{language}实际能做到的事。影响它的是你的回答，而不是完成了多少课程。",
+    timeTitle: "需要一段时间才会准确",
+    timeBody: "刚开始波动较大，答题越多就越稳定。",
+    weightTitle: "难题加分更多",
+    weightBody: "答错简单题扣分更多。",
+    easy: "简单",
+    hard: "困难",
+    milestoneTitle: "分数会开启挑战",
+    milestoneBody: "通过该章节的最终测验即可完成。如果分数下降，未完成的挑战会重新锁上。",
     skillsTitle: "等级的含义",
     skillsTags: "每项技能都从与你分数对应的等级开始。当你的回答显示某项技能明显领先或落后时，它会标记为 ▲ {ahead} 或 ▼ {focus}，并显示自己的等级。",
     skillsArc: "弧线显示该技能离下一等级还有多远。答得好会增长，答错后可能会稍微回落。",
@@ -148,11 +172,15 @@ const INFO_COPY = {
   ru: {
     scoreAria: "О твоём счёте", skillsAria: "Об уровнях",
     scoreTitle: "Как устроен счёт",
-    scoreBody: [
-      "Счёт (0–100) показывает, что ты реально умеешь в этом языке. Как рейтинг в шахматах, его меняет каждый оценённый ответ в любом занятии.",
-      "Сложные вопросы дают больше, а ошибка в лёгком стоит дороже. Просто закончить занятие недостаточно — счёт растёт от хороших ответов.",
-      "Каждая веха на этой карточке — то, что обычно умеют при таком счёте. Достичь её — значит показать навык, который для этого нужен.",
-    ],
+    scoreIntro: "Счёт (0–100) показывает, что ты реально умеешь в этом языке. Его меняют твои ответы, а не число пройденных уроков.",
+    timeTitle: "Точным он становится не сразу",
+    timeBody: "Сначала он сильно колеблется, но чем больше ответов, тем он стабильнее.",
+    weightTitle: "Сложные вопросы поднимают его сильнее",
+    weightBody: "Ошибка в лёгком сильнее его снижает.",
+    easy: "Лёгкий",
+    hard: "Сложный",
+    milestoneTitle: "Счёт открывает испытания",
+    milestoneBody: "Сдай итоговый тест главы, чтобы пройти испытание. Если счёт снизится, непройденные снова закроются.",
     skillsTitle: "Что значат уровни",
     skillsTags: "Каждый навык начинается с уровня, который соответствует твоему счёту. Если по ответам видно, что навык заметно впереди или позади, он получает ▲ {ahead} или ▼ {focus} и свой уровень.",
     skillsArc: "Дуга показывает, насколько навык близок к следующему уровню. Она растёт от верных ответов и может немного уменьшиться после ошибок.",
@@ -161,11 +189,15 @@ const INFO_COPY = {
   ar: {
     scoreAria: "عن نقاطك", skillsAria: "عن المستويات",
     scoreTitle: "النقاط بتشتغل إزاي",
-    scoreBody: [
-      "نقاطك (0–100) بتقدّر انت تقدر تعمل إيه فعلًا في اللغة دي. زي تصنيف الشطرنج، كل إجابة بتتقيّم بتحرّكها، في أي نشاط.",
-      "الأسئلة الصعبة بتزوّد أكتر، والغلط في سؤال سهل بينقّص أكتر. إنك تخلّص الأنشطة بس مش بيزوّدها؛ الإجابة الكويسة هي اللي بتزوّدها.",
-      "كل محطة في الكارت ده حاجة الناس عادةً بتقدر تعملها عند النقاط دي. لما توصلها، تبقى أثبتّ المهارة اللي محتاجاها.",
-    ],
+    scoreIntro: "نقاطك (0–100) بتقدّر انت تقدر تعمل إيه فعلًا في اللغة دي. إجاباتك هي اللي بتحرّكها، مش عدد الدروس اللي خلّصتها.",
+    timeTitle: "محتاجة وقت عشان تبقى دقيقة",
+    timeBody: "في الأول بتتغيّر كتير، وبتثبت كل ما تجاوب على أسئلة أكتر.",
+    weightTitle: "الأسئلة الصعبة بتزوّدها أكتر",
+    weightBody: "والغلط في سؤال سهل بينقّصها أكتر.",
+    easy: "سهل",
+    hard: "صعب",
+    milestoneTitle: "نقاطك بتفتح تحديات",
+    milestoneBody: "انجح في الاختبار النهائي للفصل عشان تكمّل التحدي. لو نقاطك نزلت، التحديات اللي لسه ما كملتهاش هتتقفل تاني.",
     skillsTitle: "المستويات معناها إيه",
     skillsTags: "كل مهارة بتبدأ من المستوى اللي نقاطك بتحطك فيه. لما إجاباتك توضّح إن مهارة متقدمة أو متأخرة بشكل واضح، بتاخد ▲ {ahead} أو ▼ {focus} ومستوى خاص بيها.",
     skillsArc: "القوس بيوضّح المهارة قرّبت قد إيه من المستوى اللي بعده. بيكبر مع الإجابات الصح وممكن يرجع شوية بعد الغلط.",
@@ -174,11 +206,15 @@ const INFO_COPY = {
   hi: {
     scoreAria: "आपके स्कोर के बारे में", skillsAria: "स्तरों के बारे में",
     scoreTitle: "आपका स्कोर कैसे काम करता है",
-    scoreBody: [
-      "आपका स्कोर (0–100) बताता है कि आप {language} में असल में क्या कर सकते हैं। शतरंज की रेटिंग की तरह, किसी भी गतिविधि में हर जाँचा गया जवाब इसे बदलता है।",
-      "कठिन सवालों पर ज़्यादा बढ़ता है, और आसान सवाल गलत होने पर ज़्यादा घटता है। सिर्फ़ गतिविधियाँ पूरी करने से नहीं बढ़ता; अच्छे जवाब देने से बढ़ता है।",
-      "इस कार्ड का हर पड़ाव वह काम है जो आम तौर पर उस स्कोर पर किया जा सकता है। वहाँ पहुँचने का मतलब है कि आपने उसके लिए ज़रूरी कौशल दिखा दिया है।",
-    ],
+    scoreIntro: "आपका स्कोर (0–100) अंदाज़ा देता है कि आप {language} में असल में क्या कर सकते हैं। इसे आपके जवाब बदलते हैं, पूरे किए गए पाठों की संख्या नहीं।",
+    timeTitle: "सटीक होने में समय लगता है",
+    timeBody: "शुरू में यह काफ़ी ऊपर-नीचे होता है, फिर ज़्यादा जवाब देने पर स्थिर होता जाता है।",
+    weightTitle: "कठिन सवाल इसे ज़्यादा बढ़ाते हैं",
+    weightBody: "आसान सवाल गलत होने पर यह ज़्यादा घटता है।",
+    easy: "आसान",
+    hard: "कठिन",
+    milestoneTitle: "आपका स्कोर चुनौतियाँ खोलता है",
+    milestoneBody: "चुनौती पूरी करने के लिए उस अध्याय का अंतिम क्विज़ पास करें। स्कोर घटने पर अधूरी चुनौतियाँ फिर से बंद हो जाती हैं।",
     skillsTitle: "स्तरों का मतलब",
     skillsTags: "हर कौशल उस स्तर से शुरू होता है जो आपके स्कोर से मेल खाता है। जब आपके जवाब दिखाते हैं कि कोई कौशल साफ़ तौर पर आगे या पीछे है, तो उसे ▲ {ahead} या ▼ {focus} और अपना स्तर मिलता है।",
     skillsArc: "चाप दिखाता है कि कोई कौशल अगले स्तर के कितने पास है। अच्छे जवाबों से यह बढ़ता है और गलत जवाबों के बाद थोड़ा घट सकता है।",
@@ -189,12 +225,48 @@ const INFO_COPY = {
 const fillInfo = (text, values) =>
   String(text || "").replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match);
 
+// Keeps the popover off the edges of a phone screen. Where neither side of the
+// button has room for all of it, it slides over the button instead of hiding
+// its last lines, and drops the arrow that would then point at nothing.
+const SCREEN_MARGIN = 16;
+const POPOVER_HEIGHT = 600;
+const POPOVER_MODIFIERS = [
+  { name: "preventOverflow", options: { padding: SCREEN_MARGIN, altAxis: true } },
+  {
+    name: "coversButton",
+    enabled: true,
+    phase: "main",
+    requires: ["preventOverflow"],
+    fn: ({ state }) => {
+      const moved = Math.abs(state.modifiersData.preventOverflow?.y || 0) > 1;
+      state.elements.popper.toggleAttribute("data-covers-button", moved);
+    },
+  },
+];
+
+function popoverSide(button) {
+  if (!button) return "bottom-start";
+  const { top, bottom } = button.getBoundingClientRect();
+  const below = window.innerHeight - bottom;
+  return below >= POPOVER_HEIGHT || below >= top ? "bottom-start" : "top-start";
+}
+
 // Small "i" button that opens a short explanation next to a section label.
 function InfoPopover({ ariaLabel, title, children }) {
+  const buttonRef = useRef(null);
+  const [side, setSide] = useState("bottom-start");
   return (
-    <Popover trigger="click" placement="bottom-start" isLazy>
+    <Popover
+      trigger="click"
+      isLazy
+      flip={false}
+      placement={side}
+      modifiers={POPOVER_MODIFIERS}
+      onOpen={() => setSide(popoverSide(buttonRef.current))}
+    >
       <PopoverTrigger>
         <IconButton
+          ref={buttonRef}
           aria-label={ariaLabel}
           icon={<FiInfo size={14} />}
           size="xs"
@@ -214,7 +286,7 @@ function InfoPopover({ ariaLabel, title, children }) {
           borderColor="var(--app-border-strong)"
           color="var(--app-text-primary)"
           boxShadow="var(--app-shadow-soft)"
-          w="min(340px, calc(100vw - 32px))"
+          w={`min(340px, calc(100vw - ${SCREEN_MARGIN * 2}px))`}
           zIndex={1600}
           // Chakra draws the arrow's edge as a 1px shadow; match the 2px border
           // for whichever side the popover opens on.
@@ -222,10 +294,11 @@ function InfoPopover({ ariaLabel, title, children }) {
             "--popper-arrow-shadow-color": "var(--app-border-strong)",
             "[data-popper-placement^='bottom'] &": { "--popper-arrow-shadow": "-2px -2px 0 0 var(--app-border-strong)" },
             "[data-popper-placement^='top'] &": { "--popper-arrow-shadow": "2px 2px 0 0 var(--app-border-strong)" },
+            "[data-covers-button] & .chakra-popover__arrow-positioner": { visibility: "hidden" },
           }}
         >
           <PopoverArrow bg="var(--app-surface-elevated)" />
-          <PopoverBody py={4} px={4} maxH="min(70vh, 480px)" overflowY="auto">
+          <PopoverBody py={4} px={4} maxH={`min(${POPOVER_HEIGHT}px, calc(100vh - ${SCREEN_MARGIN * 2 + 4}px))`} overflowY="auto">
             <Text fontSize="sm" fontWeight="bold" mb={2}>
               {title}
             </Text>
@@ -234,18 +307,6 @@ function InfoPopover({ ariaLabel, title, children }) {
         </PopoverContent>
       </Portal>
     </Popover>
-  );
-}
-
-function ScoreInfo({ info, language }) {
-  return (
-    <VStack align="stretch" spacing={2}>
-      {info.scoreBody.map((line) => (
-        <Text key={line} fontSize="sm" lineHeight="1.5" color="var(--app-text-secondary)">
-          {fillInfo(line, { language })}
-        </Text>
-      ))}
-    </VStack>
   );
 }
 
@@ -351,7 +412,7 @@ function displayLanguage(targetLang, appLanguage) {
   return LANGUAGE_FALLBACK_LABELS[targetLang] || targetLang;
 }
 
-export default function PlateScoreJourney({ score, exactScore = score, targetLang = "es", appLanguage = "en", immersion = null, petType = "ghost", skillProfile = null }) {
+export default function PlateScoreJourney({ score, exactScore = score, targetLang = "es", appLanguage = "en", immersion = null, petType = "ghost", skillProfile = null, bestScore = score, finishedQuizzes = null, placement = null }) {
   const isLightTheme = useThemeStore((s) => s.themeMode) === "light";
   const progress = getScoreMilestoneProgress(score);
   const copy = COPY[appLanguage] || COPY.en;
@@ -380,7 +441,7 @@ export default function PlateScoreJourney({ score, exactScore = score, targetLan
               {language} {copy.score}
             </Text>
             <InfoPopover ariaLabel={info.scoreAria} title={info.scoreTitle}>
-              <ScoreInfo info={info} language={language} />
+              <ScoreInfo intro={fillInfo(info.scoreIntro, { language })} info={info} isLightTheme={isLightTheme} />
             </InfoPopover>
           </HStack>
           <HStack spacing={3} align="baseline">
@@ -391,11 +452,14 @@ export default function PlateScoreJourney({ score, exactScore = score, targetLan
         </VStack>
       </HStack>
 
+      <Text mt={4} fontSize="xs" fontWeight="bold" color="var(--app-text-secondary)" letterSpacing="0.08em" textTransform="uppercase">
+        {copy.challenges}
+      </Text>
       <ScorePath
+        challenges={getChallenges({ score, bestScore, finishedQuizzes, placement })}
+        copy={copy}
         progress={progress}
         fill={getNextMilestoneFill(exactScore)}
-        icons={ICONS}
-        fallbackIcon={FiStar}
         appLanguage={appLanguage}
         isLightTheme={isLightTheme}
       />

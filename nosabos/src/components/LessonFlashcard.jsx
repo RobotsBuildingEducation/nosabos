@@ -596,6 +596,7 @@ export default function LessonFlashcard({
   xpAwarded = 0,
   onCorrect, // Returns the confirmed XP for a correct answer.
   onIncorrect, // ({ concept, userAnswer, correctAnswer }) => void
+  onReveal, // () => void — the answer side was shown before a correct answer
   onCollect, // (card) => void — add to unit deck
   onNext, // () => void — proceed to next question
   onSkip, // () => void
@@ -729,6 +730,13 @@ export default function LessonFlashcard({
     }
   };
 
+  const revealReportedRef = useRef(false);
+  const reportReveal = () => {
+    if (revealReportedRef.current || (showResult && isCorrect)) return;
+    revealReportedRef.current = true;
+    onReveal?.();
+  };
+
   useImperativeHandle(ref, () => ({
     submit(rawAnswer) {
       const spoken = String(rawAnswer || "").trim();
@@ -741,6 +749,7 @@ export default function LessonFlashcard({
     },
     reveal() {
       setIsFlipped(true);
+      reportReveal();
       return { ok: true, answer };
     },
     next() {
@@ -810,6 +819,7 @@ export default function LessonFlashcard({
   };
 
   const handleFlip = () => {
+    if (!isFlipped) reportReveal();
     setIsFlipped(!isFlipped);
   };
 

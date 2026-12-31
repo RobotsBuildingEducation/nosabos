@@ -33,6 +33,19 @@ import {
 } from "../utils/companionMemoryCopy";
 
 const SOURCE_LABELS = {
+  assistant: {
+    en: "Assistant",
+    es: "Asistente",
+    pt: "Assistente",
+    it: "Assistente",
+    fr: "Assistant",
+    de: "Assistent",
+    ja: "アシスタント",
+    zh: "助手",
+    ru: "Помощник",
+    hi: "सहायक",
+    ar: "المساعد",
+  },
   flashcard: {
     en: "Flashcard",
     es: "Tarjeta",
@@ -177,7 +190,11 @@ function MemoryCard({ note, lang, isYesterday, todayKey }) {
     memoryCopy(lang, SOURCE_LABELS[note.sourceMode] || { en: note.sourceMode }) ||
     note.sourceMode;
 
-  const correctValue = note.correction || note.expectedAnswer || "";
+  // Nothing was answered when the learner looked at the answer instead.
+  const showAnswerRow = !note.assisted;
+  const answer = note.correction || note.expectedAnswer || "";
+  // A speaking note's title is already the sentence to say.
+  const correctValue = note.assisted && answer === note.concept ? "" : answer;
   // The companion's diagnosis + tip (filled by the Flash-Lite enrichment pass).
   // Until that lands, mistake/tip are empty and we just show the answers.
   const tipText = memoryNoteMatchesSupportLanguage(note, lang)
@@ -228,6 +245,17 @@ function MemoryCard({ note, lang, isYesterday, todayKey }) {
           >
             {sourceLabel}
           </Badge>
+          {note.assisted && note.sourceMode !== "assistant" ? (
+            <Badge
+              variant="outline"
+              colorScheme="gray"
+              fontSize="9px"
+              textTransform="none"
+              color="var(--app-text-muted)"
+            >
+              {memoryCopy(lang, MEMORY_CARD_COPY.withHelp)}
+            </Badge>
+          ) : null}
           {Number(note.severity) > 1 ? (
             <Text fontSize="9px" color="var(--app-text-muted)">
               ×{note.severity}
@@ -237,36 +265,45 @@ function MemoryCard({ note, lang, isYesterday, todayKey }) {
 
         {/* What the learner did / the correction / the explainer */}
         <VStack align="stretch" spacing={1.5}>
-          <Box
-            bg="color-mix(in srgb, var(--app-surface-muted) 55%, transparent)"
-            borderRadius="8px"
-            px={2.5}
-            py={2}
-          >
-            <VStack align="stretch" spacing={1.5}>
-              <MemoryField
-                label={memoryCopy(lang, MEMORY_CARD_COPY.youSaid)}
-                value={
-                  note.userAnswer ||
-                  memoryCopy(lang, MEMORY_CARD_COPY.noAnswer)
-                }
-                labelColor="var(--app-text-muted)"
-                valueColor={
-                  note.userAnswer
-                    ? "var(--app-text-primary)"
-                    : "var(--app-text-muted)"
-                }
-              />
-              {correctValue ? (
-                <MemoryField
-                  label={memoryCopy(lang, MEMORY_CARD_COPY.correct)}
-                  value={correctValue}
-                  labelColor="#0d9488"
-                  valueColor="var(--app-text-primary)"
-                />
-              ) : null}
-            </VStack>
-          </Box>
+          {showAnswerRow || correctValue ? (
+            <Box
+              bg="color-mix(in srgb, var(--app-surface-muted) 55%, transparent)"
+              borderRadius="8px"
+              px={2.5}
+              py={2}
+            >
+              <VStack align="stretch" spacing={1.5}>
+                {showAnswerRow ? (
+                  <MemoryField
+                    label={memoryCopy(lang, MEMORY_CARD_COPY.youSaid)}
+                    value={
+                      note.userAnswer ||
+                      memoryCopy(lang, MEMORY_CARD_COPY.noAnswer)
+                    }
+                    labelColor="var(--app-text-muted)"
+                    valueColor={
+                      note.userAnswer
+                        ? "var(--app-text-primary)"
+                        : "var(--app-text-muted)"
+                    }
+                  />
+                ) : null}
+                {correctValue ? (
+                  <MemoryField
+                    label={memoryCopy(
+                      lang,
+                      note.assisted
+                        ? MEMORY_CARD_COPY.answer
+                        : MEMORY_CARD_COPY.correct,
+                    )}
+                    value={correctValue}
+                    labelColor="#0d9488"
+                    valueColor="var(--app-text-primary)"
+                  />
+                ) : null}
+              </VStack>
+            </Box>
+          ) : null}
 
           {tipText ? (
             <Text

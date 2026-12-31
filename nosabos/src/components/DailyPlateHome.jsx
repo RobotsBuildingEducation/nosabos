@@ -64,6 +64,7 @@ import {
 } from "../utils/dailyPlateHeadline";
 import { loadLearningPath } from "../data/skillTree/index.js";
 import {
+  bestScoreForUser,
   exactScoreForUser,
   scoreForUser,
   skillDisplayProfileForUser,
@@ -645,6 +646,7 @@ export default function DailyPlateHome({
     }
   }, [appLanguage, now]);
   const currentScore = scoreForUser(user, targetLang);
+  const targetKey = String(targetLang || "es").toLowerCase();
   const currentSkillProfile = useMemo(
     () => skillDisplayProfileForUser(user, targetLang),
     [user, targetLang],
@@ -1114,6 +1116,9 @@ export default function DailyPlateHome({
         <PlateScoreJourney
           score={currentScore}
           exactScore={exactScoreForUser(user, targetLang)}
+          bestScore={bestScoreForUser(user, targetLang)}
+          finishedQuizzes={user?.progress?.courseProgress?.[targetKey]?.finishedQuizzes}
+          placement={user?.proficiencyPlacements?.[targetKey]}
           skillProfile={currentSkillProfile}
           targetLang={targetLang}
           appLanguage={appLanguage}
