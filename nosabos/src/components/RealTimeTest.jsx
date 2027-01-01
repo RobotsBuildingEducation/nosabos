@@ -2564,7 +2564,8 @@ Return ONLY valid JSON in this exact format (no markdown, no explanation):
     const worth = questionWorthForUser(useUserStore.getState().user, targetLangRef.current, cefrLvl);
     const { prompt } = buildLessonPreparationRecipe({ lesson, lessonContent,
       targetLang: targetLangRef.current, supportLang: uiLang, user: useUserStore.getState().user },
-      { cefrLevel: cefrLvl, curriculumCefrLevel, previousScenario: currentGoal?.lessonScenario || currentGoal?.scenario });
+      { cefrLevel: cefrLvl, curriculumCefrLevel, previousGoals: [...preparedQuestion.previousTexts(),
+        currentGoal?.lessonScenario || currentGoal?.scenario] });
 
     try {
       const result = await preparedQuestion.stream(() => simplemodel.generateContentStream(prompt));
@@ -2580,6 +2581,7 @@ Return ONLY valid JSON in this exact format (no markdown, no explanation):
 
       const goalText = fullText.trim();
       if (goalText) {
+        preparedQuestion.remember(goalText);
         const assessedWorth = await preparedQuestion.assess({
           user: useUserStore.getState().user, targetLang: targetLangRef.current,
           questionLevel: cefrLvl, question: { goal: goalText,
@@ -4700,9 +4702,8 @@ export function buildLessonPreparationRecipe({ lesson, lessonContent, targetLang
     const goalLangName = getLanguagePromptName(goalLangCode) || "English";
     const curriculumPromptContext = [buildCurriculumPromptContext(lessonContent?.curriculumContext, { mode: "realtime" }), focusedLessonPrompt(lessonContent)].filter(Boolean).join("\n");
 
-    // Get current goal for context
-    const currentScenario =
-      options.previousScenario || "";
+    // Goals already practiced in this lesson, newest last
+    const previousGoals = [...new Set((options.previousGoals || []).filter(Boolean))].slice(-6);
 
     const prompt = `You are creating a NEW conversational practice goal for a language learner.
 
@@ -4715,8 +4716,8 @@ ${curriculumPromptContext}
 Live learner performance: ${JSON.stringify(generationPerformanceContextFor(user, targetLang, { curriculumCefrLevel: options.curriculumCefrLevel }))}. Use the current Elo, recent accuracy and weak concepts to tune this goal while keeping the selected challenge level ${cefrLvl}.
 
 ${
-  currentScenario
-    ? `IMPORTANT: The previous goal was "${currentScenario}". Create something DIFFERENT but still related to ${topic}.`
+  previousGoals.length
+    ? `IMPORTANT: These goals were already practiced: ${JSON.stringify(previousGoals)}. Create something DIFFERENT, with another task and situation, but still related to ${topic}.`
     : ""
 }
 

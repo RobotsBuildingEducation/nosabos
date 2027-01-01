@@ -63,6 +63,7 @@ const service = await loadService("./voiceJourney.js", {
 globalThis.__journeyTest.service = service;
 const plate = await loadService("./dailyPlate.js", {
   ...common,
+  "../data/grammar/constants.js": "const hasGrammarDeck = lang => lang === 'es'; const GRAMMAR_DAILY_TARGET = 3;",
   "../hooks/useUserStore": "const useUserStore = {};",
   "./voiceJourney": "const { prepareJourneyCompletion } = globalThis.__journeyTest.service;",
   "./learningIntelligenceModel": "const { activeGoalFor, composeQuestKinds, goalModesFor, goalModeTarget } = globalThis.__journeyTest.intelligence;",
@@ -162,4 +163,28 @@ test("saving an unlocked recording stores only ciphertext; duplicates and locks 
     database.set("users/account-a/voiceJourney/es", { completedQuests: 5 });
     await assert.rejects(service.saveJourneyRecording(options), /locked/);
   } finally { delete globalThis.localStorage; delete globalThis.FileReader; }
+});
+
+test("Grammar counts separately and a full focus with Grammar awards the bonus once", async () => {
+  database.clear();
+  seed();
+  const user = database.get("users/account-a");
+  const kinds = ["speak", "review", "grammar"];
+  assert.deepEqual(plate.DAILY_PLATE_COURSE_ORDER, ["speak", "learn", "review"]);
+  assert.equal(plate.getDailyPlateSnapshot(user, "es", date, kinds).byKind.grammar, undefined);
+  user.progress.dailyQuestFirstSeen = true;
+  user.progress.dailyQuestFirstDayKey = "2026-09-09";
+  assert.equal(plate.getDailyPlateSnapshot(user, "ja", date, kinds).byKind.grammar, undefined);
+  const before = structuredClone(user.progress.flashcardDailyActivity);
+  const snapshot = () => plate.getDailyPlateSnapshot(database.get("users/account-a"), "es", date, kinds);
+  assert.equal(snapshot().byKind.grammar.target, 3);
+  await plate.recordPlateActivity("account-a", "grammar", "es", date);
+  await plate.recordPlateActivity("account-a", "grammar", "es", date);
+  assert.equal(snapshot().byKind.grammar.done, false);
+  assert.equal(await plate.claimDailyPlateBonus("account-a", "es", date, kinds), false);
+  await plate.recordPlateActivity("account-a", "grammar", "es", date);
+  assert.equal(snapshot().isCleared, true);
+  assert.deepEqual(database.get("users/account-a").progress.flashcardDailyActivity, before);
+  assert.equal(await plate.claimDailyPlateBonus("account-a", "es", date, kinds), true);
+  assert.equal(await plate.claimDailyPlateBonus("account-a", "es", date, kinds), false);
 });

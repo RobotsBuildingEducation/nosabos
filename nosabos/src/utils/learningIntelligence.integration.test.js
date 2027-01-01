@@ -45,6 +45,7 @@ const firestore = {
 globalThis.__astraTest = { firestore, store, focusStore, model, eloModel, isGoalLessonReady, pruneDayEntries, getLocalDayKey, callResponses: async options => { prompts.push(options.input); return typeof answer === "function" ? answer(options) : answer; } };
 globalThis.window = { dispatchEvent() {} };
 const imports = {
+  "../data/grammar/constants.js": "const hasGrammarDeck = () => false;",
   "firebase/firestore": "const { doc, getDoc, runTransaction } = globalThis.__astraTest.firestore;",
   "../firebaseResources/firebaseResources": "const database = {}; const logAnalyticsEvent = () => {};",
   "firebase/analytics": "const logEvent = () => {};",

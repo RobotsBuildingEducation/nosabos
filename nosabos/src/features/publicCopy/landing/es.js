@@ -149,7 +149,7 @@ export const refresh = {
   "memoryTomorrow": "Para mañana",
   "memoryLesson": "Lección",
   "memoryTutorSession": "Sesión de tutor",
-  "memoryFlashcards": "Tarjetas",
+  "memoryFlashcards": "Vocabulario",
   "browse": "Explora todas las herramientas",
   "close": "Cerrar las herramientas",
   "journey": "Aprende un idioma con confianza",
@@ -173,7 +173,7 @@ export const capabilities = {
   "lessonReviews": "Lecciones y repasos",
   "modes": "Modos de práctica",
   "vocabularyCards": "Tarjetas de vocabulario",
-  "modeNames": ["Vocabulario", "Gramática", "Lectura", "Historias", "Conversación", "Repaso en juego", "Tarjetas", "Tutor", "Fonética"],
+  "modeNames": ["Vocabulario", "Gramática", "Lectura", "Historias", "Conversación", "Repaso en juego", "Tarjetas de vocabulario", "Tutor", "Fonética"],
   "scoreLabel": "Puntuación",
   "curriculumBenefit": "Progresión MCER estructurada de Pre-A1 a C2, con {modules} módulos y {lessonReviews} lecciones y repasos."
 };

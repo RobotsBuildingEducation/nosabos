@@ -974,7 +974,7 @@ export function buildDelightQuestionPrompt({
     "Keep the interaction compact, natural, culturally neutral, and suitable for a mobile card.",
     "Make correctness defensible. Open-ended variants may have multiple valid answers; any provided answer, acceptableAnswers, or sampleAnswers are references rather than exhaustive answer keys.",
     "Do not use markdown. Return one JSON object only.",
-    `Lesson scope: ${JSON.stringify(lessonScope)}`,
+    `Lesson scope: ${describeLessonScope(lessonScope)}`,
     `Variant rules: ${(VARIANT_RULES[variant] || []).join(" ")}`,
     `Required schema: ${SCHEMAS[variant]}`,
   ].join("\n");
@@ -1015,6 +1015,16 @@ function getLessonScope(
     words: moduleType === "vocabulary" ? tutorialInventory : [],
     focusPoints: tutorialInventory,
   };
+}
+
+// The chosen objective is spelled out on its own. Repeating the lesson's whole
+// agenda after it invites the model to drift back to a favorite item.
+function describeLessonScope(lessonScope) {
+  return JSON.stringify(
+    lessonScope.curriculumContext?.questionFocus
+      ? { topic: lessonScope.topic, levelGuard: lessonScope.levelGuard }
+      : lessonScope,
+  );
 }
 
 function getLessonTargetInventory(
@@ -1081,11 +1091,12 @@ export function buildSentenceDetectivePrompt({
   );
   const isTutorial =
     lessonContent?.topic === "tutorial" || lessonContent?.isTutorial === true;
-  const targetInventory = getLessonTargetInventory(
-    lessonScope,
-    moduleType,
-    { includeLessonWords: !isGrammar },
-  );
+  const questionFocus = lessonContent?.curriculumContext?.questionFocus;
+  const targetInventory = questionFocus
+    ? questionFocus.forms
+    : getLessonTargetInventory(lessonScope, moduleType, {
+        includeLessonWords: !isGrammar,
+      });
   const targetInventoryRule = targetInventory.length
     ? isGrammar
       ? `SENTENCE DETECTIVE TARGET FORMS (REQUIRED): The corrected sentence and one-token repair must directly demonstrate at least one exact supplied form from ${JSON.stringify(targetInventory)}. Do not replace it with a definition or an adjacent grammar objective.`
@@ -1114,7 +1125,7 @@ export function buildSentenceDetectivePrompt({
     "Return four unique replacements including answer. The wrong token may be one distractor.",
     "Exactly one replacement—the answer—may produce a correct, natural sentence in the supplied context.",
     "Do not return sentence, correctedSentence, wrongToken, joiner, evidence, category, skill, or source fields; the application derives those locally.",
-    `Lesson scope: ${JSON.stringify(lessonScope)}`,
+    `Lesson scope: ${describeLessonScope(lessonScope)}`,
     "Do not use markdown or commentary. Return one JSON object only.",
     `Required schema: ${SCHEMAS.sentence_detective}`,
   ]

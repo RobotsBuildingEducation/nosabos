@@ -570,6 +570,7 @@ export function resolveActiveFocusCourse({
 
   if (pathMode === "tutor" && kinds.has("speak")) return "speak";
   if (pathMode === "conversations" && kinds.has("conversation")) return "conversation";
+  if (pathMode === "grammar" && kinds.has("grammar")) return "grammar";
   if (pathMode === "flashcards" && kinds.has("review")) return "review";
   if (pathMode === "alphabet" && kinds.has("phonics")) return "phonics";
   if (pathMode === "path" && kinds.has("learn")) return "learn";
@@ -597,7 +598,7 @@ export function getFocusNextHint({
     if (nextLessonTitle) return nextLessonTitle;
     return pickCopy(appLanguage, FOCUS_FLOW_LESSON_READY_HINT);
   }
-  if (kind === "review") {
+  if (kind === "review" || kind === "grammar") {
     if (remaining === 1) {
       return pickCopy(appLanguage, FOCUS_FLOW_CARD_READY_HINT);
     }

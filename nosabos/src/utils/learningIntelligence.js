@@ -3,6 +3,7 @@ import { database, logAnalyticsEvent } from "../firebaseResources/firebaseResour
 import useUserStore from "../hooks/useUserStore";
 import useGoalFocusStore from "../hooks/useGoalFocusStore";
 import { callResponses } from "./llm";
+import { hasGrammarDeck } from "../data/grammar/constants.js";
 import { getLocalDayKey } from "./flashcardReview";
 import { pruneDayEntries } from "./userDataSchema";
 import { isGoalLessonReady } from "./lessonProgress";
@@ -270,7 +271,7 @@ export async function getOrBuildGoalBlueprint({
           ...(archivedGoals.length ? { archivedGoals } : {}),
           recentGoalEvidence: (bucket.dailyGoal?.evidence || []).slice(0, 8),
           recentRepairEvidence: (user.companionMemory?.[lang]?.notes || []).filter(note => note.targetLang === lang && note.expiresAfterDayKey >= dayKey).slice(0, 3),
-        })}. Choose tutor, phonics, flashcards, or lesson for the next missing capability. Use internal Elo, skillProfile, and performance evidence to set today's practice challenge and support across all CEFR levels; the curriculum CEFR sets the course objective and is not a difficulty ceiling. Progress from preparation to performance to transfer; avoid repeating demonstrated comfortable exercises. Pronunciation only when it blocks the goal. Lesson permits vocabulary, grammar, reading, stories, realtime at EVERY level. Repair informs support only, never replaces the goal. Objective, scenario, supports, criteria, rationale in ${supportLang}; targetLanguage in ${lang}. Return JSON {mode,objective,scenario,targetLanguage:[strings],supports:[strings],successCriteria:[observable actions],rationale,nextGuidance:{target,support,avoid}}. Keep it short.`,
+        })}. Choose tutor, phonics, flashcards, ${hasGrammarDeck(lang) ? "grammar, " : ""}or lesson for the next missing capability. Use internal Elo, skillProfile, and performance evidence to set today's practice challenge and support across all CEFR levels; the curriculum CEFR sets the course objective and is not a difficulty ceiling. Progress from preparation to performance to transfer; avoid repeating demonstrated comfortable exercises. Pronunciation only when it blocks the goal. Lesson permits vocabulary, grammar, reading, stories, realtime at EVERY level. Repair informs support only, never replaces the goal. Objective, scenario, supports, criteria, rationale in ${supportLang}; targetLanguage in ${lang}. Return JSON {mode,objective,scenario,targetLanguage:[strings],supports:[strings],successCriteria:[observable actions],rationale,nextGuidance:{target,support,avoid}}. Keep it short.`,
       });
       const parsed = parseJson(raw);
       aiSynthesis = parsed;

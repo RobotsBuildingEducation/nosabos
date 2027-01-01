@@ -7,7 +7,7 @@ const dict = {
   skill_tree_next_level_progress: "{percent}% para o nível {level}",
   daily_goal_title: "Gerenciador de metas",
   daily_goal_xp_unit: "XP / dia",
-  app_mode_cards: "Cartões",
+  app_mode_cards: "Vocabulário",
   story_story_label: "História",
   story_demo_title: "Usando história de demonstração",
   story_demo_desc:
@@ -102,7 +102,7 @@ const dict = {
   flashcard_weak_queue: "Continue praticando",
   flashcard_weak_subtitle:
     "Aprendidos, mas ainda não dominados: pratique um pouco mais.",
-  path_switcher_flashcards: "Cartões",
+  path_switcher_flashcards: "Vocabulário",
   teams_feed_copy_title: "Chave copiada",
   app_sign_out: "Encerrar sessão",
   app_sign_out_confirm_title: "Encerrar sessão?",

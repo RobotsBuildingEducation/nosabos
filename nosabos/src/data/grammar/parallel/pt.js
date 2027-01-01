@@ -1,0 +1,107 @@
+export const words = {
+  person: "Mia|Ana|Sara|Emma|Nina",
+  hour: "seis|sete|oito|nove|dez",
+  city: "Berlim|Paris|Londres|Roma|Madri",
+  food: "arroz|pão|queijo|sopa|peixe",
+  action: "esperar|ficar|ajudar|sair|trabalhar",
+  reason: "era tarde|estava chovendo|estava frio|estava escuro|estava nevando",
+  item: "o relatório|o plano|o contrato|o texto|o documento",
+};
+
+export const frames = {
+  "Pre-A1": {
+    home: ["[Moro em] Paris.", "[Moramos em] Londres.", "A Sara [mora em] Roma.", "Eles [moram em] Madri."],
+    name: "Meu nome é ~.",
+    here: [
+      "Ana [está/estão] aqui.",
+      "As chaves [estão/está] aqui.",
+      "Eu [estou/está] aqui.",
+      "A bolsa [está/estão] aqui.",
+    ],
+    where: "Onde [está/estão] ~?",
+    want: "Quero ~.",
+    together: "Temos ~ [e] água.",
+    maybe: "Talvez às ~.",
+    please: "Um pouco de ~, por favor.",
+  },
+  "A1": {
+    work: [
+      "Ana [trabalhar>trabalha] aqui.",
+      "Nós [estar>estamos] no trabalho.",
+      "Ele [estudar>estuda] aqui.",
+      "Eles [ensinar>ensinam] aqui.",
+    ],
+    friend: "~ é [minha/meu] amiga.",
+    quantity: "Temos [muitos/muito] livros em ~.",
+    when: "Quando ~ [começa/começam]?",
+    can: "Você [pode/podem] ~ hoje?",
+    because: "Ficamos em casa [porque] ~.",
+    perhaps: "Talvez ela [ter>tenha] que ~.",
+    request: "Você [poderia/poderiam] me dar um pouco de ~, por favor?",
+  },
+  "A2": {
+    arrived: [
+      "Ana [chegar>chegou] ontem.",
+      "Nós [sair>saímos] ontem.",
+      "Ele [vir>veio] ontem.",
+      "Eles [voltar>voltaram] para casa ontem.",
+    ],
+    object: "~ [me/eu] ligou.",
+    more: "Precisamos de [mais/maior] ~ do que ontem.",
+    did: "~ [ligou/ligaram] ontem?",
+    plan: "Pretendemos ~.",
+    while: "~ estava trabalhando [quando] liguei.",
+    tomorrow: "Se [sair>sairmos] agora, amanhã estaremos em ~.",
+    command: "Não é [permitido/permitidos] ~ aqui!",
+  },
+  "B1": {
+    since: "~ mora aqui [desde/durante] maio.",
+    self: "~ [se/lhe] machucou.",
+    relative: "A mulher [que/qual] ligou mora em ~.",
+    indirect: "Você sabe [onde/aonde] ~ mora?",
+    purpose: "Chegamos cedo [para] ~.",
+    although: "Saímos [apesar de que] ~.",
+    would: "Se eu pudesse, [gostaria/gostariam] de ~.",
+    mind: "Você se [importar>importaria] de ligar para ~?",
+  },
+  "B2": {
+    already: "Ao meio-dia, ~ já tinha [sair>saído].",
+    passive: "Ontem [foi/foram] assinado ~.",
+    participle: "Encontrei ~ que [foi/foram] escrito em maio.",
+    confirm: "~ ligou, [não foi/não foram]?",
+    arrange: "Mandamos [traduzir/traduziu] ~.",
+    despite: "[Apesar da/Apesar a] chuva, ~ saiu.",
+    regret: "Se eu soubesse, [ter>teria] ligado para ~.",
+    report: "~ disse que [vir>viria] no dia seguinte.",
+  },
+  "C1": {
+    barely: "Mal [chegar>chegamos] a ~, começou a chover.",
+    whoever: "Entregue ~ [a quem/de quem] precisar.",
+    extent: "Quanto mais ~ espera, [mais/maior] impaciente fica.",
+    why: "Por que raios ~ [aceitar>aceitou]?",
+    insist: "Insistem em que ~ [estar>esteja] presente.",
+    provided: "Você pode ~ [desde que] siga as regras.",
+    deduction: "~ deve ter se [esquecer>esquecido] da reunião.",
+    hedge: "Ao que [parece/parecem], falta ~.",
+  },
+  "C2": {
+    immediate: "Assim que ~ [chegar>chegou], o telefone tocou.",
+    focus: "Foi ~ [quem/onde] levantou a questão.",
+    exception: "Todas as cópias, [menos/menas] uma, foram enviadas para ~.",
+    rhetorical: "O que [poder>poderia] ter levado ~ a pedir demissão?",
+    lest: "Ela guardou uma cópia [caso] se perdesse ~.",
+    concession: "Por mais que ~ [tentar>tentasse], nada mudou.",
+    unreal: "Se ~ tivesse sido [informar>informada], isso poderia ter sido evitado.",
+    formal: "[Seja/É] como for, precisamos ~.",
+  },
+};
+
+export const rules = {
+  here: "present",
+  friend: "agreement",
+  quantity: "agreement",
+  self: "pronoun",
+  insist: "subjunctive",
+};
+
+export const homeQuestions = ["Onde você mora?", "Onde você e sua família moram?", "Onde a Sara mora?", "Onde seus amigos moram?"];

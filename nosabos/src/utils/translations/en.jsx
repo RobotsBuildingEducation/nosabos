@@ -305,7 +305,7 @@ const dict = {
     app_mode_alphabet: "Alphabet",
     app_mode_phonics: "Phonics",
     app_mode_path: "Lessons",
-    app_mode_cards: "Cards",
+    app_mode_cards: "Vocabulary",
     app_mode_conversation: "Conversation",
     app_mode_tutor: "Tutor",
     app_lang_en: "EN",
@@ -826,7 +826,7 @@ const dict = {
     mode_game: "Game",
     // PathSwitcher tabs
     path_switcher_path: "Lessons",
-    path_switcher_flashcards: "Cards",
+    path_switcher_flashcards: "Vocabulary",
     path_switcher_conversations: "Chat",
     // Session timer modal
     timer_modal_title: "Session timer",

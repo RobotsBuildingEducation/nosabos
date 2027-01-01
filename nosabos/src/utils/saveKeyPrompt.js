@@ -13,6 +13,7 @@ const FINISHED_AT = {
   goalDailyActivity: () => 1,
   conversationDailyActivity: () => 4,
   phonicsDailyActivity: () => 3,
+  grammarDailyActivity: () => 3,
   // As many as were asked for that day, so stopping early is not finishing.
   flashcardDailyActivity: (user, langKey, dayKey) =>
     getDailyQuestFlashcardTarget({
@@ -75,6 +76,7 @@ export function isSaveKeyScreen({ viewMode, pathMode, hasEndedCall = false }) {
   if (viewMode !== "skillTree") return false;
   return (
     pathMode === "plate" ||
+    pathMode === "grammar" ||
     pathMode === "alphabet" ||
     (pathMode === "conversations" && hasEndedCall)
   );

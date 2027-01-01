@@ -149,7 +149,7 @@ export const refresh = {
   "memoryTomorrow": "明天的练习",
   "memoryLesson": "课程",
   "memoryTutorSession": "导师会话",
-  "memoryFlashcards": "闪卡",
+  "memoryFlashcards": "词汇",
   "browse": "探索所有工具",
   "close": "收起工具",
   "journey": "自信地学习一门语言",
@@ -173,7 +173,7 @@ export const capabilities = {
   "lessonReviews": "课程与复习",
   "modes": "练习模式",
   "vocabularyCards": "词汇卡片",
-  "modeNames": ["词汇", "语法", "阅读", "故事", "对话", "游戏复习", "闪卡", "导师", "自然拼读"],
+  "modeNames": ["词汇", "语法", "阅读", "故事", "对话", "游戏复习", "词汇卡片", "导师", "自然拼读"],
   "scoreLabel": "分数",
   "curriculumBenefit": "从Pre-A1到C2的CEFR学习路径，包含{modules}个模块和{lessonReviews}节课程与复习。"
 };

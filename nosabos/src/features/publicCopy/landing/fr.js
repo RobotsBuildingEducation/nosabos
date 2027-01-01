@@ -149,7 +149,7 @@ export const refresh = {
   "memoryTomorrow": "Pour demain",
   "memoryLesson": "Leçon",
   "memoryTutorSession": "Séance avec le tuteur",
-  "memoryFlashcards": "Cartes mémoire",
+  "memoryFlashcards": "Vocabulaire",
   "browse": "Explorer tous les outils",
   "close": "Fermer les outils",
   "journey": "Apprenez une langue avec confiance",
@@ -173,7 +173,7 @@ export const capabilities = {
   "lessonReviews": "Leçons et révisions",
   "modes": "Modes de pratique",
   "vocabularyCards": "Cartes de vocabulaire",
-  "modeNames": ["Vocabulaire", "Grammaire", "Lecture", "Histoires", "Conversation", "Révision en jeu", "Cartes mémoire", "Tuteur", "Phonétique"],
+  "modeNames": ["Vocabulaire", "Grammaire", "Lecture", "Histoires", "Conversation", "Révision en jeu", "Cartes de vocabulaire", "Tuteur", "Phonétique"],
   "scoreLabel": "Score",
   "curriculumBenefit": "Un parcours CECR structuré de Pre-A1 à C2, avec {modules} modules et {lessonReviews} leçons et révisions."
 };

@@ -1,12 +1,12 @@
 # Grammar cards: the Spanish map
 
-A plan to react to, not a deck. Nothing here is in the app. No native speaker has checked it yet.
+The [Spanish deck](src/data/grammar/es/) follows this map and is written in all ten app languages. It is [on for learners](grammar_mode_implementation.md). No native speaker has checked it yet.
 
-Eight threads run through every level, and each level takes all of them further. One line is one pattern, and one pattern is one card that rotates through several sentences.
+Eight threads run through every level, and each level takes all of them further. Each line describes one pattern. Its four sentences are separate cards with independent schedules.
 
 **First meeting** marks a pattern used as a ready-made phrase, before its rule is taught. The level where it is taught properly is named next to it.
 
-## How many
+## Patterns and exercises
 
 | Thread | Pre-A1 | A1 | A2 | B1 | B2 | C1 | C2 | All |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -18,7 +18,8 @@ Eight threads run through every level, and each level takes all of them further.
 | Joining ideas | 2 | 4 | 5 | 7 | 7 | 5 | 2 | 32 |
 | Maybe and what if | 1 | 2 | 4 | 5 | 5 | 4 | 3 | 24 |
 | Tone and politeness | 2 | 3 | 4 | 4 | 5 | 5 | 3 | 26 |
-| **All** | **20** | **34** | **42** | **45** | **42** | **32** | **19** | **234** |
+| **Patterns** | **20** | **34** | **42** | **45** | **42** | **32** | **19** | **234** |
+| **Cards** | **80** | **136** | **168** | **180** | **168** | **128** | **76** | **936** |
 
 ## Pre-A1
 

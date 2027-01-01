@@ -149,7 +149,7 @@ export const refresh = {
   "memoryTomorrow": "कल के लिए",
   "memoryLesson": "पाठ",
   "memoryTutorSession": "ट्यूटर सत्र",
-  "memoryFlashcards": "फ़्लैशकार्ड",
+  "memoryFlashcards": "शब्दावली",
   "browse": "सभी टूल देखें",
   "close": "टूल बंद करें",
   "journey": "आत्मविश्वास के साथ भाषा सीखें",
@@ -173,7 +173,7 @@ export const capabilities = {
   "lessonReviews": "पाठ और दोहराव",
   "modes": "अभ्यास के तरीके",
   "vocabularyCards": "शब्दावली कार्ड",
-  "modeNames": ["शब्दावली", "व्याकरण", "पठन", "कहानियाँ", "बातचीत", "खेल में दोहराव", "फ़्लैशकार्ड", "ट्यूटर", "ध्वनिकी"],
+  "modeNames": ["शब्दावली", "व्याकरण", "पठन", "कहानियाँ", "बातचीत", "खेल में दोहराव", "शब्दावली कार्ड", "ट्यूटर", "ध्वनिकी"],
   "scoreLabel": "स्कोर",
   "curriculumBenefit": "Pre-A1 से C2 तक व्यवस्थित CEFR प्रगति, {modules} मॉड्यूल और {lessonReviews} पाठों व दोहराव के साथ।"
 };

@@ -29,6 +29,7 @@ import {
   DAILY_QUEST_FLASHCARD_TARGET_DEFAULT,
   getDailyQuestFlashcardTarget,
 } from "./dailyQuestTargets";
+import { hasGrammarDeck, GRAMMAR_DAILY_TARGET } from "../data/grammar/constants.js";
 import { getLocalDayKey } from "./flashcardReview";
 import { pruneDayEntries } from "./userDataSchema";
 import {
@@ -56,6 +57,7 @@ export const DAILY_PLATE_TARGETS = {
   learn: 1, // skill-tree lessons completed
   speak: 1, // Tutor lessons completed
   conversation: 4, // fallback only — overridden per-day to 4-7 user turns
+  grammar: GRAMMAR_DAILY_TARGET,
   phonics: 3, // Alphabet/phonics cards successfully cleared
   goal: 1,
   repair: 1, // fallback only — overridden per-day by the repair plan's item count
@@ -87,6 +89,7 @@ export const QUEST_CANONICAL_ORDER = [
   "goal",  "speak",
   "learn",
   "review",
+  "grammar",
   "conversation",
   "phonics",
 ];
@@ -99,6 +102,7 @@ export const DAILY_PLATE_ACTIVITY_FIELDS = {
   speak: "speakDailyActivity",
   conversation: "conversationDailyActivity",
   phonics: "phonicsDailyActivity",
+  grammar: "grammarDailyActivity",
   repair: "repairDailyActivity",
   goal: "goalDailyActivity",
 };
@@ -111,6 +115,7 @@ export const DAILY_PLATE_ALL_ACTIVITY_FIELDS = [
   "speakDailyActivity",
   "conversationDailyActivity",
   "phonicsDailyActivity",
+  "grammarDailyActivity",
   "repairDailyActivity",
   "goalDailyActivity",
 ];
@@ -119,6 +124,7 @@ export const DAILY_PLATE_ALL_ACTIVITY_FIELDS = [
 // intentionally absent — flashcard reviews already increment their own
 // counter in persistFlashcardReview.
 export const PLATE_XP_SOURCE_FIELDS = {
+  grammar: DAILY_PLATE_ACTIVITY_FIELDS.grammar,
   lesson: DAILY_PLATE_ACTIVITY_FIELDS.learn,
   speak: DAILY_PLATE_ACTIVITY_FIELDS.speak,
 };
@@ -158,7 +164,7 @@ export function getDailyPlateSnapshot(
   const isFirstSession = shouldUseFixedFirstQuest(user, dayKey);
   const requestedKinds = Array.isArray(kinds) && kinds.length ? kinds : DAILY_PLATE_COURSE_ORDER;
   const activeKinds = composeQuestKinds(
-    requestedKinds,
+    requestedKinds.filter(kind => kind !== "grammar" || hasGrammarDeck(langKey)),
     [],
     requestedKinds.includes("repair"),
     astraGoalsEnabled() && Boolean(activeGoalFor(user, langKey)),
@@ -360,10 +366,10 @@ export function electDailyQuestCourses({
   const rating = score == null ? NaN : Number(score);
   const difficultyWeights = Number.isFinite(rating)
     ? rating < 32
-      ? { review: 1.5, phonics: 1.35, speak: 1.2, learn: 0.9, conversation: 0.7 }
+      ? { review: 1.5, grammar: 1, phonics: 1.35, speak: 1.2, learn: 0.9, conversation: 0.7 }
       : rating >= 60
-        ? { conversation: 1.45, learn: 1.25, speak: 1.15, review: 0.8, phonics: 0.8 }
-        : { review: 1, phonics: 1, speak: 1, learn: 1, conversation: 1 }
+        ? { conversation: 1.45, learn: 1.25, speak: 1.15, review: 0.8, grammar: 1, phonics: 0.8 }
+        : { review: 1, grammar: 1, phonics: 1, speak: 1, learn: 1, conversation: 1 }
     : {};
   const weightFor = (kind) => {
     const base = (weights?.[kind] ?? 1) * (difficultyWeights[kind] || 1);

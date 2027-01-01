@@ -149,7 +149,7 @@ export const refresh = {
   "memoryTomorrow": "Para amanhã",
   "memoryLesson": "Lição",
   "memoryTutorSession": "Sessão com tutor",
-  "memoryFlashcards": "Flashcards",
+  "memoryFlashcards": "Vocabulário",
   "browse": "Explore todas as ferramentas",
   "close": "Fechar as ferramentas",
   "journey": "Aprenda um idioma com confiança",
@@ -173,7 +173,7 @@ export const capabilities = {
   "lessonReviews": "Lições e revisões",
   "modes": "Modos de prática",
   "vocabularyCards": "Cartões de vocabulário",
-  "modeNames": ["Vocabulário", "Gramática", "Leitura", "Histórias", "Conversa", "Revisão em jogo", "Flashcards", "Tutor", "Fonética"],
+  "modeNames": ["Vocabulário", "Gramática", "Leitura", "Histórias", "Conversa", "Revisão em jogo", "Cartões de vocabulário", "Tutor", "Fonética"],
   "scoreLabel": "Pontuação",
   "curriculumBenefit": "Progressão QECR estruturada de Pre-A1 a C2, com {modules} módulos e {lessonReviews} lições e revisões."
 };

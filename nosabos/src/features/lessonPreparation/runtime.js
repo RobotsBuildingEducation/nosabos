@@ -4,6 +4,7 @@ import { DEFAULT_TARGET_LANGUAGE, normalizePracticeLanguage, normalizeSupportLan
 import { questionWorthForUser } from '../../utils/performanceEloModel';
 import { assessGeneratedQuestionWorth, assessGeneratedQuestionWorths } from '../../utils/questionDifficultyAssessment';
 import { createLessonPreparationSession } from './session';
+import { describeQuestion, focusLessonContent, getLessonModeContent } from './objectives';
 import { sanitizeGeminiResponseSchema } from '../../utils/geminiResponseSchema';
 import { generateContentStreamWithTimeout, generateContentWithTimeout, settleProviderWithin } from '../../utils/providerGenerationTimeout';
 export function preparationContext({
@@ -33,11 +34,7 @@ async function prepare(ticket) {
     options,
     signal
   } = ticket;
-  const originalContent = ticket.context.lesson.content?.[mode];
-  const lessonContent = ticket.context.lesson.gameReviewContext && originalContent ? {
-    ...originalContent,
-    curriculumContext: ticket.context.lesson.gameReviewContext
-  } : originalContent;
+  const lessonContent = focusLessonContent(getLessonModeContent(ticket.context.lesson, mode), options.focus);
   const context = {
     ...ticket.context,
     lessonContent
@@ -59,6 +56,7 @@ async function prepare(ticket) {
       moduleType: mode,
       signal
     });
+    ticket.text = describeQuestion(question);
     return {
       preparedQuestion: question,
       difficultyScore: question.worth.difficultyScore
@@ -116,6 +114,9 @@ async function prepare(ticket) {
     })).catch(() => "");
   }
   if (signal.aborted || !String(raw || '').trim()) return null;
+  // The next question is chosen before this one is answered.
+  if (['vocabulary', 'grammar'].includes(mode)) ticket.text = describeQuestion(raw);
+  if (mode === 'realtime') ticket.text = String(raw).trim();
   // Comprehension stories already grade their authored checkpoints locally.
   if (recipe.metadata?.comprehensionStory) return { raw, ...recipe.metadata };
   // Content can be displayed while its independent difficulty request finishes.

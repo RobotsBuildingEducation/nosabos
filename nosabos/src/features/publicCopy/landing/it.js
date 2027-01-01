@@ -149,7 +149,7 @@ export const refresh = {
   "memoryTomorrow": "Per domani",
   "memoryLesson": "Lezione",
   "memoryTutorSession": "Sessione con il tutor",
-  "memoryFlashcards": "Flashcard",
+  "memoryFlashcards": "Vocabolario",
   "browse": "Esplora tutti gli strumenti",
   "close": "Chiudi gli strumenti",
   "journey": "Impara una lingua con fiducia",
@@ -173,7 +173,7 @@ export const capabilities = {
   "lessonReviews": "Lezioni e ripassi",
   "modes": "Modalità di pratica",
   "vocabularyCards": "Schede di vocabolario",
-  "modeNames": ["Vocabolario", "Grammatica", "Lettura", "Storie", "Conversazione", "Ripasso nel gioco", "Flashcard", "Tutor", "Fonetica"],
+  "modeNames": ["Vocabolario", "Grammatica", "Lettura", "Storie", "Conversazione", "Ripasso nel gioco", "Schede di vocabolario", "Tutor", "Fonetica"],
   "scoreLabel": "Punteggio",
   "curriculumBenefit": "Progressione QCER strutturata da Pre-A1 a C2, con {modules} moduli e {lessonReviews} lezioni e ripassi."
 };

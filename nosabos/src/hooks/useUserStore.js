@@ -1,6 +1,6 @@
 // src/hooks/useUserStore.js
 import { create } from "zustand";
-import { withDevTestProgress } from "../utils/devTestAccount";
+import { withDevTestProgress } from "../utils/devTestAccount.js";
 
 const useUserStore = create((set, get) => ({
   user: null,

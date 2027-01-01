@@ -1,3 +1,4 @@
+import { canMatchGrammar, grammarLabels, signalGrammar } from "./grammarMemoryBridge";
 import {
   consolidateRepairGuidance,
   currentGoalFocus,
@@ -853,6 +854,9 @@ async function enrichNoteFields({
   const normalizedSupportLang = normalizeMemorySupportLang(supportLang);
   const supportName = langName(normalizedSupportLang);
   const languageGuard = supportLanguageGuard(normalizedSupportLang);
+  const patterns = canMatchGrammar(targetLang, sourceMode)
+    ? await grammarLabels(targetLang).catch(() => [])
+    : [];
   const input = [
     assisted
       ? `A learner studying ${targetName} asked to see the answer during a ${sourceMode} exercise instead of answering on their own.`
@@ -871,6 +875,7 @@ async function enrichNoteFields({
     languageGuard,
     `Write "did" and "tip" in ${supportName}. Write "fix" in ${targetName} when it's a word/phrase, otherwise in ${supportName}.`,
     `Write "tag" as a short lowercase English canonical skill slug (<=36 chars, e.g. "grammar:ser-vs-estar", "grammar:preterite-ir", "vocab:cuenta", "phonics:rr") naming the underlying skill so repeated mistakes cluster together.`,
+    patterns.length ? "For a grammar mistake use the matching tag from this catalog when possible. Leave unrelated patterns unmatched. " + patterns.join(" ") : "",
     knownTags.length
       ? `This learner's existing skill tags: ${JSON.stringify(knownTags)}. If this slip is the same underlying skill as one of them, return that exact tag verbatim; only invent a new tag for a genuinely different skill.`
       : "",
@@ -916,7 +921,7 @@ async function enrichNoteFields({
     ].join("\n");
     try {
       const repaired = parseFields(await callResponses({ input: retryInput }));
-      if (repaired) fields = repaired;
+      if (repaired) fields = { ...repaired, skillTag: fields.skillTag };
     } catch {
       // The original target-language correction remains useful below.
     }
@@ -961,7 +966,7 @@ async function enrichAndPatchNote({
       ? normalizeMemorySupportLang(supportLang)
       : prev.supportLang,
     concept: concept || prev.concept,
-    skillTag: fields.skillTag || prev.skillTag || "",
+    skillTag: prev.skillTag?.startsWith("grammar:") ? prev.skillTag : fields.skillTag || prev.skillTag || "",
     mistake: replaceLocalizedFields
       ? fields.mistake || ""
       : fields.mistake || prev.mistake || "",
@@ -1199,7 +1204,7 @@ export async function captureCompanionMemory({
     } });
     // Let clean lexical slips from Goal practice flow into FSRS flashcards too
     // (still bounded by daily/active caps and clean lexical gates).
-    if (expectedAnswer) {
+    if (expectedAnswer && sourceMode !== "grammar" && !resolvedSkillTag?.startsWith("grammar:")) {
       const cleanConcept = cleanMemoryConceptForSupportLanguage(
         concept,
         normalizedSupportLang,
@@ -1313,9 +1318,11 @@ export async function captureCompanionMemory({
     severity: stored.severity, success: false, support: assisted ? "modeled" : "prompted",
   } }).catch(error => console.warn("Repair intelligence save failed:", error));
 
-  // Responsibly sync clean word/phrase slips into Flashcard SRS (nudges an
-  // existing card if matched, or seeds a bounded memory card with completed:false).
-  if (stored.expectedAnswer) {
+  // A tutor or lesson slip can get its grammar tag during enrichment. Wait
+  // for that classification before seeding a vocabulary card.
+  const awaitTag = shouldEnrich && canMatchGrammar(langKey, sourceMode);
+  const syncVocabulary = tag => {
+    if (!stored.expectedAnswer || tag?.startsWith("grammar:") || sourceMode === "grammar") return;
     void syncCompanionSlipToSrs({
       npub,
       targetLang: langKey,
@@ -1326,7 +1333,8 @@ export async function captureCompanionMemory({
       cefrLevel,
       now,
     }).catch((error) => console.warn("SRS memory slip sync skipped:", error));
-  }
+  };
+  if (!awaitTag) syncVocabulary(stored.skillTag);
 
   // Celebrate the notes/memory action-bar button so the capture is visible —
   // centralized here so EVERY capture source (flashcards, vocab, grammar,
@@ -1341,6 +1349,11 @@ export async function captureCompanionMemory({
   // Background enrichment (cheap Flash-Lite): describe the slip + a tip, then
   // patch the note a moment later. Fire-and-forget so capture stays snappy, and
   // only for notes not already enriched (a repeated miss keeps its first pass).
+  const nudgeGrammar = tag => {
+    if (assisted || sourceContext?.startsWith?.("grammar:") || !tag?.startsWith("grammar:")) return;
+    void signalGrammar(npub, langKey, tag, "slip", now, stored).catch(error => console.warn("Grammar memory", error));
+  };
+  nudgeGrammar(stored.skillTag);
   if (shouldEnrich) {
     void enrichNoteFields({
       concept: trimmedConcept,
@@ -1355,16 +1368,18 @@ export async function captureCompanionMemory({
       ),
       assisted,
       helpText,
-    }).then((fields) =>
-      enrichAndPatchNote({
+    }).then((fields) => {
+      if (awaitTag) syncVocabulary(stored.skillTag?.startsWith("grammar:") ? stored.skillTag : fields?.skillTag);
+      if (!stored.skillTag?.startsWith("grammar:")) nudgeGrammar(fields?.skillTag);
+      return enrichAndPatchNote({
         npub,
         langKey,
         noteId: stored.id,
         fields,
         supportLang: normalizedSupportLang,
         replaceLocalizedFields: true,
-      }),
-    );
+      });
+    });
   }
 
   return stored;
@@ -1882,6 +1897,7 @@ export async function pruneCompanionMemory({
  * real evidence the skill didn't stick, so it never counts as verified.
  */
 export async function markMemoryReinforced({
+  skipGrammarSchedule = false,
   npub,
   targetLang,
   memoryIds = [],
@@ -1978,6 +1994,11 @@ export async function markMemoryReinforced({
   // Gently nudge matching started SRS cards when a companion memory note is reinforced.
   const reinforcedNotes = notes.filter((n) => idSet.has(n.id));
   reinforcedNotes.forEach((n) => {
+    if (n.skillTag?.startsWith("grammar:")) {
+      if (!skipGrammarSchedule) void signalGrammar(npub, langKey, n.skillTag, "reinforce", now, n)
+        .catch(error => console.warn("Grammar reinforcement", error));
+      return;
+    }
     const targetText = n.expectedAnswer || n.correction || "";
     if (!targetText) return;
     void syncCompanionReinforceToSrs({
@@ -2034,7 +2055,7 @@ export async function completeRepairFocus(evidence = {}) {
   }
   if (memoryIds.length) {
     pending.push(markMemoryReinforced({
-      npub, targetLang, memoryIds, success: outcome.success, support: outcome.support,
+      npub, targetLang, memoryIds, success: outcome.success, support: outcome.support, skipGrammarSchedule: focus.mode === "grammar",
     }));
   }
   await Promise.all(pending);
@@ -2342,7 +2363,7 @@ const BLUEPRINT_STALE_MS = 10 * 60 * 1000; // a "generating" marker older than t
 //   lesson        → a freshly generated mini skill-tree lesson (mixed question types)
 // Conversation is deliberately NOT a repair mode: free-form chat is too
 // unstructured to verify a specific weak spot got repaired.
-const REPAIR_MODES = ["tutor", "phonics", "flashcards", "lesson"];
+const REPAIR_MODES = ["tutor", "phonics", "flashcards", "grammar", "lesson"];
 
 // When two steps would land on the same mode, later duplicates take the next
 // unused mode from this list so a multi-item repair spans different modes.
@@ -2899,7 +2920,7 @@ function buildBatchInput({
     `Compose a short, game-like repair for their next session.`,
     `SCOPE: a repair is only ONE small task inside today's quest, while the Goal task moves the learner toward their personal destination. When the message explains what you lined up and why, name both when both exist. Attribute weak material specifically to a "repair" or quick warm-up, then connect the Goal task to forward progress. Never imply the whole quest is repair, and never claim the long-term goal is already mastered.`,
     `Return ONLY strict minified JSON (no markdown, no commentary) with EXACTLY this shape:`,
-    `{"message":{"short":"one playful sentence in a manga speech-bubble voice","long":"2-4 warm sentences naming what the repair task focuses on and why, explicitly scoped to the repair task with the rest of the quest framed as their normal progress; never say the learner got something wrong"},"repair":{"items":[{"memoryId":"an id copied from the notes above","mode":"one of ${REPAIR_MODES.join("/")}","prompt":"a FRESH ${level}-appropriate practice cue in ${targetName} that exercises the same concept (do not copy the original)","answer":"the correct answer in ${targetName}","tip":"a short encouraging memory tip in ${supportName}"}]},"summary":"one short line in ${supportName}: why this repair","nextGuidance":{"target":"short next repair priority","support":"best support strategy","avoid":"what to avoid next"}}`,
+    `{"message":{"short":"one playful sentence in a manga speech-bubble voice","long":"2-4 warm sentences naming what the repair task focuses on and why, explicitly scoped to the repair task with the rest of the quest framed as their normal progress; never say the learner got something wrong"},"repair":{"items":[{"memoryId":"an id copied from the notes above","mode":"one of ${REPAIR_MODES.filter(mode => mode !== "grammar").join("/")}","prompt":"a FRESH ${level}-appropriate practice cue in ${targetName} that exercises the same concept (do not copy the original)","answer":"the correct answer in ${targetName}","tip":"a short encouraging memory tip in ${supportName}"}]},"summary":"one short line in ${supportName}: why this repair","nextGuidance":{"target":"short next repair priority","support":"best support strategy","avoid":"what to avoid next"}}`,
     `Use one item per weak spot, max ${REPAIR_MAX_ITEMS}, each memoryId from the list. Stay positive and encouraging.`,
   ]
     .filter(Boolean)

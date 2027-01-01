@@ -1,0 +1,23 @@
+// slug: [name, the reason, and what each sentence means]
+export default {
+  origin: ["Eu sou de", "Soy de mais um lugar diz de onde você é.", "Eu sou do Peru.", "Eu sou do Chile.", "Eu sou da Espanha.", "Eu sou da Colômbia."],
+  feeling: ["Como estou agora", "Estoy diz como você se sente agora. Depois pode mudar.", "Estou mal.", "Estou feliz.", "Estou triste.", "Estou muito bem."],
+  have: ["O que eu tenho", "Tengo quer dizer eu tenho. Não precisa dizer yo.", "Tenho um gato.", "Tenho uma irmã.", "Tenho três filhos.", "Tenho um cachorro."],
+  name: ["Dizer o seu nome", "Me llamo é como me chamo. Por enquanto, aprenda a frase inteira.", "Eu me chamo Luis.", "Eu me chamo Carmen.", "Eu me chamo Diego.", "Eu me chamo Sofía."],
+  articles: ["O, a, um, uma", "Toda palavra é masculina (el, un) ou feminina (la, una).", "o café", "a mesa", "uma casa", "um livro"],
+  plural: ["Um ou vários", "Depois de vogal, acrescente -s. Depois de consoante, -es.", "dois livros", "três mesas", "quatro hotéis", "duas cidades"],
+  owners: ["Meu e seu", "Mi é meu ou minha, e tu é seu ou sua. São iguais para masculino e feminino.", "sua mãe", "minha casa", "seu cachorro", "meu nome"],
+  description: ["É + uma descrição", "Es diz como uma coisa é.", "É pequeno.", "É fácil.", "É caro.", "É importante."],
+  colors: ["A cor vem depois", "A cor vem depois da coisa e combina com ela. Azul tem uma só forma para os dois.", "a casa branca", "o carro vermelho", "a mesa preta", "a porta azul"],
+  what: ["Perguntar o que é", "¿Qué es…? pergunta o que é uma coisa.", "O que é isso?", "O que é aquilo?", "O que é uma arepa?", "O que é o mate?"],
+  where: ["Perguntar onde fica", "¿Dónde está…? pergunta onde fica uma coisa.", "Onde fica a saída?", "Onde fica o hotel?", "Onde fica a estação?", "Onde está minha bolsa?"],
+  no: ["Colocar \"não\" na frente", "Para negar, coloque no logo antes do verbo. O resto não muda.", "Não entendo.", "Não quero café.", "Não estou com fome.", "Não falo inglês."],
+  want: ["Querer uma coisa", "Quiero quer dizer eu quero. Depois vem a coisa.", "Quero pão.", "Quero um café.", "Quero uma maçã.", "Quero uma mesa."],
+  need: ["Precisar de uma coisa", "Necesito quer dizer eu preciso de. Não leva de: necesito agua.", "Preciso de água.", "Preciso de um táxi.", "Preciso de um médico.", "Preciso de mais tempo."],
+  like: ["Gostar de uma coisa", "Me gusta é para uma coisa só. Diga me gusta el té, sem de.", "Gosto de música.", "Gosto de chocolate.", "Gosto da praia.", "Gosto da sua casa."],
+  "and-or": ["E, ou", "Y soma alguma coisa e o dá uma escolha.", "pão e café", "Chá ou café?", "minha mãe e meu pai", "Hoje ou amanhã?"],
+  with: ["Com, sem", "Con é com e sin é sem.", "café com leite", "chá sem açúcar", "arroz com frango", "água sem gás"],
+  "think-so": ["Acho que sim", "Creo que sí é acho que sim. Não esqueça o que.", "Acho que não.", "Acho que ele sim.", "Acho que hoje não.", "Acho que amanhã sim."],
+  greeting: ["Duas formas de perguntar como vai", "¿Cómo estás? é para amigos e família. ¿Cómo está? é mais respeitoso.", "Como vai a senhora, dona Ruiz?", "Como você está, Luis?", "Como vai o senhor, professor?", "Como você está, Pedro?"],
+  order: ["Pedir com educação", "¿Me da…? pede alguma coisa a alguém com educação.", "Pode me trazer um chá, por favor?", "Pode me trazer a conta, por favor?", "Pode me trazer uma garrafa de água, por favor?", "Pode me trazer o cardápio, por favor?"],
+};

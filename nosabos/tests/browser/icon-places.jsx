@@ -78,7 +78,7 @@ const views = {
     <Box pt="520px">
       <ActivityMenu label="Path" modesLabel="Path" modesIcon={<Icons.PiPath size={20} />} backLabel="Back" selectedMode="path" onSelectMode={nothing}
         items={[["Settings", Icons.SettingsIcon], ["Teams", Icons.TbHeartHandshake], ["Help", Icons.MdOutlineSupportAgent], ["Notes", Icons.RiBookmarkLine]].map(([name, I]) => ({ id: name, label: name, icon: I && <I size={20} />, onClick: nothing }))}
-        modes={[["Path", Icons.PiPath], ["Flashcards", Icons.PiCardsBold], ["Conversations", Icons.RiChat3Line], ["Tutor", Icons.RiBook2Line]].map(([name, I]) => ({ id: name.toLowerCase(), label: name, icon: I && <I size={20} /> }))} />
+        modes={[["Today's Focus", "PiSealQuestionDuotone"], ["Path", "PiPath"], ["Vocabulary", "PiCardsBold"], ["Grammar", "CiEdit"], ["Phonics", "LuLanguages"], ["Conversation", "RiChat3Line"], ["Tutor", "RiBook2Line"]].map(([name, icon]) => ({ id: name.toLowerCase(), label: name, icon: Icons[icon] }))} />
     </Box>
   ),
 };

@@ -395,10 +395,7 @@ function ActivityMenuPortal({
           maxW="100%"
           minW={0}
           boxSizing="border-box"
-          maxH={{
-            base: "min(580px, calc(100dvh - 96px))",
-            md: "min(540px, calc(100dvh - 120px))",
-          }}
+          maxH={{ base: "calc(100dvh - 96px)", md: "calc(100dvh - 120px)" }}
           overflowY="auto"
           pt={{ base: 2, sm: 2.5 }}
           px={{ base: 2.5, sm: 3 }}
@@ -1099,6 +1096,27 @@ export default function ActivityMenu({
     },
   };
 
+  // One slim row per mode, taller on phones so it is easy to press. They get lower on
+  // short phones, so the list and its Back row always fit without scrolling.
+  const modeRowProps = {
+    ...fullWidthBarProps,
+    borderRadius: "16px",
+    py: 0,
+    minH: {
+      base: `clamp(40px, calc((100dvh - 230px) / ${modes.length + 1}), 54px)`,
+      md: "46px",
+    },
+  };
+  const selectedEdge = isLightTheme ? "teal.500" : "teal.400";
+  const selectedRowProps = {
+    ...modeRowProps,
+    borderColor: selectedEdge,
+    // Thickens the edge inward, so the selected row lines up with the others.
+    boxShadow: `inset 0 0 0 1.5px var(--chakra-colors-${selectedEdge.replace(".", "-")})`,
+    _hover: { ...modeRowProps._hover, borderColor: selectedEdge },
+    _focus: { ...modeRowProps._focus, borderColor: selectedEdge },
+  };
+
   return (
     <Box
       position="relative"
@@ -1243,7 +1261,7 @@ export default function ActivityMenu({
                 </MenuItem>
               </>
             ) : (
-              <>
+              <Box gridColumn="1 / -1" display="grid" gap={1.5}>
                 {modes.map((mode, index) => {
                   const ModeIcon = mode.icon;
                   const selected = mode.id === selectedMode;
@@ -1253,53 +1271,19 @@ export default function ActivityMenu({
                       ref={index === 0 ? firstModeRef : undefined}
                       aria-current={selected ? "page" : undefined}
                       onClick={() => onSelectMode(mode.id)}
-                      {...bentoTileProps}
-                      gridColumn={
-                        modes.length % 2 === 1 && index === modes.length - 1
-                          ? "1 / -1"
-                          : undefined
-                      }
-                      borderWidth={selected ? "2.5px" : "1px"}
-                      borderColor={
-                        selected
-                          ? isLightTheme
-                            ? "teal.500"
-                            : "teal.400"
-                          : bentoTileProps.borderColor
-                      }
-                      _hover={{
-                        ...bentoTileProps._hover,
-                        borderWidth: selected ? "2.5px" : "1px",
-                        borderColor: selected
-                          ? isLightTheme
-                            ? "teal.500"
-                            : "teal.400"
-                          : bentoTileProps._hover.borderColor,
-                      }}
-                      _focus={{
-                        ...bentoTileProps._focus,
-                        borderWidth: selected ? "2.5px" : "1px",
-                        borderColor: selected
-                          ? isLightTheme
-                            ? "teal.500"
-                            : "teal.400"
-                          : bentoTileProps._focus.borderColor,
-                      }}
+                      {...(selected ? selectedRowProps : modeRowProps)}
                     >
-                      <Box mb={{ base: 1, sm: 1.5 }} flexShrink={0}>
+                      <HStack spacing={2.5} minW={0} w="full">
                         {renderItemIcon(<ModeIcon size={16} />, isLightTheme)}
-                      </Box>
-                      <Text
-                        fontSize={{ base: "13px", sm: "14px" }}
-                        fontWeight={selected ? "bold" : "600"}
-                        lineHeight="1.25"
-                        noOfLines={2}
-                        wordBreak="break-word"
-                        textAlign="start"
-                        w="full"
-                      >
-                        {mode.label}
-                      </Text>
+                        <Text
+                          fontSize={{ base: "13px", sm: "14px" }}
+                          fontWeight={selected ? "bold" : "600"}
+                          lineHeight="1.2"
+                          noOfLines={1}
+                        >
+                          {mode.label}
+                        </Text>
+                      </HStack>
                     </MenuItem>
                   );
                 })}
@@ -1307,7 +1291,7 @@ export default function ActivityMenu({
                   ref={backRef}
                   closeOnSelect={false}
                   onClick={() => setView("actions")}
-                  {...fullWidthBarProps}
+                  {...modeRowProps}
                 >
                   <HStack spacing={2.5} minW={0} w="full">
                     {renderItemIcon(
@@ -1323,7 +1307,7 @@ export default function ActivityMenu({
                     </Text>
                   </HStack>
                 </MenuItem>
-              </>
+              </Box>
             )}
             </ActivityMenuPortal>
       </>

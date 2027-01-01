@@ -1,11 +1,13 @@
 import { questionWorthForUser } from '../../utils/performanceEloModel.js';
 import { replayPreparedText } from './session.js';
+import { focusLessonContent } from './objectives.js';
 
 // Shared by the real exercise renderers; keeps answer state and grading out of
 // preparation. Quizzes advance their buffer without remounting quiz counters.
 export function createPreparedQuestionConsumer(ticket, mode, lessonId, services) {
   let current = ticket?.mode === mode && ticket.context.lesson.id === lessonId ? ticket : null;
   let data = null;
+  let focus = null;
   const base = () => current?.context.lesson.isFinalQuiz ? current.session.current : current;
   const available = () => {
     const active = base();
@@ -27,6 +29,7 @@ export function createPreparedQuestionConsumer(ticket, mode, lessonId, services)
     if (activeTicket.signal.aborted || activeTicket.session.current !== activeTicket || cancelled()) throw new DOMException('Lesson preparation cancelled', 'AbortError');
     data = preparedData;
     const result = data || (await fallback());
+    if (data && activeTicket.text) services.remember?.(activeTicket.text);
     if (activeTicket.signal.aborted || activeTicket.session.current !== activeTicket || cancelled()) throw new DOMException("Lesson preparation cancelled", "AbortError");
     if (current.context.lesson.isFinalQuiz) current.session.prepareNext(mode, {
       ...current.context,
@@ -43,6 +46,25 @@ export function createPreparedQuestionConsumer(ticket, mode, lessonId, services)
     },
     get options() {
       return available()?.options;
+    },
+    // The lesson content narrowed to the one objective this question tests.
+    // Call it once per question, before writing the prompt.
+    focusContent(lessonContent) {
+      const ticket = available();
+      const planned = ticket && !ticket.focusShown;
+      focus = planned ? ticket.options.focus || null : services.pickFocus?.(lessonContent) || null;
+      if (planned) ticket.focusShown = true;
+      services.focusShown?.(focus);
+      return focusLessonContent(lessonContent, focus);
+    },
+    // A miss brings the objective back later in the same lesson.
+    answered(correct, text) {
+      if (correct === false) services.focusMissed?.(focus);
+      // Prepared questions were already remembered when they appeared.
+      if (!data) services.remember?.(text);
+    },
+    remember(text) {
+      services.remember?.(text);
     },
     discard() {
       data = null;

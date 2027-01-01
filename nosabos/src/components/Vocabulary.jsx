@@ -408,7 +408,8 @@ function buildVarietyLines(lessonContent, recentGood) {
       )}. Pick a DIFFERENT word each time — do not fixate on one or two words.`,
     );
   }
-  if (recentGood?.length > 0) {
+  const focused = Boolean(lessonContent?.curriculumContext?.questionFocus);
+  if (recentGood?.length > 0 && !focused) {
     lines.push(
       `- AVOID these recently tested words/answers: ${JSON.stringify(
         recentGood.slice(-5),
@@ -1385,6 +1386,17 @@ function VocabularyLegacy({
     triggerDoneAnimation();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastOk, currentQuestionData]);
+
+  // A miss brings this question's objective back later in the lesson.
+  useEffect(() => {
+    if (lastOk === null || !currentQuestionData) return;
+    preparedQuestion.answered(
+      lastOk,
+      currentQuestionData.questionType === "speak"
+        ? currentQuestionData.correctAnswer
+        : currentQuestionData.question,
+    );
+  }, [lastOk, currentQuestionData, preparedQuestion]);
 
   // Being shown the answer saves a weak spot too. It uses the same wording as a
   // wrong answer, so help and a miss on one question stay one note.
@@ -2670,6 +2682,11 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
     setHFill("");
     setTrFill("");
 
+    const questionContent = preparedQuestion.focusContent(lessonContent);
+    const questionScope = buildCurriculumPromptContext(
+      questionContent?.curriculumContext,
+      { mode: "vocabulary" },
+    );
     const prompt = buildFillVocabStreamPrompt({
       cefrLevel,
       targetLang,
@@ -2677,7 +2694,7 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
       showTranslations,
       appUILang: userLanguage,
       recentGood: recentCorrectRef.current,
-      lessonContent,
+      lessonContent: questionContent,
     });
 
     let gotSomething = false;
@@ -2764,7 +2781,7 @@ Return EXACTLY:
 <sentence> ||| <hint in ${LANG_NAME(
           resolveSupportLang(supportLang, userLanguage),
         )}> ||| <${showTranslations ? "translation" : '""'}>
-`.trim(),
+${questionScope}`.trim(),
         }),
         QUESTION_PROVIDER_TIMEOUT_MS,
         "OpenAI question generation",
@@ -2916,6 +2933,11 @@ Return EXACTLY:
     setAnswerMC("");
     setTrMC("");
 
+    const questionContent = preparedQuestion.focusContent(lessonContent);
+    const questionScope = buildCurriculumPromptContext(
+      questionContent?.curriculumContext,
+      { mode: "vocabulary" },
+    );
     const prompt = buildMCVocabStreamPrompt({
       cefrLevel,
       targetLang,
@@ -2923,7 +2945,7 @@ Return EXACTLY:
       showTranslations,
       appUILang: userLanguage,
       recentGood: recentCorrectRef.current,
-      lessonContent,
+      lessonContent: questionContent,
     });
 
     let got = false;
@@ -3094,7 +3116,7 @@ Create ONE ${LANG_NAME(targetLang)} vocab MCQ (1 correct). Return JSON ONLY:
   "answer":"<exact correct choice>",
   "translation":"${showTranslations ? "<translation>" : ""}"
 }
-`.trim(),
+${questionScope}`.trim(),
         }),
         QUESTION_PROVIDER_TIMEOUT_MS,
         "OpenAI question generation",
@@ -3270,6 +3292,11 @@ Create ONE ${LANG_NAME(targetLang)} vocab MCQ (1 correct). Return JSON ONLY:
     setAnswersMA([]);
     setTrMA("");
 
+    const questionContent = preparedQuestion.focusContent(lessonContent);
+    const questionScope = buildCurriculumPromptContext(
+      questionContent?.curriculumContext,
+      { mode: "vocabulary" },
+    );
     const prompt = buildMAVocabStreamPrompt({
       cefrLevel,
       targetLang,
@@ -3277,7 +3304,7 @@ Create ONE ${LANG_NAME(targetLang)} vocab MCQ (1 correct). Return JSON ONLY:
       showTranslations,
       appUILang: userLanguage,
       recentGood: recentCorrectRef.current,
-      lessonContent,
+      lessonContent: questionContent,
     });
 
     let got = false;
@@ -3449,7 +3476,7 @@ Create ONE ${LANG_NAME(targetLang)} vocab MAQ (2–3 correct). Return JSON ONLY:
   "answers":["<correct>","<correct>"],
   "translation":"${showTranslations ? "<translation>" : ""}"
 }
-`.trim(),
+${questionScope}`.trim(),
         }),
         QUESTION_PROVIDER_TIMEOUT_MS,
         "OpenAI question generation",
@@ -3573,6 +3600,11 @@ Create ONE ${LANG_NAME(targetLang)} vocab MAQ (2–3 correct). Return JSON ONLY:
     setNextAction(null);
     setSEval(null);
 
+    const questionContent = preparedQuestion.focusContent(lessonContent);
+    const questionScope = buildCurriculumPromptContext(
+      questionContent?.curriculumContext,
+      { mode: "vocabulary" },
+    );
     const prompt = buildSpeakVocabStreamPrompt({
       cefrLevel,
       targetLang,
@@ -3580,7 +3612,7 @@ Create ONE ${LANG_NAME(targetLang)} vocab MAQ (2–3 correct). Return JSON ONLY:
       showTranslations,
       appUILang: userLanguage,
       recentGood: recentCorrectRef.current,
-      lessonContent,
+      lessonContent: questionContent,
     });
 
     let got = false;
@@ -3688,7 +3720,8 @@ Return JSON ONLY:
         )} translation or context>`
       : ""
   }"
-}`.trim(),
+}
+${questionScope}`.trim(),
         }),
         QUESTION_PROVIDER_TIMEOUT_MS,
         "OpenAI question generation",
@@ -3839,13 +3872,14 @@ Return JSON ONLY:
     setMSlots([]);
     setMBank([]);
 
+    const questionContent = preparedQuestion.focusContent(lessonContent);
     const prompt = buildMatchVocabStreamPrompt({
       targetLang,
       supportLang,
       appUILang: userLanguage,
       cefrLevel,
       recentGood: recentCorrectRef.current,
-      lessonContent,
+      lessonContent: questionContent,
     });
 
     try {
@@ -3868,7 +3902,7 @@ Return JSON ONLY:
               : resp?.response?.text) || "";
           question = normalizeVocabularyMatchQuestion(finalText, {
             targetLang,
-            lessonContent,
+            lessonContent: questionContent,
           });
         } catch (error) {
       preparedQuestion.discard();
@@ -3896,7 +3930,7 @@ Return JSON ONLY:
         );
         question = normalizeVocabularyMatchQuestion(raw, {
           targetLang,
-          lessonContent,
+          lessonContent: questionContent,
         });
       }
 
@@ -3978,6 +4012,7 @@ Return JSON ONLY:
     setTVoiceSubmittedWords(null);
     setTHint("");
 
+    const questionContent = preparedQuestion.focusContent(lessonContent);
     const prompt = buildVocabTranslateStreamPrompt({
       cefrLevel,
       targetLang,
@@ -3985,7 +4020,7 @@ Return JSON ONLY:
       showTranslations,
       appUILang: userLanguage,
       recentGood: recentCorrectRef.current,
-      lessonContent,
+      lessonContent: questionContent,
       direction,
     });
 
@@ -4182,12 +4217,13 @@ Return JSON ONLY:
     setExplanationText("");
     setAssistantSupportText("");
 
+    const questionContent = preparedQuestion.focusContent(lessonContent);
     const prompt = buildLessonFlashcardPrompt({
       cefrLevel,
       targetLang,
       supportLang: resolveSupportLang(supportLang, userLanguage),
       moduleType: "vocabulary",
-      lessonContent,
+      lessonContent: questionContent,
       collectedConcepts: fcDeck.map((c) => c.concept),
     });
 

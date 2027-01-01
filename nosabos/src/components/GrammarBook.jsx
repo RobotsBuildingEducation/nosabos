@@ -1330,6 +1330,17 @@ function GrammarBookLegacy({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastOk, currentQuestionData]);
 
+  // A miss brings this question's objective back later in the lesson.
+  useEffect(() => {
+    if (lastOk === null || !currentQuestionData) return;
+    preparedQuestion.answered(
+      lastOk,
+      currentQuestionData.questionType === "speak"
+        ? currentQuestionData.correctAnswer
+        : currentQuestionData.question,
+    );
+  }, [lastOk, currentQuestionData, preparedQuestion]);
+
   // Being shown the answer saves a weak spot too. It uses the same wording as a
   // wrong answer, so help and a miss on one question stay one note.
   const lastOkRef = useRef(null);
@@ -2750,6 +2761,11 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
     setHint("");
     setTranslation("");
 
+    const questionContent = preparedQuestion.focusContent(lessonContent);
+    const questionScope = buildCurriculumPromptContext(
+      questionContent?.curriculumContext,
+      { mode: "grammar" },
+    );
     const prompt = buildFillStreamPrompt({
       cefrLevel,
       targetLang,
@@ -2757,7 +2773,7 @@ Bleib knapp, unterstützend und aufs Lernen fokussiert. Schreibe die gesamte Ant
       showTranslations,
       appUILang: userLanguage,
       recentGood: recentCorrectRef.current,
-      lessonContent,
+      lessonContent: questionContent,
     });
 
     let gotSomething = false;
@@ -2836,7 +2852,7 @@ Return EXACTLY: <question> ||| <hint in ${LANG_NAME(
           ? LANG_NAME(resolveSupportLang(supportLang, userLanguage))
           : ""
       } translation or "">
-`.trim();
+${questionScope}`.trim();
 
       const text = await settleProviderWithin(
         callResponses({
@@ -2895,6 +2911,11 @@ Return EXACTLY: <question> ||| <hint in ${LANG_NAME(
     setMcAnswer("");
     setMcTranslation("");
 
+    const questionContent = preparedQuestion.focusContent(lessonContent);
+    const questionScope = buildCurriculumPromptContext(
+      questionContent?.curriculumContext,
+      { mode: "grammar" },
+    );
     const prompt = buildMCStreamPrompt({
       cefrLevel,
       targetLang,
@@ -2902,7 +2923,7 @@ Return EXACTLY: <question> ||| <hint in ${LANG_NAME(
       showTranslations,
       appUILang: userLanguage,
       recentGood: recentCorrectRef.current,
-      lessonContent,
+      lessonContent: questionContent,
     });
 
     let got = false;
@@ -3067,7 +3088,7 @@ Create ONE multiple-choice ${LANG_NAME(
   "answer": "<exact correct choice>",
   "translation": "${showTranslations ? "<translation>" : ""}"
 }
-`.trim();
+${questionScope}`.trim();
 
       const text = await settleProviderWithin(
         callResponses({ model: MODEL, input: fallback, skipGemini: true }),
@@ -3168,6 +3189,11 @@ Create ONE multiple-choice ${LANG_NAME(
     setMaAnswers([]);
     setMaTranslation("");
 
+    const questionContent = preparedQuestion.focusContent(lessonContent);
+    const questionScope = buildCurriculumPromptContext(
+      questionContent?.curriculumContext,
+      { mode: "grammar" },
+    );
     const prompt = buildMAStreamPrompt({
       cefrLevel,
       targetLang,
@@ -3175,7 +3201,7 @@ Create ONE multiple-choice ${LANG_NAME(
       showTranslations,
       appUILang: userLanguage,
       recentGood: recentCorrectRef.current,
-      lessonContent,
+      lessonContent: questionContent,
     });
 
     let got = false;
@@ -3319,7 +3345,7 @@ Create ONE multiple-answer ${LANG_NAME(
   "answers":["<correct>","<correct>"],
   "translation":"${showTranslations ? "<translation>" : ""}"
 }
-`.trim();
+${questionScope}`.trim();
 
       const text = await settleProviderWithin(
         callResponses({ model: MODEL, input: fallback, skipGemini: true }),
@@ -3373,6 +3399,11 @@ Create ONE multiple-answer ${LANG_NAME(
     setNextAction(null);
     setSEval(null);
 
+    const questionContent = preparedQuestion.focusContent(lessonContent);
+    const questionScope = buildCurriculumPromptContext(
+      questionContent?.curriculumContext,
+      { mode: "grammar" },
+    );
     const prompt = buildSpeakGrammarStreamPrompt({
       cefrLevel,
       targetLang,
@@ -3380,7 +3411,7 @@ Create ONE multiple-answer ${LANG_NAME(
       showTranslations,
       appUILang: userLanguage,
       recentGood: recentCorrectRef.current,
-      lessonContent,
+      lessonContent: questionContent,
     });
 
     let got = false;
@@ -3444,7 +3475,8 @@ Create ONE ${LANG_NAME(
         )} translation>`
       : ""
   }"
-}`.trim(),
+}
+${questionScope}`.trim(),
         }),
         QUESTION_PROVIDER_TIMEOUT_MS,
         "OpenAI question generation",
@@ -3513,6 +3545,7 @@ Create ONE ${LANG_NAME(
     setMBank([]);
     setMAnswerMap([]);
 
+    const questionContent = preparedQuestion.focusContent(lessonContent);
     const prompt = buildMatchStreamPrompt({
       cefrLevel,
       targetLang,
@@ -3520,7 +3553,7 @@ Create ONE ${LANG_NAME(
       showTranslations,
       appUILang: userLanguage,
       recentGood: recentCorrectRef.current,
-      lessonContent,
+      lessonContent: questionContent,
     });
 
     let okPayload = false;
@@ -3551,7 +3584,7 @@ Create ONE ${LANG_NAME(
               obj.left.length === obj.right.length &&
               isCurriculumPayloadGrounded(
                 { left: obj.left, right: obj.right },
-                lessonContent?.curriculumContext,
+                questionContent?.curriculumContext,
                 { mode: "grammar" },
               )
             ) {
@@ -3598,7 +3631,7 @@ Create ONE ${LANG_NAME(
                 obj.left.length === obj.right.length &&
                 isCurriculumPayloadGrounded(
                   { left: obj.left, right: obj.right },
-                  lessonContent?.curriculumContext,
+                  questionContent?.curriculumContext,
                   { mode: "grammar" },
                 )
               ) {
@@ -3629,7 +3662,7 @@ Create ONE ${LANG_NAME(
       if (preparedQuestion.cancelled) return;
       // Backend fallback with the same coherence guarantees
       const curriculumScope = buildCurriculumPromptContext(
-        lessonContent?.curriculumContext,
+        questionContent?.curriculumContext,
         { mode: "grammar" },
       );
       const raw = await settleProviderWithin(
@@ -3640,16 +3673,16 @@ Create ONE ${LANG_NAME(
 Create ONE ${LANG_NAME(
           targetLang,
         )} GRAMMAR matching exercise (single grammar family, 3–6 rows).
-${lessonContent?.topic ? `Lesson topic: ${lessonContent.topic}.` : ""}
+${questionContent?.topic ? `Lesson topic: ${questionContent.topic}.` : ""}
 ${
-  Array.isArray(lessonContent?.topics) && lessonContent.topics.length
-    ? `Lesson topics: ${JSON.stringify(lessonContent.topics)}.`
+  Array.isArray(questionContent?.topics) && questionContent.topics.length
+    ? `Lesson topics: ${JSON.stringify(questionContent.topics)}.`
     : ""
 }
 ${
-  Array.isArray(lessonContent?.focusPoints) &&
-  lessonContent.focusPoints.length
-    ? `Mandatory focus points: ${JSON.stringify(lessonContent.focusPoints)}.`
+  Array.isArray(questionContent?.focusPoints) &&
+  questionContent.focusPoints.length
+    ? `Mandatory focus points: ${JSON.stringify(questionContent.focusPoints)}.`
     : ""
 }
 ${curriculumScope}
@@ -3680,7 +3713,7 @@ Return JSON ONLY:
         parsed.left.length === parsed.right.length &&
         isCurriculumPayloadGrounded(
           { left: parsed.left, right: parsed.right },
-          lessonContent?.curriculumContext,
+          questionContent?.curriculumContext,
           { mode: "grammar" },
         )
       ) {
@@ -3780,6 +3813,7 @@ Return JSON ONLY:
     setTVoiceSubmittedWords(null);
     setTHint("");
 
+    const questionContent = preparedQuestion.focusContent(lessonContent);
     const prompt = buildTranslateStreamPrompt({
       cefrLevel,
       targetLang,
@@ -3787,7 +3821,7 @@ Return JSON ONLY:
       showTranslations,
       appUILang: userLanguage,
       recentGood: recentCorrectRef.current,
-      lessonContent,
+      lessonContent: questionContent,
       direction,
     });
 
@@ -3989,12 +4023,13 @@ Return JSON ONLY:
     setExplanationText("");
     setAssistantSupportText("");
 
+    const questionContent = preparedQuestion.focusContent(lessonContent);
     const prompt = buildLessonFlashcardPrompt({
       cefrLevel,
       targetLang,
       supportLang: resolveSupportLang(supportLang, userLanguage),
       moduleType: "grammar",
-      lessonContent,
+      lessonContent: questionContent,
       collectedConcepts: fcDeck.map((c) => c.concept),
     });
 

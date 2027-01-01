@@ -1,0 +1,23 @@
+// slug: [name, the reason, and what each sentence means]
+export default {
+  origin: ["Je viens de", "Soy de suivi d'un lieu dit d'où tu viens.", "Je viens du Pérou.", "Je viens du Chili.", "Je viens d'Espagne.", "Je viens de Colombie."],
+  feeling: ["Comment je vais", "Estoy dit comment tu te sens maintenant. Ça peut changer après.", "Je vais mal.", "Je suis content.", "Je suis triste.", "Je vais très bien."],
+  have: ["Ce que j'ai", "Tengo veut dire j'ai. Pas besoin de dire yo.", "J'ai un chat.", "J'ai une sœur.", "J'ai trois enfants.", "J'ai un chien."],
+  name: ["Dire ton nom", "Me llamo, c'est comme je m'appelle. Pour l'instant, apprends-le en bloc.", "Je m'appelle Luis.", "Je m'appelle Carmen.", "Je m'appelle Diego.", "Je m'appelle Sofía."],
+  articles: ["Le, la, un, une", "Chaque nom est masculin (el, un) ou féminin (la, una).", "le café", "la table", "une maison", "un livre"],
+  plural: ["Un ou plusieurs", "Ajoute -s après une voyelle et -es après une consonne.", "deux livres", "trois tables", "quatre hôtels", "deux villes"],
+  owners: ["Mon et ton", "Mi veut dire mon ou ma, tu veut dire ton ou ta. Ils ne changent pas.", "ta maman", "ma maison", "ton chien", "mon nom"],
+  description: ["C'est + une description", "Es dit comment est quelque chose.", "C'est petit.", "C'est facile.", "C'est cher.", "C'est important."],
+  colors: ["La couleur vient après", "La couleur vient après la chose et s'accorde avec elle. Azul a une seule forme pour les deux.", "la maison blanche", "la voiture rouge", "la table noire", "la porte bleue"],
+  what: ["Demander ce que c'est", "¿Qué es…? demande ce qu'est une chose.", "C'est quoi, ça ?", "C'est quoi, là-bas ?", "C'est quoi, une arepa ?", "C'est quoi, le maté ?"],
+  where: ["Demander où ça se trouve", "¿Dónde está…? demande où se trouve une seule chose.", "Où est la sortie ?", "Où est l'hôtel ?", "Où est la gare ?", "Où est mon sac ?"],
+  no: ["Mettre « no » devant", "Pour dire non, mets no juste avant le verbe. Un seul mot suffit, sans pas.", "Je ne comprends pas.", "Je ne veux pas de café.", "Je n'ai pas faim.", "Je ne parle pas anglais."],
+  want: ["Vouloir quelque chose", "Quiero veut dire je veux. Ajoute la chose.", "Je veux du pain.", "Je veux un café.", "Je veux une pomme.", "Je veux une table."],
+  need: ["Avoir besoin de quelque chose", "Necesito veut dire j'ai besoin de, mais sans de : necesito agua.", "J'ai besoin d'eau.", "J'ai besoin d'un taxi.", "J'ai besoin d'un médecin.", "J'ai besoin de plus de temps."],
+  like: ["Aimer une chose", "Me gusta, c'est comme ça me plaît, pour une seule chose. Garde el ou la.", "J'aime la musique.", "J'aime le chocolat.", "J'aime la plage.", "J'aime ta maison."],
+  "and-or": ["Et, ou", "Y ajoute quelque chose et o donne le choix.", "du pain et du café", "Thé ou café ?", "ma maman et mon papa", "Aujourd'hui ou demain ?"],
+  with: ["Avec, sans", "Con veut dire avec et sin veut dire sans.", "un café au lait", "un thé sans sucre", "du riz au poulet", "de l'eau plate"],
+  "think-so": ["Je crois que oui", "Creo que sí veut dire je crois que oui. Le mot que est obligatoire.", "Je crois que non.", "Je crois que lui, oui.", "Je crois qu'aujourd'hui, non.", "Je crois que demain, oui."],
+  greeting: ["Deux façons de demander comment ça va", "¿Cómo estás? est pour les amis et la famille. ¿Cómo está? est plus respectueux, comme vous.", "Comment allez-vous, madame Ruiz ?", "Comment vas-tu, Luis ?", "Comment allez-vous, professeur ?", "Comment vas-tu, Pedro ?"],
+  order: ["Commander poliment", "¿Me da…? demande poliment quelque chose à quelqu'un.", "Je peux avoir un thé, s'il vous plaît ?", "Je peux avoir l'addition, s'il vous plaît ?", "Je peux avoir une bouteille d'eau, s'il vous plaît ?", "Je peux avoir la carte, s'il vous plaît ?"],
+};

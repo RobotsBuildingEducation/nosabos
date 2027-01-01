@@ -17,6 +17,7 @@ const PAST_TASK_TARGETS = {
   speakDailyActivity: 1,
   conversationDailyActivity: 4,
   phonicsDailyActivity: 3,
+  grammarDailyActivity: 3,
   repairDailyActivity: 1,
   goalDailyActivity: 1,
   plateBonusDailyActivity: 1,

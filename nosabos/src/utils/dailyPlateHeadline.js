@@ -115,6 +115,8 @@ export function getPlateTaskSummary(courses = [], user = {}, targetLang = "es", 
       }
     } else if (course.kind === "speak") {
       topic = "Tutor conversation practice";
+    } else if (course.kind === "grammar") {
+      topic = "Grammar patterns in sentences";
     } else if (course.kind === "review") {
       topic = "Vocabulary flashcard review";
     } else if (course.kind === "conversation") {

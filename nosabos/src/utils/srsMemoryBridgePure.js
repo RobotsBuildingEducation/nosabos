@@ -165,6 +165,7 @@ export function planMemorySlipSrsSync({
   // FlashcardPractice captures with sourceMode "flashcard"; its own grade
   // already reschedules the card, so a slip nudge would double-penalize it.
   if (
+    normalizedMode === "grammar" ||
     normalizedMode === "flashcard" ||
     normalizedMode === "flashcards" ||
     normalizedMode === "review"

@@ -1,0 +1,23 @@
+// slug: [name, the reason]. Learners who use the app in Spanish need no translation.
+export default {
+  origin: ["Soy de", "Soy de más un lugar dice de dónde eres."],
+  feeling: ["Cómo estoy ahora", "Estoy dice cómo te sientes ahora. Después puede cambiar."],
+  have: ["Lo que tengo", "Tengo ya dice que hablas de ti. No hace falta decir yo."],
+  name: ["Decir tu nombre", "Me llamo sirve para decir tu nombre. Por ahora, apréndelo entero."],
+  articles: ["El, la, un, una", "Cada cosa es masculina (el, un) o femenina (la, una)."],
+  plural: ["Uno o varios", "Después de vocal se añade -s; después de consonante, -es."],
+  owners: ["Mi y tu", "Mi es de quien habla y tu es de la otra persona. No cambian con el ni con la."],
+  description: ["Es + una descripción", "Es dice cómo es algo."],
+  colors: ["El color va después", "El color va después de la cosa y concuerda con ella. Azul tiene una sola forma para los dos."],
+  what: ["Preguntar qué es algo", "¿Qué es…? pregunta qué es una cosa."],
+  where: ["Preguntar dónde está algo", "¿Dónde está…? pregunta por el lugar de una sola cosa."],
+  no: ["Poner «no» delante", "Para negar, pon no justo antes del verbo. Lo demás no cambia."],
+  want: ["Querer una cosa", "Quiero dice lo que quieres. Añade la cosa."],
+  need: ["Necesitar una cosa", "Necesito dice lo que te hace falta. Añade la cosa."],
+  like: ["Me gusta una cosa", "Me gusta es para una sola cosa. No te olvides de el o la."],
+  "and-or": ["Y, o", "Y suma algo y o da a elegir."],
+  with: ["Con, sin", "Con añade algo y sin lo quita."],
+  "think-so": ["Creo que sí", "Creo que sí es una respuesta corta con tu opinión. No te olvides de que."],
+  greeting: ["Dos formas de saludar", "¿Cómo estás? es para amigos y familia. ¿Cómo está? es más respetuoso."],
+  order: ["Pedir con cortesía", "¿Me da…? le pide algo a alguien con cortesía."],
+};

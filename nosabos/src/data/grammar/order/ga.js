@@ -1,0 +1,63 @@
+export const words = {
+  object: "mo ghuthán|mo mhála|m’eochair|mo phas|mo thicéad|mo pheann|mo scáth fearthainne|mo leabhar|mo chóta|m’uaireadóir|mo sparán|mo cheamara|mo ríomhaire glúine|mo léarscáil|mo chóipleabhar|mo mhála taistil",
+  place: "ag an stáisiún|ag an margadh|sa leabharlann|sa mhúsaem|ar scoil|ag an aerfort|san óstán|san ospidéal|sa bhanc|sa chaifé|san oifig|san amharclann|sa pháirc|ar an trá|sa bhialann|sa siopa",
+  action: "na treoracha a léamh|litir a scríobh|glaoch ar an dochtúir|seomra a chur in áirithe|ticéad a cheannach|an seoladh a sheiceáil|na rialacha a fhoghlaim|an dinnéar a réiteach|an fhuinneog a oscailt|sos a ghlacadh|an cruinniú a chur ar ceal|cabhair a iarraidh|an bille a íoc|teachtaireacht a sheoladh|an dáta a athrú|tosú arís",
+  reason: "go raibh an traein déanach|go raibh an doras faoi ghlas|go raibh an siopa dúnta|go raibh an praghas ardaithe|go raibh an guthán briste|go raibh an bóthar dúnta|go raibh na ticéid díolta amach|go raibh an seomra folamh|go raibh an bus lán|gur cuireadh an eitilt ar ceal|go raibh an eochair ar iarraidh|go raibh an plean athraithe|go raibh an fhoireann tuirseach|go raibh an cruinniú thart|go raibh an spriocdháta caite|go raibh an chumhacht imithe",
+};
+
+export const frames = {
+  bag: "Tá /~ /agam.",
+  at: "Tá /muid /~.",
+  find: "Cá /bhfuil /~?",
+  need: "Caithfidh /mé /~.",
+  lost: "Chaill /mé ~ /inné.",
+  ours: "Seo /é /~.",
+  outside: "Níl /mé /~.",
+  able: "An féidir /liom /~?",
+  prefer: "Is fearr /liom /~.",
+  also: "Tá ~ /agam /freisin.",
+  later: "B’fhéidir /go mbuailfimid le chéile /~.",
+  permission: "An bhfuil /cead agam /~?",
+  used: "Bhínn /ag obair /~.",
+  borrow: "Fuair sí /~ /ar iasacht.",
+  still: "Tá siad /fós /~.",
+  last: "Cathain /a chonaic tú ~ /den uair dheireanach?",
+  promise: "Geallaim /duit /~.",
+  cause: "D’fhanamar /toisc /~.",
+  intend: "Tá sé /i gceist agam /~.",
+  advice: "Ba chóir /dom /~.",
+  never: "Níor bhuaileamar /le chéile riamh /~.",
+  returned: "Thug sé /~ /ar ais dom.",
+  decided: "Shocraigh /mé /~.",
+  offered: "Thairg mé /~ /di.",
+  belong: "Oibríonn an té /a ghlaoigh /~.",
+  wonder: "N’fheadar /cá bhfuil /~.",
+  effort: "D’éirigh /liom /~.",
+  even: "Leanamar ar aghaidh /cé /~.",
+  possible: "B’fhéidir /go mbeidh orm /~.",
+  suggest: "Cén fáth /nach mbuailfimid le chéile /~?",
+  knew: "Bhí a fhios /agam /~.",
+  unless: "Más gá, /is féidir liom /~.",
+  expected: "Bhí mé /ceaptha /~.",
+  rumor: "Dúradh /linn /~.",
+  left: "Fuair mé /~ /san áit chéanna.",
+  doubt: "An /fíor /~?",
+  wish: "Dá mbeadh am agam, /d’fhéadfainn /~.",
+  given: "Ó tharla /~, /bhí orainn seift a dhéanamh.",
+  might: "B’fhéidir /gur bhuaileamar le chéile /~.",
+  rather: "B’fhearr liom /gan /~.",
+  rare: "Is annamh /a chonaic mé /a leithéid de shlua ~.",
+  admit: "Admhaím /~, /ach bhí roghanna eile againn.",
+  only: "Is ansin amháin /a bhí mé in ann /~.",
+  fact: "Ní dhearna sé /aon difear /~.",
+  risk: "Is ar éigean /a bhí sé d’acmhainn agam /~.",
+  nor: "Ní raibh sé /i gceist agam riamh /~.",
+  evidence: "Thug an fhianaise ar fad /le fios /~.",
+  irony: "Is ~ /a bhuaileamar le chéile /faoi dheireadh.",
+};
+
+// The pronoun in a presentation agrees with the noun.
+export function render(frame, word) {
+  const feminine = ["m’eochair", "mo léarscáil"];
+  return (feminine.includes(word) ? frame.replace("Seo /é /", "Seo /í /") : frame).replace("~", word);
+}

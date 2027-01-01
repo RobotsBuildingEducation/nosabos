@@ -130,6 +130,7 @@ const LoadingMiniGame = lazy(
   optionalComponent(() => import("./LoadingMiniGame")),
 );
 const Conversations = lazy(() => import("./Conversations"));
+const GrammarMode = lazy(() => import("./GrammarMode"));
 const FlashcardSkillTree = lazy(() => import("./FlashcardSkillTree"));
 const Tutor = lazy(() => import("./Tutor"));
 const ConversationsMode = memo(Conversations);
@@ -192,6 +193,7 @@ const rgbToHex = ({ r, g, b }) => {
 const PATH_MODES = [
   "path",
   "flashcards",
+  "grammar",
   "conversations",
   "tutor",
   // "plate" renders nothing inside SkillTree (the Daily Plate home is owned
@@ -2402,6 +2404,7 @@ export default function SkillTree({
   userProgress = { totalXp: 0, lessons: {} },
   dailyPlateSnapshot = null,
   onStartLesson,
+  grammarCourse,
   onCompleteFlashcard, // Callback for flashcard completion with XP
   onRandomPracticeFlashcard, // Callback for random practice (awards XP, resets card)
   pauseMs = 1200,
@@ -2481,13 +2484,14 @@ export default function SkillTree({
   }, [scrollToLatestUnlocked, scrollToLatestUnlockedRef]);
 
   // Select appropriate level props based on current mode
-  const effectiveActiveLevel =
+  const grammar = pathMode === "grammar" ? grammarCourse : null;
+  const effectiveActiveLevel = grammar ? grammar.level :
     pathMode === "path" ? activeLessonLevel : activeFlashcardLevel;
-  const effectiveCurrentLevel =
+  const effectiveCurrentLevel = grammar ? grammar.current :
     pathMode === "path" ? currentLessonLevel : currentFlashcardLevel;
-  const effectiveOnLevelChange =
+  const effectiveOnLevelChange = grammar ? grammar.change :
     pathMode === "path" ? onLessonLevelChange : onFlashcardLevelChange;
-  const effectiveLevelCompletionStatus =
+  const effectiveLevelCompletionStatus = grammar ? grammar.status :
     pathMode === "path"
       ? lessonLevelCompletionStatus
       : flashcardLevelCompletionStatus;
@@ -3043,7 +3047,7 @@ export default function SkillTree({
             currentLevel={effectiveCurrentLevel}
             activeCEFRLevel={effectiveActiveLevel}
             onLevelChange={effectiveOnLevelChange}
-            levelProgress={levelProgress}
+            levelProgress={grammar ? grammar.percent : levelProgress}
             supportLang={supportLang}
             levelCompletionStatus={effectiveLevelCompletionStatus}
           />
@@ -3052,7 +3056,7 @@ export default function SkillTree({
         {/* Shared course progress header */}
         {!isConversationStyleMode && (
           <CourseProgressHeader totalXp={totalXp} activeLevel={effectiveActiveLevel} supportLang={supportLang}
-            percentage={(pathMode === "path" ? getAllLessonProgress(userProgress, targetLang) : getAllFlashcardProgress(userProgress, targetLang))[effectiveActiveLevel].percentage} />
+            percentage={grammar ? grammar.percent : (pathMode === "path" ? getAllLessonProgress(userProgress, targetLang) : getAllFlashcardProgress(userProgress, targetLang))[effectiveActiveLevel].percentage} />
         )}
 
         {/* Only the open mode is mounted. Leaving one closes it for good: its
@@ -3060,6 +3064,17 @@ export default function SkillTree({
             progress update. Never hide a mode with CSS instead. */}
         {openMode === "path" && (
           <ModeStage key="path">{pathModeContent}</ModeStage>
+        )}
+        {openMode === "grammar" && grammar && (
+          <ModeStage key="grammar">
+            <FeatureErrorBoundary>
+              <Suspense fallback={<SkillTreeModeFallback />}>
+                <GrammarMode key={[activeNpub, targetLang, grammar.level, goalSessionKey].join("/")}
+                  {...grammar} targetLang={targetLang} npub={activeNpub} pauseMs={pauseMs}
+                  dailyActive={plateSessionActive && dailyPlateSnapshot?.byKind?.grammar?.done === false} />
+              </Suspense>
+            </FeatureErrorBoundary>
+          </ModeStage>
         )}
         {openMode === "flashcards" && (
           <ModeStage key="flashcards">

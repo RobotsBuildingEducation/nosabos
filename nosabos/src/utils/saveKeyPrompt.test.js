@@ -103,3 +103,16 @@ test("the window opens by itself on calm screens only", () => {
     assert.equal(opens(mode, { hasEndedCall: true }), false);
   assert.equal(isSaveKeyScreen({ viewMode: "lesson", pathMode: "alphabet" }), false);
 });
+
+test("a first Grammar task is due after three cards, even outside Today's Focus", () => {
+  for (const firstDay of [TODAY, FIRST_DAY]) {
+    const user = learner({ dailyQuestFirstDayKey: firstDay, grammarDailyActivity: { es: { [TODAY]: 2 } } });
+    assert.equal(startsSaveKeyPrompt(user, TODAY, NOW), false);
+    user.progress.grammarDailyActivity.es[TODAY]++;
+    assert.equal(startsSaveKeyPrompt(user, TODAY, NOW), true);
+    assert.equal(isSaveKeyScreen({ viewMode: "skillTree", pathMode: "grammar" }), true);
+    user.saveKeyPrompt = { dueAt: NOW, shownAt: NOW };
+    assert.equal(startsSaveKeyPrompt(user, TODAY, NOW), false);
+    assert.equal(isSaveKeyDue(user), false);
+  }
+});

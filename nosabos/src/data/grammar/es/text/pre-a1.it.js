@@ -1,0 +1,23 @@
+// slug: [name, the reason, and what each sentence means]
+export default {
+  origin: ["Sono di", "Soy de più un luogo dice da dove vieni.", "Vengo dal Perù.", "Vengo dal Cile.", "Vengo dalla Spagna.", "Vengo dalla Colombia."],
+  feeling: ["Come sto adesso", "Estoy dice come ti senti adesso. Dopo può cambiare.", "Sto male.", "Sono felice.", "Sono triste.", "Sto molto bene."],
+  have: ["Quello che ho", "Tengo vuol dire ho. Non serve dire yo.", "Ho un gatto.", "Ho una sorella.", "Ho tre figli.", "Ho un cane."],
+  name: ["Dire il tuo nome", "Me llamo è come mi chiamo. Per ora imparalo tutto intero.", "Mi chiamo Luis.", "Mi chiamo Carmen.", "Mi chiamo Diego.", "Mi chiamo Sofía."],
+  articles: ["Il, la, un, una", "Ogni nome è maschile (el, un) o femminile (la, una).", "il caffè", "il tavolo", "una casa", "un libro"],
+  plural: ["Uno o tanti", "Dopo una vocale aggiungi -s, dopo una consonante -es.", "due libri", "tre tavoli", "quattro hotel", "due città"],
+  owners: ["Mio e tuo", "Mi è mio o mia, tu è tuo o tua. Non cambiano e non vogliono l'articolo.", "tua mamma", "la mia casa", "il tuo cane", "il mio nome"],
+  description: ["È + una descrizione", "Es dice com'è una cosa.", "È piccolo.", "È facile.", "È caro.", "È importante."],
+  colors: ["Il colore va dopo", "Il colore va dopo la cosa e concorda con lei. Azul ha una sola forma per tutti e due.", "la casa bianca", "la macchina rossa", "il tavolo nero", "la porta blu"],
+  what: ["Chiedere cos'è", "¿Qué es…? chiede che cos'è una cosa.", "Che cos'è quello?", "Che cos'è quella cosa laggiù?", "Che cos'è un'arepa?", "Che cos'è il mate?"],
+  where: ["Chiedere dov'è", "¿Dónde está…? chiede dov'è una cosa sola.", "Dov'è l'uscita?", "Dov'è l'hotel?", "Dov'è la stazione?", "Dov'è la mia borsa?"],
+  no: ["Mettere \"no\" davanti", "Per negare metti no subito prima del verbo. Il resto non cambia.", "Non capisco.", "Non voglio caffè.", "Non ho fame.", "Non parlo inglese."],
+  want: ["Volere una cosa", "Quiero vuol dire voglio. Poi aggiungi la cosa.", "Voglio del pane.", "Voglio un caffè.", "Voglio una mela.", "Voglio un tavolo."],
+  need: ["Avere bisogno di una cosa", "Necesito vuol dire ho bisogno di, ma senza di: necesito agua.", "Ho bisogno di acqua.", "Ho bisogno di un taxi.", "Ho bisogno di un medico.", "Ho bisogno di più tempo."],
+  like: ["Mi piace una cosa", "Me gusta funziona come mi piace, per una cosa sola. Tieni el o la.", "Mi piace la musica.", "Mi piace il cioccolato.", "Mi piace la spiaggia.", "Mi piace la tua casa."],
+  "and-or": ["E, o", "Y aggiunge qualcosa, o fa scegliere.", "pane e caffè", "Tè o caffè?", "mia mamma e mio papà", "Oggi o domani?"],
+  with: ["Con, senza", "Con è uguale all'italiano e sin vuol dire senza.", "caffè con latte", "tè senza zucchero", "riso con pollo", "acqua naturale"],
+  "think-so": ["Credo di sì", "Creo que sí è credo di sì. In spagnolo ci vuole que, non di.", "Credo di no.", "Credo che lui sì.", "Credo che oggi no.", "Credo che domani sì."],
+  greeting: ["Due modi di chiedere come va", "¿Cómo estás? è per amici e famiglia. ¿Cómo está? è più rispettoso, come con il Lei.", "Come sta, signora Ruiz?", "Come stai, Luis?", "Come sta, professore?", "Come stai, Pedro?"],
+  order: ["Ordinare con cortesia", "¿Me da…? chiede qualcosa a qualcuno in modo gentile.", "Mi dà un tè, per favore?", "Mi dà il conto, per favore?", "Mi dà una bottiglia d'acqua, per favore?", "Mi dà il menù, per favore?"],
+};

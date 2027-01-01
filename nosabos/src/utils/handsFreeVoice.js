@@ -512,7 +512,7 @@ export function normalizeSpokenCefrLevel(value = "") {
 }
 
 const BROWSE_LEVELS = Object.freeze(["Pre-A1", "A1", "A2", "B1", "B2", "C1", "C2"]);
-const BROWSE_PATH_MODE = Object.freeze({ lessons: "path", flashcards: "flashcards", tutor: "tutor" });
+const BROWSE_PATH_MODE = Object.freeze({ lessons: "path", flashcards: "flashcards", grammar: "grammar", tutor: "tutor" });
 
 /**
  * Decide what a voice "go to B2" (browse_level) should do — pure, no side
@@ -539,7 +539,8 @@ export function resolveVoiceLevelBrowse({
   const modeReq = String(mode || "").trim().toLowerCase();
   const named = /lesson|path|skill/.test(modeReq)
     ? "lessons"
-    : /flash|card/.test(modeReq)
+    : /grammar/.test(modeReq) ? "grammar"
+    : /flash|card|vocabulary/.test(modeReq)
       ? "flashcards"
       : /tutor/.test(modeReq)
         ? "tutor"

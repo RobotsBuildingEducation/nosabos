@@ -1,0 +1,23 @@
+// slug: [name, the reason, and what each sentence means]
+export default {
+  origin: ["I am from", "Soy de plus a place says where you are from.", "I'm from Peru.", "I'm from Chile.", "I'm from Spain.", "I'm from Colombia."],
+  feeling: ["How I am right now", "Estoy is for how you feel now. It can change later.", "I'm not well.", "I'm happy.", "I'm sad.", "I'm very well."],
+  have: ["What I have", "Tengo means I have. You don't need the word for I.", "I have a cat.", "I have a sister.", "I have three children.", "I have a dog."],
+  name: ["Saying your name", "Me llamo is like saying I call myself. Learn it whole for now.", "My name is Luis.", "My name is Carmen.", "My name is Diego.", "My name is Sofía."],
+  articles: ["The and a", "Every noun is masculine (el, un) or feminine (la, una).", "the coffee", "the table", "a house", "a book"],
+  plural: ["One or many", "Add -s after a vowel and -es after a consonant.", "two books", "three tables", "four hotels", "two cities"],
+  owners: ["My and your", "Mi is my and tu is your. They're the same for el and la words.", "your mom", "my house", "your dog", "my name"],
+  description: ["It is + a description", "Es says what something is like.", "It's small.", "It's easy.", "It's expensive.", "It's important."],
+  colors: ["Color after the thing", "The color comes after the thing and matches it. Azul has one form for both.", "the white house", "the red car", "the black table", "the blue door"],
+  what: ["Asking what something is", "¿Qué es…? asks what something is.", "What is that?", "What is that over there?", "What is an arepa?", "What is mate?"],
+  where: ["Asking where something is", "¿Dónde está…? asks where one thing is.", "Where is the exit?", "Where is the hotel?", "Where is the station?", "Where is my bag?"],
+  no: ["Putting \"no\" in front", "To say no, put no right before the verb. Nothing else changes.", "I don't understand.", "I don't want coffee.", "I'm not hungry.", "I don't speak English."],
+  want: ["Want + a thing", "Quiero means I want. Add the thing.", "I want bread.", "I want a coffee.", "I want an apple.", "I want a table."],
+  need: ["Need + a thing", "Necesito means I need. Add the thing.", "I need water.", "I need a taxi.", "I need a doctor.", "I need more time."],
+  like: ["Liking one thing", "Me gusta is for liking one thing. Keep el or la.", "I like music.", "I like chocolate.", "I like the beach.", "I like your house."],
+  "and-or": ["And, or", "Y adds something and o gives a choice.", "bread and coffee", "Tea or coffee?", "my mom and my dad", "Today or tomorrow?"],
+  with: ["With, without", "Con means with and sin means without.", "coffee with milk", "tea without sugar", "rice with chicken", "still water"],
+  "think-so": ["I think so", "Creo que sí is I think so. In Spanish you need que.", "I don't think so.", "I think he does.", "I don't think so today.", "I think so, tomorrow."],
+  greeting: ["Two ways to ask how someone is", "¿Cómo estás? is for friends and family. ¿Cómo está? is more respectful.", "How are you, Mrs. Ruiz?", "How are you, Luis?", "How are you, Professor?", "How are you, Pedro?"],
+  order: ["Ordering politely", "¿Me da…? asks someone to give you something, politely.", "Could I have a tea, please?", "Could I have the bill, please?", "Could I have a bottle of water, please?", "Could I have the menu, please?"],
+};

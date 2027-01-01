@@ -288,6 +288,7 @@ import {
 } from "./utils/companionMemory";
 import {
   hasLegacyRootData,
+  pruneDayEntries,
   migrateUserToSchemaV2,
   USER_SCHEMA_VERSION,
 } from "./utils/userDataSchema";
@@ -375,7 +376,11 @@ import {
 } from "./utils/patreonDrawerReturn";
 import { waitForGameLoaderExploration } from "./utils/gameLoaderTiming";
 import { LESSON_COUNTS, getLessonLevelFromId } from "./utils/cefrProgress";
-import { CEFR_LEVEL_COUNTS as FLASHCARD_LEVEL_COUNTS } from "./data/flashcards/constants";
+import { GRAMMAR_COUNTS, hasGrammarDeck } from "./data/grammar/constants";
+import { grammarCopy } from "./data/grammar/copy";
+import { matchGrammarCard } from "./utils/grammarMemoryBridge";
+import { grammarCredit, grammarLevels, grammarXp } from "./utils/grammarReview";
+import { CEFR_LEVELS as COURSE_LEVELS, CEFR_LEVEL_COUNTS as FLASHCARD_LEVEL_COUNTS } from "./data/flashcards/constants";
 import {
   COURSE_PROGRESS_COLLECTION,
   COURSE_PROGRESS_SCHEMA_VERSION,
@@ -711,6 +716,7 @@ const REPAIR_MODE_TO_SURFACE = {
   tutor: "tutor",
   speak: "tutor",
   flashcards: "flashcards",
+  grammar: "grammar",
 };
 
 // The "Task complete" overlay is not a Chakra modal, so it marks itself.
@@ -4763,6 +4769,7 @@ export default function App() {
       "alphabet",
       "path",
       "flashcards",
+      ...(hasGrammarDeck(resolvedTargetLang) ? ["grammar"] : []),
       "conversations",
       "tutor",
     ];
@@ -4798,7 +4805,7 @@ export default function App() {
       setPathMode("plate");
     }
     lastPathTargetRef.current = rawTargetLang;
-  }, [pathMode, user]);
+  }, [pathMode, user, resolvedTargetLang]);
 
   // Tutorial mode state
   const [isTutorialMode, setIsTutorialMode] = useState(false);
@@ -5768,6 +5775,7 @@ export default function App() {
     (viewMode === "skillTree" &&
       (pathMode === "tutor" || pathMode === "conversations")) ||
     proficiencyTestOpen ||
+    useModalStore.getState().grammarPractice ||
     useModalStore.getState().flashcardPracticeOpen ||
     ["speaking", "thinking"].includes(useHandsFreeVoiceStore.getState().status),
   );
@@ -7032,6 +7040,59 @@ export default function App() {
   // can launch a lesson without depending on this per-render function.
   const handleStartLessonRef = useRef(handleStartLesson);
   handleStartLessonRef.current = handleStartLesson;
+
+  const persistGrammarReview = useCallback(async (result) => {
+    const npub = resolveNpub();
+    const { card, rating } = result;
+    const lang = card.language;
+    if (!npub || lang !== resolvedTargetLang || !hasGrammarDeck(lang)) throw new Error("Invalid grammar session");
+    const now = new Date();
+    const ref = doc(database, "users", npub, "languageGrammarCards", lang + "_" + card.id);
+    const alongside = {
+      read: async tx => (await tx.get(ref)).data() || {},
+      write(tx, prior) {
+        const credit = grammarCredit(prior, result);
+        tx.set(ref, {
+          targetLang: lang, cardId: card.id, patternId: card.patternId, cefrLevel: card.level, lastAttemptId: result.attemptId,
+          ...buildFlashcardReviewUpdate(prior, rating, now), ...credit,
+        }, { merge: true });
+        if (credit.collected && !prior.collected) {
+          tx.set(doc(database, "users", npub, COURSE_PROGRESS_COLLECTION, lang), {
+            schemaVersion: COURSE_PROGRESS_SCHEMA_VERSION,
+            targetLang: lang, updatedAt: now.toISOString(),
+            grammar: { levels: { [toCourseLevelKey(card.level)]: {
+              completed: increment(1), total: GRAMMAR_COUNTS[lang][card.level],
+            } } },
+          }, { merge: true });
+        }
+      },
+    };
+    const xp = rating === "again" ? 0 : grammarXp(result);
+    if (xp) {
+      await awardXp(npub, xp, lang, {
+        source: "grammar", alongside, idempotencyKey: "grammar-" + result.attemptId,
+      });
+    } else {
+      // Zero-XP reviews still count. Save the daily counter and the review
+      // together just as awardXp does for a correct answer.
+      const userRef = doc(database, "users", npub);
+      const day = getLocalDayKey(now);
+      const days = await runTransaction(database, async tx => {
+        const [prior, account] = await Promise.all([alongside.read(tx), tx.get(userRef)]);
+        const activity = account.data()?.progress?.grammarDailyActivity?.[lang] || {};
+        if (prior.lastAttemptId === result.attemptId) return activity;
+        const next = { ...pruneDayEntries(activity, day), [day]: (Number(activity[day]) || 0) + 1 };
+        alongside.write(tx, prior);
+        tx.update(userRef, { [`progress.grammarDailyActivity.${lang}`]: next, updatedAt: now.toISOString() });
+        return next;
+      });
+      if (resolveNpub() !== npub) return;
+      const progress = useUserStore.getState().user?.progress || {};
+      patchUser({ progress: {
+        ...progress, grammarDailyActivity: { ...progress.grammarDailyActivity, [lang]: days },
+      } });
+    }
+  }, [resolveNpub, resolvedTargetLang, patchUser]);
 
   const persistFlashcardReview = useCallback(
     async (card) => {
@@ -9545,6 +9606,25 @@ export default function App() {
     resolvedTargetLang,
   ]);
 
+  const grammarCourse = useMemo(() => grammarLevels({
+    levels: COURSE_LEVELS,
+    totals: GRAMMAR_COUNTS[resolvedTargetLang],
+    completed: level => getCourseLevelStats(userProgress.courseSummary, "grammar", level).completed,
+    placement: user?.proficiencyPlacements?.[resolvedTargetLang],
+    selected: user?.progress?.activeGrammarLevels?.[resolvedTargetLang],
+    unlockAll: isTestUnlockActive,
+  }), [userProgress.courseSummary, resolvedTargetLang, user?.proficiencyPlacements,
+    user?.progress?.activeGrammarLevels, isTestUnlockActive]);
+  const changeGrammarLevel = useCallback((level) => {
+    const lang = resolvedTargetLang;
+    if (!activeNpub || !hasGrammarDeck(lang) || !grammarCourse.unlocked.includes(level)) return;
+    const progress = useUserStore.getState().user?.progress || {};
+    patchUser({ progress: { ...progress, activeGrammarLevels: { ...progress.activeGrammarLevels, [lang]: level } } });
+    updateDoc(doc(database, "users", activeNpub), {
+      [`progress.activeGrammarLevels.${lang}`]: level,
+    }).catch(error => console.warn("Could not save grammar level", error));
+  }, [resolvedTargetLang, activeNpub, grammarCourse, patchUser]);
+
   // Legacy: Combined current level (for backwards compatibility)
   const currentCEFRLevel = useMemo(() => {
     // Find the highest level that's unlocked in both modes
@@ -9752,6 +9832,7 @@ export default function App() {
               level,
               activeLessonLevels: { [lang]: level },
               activeFlashcardLevels: { [lang]: level },
+              activeGrammarLevels: { [lang]: level },
             },
             learningIntelligence: { [lang]: nextBucket },
             updatedAt: now,
@@ -9778,6 +9859,7 @@ export default function App() {
             ...latest.progress?.activeLessonLevels,
             [lang]: level,
           },
+          activeGrammarLevels: { ...latest.progress?.activeGrammarLevels, [lang]: level },
           activeFlashcardLevels: {
             ...latest.progress?.activeFlashcardLevels,
             [lang]: level,
@@ -10426,6 +10508,7 @@ export default function App() {
             ),
           );
     if (lessonAvailable) kinds.push("learn");
+    if (hasGrammarDeck(resolvedTargetLang)) kinds.push("grammar");
     // Phonics is electable only for languages that have an alphabet deck.
     if (ALPHABET_LANGS.includes(resolvedTargetLang)) kinds.push("phonics");
     return kinds;
@@ -11066,6 +11149,13 @@ export default function App() {
         const stepsDone = plateSnapshot.byKind?.repair?.count || 0;
         const step = getNextRepairStep(repairPlanToday, stepsDone);
         if (step) {
+          const matched = await matchGrammarCard(resolvedTargetLang, step.item?.skillTag);
+          if (matched) {
+            step.mode = "grammar";
+            step.plan = { ...step.plan, grammarCardId: matched.sentences.find(s => s.id === step.item?.sourceContext || s.answer === step.item?.expectedAnswer)?.id ?? matched.id, recommendedMode: "grammar" };
+          } else if (step.mode === "grammar" || step.item?.skillTag?.startsWith("grammar:")) {
+            step.mode = "lesson";
+          }
           const repairPhonicsCards =
             step.mode === "phonics"
               ? await loadAuthoredPhonicsFocusCards({
@@ -11130,6 +11220,10 @@ export default function App() {
       }
       if (kind === "phonics") {
         goToSkillTreeMode("alphabet");
+        return;
+      }
+      if (kind === "grammar" && hasGrammarDeck(resolvedTargetLang)) {
+        goToSkillTreeMode("grammar");
         return;
       }
       if (kind === "review") {
@@ -11460,6 +11554,7 @@ export default function App() {
         destination !== "close_overlays"
       ) {
         useModalStore.getState().closeFlashcardPractice?.();
+        useModalStore.getState().closeGrammarPractice();
         setRepairModalOpen(false);
         setPlateCelebration(null);
         leaveSaveKey();
@@ -11476,6 +11571,7 @@ export default function App() {
             ? "repair"
             : wasGoalActive
               ? "goal"
+              : pathMode === "grammar" && viewMode === "skillTree" ? "grammar"
               : wasFlashcardPracticeOpen || pathMode === "flashcards"
                 ? "review"
                 : viewMode === "lesson"
@@ -11608,6 +11704,13 @@ export default function App() {
         case "chat":
         case "game": {
           const targetTab = destination === "chat" ? "realtime" : destination;
+          if (viewMode !== "lesson" || !activeTabs.includes(targetTab)) {
+            if (targetTab === "vocabulary" || (targetTab === "grammar" && hasGrammarDeck(resolvedTargetLang))) {
+              const mode = targetTab === "grammar" ? "grammar" : "flashcards";
+              goToSkillTreeMode(mode);
+              return { ok: true, destination: mode };
+            }
+          }
           if (viewMode === "lesson") {
             if (!activeTabs.includes(targetTab)) {
               return {
@@ -11673,6 +11776,7 @@ export default function App() {
         case "activity": {
           closeAllVoiceOverlays();
           useModalStore.getState().closeFlashcardPractice?.();
+          useModalStore.getState().closeGrammarPractice();
           const alreadyOnPlate =
             viewMode === "skillTree" && pathMode === "plate";
           if (!alreadyOnPlate) {
@@ -11696,6 +11800,7 @@ export default function App() {
         case "companion": {
           closeAllVoiceOverlays();
           useModalStore.getState().closeFlashcardPractice?.();
+          useModalStore.getState().closeGrammarPractice();
           const alreadyOnPlate =
             viewMode === "skillTree" && pathMode === "plate";
           if (!alreadyOnPlate) {
@@ -11719,6 +11824,7 @@ export default function App() {
         case "edit_companion": {
           closeAllVoiceOverlays();
           useModalStore.getState().closeFlashcardPractice?.();
+          useModalStore.getState().closeGrammarPractice();
           const alreadyOnPlate =
             viewMode === "skillTree" && pathMode === "plate";
           if (!alreadyOnPlate) {
@@ -11742,6 +11848,7 @@ export default function App() {
         case "achievements": {
           closeAllVoiceOverlays();
           useModalStore.getState().closeFlashcardPractice?.();
+          useModalStore.getState().closeGrammarPractice();
           const alreadyOnPlate =
             viewMode === "skillTree" && pathMode === "plate";
           if (!alreadyOnPlate) {
@@ -12149,6 +12256,7 @@ export default function App() {
             ceilings: {
               lessons: currentLessonLevel,
               flashcards: currentFlashcardLevel,
+              grammar: grammarCourse.current,
               // Tutor's ceiling mirrors SkillTree's maxProficiencyLevel.
               tutor:
                 CEFR_LEVELS[
@@ -12165,6 +12273,10 @@ export default function App() {
           const { level: normalizedLevel, place } = browse;
           const placeName = place === "tutor" ? "the tutor" : place;
           if (place === "lessons") handleLessonLevelChange(normalizedLevel);
+          if (place === "grammar") {
+            if (!hasGrammarDeck(resolvedTargetLang)) return { ok: false, error: "No grammar deck for this language." };
+            changeGrammarLevel(normalizedLevel);
+          }
           if (place === "flashcards")
             handleFlashcardLevelChange(normalizedLevel);
           if (place === "tutor") {
@@ -13919,6 +14031,7 @@ export default function App() {
     canOpen: () =>
       !isLaunchingPlateCourse &&
       !isPhonicsBusyRef.current &&
+      !useModalStore.getState().grammarPractice &&
       canPresentQuietModal(),
     open: openSaveKey,
   };
@@ -14897,6 +15010,11 @@ export default function App() {
                     dailyPlateSnapshot={plateSnapshot}
                     plateSessionActive={plateSessionActive}
                     onStartLesson={handleStartLesson}
+                    grammarCourse={pathMode === "grammar" && hasGrammarDeck(resolvedTargetLang) ? {
+                      ...grammarCourse, lang: appLanguage, change: changeGrammarLevel,
+                      dailyCount: user?.progress?.grammarDailyActivity?.[resolvedTargetLang]?.[plateDayKey] || 0,
+                      onComplete: persistGrammarReview,
+                    } : null}
                     onCompleteFlashcard={handleCompleteFlashcard}
                     onRandomPracticeFlashcard={handleRandomPracticeFlashcard}
                     pauseMs={user?.progress?.pauseMs ?? DEFAULT_VOICE_PAUSE_MS}
@@ -16826,22 +16944,12 @@ function BottomActionBar({
     },
     {
       id: "flashcards",
-      label:
-        t?.app_mode_cards ||
-        uiCopy(appLanguage, {
-          en: "Cards",
-          es: "Tarjetas",
-          pt: "Cartões",
-          it: "Schede",
-          fr: "Cartes",
-          de: "Karten",
-          ja: "カード",
-          hi: "कार्ड्स",
-          ar: "البطاقات",
-          zh: "卡片",
-        }),
+      label: t?.app_mode_cards || uiCopy(appLanguage, grammarCopy.vocabulary),
       icon: PiCardsBold,
     },
+    ...(hasGrammarDeck(targetLang)
+      ? [{ id: "grammar", label: uiCopy(appLanguage, grammarCopy.title), icon: CiEdit }]
+      : []),
     ...(ALPHABET_LANGS.includes(targetLang)
       ? [
           {

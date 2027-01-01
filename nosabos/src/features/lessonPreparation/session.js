@@ -12,6 +12,7 @@ export function lessonPreparationScope({
 export function createLessonPreparationSession(context, prepare, random = Math.random, selectOptions = () => ({}), initialMode = context.lesson?.modes?.[0]) {
   let disposed = false;
   let sequence = 0;
+  let session = null;
   const scope = lessonPreparationScope(context);
   const controllers = new Set();
   const modes = context.lesson?.modes || [];
@@ -23,7 +24,7 @@ export function createLessonPreparationSession(context, prepare, random = Math.r
       id: ++sequence,
       mode,
       context: latest,
-      options: selectOptions(mode, latest),
+      options: selectOptions(mode, latest, session?.current),
       signal: controller.signal,
       cancel: () => controller.abort()
     };
@@ -31,7 +32,7 @@ export function createLessonPreparationSession(context, prepare, random = Math.r
     ticket.session = session;
     return ticket;
   };
-  const session = {
+  session = {
     scope,
     started: false,
     finished: false,

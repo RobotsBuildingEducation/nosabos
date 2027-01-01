@@ -1,3 +1,4 @@
+import { GRAMMAR_COUNTS } from "../data/grammar/constants.js";
 import { CEFR_LEVEL_COUNTS, CEFR_LEVELS } from "../data/flashcards/constants.js";
 import { LESSON_COUNTS, getLessonLevelFromId } from "./cefrProgress.js";
 
@@ -19,6 +20,7 @@ export function isCourseProgressSubscriptionReady({
 export function shouldSubscribeToCourseProgressMode(pathMode, mode) {
   if (mode === "skillTree") return pathMode === "path";
   if (mode === "flashcards") return pathMode === "flashcards";
+  if (mode === "grammar") return pathMode === "grammar";
   if (mode === "tutor") return pathMode === "tutor";
   return false;
 }
@@ -74,17 +76,18 @@ export function isChallengeLesson(lessonId) {
   return lessonId === "lesson-tutorial-1" || /-quiz$/.test(String(lessonId || ""));
 }
 
-function getModeTotal(mode, level) {
+function getModeTotal(mode, level, targetLang) {
+  if (mode === "grammar") return GRAMMAR_COUNTS[targetLang]?.[level] || 0;
   if (mode === "flashcards") return CEFR_LEVEL_COUNTS[level] || 0;
   if (mode === "skillTree") return LESSON_COUNTS[level] || 0;
   return LESSON_COUNTS[level] || 0;
 }
 
-function createModeLevels(mode) {
+function createModeLevels(mode, targetLang) {
   return CEFR_LEVELS.reduce((levels, level) => {
     levels[toCourseLevelKey(level)] = {
       completed: 0,
-      total: getModeTotal(mode, level),
+      total: getModeTotal(mode, level, targetLang),
     };
     return levels;
   }, {});
@@ -96,6 +99,7 @@ export function createEmptyCourseProgressSummary(targetLang = "es") {
     targetLang: String(targetLang || "es").toLowerCase(),
     skillTree: { levels: createModeLevels("skillTree") },
     flashcards: { levels: createModeLevels("flashcards") },
+    grammar: { levels: createModeLevels("grammar", String(targetLang).toLowerCase()) },
     tutor: { levels: createModeLevels("tutor") },
     migration: { complete: false },
   };
@@ -119,7 +123,7 @@ function countCompletedDocuments(summary, mode, entries = []) {
     const level = getProgressDocumentLevel(mode, data, documentId);
     if (!level) return;
 
-    const isCompleted =
+    const isCompleted = mode === "grammar" ? data.collected === true && !data.splitIntoExercises :
       mode === "flashcards"
         ? data?.completed === true &&
           String(data?.cardId || documentId)
@@ -128,7 +132,7 @@ function countCompletedDocuments(summary, mode, entries = []) {
         : data?.status === "completed";
     if (!isCompleted) return;
     const progressId = String(
-      mode === "flashcards" ? data?.cardId || documentId : data?.lessonId || documentId,
+      mode === "flashcards" || mode === "grammar" ? data?.cardId || documentId : data?.lessonId || documentId,
     );
     if (!progressId || completedIds.has(progressId)) return;
     completedIds.add(progressId);
@@ -143,11 +147,13 @@ export function buildCourseProgressSummary({
   languageLessons = [],
   tutorLanguageLessons = [],
   languageFlashcards = [],
+  languageGrammarCards = [],
 } = {}) {
   const summary = createEmptyCourseProgressSummary(targetLang);
   countCompletedDocuments(summary, "skillTree", languageLessons);
   countCompletedDocuments(summary, "tutor", tutorLanguageLessons);
   countCompletedDocuments(summary, "flashcards", languageFlashcards);
+  countCompletedDocuments(summary, "grammar", languageGrammarCards);
   summary.migration.complete = true;
   return summary;
 }
@@ -164,7 +170,7 @@ export function mergeCourseProgressSummaries(
     ...storedSummary,
     ...calculatedSummary,
   };
-  ["skillTree", "flashcards", "tutor"].forEach((mode) => {
+  ["skillTree", "flashcards", "grammar", "tutor"].forEach((mode) => {
     const calculatedLevels = calculatedSummary?.[mode]?.levels || {};
     const storedLevels = storedSummary?.[mode]?.levels || {};
     const levels = {};

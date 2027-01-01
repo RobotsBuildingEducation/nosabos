@@ -149,7 +149,7 @@ export const refresh = {
   "memoryTomorrow": "لبكرة",
   "memoryLesson": "درس",
   "memoryTutorSession": "جلسة مع المدرس",
-  "memoryFlashcards": "بطاقات",
+  "memoryFlashcards": "المفردات",
   "browse": "اكتشف كل الأدوات",
   "close": "اقفل الأدوات",
   "journey": "اتعلم لغة بثقة",
@@ -173,7 +173,7 @@ export const capabilities = {
   "lessonReviews": "دروس ومراجعات",
   "modes": "أوضاع التدريب",
   "vocabularyCards": "بطاقات مفردات",
-  "modeNames": ["مفردات", "قواعد", "قراءة", "قصص", "محادثة", "مراجعة باللعب", "بطاقات", "مدرس", "الصوتيات"],
+  "modeNames": ["مفردات", "قواعد", "قراءة", "قصص", "محادثة", "مراجعة باللعب", "بطاقات مفردات", "مدرس", "الصوتيات"],
   "scoreLabel": "الدرجة",
   "curriculumBenefit": "مسار CEFR من Pre-A1 لحد C2، فيه {modules} وحدة و{lessonReviews} درس ومراجعة."
 };

@@ -236,7 +236,7 @@ const dict = {
     app_mode_alphabet: "Alfabeto",
     app_mode_phonics: "Fonética",
     app_mode_path: "Lecciones",
-    app_mode_cards: "Tarjetas",
+    app_mode_cards: "Vocabulario",
     app_mode_conversation: "Conversación",
     app_mode_tutor: "Tutor",
     onboarding_final_step_title:
@@ -833,7 +833,7 @@ const dict = {
     mode_game: "Juego",
     // PathSwitcher tabs
     path_switcher_path: "Lecciones",
-    path_switcher_flashcards: "Tarjetas",
+    path_switcher_flashcards: "Vocabulario",
     path_switcher_conversations: "Chat",
     // Session timer modal
     timer_modal_title: "Temporizador de sesión",

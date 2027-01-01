@@ -229,3 +229,39 @@ export async function getGoalFlashcards(focus) {
       }));
   });
 }
+
+// Save only references. A model can select two IDs but never supplies rules,
+// prompts or answers. Resolve the saved IDs against this language's catalog.
+export async function getFocusedGrammarDeck(focus, catalog) {
+  const goal = focus.blueprint;
+  const artifact = await practiceArtifact(focus, "grammar", async () => {
+    if (!goal) {
+      const requested = focus.plan.grammarCardId;
+      const patternId = catalog.find(c => c.id === requested)?.patternId ?? requested;
+      return catalog.filter(c => c.patternId === patternId)
+        .sort((a, b) => Number(b.id === requested) - Number(a.id === requested)).slice(0, 3)
+        .map(c => ({ id: c.id, cardId: patternId }));
+    }
+    // Send one representative per pattern to keep the selection prompt small.
+    const patterns = new Map();
+    for (const card of catalog) {
+      if (!patterns.has(card.patternId)) patterns.set(card.patternId, card);
+    }
+    const reply = await callResponses({
+      input: "Choose exactly two different grammar cards that help most with this goal. Return only a JSON array with their two IDs. " +
+        JSON.stringify({ goal: goal.objective, scenario: goal.scenario, cards: [...patterns.values()].map(c => [c.patternId, c.name, c.sentence.answer]) }),
+    });
+    const ids = new Set(String(reply || "").match(/grammar:[\w-]+:[\w-]+/g));
+    const selected = [...ids].map(id => patterns.get(id)).filter(Boolean);
+    if (selected.length !== 2) throw new Error("Invalid grammar goal selection");
+    return selected.map(card => ({ id: card.id, cardId: card.patternId }));
+  });
+  const entries = artifact.cards.map(item => {
+    const card = catalog.find(c => c.patternId === item.cardId && c.id === item.id);
+    const sentence = card?.sentence;
+    if (!sentence) throw new Error("Unknown grammar exercise");
+    return { ...item, card, sentence };
+  });
+  if (entries.length !== (goal ? 2 : 3)) throw new Error("Incomplete grammar practice");
+  return { entries, outcomes: artifact.outcomes, ownerKey: artifact.ownerKey };
+}

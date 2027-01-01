@@ -156,7 +156,7 @@ export const refresh = {
   "memoryTomorrow": "明日の練習",
   "memoryLesson": "レッスン",
   "memoryTutorSession": "チューターとの練習",
-  "memoryFlashcards": "フラッシュカード",
+  "memoryFlashcards": "語彙",
   "browse": "すべてのツールを見る",
   "close": "ツールを閉じる",
   "journey": "自信を持って言語を学ぼう",
@@ -180,7 +180,7 @@ export const capabilities = {
   "lessonReviews": "レッスンと復習",
   "modes": "練習モード",
   "vocabularyCards": "語彙カード",
-  "modeNames": ["語彙", "文法", "読解", "物語", "会話", "ゲームで復習", "フラッシュカード", "チューター", "フォニックス"],
+  "modeNames": ["語彙", "文法", "読解", "物語", "会話", "ゲームで復習", "語彙カード", "チューター", "フォニックス"],
   "scoreLabel": "スコア",
   "curriculumBenefit": "Pre-A1からC2までのCEFR学習パス。{modules}モジュールと{lessonReviews}のレッスン・復習。"
 };

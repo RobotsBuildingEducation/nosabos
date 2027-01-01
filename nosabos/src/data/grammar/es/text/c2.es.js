@@ -1,0 +1,22 @@
+// slug: [name, the reason]. Learners who use the app in Spanish need no translation.
+export default {
+  narrative: ["Contar un momento con moría", "Los escritores usan moría en vez de murió para detener un solo instante."],
+  literary: ["Un pasado literario", "En los libros, fuera y viera pueden significar había sido y había visto."],
+  "there-are": ["Los hay que…", "Los o las ocupa el lugar del nombre que falta y va antes de hay."],
+  "le-lo": ["Le o lo, según la región", "Casi todos los países dicen lo para un hombre. En el centro de España se oye mucho le."],
+  "all-more": ["Tanto más… cuanto que", "Tanto más … cuanto que dice que una razón lo hace aún más fuerte."],
+  epithet: ["Adelantar la descripción", "Antes del nombre, la descripción añade emoción en vez de información."],
+  "never-life": ["En mi vida", "En mi vida delante del verbo ya significa nunca, así que no hace falta no."],
+  "not-without": ["No sin antes", "No sin antes más el verbo sin cambios añade lo que se hizo primero."],
+  mock: ["¡Ni que fuera…!", "¡Ni que…! con -ra se burla de una idea que claramente no es verdad."],
+  whether: ["Quisiera o no", "Usa la vocal cambiada en presente y -ra en pasado, y luego o no."],
+  "say-what": ["Digan lo que digan", "El verbo se repite alrededor de lo que, como o quien."],
+  "while-true": ["Si bien", "Si bien admite un punto antes de decir otro más fuerte. No es una condición."],
+  discourse: ["Dicho esto", "Dicho esto y aclarada la duda cierran un punto y abren otro. Concuerdan con el nombre."],
+  "had-known": ["De haberlo sabido", "De haber más -ado o -ido reemplaza toda la parte con si."],
+  "colloquial-if": ["Si lo sé, no vengo", "Al conversar, dos presentes sencillos hacen el trabajo de hubiera y habría."],
+  "not-even": ["Ni aunque me pagaran", "Así con -ra dice ni aunque, en el habla viva."],
+  vos: ["Vos y vosotros a fondo", "Con vos la orden pierde la -r: vení, decí. Con vosotros acaba en -d, y la quita ante os: sentaos."],
+  "three-tones": ["Un mensaje, tres tonos", "El mismo mensaje puede ser un cartel, un favor o una orden. La persona decide."],
+  irony: ["Ironía", "La ironía elogia lo que salió mal. El tono de voz hace el resto."],
+};

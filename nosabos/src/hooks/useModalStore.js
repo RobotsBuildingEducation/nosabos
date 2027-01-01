@@ -63,6 +63,10 @@ const useModalStore = create((set) => ({
       isReviewSession: false,
     }),
 
+  grammarPractice: null,
+  openGrammarPractice: (grammarPractice) => set({ grammarPractice }),
+  closeGrammarPractice: () => set({ grammarPractice: null }),
+
   tutorLessonsOpen: false,
   openTutorLessons: () => set({ tutorLessonsOpen: true }),
   closeTutorLessons: () => set({ tutorLessonsOpen: false }),

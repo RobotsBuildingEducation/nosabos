@@ -44,6 +44,7 @@ globalThis.__companionMemTest = {
   },
   recordSrsReinforce: async () => ({ action: "reinforced" }),
   lockIns: [],
+  grammarSignals: [],
   recordGraded: (args) => gradedCalls.push(args),
   nextAiReply: (input) => {
     aiPrompts.push(input);
@@ -56,6 +57,11 @@ globalThis.__companionMemTest = {
 };
 
 const imports = {
+  "./grammarMemoryBridge": `
+    const canMatchGrammar = (lang, mode) => lang === "es" && ["grammar", "tutor", "lesson", "realtime"].includes(mode);
+    const grammarLabels = async () => ["grammar:es-preterite-ir"];
+    const signalGrammar = async (...args) => globalThis.__companionMemTest.grammarSignals.push(args);
+  `,
   "./learningIntelligence": `
     const currentGoalFocus = () => globalThis.__companionMemTest.getGoalFocus();
     const recordGradedOutcome = async (args) => { globalThis.__companionMemTest.recordGraded(args); return null; };
@@ -137,6 +143,7 @@ function resetState() {
   aiReplies = null;
   aiPrompts = [];
   globalThis.__companionMemTest.lockIns.length = 0;
+  globalThis.__companionMemTest.grammarSignals.length = 0;
 }
 
 test("session-aware retention keeps slips across skipped days until repaired", async () => {
@@ -412,6 +419,26 @@ const helpWith = (extra = {}) => mem.captureCompanionMemory({
   assisted: true, now: new Date("2026-10-01T12:00:00"), ...extra,
 });
 const miss = (extra = {}) => helpWith({ assisted: false, userAnswer: "el papel", ...extra });
+
+test("tutor grammar matches nudge only Grammar and direct reviews do not double count", async () => {
+  resetState();
+  const skillTag = "grammar:es-preterite-ir";
+  aiReplies = [JSON.stringify({ tag: skillTag, fix: "fui" })];
+  await miss({ sourceMode: "tutor", concept: "I went", expectedAnswer: "fui", userAnswer: "iba" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(srsCalls.length, 0);
+  const signals = globalThis.__companionMemTest.grammarSignals;
+  assert.deepEqual(signals.map(args => args.slice(1, 4)), [["es", skillTag, "slip"]]);
+  await miss({ sourceMode: "grammar", sourceContext: "grammar:es:preterite-ir",
+    skillTag, concept: "We went", expectedAnswer: "fuimos", userAnswer: "vamos" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(srsCalls.length, 0);
+  assert.equal(signals.length, 1);
+  aiReplies = [JSON.stringify({ tag: "vocab:pan", fix: "pan" })];
+  await miss({ sourceMode: "tutor", concept: "bread", expectedAnswer: "pan" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(srsCalls.map(call => call.expectedAnswer), ["pan"]);
+});
 
 test("looking at the answer saves a weak spot for tomorrow without touching the Score", async () => {
   resetState();

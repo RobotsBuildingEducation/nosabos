@@ -4,6 +4,7 @@ const QUEST_ACTIVITY_FIELDS = [
   "speakDailyActivity",
   "conversationDailyActivity",
   "phonicsDailyActivity",
+  "grammarDailyActivity",
   "repairDailyActivity",
   "goalDailyActivity",
 ];

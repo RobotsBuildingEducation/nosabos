@@ -166,3 +166,26 @@ test("goal recall fallback preserves exact goal chunks and uses separate artifac
   // Only one bounded goal flashcard field per language/day, even after replacement.
   assert.equal(Object.keys([...remote.values()][0]).length, 1);
 });
+
+test("Grammar repairs rotate three authored sentences and goals cannot invent cards", async () => {
+  const { loadGrammarLevel } = await import("../data/grammar/loader.js");
+  const catalog = await loadGrammarLevel("es", "Pre-A1");
+  const focus = repair("grammar");
+  focus.plan.grammarCardId = catalog[0].patternId;
+  const calls = modelCalls;
+  const { entries } = await decks.getFocusedGrammarDeck(focus, catalog);
+  assert.equal(modelCalls, calls);
+  assert.equal(new Set(entries.map(e => e.id)).size, 3);
+  assert.ok(entries.every(e => e.card.patternId === catalog[0].patternId && e.card.sentence === e.sentence));
+  await decks.savePracticeOutcome(focus, "grammar", entries[0], true);
+  const restored = await decks.getFocusedGrammarDeck(focus, catalog);
+  assert.equal(restored.outcomes[entries[0].id].success, true);
+
+  const goal = { ...focus, blueprint: { dayKey: day, goalId: "grammar", objective: "Introduce myself" } };
+  generated = JSON.stringify([catalog[0].patternId, "invented"]);
+  await assert.rejects(decks.getFocusedGrammarDeck(goal, catalog), /Invalid grammar/);
+  generated = JSON.stringify([catalog[0].patternId, catalog[4].patternId]);
+  const selected = await decks.getFocusedGrammarDeck(goal, catalog);
+  assert.deepEqual(selected.entries.map(e => e.card), [catalog[0], catalog[4]]);
+  assert.deepEqual(selected.outcomes, {});
+});

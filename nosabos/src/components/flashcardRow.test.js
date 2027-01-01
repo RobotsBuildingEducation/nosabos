@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const source = readFileSync(
-  new URL("./FlashcardSkillTree.jsx", import.meta.url),
+  new URL("./DeckParts.jsx", import.meta.url),
   "utf8",
 );
 
@@ -16,8 +16,8 @@ test("card rows draw in batches instead of all at once", () => {
 
 test("each card glow pauses while the card is off screen", () => {
   const card = source.slice(
-    source.indexOf("const FlashcardCard = "),
-    source.indexOf("function sortByReviewDate"),
+    source.indexOf("const DeckTile = "),
+    source.indexOf("function DashboardStat"),
   );
   const glows = card.match(/animation: "flashcardGlowShift|\$\{activeGlow\}/g);
   const pauses = card.match(/animationPlayState: glowPlayState/g);

@@ -1,0 +1,108 @@
+export const words = {
+  person: "Mia|Anna|Sara|Emma|Nina",
+  hour: "sei|sette|otto|nove|dieci",
+  city: "Berlino|Parigi|Londra|Roma|Madrid",
+  food: "riso|pane|formaggio|zuppa|pesce",
+  action: "aspettare|restare|aiutare|partire|lavorare",
+  reason: "era tardi|pioveva|faceva freddo|era buio|nevicava",
+  item: "il rapporto|il piano|il contratto|il testo|il documento",
+};
+
+export const frames = {
+  "Pre-A1": {
+    home: ["[Abito a] Parigi.", "[Abitiamo a] Londra.", "Sara [abita a] Roma.", "[Abitano a] Madrid."],
+    name: "Mi chiamo ~.",
+    here: [
+      "Anna [è/sono] qui.",
+      "Le chiavi [sono/è] qui.",
+      "Io [sono/è] qui.",
+      "La borsa [è/sono] qui.",
+    ],
+    where: "Dove [è/sono] ~?",
+    want: "Voglio ~.",
+    together: "Abbiamo ~ [e] acqua.",
+    maybe: "Forse alle ~.",
+    please: "Un po’ di ~, per favore.",
+  },
+  "A1": {
+    work: [
+      "Anna [lavorare>lavora] qui.",
+      "Noi [essere>siamo] al lavoro.",
+      "Lui [studiare>studia] qui.",
+      "Loro [insegnare>insegnano] qui.",
+    ],
+    friend: "~ è una [mia/mio] amica.",
+    quantity: "Abbiamo [molti/molto] libri a ~.",
+    when: "Quando [comincia/cominciano] ~?",
+    can: "Tu [puoi/può] ~ oggi?",
+    because: "Siamo rimasti a casa [perché] ~.",
+    perhaps: "Può darsi che lei [dovere>debba] ~.",
+    request: "[Potere>Potrei] avere un po’ di ~, per favore?",
+  },
+  "A2": {
+    arrived: [
+      "Anna è [arrivare>arrivata] ieri.",
+      "Ieri siamo [partire>partiti].",
+      "Lui è [venire>venuto] ieri.",
+      "Ieri sono [tornare>tornati] a casa.",
+    ],
+    object: "~ [mi/io] ha telefonato.",
+    more: "Serve [più/di più di] ~ di ieri.",
+    did: "~ [ha/è] telefonato ieri?",
+    plan: "Pensiamo [di/da] ~.",
+    while: "~ lavorava [quando] ho chiamato.",
+    tomorrow: "Se partiamo ora, domani [essere>saremo] a ~.",
+    command: "È [vietato/vietati] ~ qui!",
+  },
+  "B1": {
+    since: "~ abita qui [da/per] maggio.",
+    self: "~ si è [fare>fatta] male.",
+    relative: "La donna [che/cui] ha chiamato abita a ~.",
+    indirect: "Sai [dove/che] abita ~?",
+    purpose: "Siamo arrivati presto [per] ~.",
+    although: "Siamo usciti [anche se] ~.",
+    would: "Se potessi, [volere>vorrei] ~.",
+    mind: "Ti [dispiacere>dispiacerebbe] chiamare ~?",
+  },
+  "B2": {
+    already: "A mezzogiorno ~ era già [partire>partita].",
+    passive: "Ieri ~ è stato [firmare>firmato].",
+    participle: "Ho trovato ~ [scrivere>scritto] a maggio.",
+    confirm: "~ ha telefonato, [vero/veri]?",
+    arrange: "Abbiamo [fatto/fatti] tradurre ~.",
+    despite: "[Nonostante/Nonostante di] la pioggia, ~ è uscita.",
+    regret: "Se l’avessi saputo, [avere>avrei] chiamato ~.",
+    report: "~ ha detto che [sarebbe/avrebbe] venuta il giorno dopo.",
+  },
+  "C1": {
+    barely: "Eravamo appena [arrivare>arrivati] a ~ quando ha cominciato a piovere.",
+    whoever: "Dai ~ a [chi/cui] ne ha bisogno.",
+    extent: "Più ~ aspetta, [più/il più] si spazientisce.",
+    why: "Perché mai ~ [ha/è] accettato?",
+    insist: "Insistono perché ~ [essere>sia] presente.",
+    provided: "Puoi ~ [purché] rispetti le regole.",
+    deduction: "~ deve [aver/essere] dimenticato la riunione.",
+    hedge: "[Parere>Parrebbe] che manchi ~.",
+  },
+  "C2": {
+    immediate: "Non appena ~ è arrivata, il telefono [suonare>ha suonato].",
+    focus: "È stata ~ [a/di] sollevare la questione.",
+    exception: "Tutte le copie [tranne/tranne di] una sono state inviate a ~.",
+    rhetorical: "Cosa può [aver/essere] spinto ~ a dimettersi?",
+    lest: "Ha tenuto una copia [nel caso in cui] ~ andasse perso.",
+    concession: "Per quanto ~ ci [provare>provasse], non è cambiato nulla.",
+    unreal: "Se ~ fosse stata [informare>informata], si sarebbe potuto evitare tutto questo.",
+    formal: "[Comunque/Qualunque] sia, dobbiamo ~.",
+  },
+};
+
+export const rules = {
+  here: "present",
+  friend: "agreement",
+  quantity: "agreement",
+  perhaps: "subjunctive",
+  self: "reflexive",
+  insist: "subjunctive",
+};
+
+export const homeQuestions = ["Dove abiti?", "Dove abitate tu e la tua famiglia?", "Dove abita Sara?", "Dove abitano i tuoi amici?"];

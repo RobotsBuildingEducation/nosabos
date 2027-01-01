@@ -3392,6 +3392,11 @@ export default function DelightQuestionLab({
   if (!submissionGateRef.current) {
     submissionGateRef.current = createLessonSubmission({ lockOnIncorrect: isFinalQuiz });
   }
+  // A miss brings this question's objective back later in the lesson.
+  useEffect(() => {
+    if (result === null) return;
+    preparedQuestion.answered(result, getDelightQuestionVarietySummary(question));
+  }, [preparedQuestion, question, result]);
   const [recentXp, setRecentXp] = useState(0);
   const [revealedClues, setRevealedClues] = useState(1);
   const [wordOrder, setWordOrder] = useState([]);
@@ -3911,9 +3916,10 @@ export default function DelightQuestionLab({
       }
     };
 
+    const questionContent = preparedQuestion.focusContent(lessonContent);
     const generation = preparedQuestion.load(() => prepareDelightQuestion({
       variant: variantMeta.id, moduleType, targetLang, supportLang, cefrLevel,
-      curriculumCefrLevel, lessonContent, user: useUserStore.getState().user,
+      curriculumCefrLevel, lessonContent: questionContent, user: useUserStore.getState().user,
       recentQuestions: recentQuestionSummariesRef.current,
       signal: preparedQuestion.ticket?.signal,
       onProviderFallback: resetStreamingPreview,

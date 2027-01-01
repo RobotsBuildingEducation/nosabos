@@ -1,0 +1,233 @@
+import { useEffect, useState } from "react";
+import { Button, Spinner } from "@chakra-ui/react";
+import { collection, doc, increment, onSnapshot, query, runTransaction, where } from "firebase/firestore";
+import { database } from "../firebaseResources/firebaseResources";
+import { loadGrammarCatalog } from "../data/grammar/loader";
+import { legacyGrammarExercises, splitGrammarProgress } from "../utils/grammarMigration";
+import { COURSE_PROGRESS_COLLECTION, toCourseLevelKey } from "../utils/courseProgress";
+import { GRAMMAR_COUNTS } from "../data/grammar/constants";
+import { grammarCopy } from "../data/grammar/copy";
+import { captureCompanionMemory, completeRepairFocus } from "../utils/companionMemory";
+import {
+  currentGoalFocus,
+  recordGoalAttempt,
+  recordGradedOutcome,
+} from "../utils/learningIntelligence";
+import { getFocusedGrammarDeck, savePracticeOutcome } from "../utils/focusedPracticeDecks";
+import { GRAMMAR_FOCUS_XP } from "../utils/grammarReview";
+import { signalGrammar } from "../utils/grammarMemoryBridge";
+import useRepairFocusStore, { currentRepairFocus } from "../hooks/useRepairFocusStore";
+import useGoalFocusStore from "../hooks/useGoalFocusStore";
+import { goalCopy } from "../utils/learningGoalCopy";
+import { repairCopy } from "../utils/companionMemoryCopy";
+import { awardXp } from "../utils/utils";
+import GrammarDeck from "./GrammarDeck";
+
+function recordAttempt(npub, lang, result) {
+  const { card, sentence, correct, answer, revealed, hints } = result;
+  const targetLang = card.language;
+  const concept = card.name;
+  const skillTag = card.label;
+  if (!revealed) {
+    const support =
+      card.kind === "choose"
+        ? hints
+          ? "modeled"
+          : "prompted"
+        : hints
+          ? "lightly supported"
+          : "independent";
+    void recordGradedOutcome({
+      npub,
+      targetLang,
+      success: correct,
+      questionLevel: card.level,
+      mode: "grammar",
+      skillTag,
+      support,
+      concept,
+    }).catch((error) => console.warn("Grammar score", error));
+  }
+  if (!correct) {
+    void captureCompanionMemory({
+      npub,
+      targetLang,
+      supportLang: lang,
+      sourceMode: "grammar",
+      sourceContext: card.id,
+      concept,
+      skillTag,
+      userAnswer: answer,
+      expectedAnswer: result.correction || sentence.answer,
+      cefrLevel: card.level,
+      gradedOutcome: false,
+      assisted: revealed,
+    }).catch((error) => console.warn("Grammar memory", error));
+    if (!revealed && card.buildsOn.length) {
+      const prerequisite = card.buildsOn[0].replace(
+        "grammar:" + targetLang + ":",
+        "grammar:" + targetLang + "-",
+      );
+      void signalGrammar(npub, targetLang, prerequisite, "slip").catch((error) =>
+        console.warn("Grammar prerequisite", error),
+      );
+    }
+  }
+}
+
+async function completeFocusIfReady(focus, { entries, outcomes, ownerKey }) {
+  if (!entries.every((item) => outcomes[item.id]?.success)) return;
+  const evidence = {
+    success: true,
+    support: "prompted",
+    domain: "grammar",
+    observation:
+      "Practiced grammar in context: " + entries.map((item) => outcomes[item.id].item || item.sentence.answer).join(" "),
+  };
+  if (focus.blueprint && currentGoalFocus("grammar") === focus) {
+    await recordGoalAttempt(focus, { ...evidence, id: ownerKey });
+  } else if (!focus.blueprint && currentRepairFocus() === focus) {
+    await completeRepairFocus(evidence);
+  }
+}
+
+// The component mounts only in Grammar. Keep card documents out of the user
+// root and detach the subscription on every account, language or mode change.
+export default function GrammarMode({ npub, targetLang, lang, current, onComplete, ...deckProps }) {
+  const [progress, setProgress] = useState(null);
+  const [artifact, setArtifact] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const goal = useGoalFocusStore((s) => s.focus);
+  const repair = useRepairFocusStore((s) => s.focus);
+  const focus =
+    (goal && currentGoalFocus("grammar")) ||
+    (repair?.surface === "grammar" && currentRepairFocus()) ||
+    null;
+
+  useEffect(() => {
+    if (!npub) return;
+    const ref = collection(database, "users", npub, "languageGrammarCards");
+    let active = true;
+    let migrating = false;
+    const unsubscribe = onSnapshot(
+      query(ref, where("targetLang", "==", targetLang)),
+      async (snapshot) => {
+        if (migrating) return;
+        const legacy = snapshot.docs.filter(entry => legacyGrammarExercises(entry.data()).length);
+        if (legacy.length) {
+          migrating = true;
+          try {
+            for (const entry of legacy) {
+              if (!active) return;
+              await runTransaction(database, tx => splitGrammarProgress(
+                tx, entry.ref, id => doc(ref, targetLang + "_" + id),
+                (level, delta) => tx.set(doc(database, "users", npub, COURSE_PROGRESS_COLLECTION, targetLang), {
+                  grammar: { levels: { [toCourseLevelKey(level)]: {
+                    completed: increment(delta), total: GRAMMAR_COUNTS[targetLang][level],
+                  } } },
+                }, { merge: true }),
+              ));
+            }
+            // Reopen the listener to get the committed documents, including any
+            // updates received while the old records were being converted.
+            if (active) setRetry(n => n + 1);
+          } catch {
+            if (active) setFailed(true);
+          }
+          return;
+        }
+        setProgress(Object.fromEntries(snapshot.docs.map(entry => entry.data())
+          .filter(entry => entry.patternId)
+          .map(entry => [entry.cardId, entry])));
+      },
+      () => setFailed(true),
+    );
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [npub, targetLang, retry]);
+
+  useEffect(() => {
+    if (!focus) return;
+    let live = true;
+    const curriculum = focus.blueprint?.curriculumCefrLevel;
+    const levels = Object.keys(GRAMMAR_COUNTS[targetLang]);
+    const ceiling =
+      levels.includes(curriculum) && levels.indexOf(curriculum) < levels.indexOf(current)
+        ? curriculum
+        : current;
+    loadGrammarCatalog(targetLang, focus.blueprint ? ceiling : null, lang)
+      .then((cards) => getFocusedGrammarDeck(focus, cards))
+      .then(async (data) => {
+        // Resume if the last answer was saved just before the app closed.
+        if (live) await completeFocusIfReady(focus, data);
+        if (live) setArtifact({ ...data, focus });
+      })
+      .catch(() => {
+        if (live) setFailed(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [focus, targetLang, lang, current, retry]);
+
+  if (failed)
+    return (
+      <Button
+        onClick={() => {
+          setFailed(false);
+          setRetry((n) => n + 1);
+        }}
+      >
+        {grammarCopy.error[lang]}
+      </Button>
+    );
+  if (!progress || (focus && artifact?.focus !== focus)) return <Spinner />;
+  async function finishFocus(result) {
+    const success = result.correct && !result.revealed;
+    const updated = await savePracticeOutcome(
+      focus,
+      "grammar",
+      {
+        id: result.sentence.id,
+        practiceWord: result.accepted || result.correction || result.sentence.answer,
+      },
+      success,
+    );
+    if (!updated) throw new Error("Grammar session expired");
+    if (success)
+      await awardXp(npub, GRAMMAR_FOCUS_XP, targetLang, {
+        source: focus.blueprint ? "goalGrammar" : "repairGrammar",
+        idempotencyKey: updated.ownerKey + "-" + result.sentence.id,
+      });
+    const next = { ...artifact, outcomes: updated.outcomes };
+    await completeFocusIfReady(focus, next);
+    setArtifact(next);
+  }
+
+  return (
+    <GrammarDeck
+      {...deckProps}
+      lang={lang}
+      targetLang={targetLang}
+      progress={progress}
+      onComplete={focus ? finishFocus : onComplete}
+      onAttempt={focus ? undefined : (result) => recordAttempt(npub, lang, result)}
+      onAssistance={result => {
+        recordAttempt(npub, lang, result);
+        void signalGrammar(npub, targetLang, result.card.label, "slip", new Date(), {
+          sourceContext: result.card.id, expectedAnswer: result.sentence.answer,
+        }).catch(error => console.warn("Grammar assistance review", error));
+      }}
+      focus={
+        focus && {
+          ...artifact,
+          kind: focus.blueprint ? "goal" : "repair",
+          title: focus.blueprint ? goalCopy(lang).title : repairCopy(lang, "title"),
+        }
+      }
+    />
+  );
+}

@@ -1,4 +1,5 @@
 import test from "node:test";
+import { hasGrammarDeck } from "../data/grammar/constants.js";
 import assert from "node:assert/strict";
 import {
   activeGoalFor,
@@ -260,6 +261,10 @@ test("every top-level mode routes to a real surface; malformed sound/card plans 
       { mode, targetLanguage: ["¿Dónde vivías?"] },
       context,
     );
+    if (mode === "grammar" && !hasGrammarDeck(context.targetLang)) {
+      assert.equal(blueprint.modes.includes("grammar"), false);
+      continue;
+    }
     assert.equal(blueprint.mode, mode);
     assert.ok(blueprint.modes.length >= 2 && blueprint.modes.length <= GOAL_MODES.length);
     assert.equal(new Set(blueprint.modes).size, blueprint.modes.length);

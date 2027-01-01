@@ -21,6 +21,7 @@ export const DAILY_ACTIVITY_FIELDS = [
   "flashcardDailyActivity",
   "conversationDailyActivity",
   "phonicsDailyActivity",
+  "grammarDailyActivity",
   "repairDailyActivity",
   "goalDailyActivity",
   "plateBonusDailyActivity",

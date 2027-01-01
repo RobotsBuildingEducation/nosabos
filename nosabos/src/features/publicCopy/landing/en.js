@@ -149,7 +149,7 @@ export const refresh = {
   "memoryTomorrow": "For tomorrow",
   "memoryLesson": "Lesson",
   "memoryTutorSession": "Tutor session",
-  "memoryFlashcards": "Flashcards",
+  "memoryFlashcards": "Vocabulary",
   "browse": "Explore all the tools",
   "close": "Close the toolkit",
   "journey": "Learn a language with confidence",
@@ -173,7 +173,7 @@ export const capabilities = {
   "lessonReviews": "Lessons & reviews",
   "modes": "Practice modes",
   "vocabularyCards": "Vocabulary cards",
-  "modeNames": ["Vocabulary", "Grammar", "Reading", "Stories", "Conversation", "Game review", "Flashcards", "Tutor", "Phonics"],
+  "modeNames": ["Vocabulary", "Grammar", "Reading", "Stories", "Conversation", "Game review", "Vocabulary cards", "Tutor", "Phonics"],
   "scoreLabel": "Score",
   "curriculumBenefit": "Structured CEFR progression from Pre-A1 to C2, with {modules} modules and {lessonReviews} lessons and reviews."
 };

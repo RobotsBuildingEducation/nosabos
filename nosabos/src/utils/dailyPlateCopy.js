@@ -1,10 +1,11 @@
+import { grammarCopy } from "../data/grammar/copy";
 // src/utils/dailyPlateCopy.js
 //
 // Shared localized copy + course metadata for the Daily Plate surfaces
 // (DailyPlate card, DailyPlateHome, and App's session conductor). Lives
 // outside the component files so Fast Refresh keeps working.
 import {
-  PiCardsBold, PiPath, RiBook2Line, RiChat3Line, RiMagicLine, LuLanguages,
+  CiEdit, PiCardsBold, PiPath, RiBook2Line, RiChat3Line, RiMagicLine, LuLanguages,
 } from "../paperIcons";
 
 import {
@@ -38,22 +39,8 @@ export const PLATE_COURSE_META = {
       hi: "मरम्मत",
     },
   },
-  review: {
-    icon: PiCardsBold,
-    label: {
-      en: "Flash Cards",
-      es: "Tarjetas",
-      pt: "Cartões",
-      fr: "Cartes",
-      it: "Schede",
-      de: "Lernkarten",
-      ja: "カード",
-      zh: "闪卡",
-      ru: "Карточки",
-      ar: "البطاقات",
-      hi: "फ्लैशकार्ड",
-    },
-  },
+  review: { icon: PiCardsBold, label: grammarCopy.vocabulary },
+  grammar: { icon: CiEdit, label: grammarCopy.title, description: grammarCopy.task },
   learn: {
     icon: PiPath,
     label: {

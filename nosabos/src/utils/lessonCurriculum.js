@@ -1207,10 +1207,60 @@ export function getLessonQuizSettings(
   return { questionCount, passingScore };
 }
 
+// One question, one objective: the app has already chosen it (see
+// features/lessonPreparation/objectives.js), so the model only writes it well.
+function buildQuestionFocusPrompt(curriculumContext) {
+  const { goal, forms, examples, brief, evidence, word, support, recent } =
+    curriculumContext.questionFocus;
+  return [
+    "THIS QUESTION'S OBJECTIVE (authoritative, already chosen; it overrides any broader topic or list elsewhere in these instructions):",
+    JSON.stringify({
+      goal,
+      ...(forms.length ? { targetForms: forms } : {}),
+      ...(brief ? { activityBrief: brief } : {}),
+      ...(evidence ? { evidence } : {}),
+      // A single word needs no sample sentence; the model would only copy it.
+      ...(examples.length && !forms.length ? { examples } : {}),
+    }),
+    "Test this objective only. Do not substitute another lesson objective. Every correct sentence must be natural and make sense in real life.",
+    support.length
+      ? `Familiar lesson words, least practiced first, only for context, distractors, or the extra items a format needs (matching rows, groups, cues, additional blanks): ${JSON.stringify(support)}.`
+      : "",
+    recent.length
+      ? `Already asked in this lesson, so write a clearly different sentence and situation: ${JSON.stringify(recent)}.`
+      : "",
+    curriculumContext.targetLanguageAdapted
+      ? "The source curriculum was authored for another practice language. Create all learner content in the selected target language."
+      : "",
+    "The goal and activityBrief are private instructions. Never show them to the learner or present them as phrases to repeat.",
+    forms.length
+      ? `REQUIRED: the lesson item under test is ${JSON.stringify(word || forms[0])} (a required article or inflection is fine). It must be in the part the learner answers. When the format asks for a whole sentence or translation, give the whole one, with this item in it. Any text written in the support language uses the item's translation there; never mix the two languages in one sentence.${
+          forms.length > 1
+            ? " The other targetForms are optional: add one only when the sentence stays natural and true, or when the format needs several items."
+            : ""
+        }`
+      : "",
+    word && !forms.length
+      ? `REQUIRED: apply the pattern to the word ${JSON.stringify(word)}. The part the learner answers must contain that word, not the words written in the goal or examples, which only illustrate the pattern. Only if this pattern is impossible with that word, use the first possible word from ${JSON.stringify(support)}. Any text written in the support language uses the word's translation there; never mix the two languages in one sentence.`
+      : "",
+    forms.length
+      ? 'FAIR QUESTION: the learner may not see the hint. When a question has a blank or answer choices, the visible question must contain a clue that rules out the other lesson words: a tiny definition, relationship or contrast, like "My mother\'s husband is my ___." Two very short sentences are fine, even for beginners. Frames that many lesson words complete, like "Hello, ___.", "This is my ___." or "___ is here.", are wrong.'
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
 export function buildCurriculumPromptContext(
   curriculumContext,
   { mode = "", limit = 24, includeExamples = true } = {},
 ) {
+  if (
+    curriculumContext?.questionFocus &&
+    (mode === "vocabulary" || mode === "grammar")
+  ) {
+    return buildQuestionFocusPrompt(curriculumContext);
+  }
   const agendaItems = Array.isArray(curriculumContext?.agendaItems)
     ? curriculumContext.agendaItems
     : [];

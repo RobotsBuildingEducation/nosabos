@@ -9,6 +9,6 @@
 export function isFullNavigationSkillTreeMode(viewMode, pathMode) {
   if (viewMode !== "skillTree") return false;
   return (
-    pathMode === "plate" || pathMode === "flashcards" || pathMode === "path"
+    pathMode === "grammar" || pathMode === "plate" || pathMode === "flashcards" || pathMode === "path"
   );
 }

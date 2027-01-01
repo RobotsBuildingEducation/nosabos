@@ -1,10 +1,40 @@
 # Grammar mode: implementation plan
 
-Started 2026-12-31. Nothing here is built yet. We add to this file as we learn and agree on more.
+Started 2026-12-31. Spanish is written: 234 patterns and 936 sentences across seven levels, with names, reasons, hints and meanings written by hand in all ten app languages.
+
+**It is on for learners.** Every language with a deck has Grammar, on the live site too: Spanish and the eleven languages below. `hasGrammarDeck` in `src/data/grammar/constants.js` decides it, and the menu, daily focus, goals, repairs and voice all follow it. To hide a language again, take it out there.
+
+## Decks for the other targets
+
+English, Brazilian Portuguese, Italian, French, German, Dutch, Japanese, Russian, Greek, Polish and Irish each have 992 draft exercises across 104 patterns. Each exercise has its own review schedule. The original 56 patterns supply 224 exercises and 48 sentence-building patterns supply 768 more. All ten support languages have hints, explanations and sentence meanings. Same-language practice omits the meaning. No native speaker has reviewed the examples, distractors, translations or level assignments yet. Nahuatl and Yucatec Maya await community-authored material, following the target curriculum policy.
+
+Preview Japanese with Arabic support at `/tests/browser/grammar-cards.html?target=ja&lang=ar&level=Pre-A1&card=here`. Run `node --test src/data/grammar/*.test.js` to check the decks.
+
+- [orderSyllabus.js](src/data/grammar/orderSyllabus.js) maps the sentence-building patterns to levels. [Each language](src/data/grammar/order/) supplies 16 aligned terms or clauses per list. Slashes delimit the three movable units in a frame. The loader preserves the original spaces and punctuation in the answer.
+- [parallel.js](src/data/grammar/parallel.js) maps situations to threads and default rules. [Each language file](src/data/grammar/parallel/) supplies its own sentences and can override rules. Spanish in that directory supplies meanings only. Spanish practice still uses the original Spanish deck.
+- A tilde inserts a word from a list. The first word is the swap prompt and the next four are the answers. A list keyed by card slug can supply a different case or inflection. For examples with different subjects or stems, supply an array of four marked sentences.
+- Use `[cue>form]` for a transformation, `[right/wrong]` for a choice and `[connector]` to join ideas. A plain frame supplies a sample response. The learner sees a situation from `conversation.js`. Keep slugs and example order stable across languages because saved progress and translations depend on them.
+
+## Not checked yet
+
+- A native Spanish speaker checks the deck. The other nine app languages have not been checked by native speakers either.
+- A round with a real microphone.
+- A signed-in round, to see progress saved and brought back.
+
+To try it, run `npm run dev:ui` and open Grammar in the app. For a page with temporary progress, open `/tests/browser/grammar-cards.html` on that server. Add `?level=A1&lang=ar&theme=dark` for another level, app language or theme, `&card=present-ar&sentence=3` to open one card, and `&focus` for the daily exercise.
+
+| What | Where |
+|---|---|
+| The patterns and sentences | `src/data/grammar/es/{level}.js`, written with the helpers in `cards.js` |
+| Names, reasons and meanings | `src/data/grammar/es/text/{level}.{app language}.js` |
+| First hints | `src/data/grammar/es/text/hints.{app language}.js` |
+| Labels on the screens | `src/data/grammar/copy.js` |
+| Checking answers | `src/utils/grammarGrading.js` |
+| Order, collecting and XP | `src/utils/grammarReview.js` |
 
 ## Start here if you are building this
 
-**Grammar is Flashcards with different cards.** Same deck screen, levels, reviews, saving, XP, voice and modals. When this plan does not say, do what Flashcards does.
+**Grammar has its own screens, decks and saved progress.** `GrammarDeck.jsx` and `GrammarPractice.jsx` share the reusable parts listed below with Vocabulary. Keep grammar logic out of `FlashcardSkillTree.jsx` and `FlashcardPractice.jsx`. Vocabulary keeps the existing appearance and behavior of Cards.
 
 Only these things differ:
 
@@ -12,9 +42,9 @@ Only these things differ:
 |---|---|---|
 | Cards | One shared list of words for every language | A written deck per language |
 | Front of the card | A word to translate | A sentence to change, join or choose |
-| Help | Shows the answer | Three hints, then the answer |
+| Help | Shows the answer | Optional coaching and a separate reveal control |
 | Checking | AI checks the meaning | Saved answers first, then AI checks the pattern |
-| Collected | When the review schedule marks it done | After three different sentences are right |
+| Collected | When the review schedule marks it done | After a correct answer without revealing the solution |
 | Daily number | Four to six | Always three |
 
 Before writing code:
@@ -36,7 +66,7 @@ House rules:
 
 - **Grammar** becomes its own mode, built like Flashcards: its own deck for each practice language, seven levels, and spaced reviews.
 - **Cards** is renamed **Vocabulary**, so the menu says what each mode trains.
-- One card is one grammar pattern, practiced with several different sentences.
+- One card is one exercise. Patterns connect related cards for hints, prerequisites and memory.
 - Eight threads run through all seven levels, and each level prepares the next.
 - Spanish comes first, with 234 patterns. The full list is in [GRAMMAR_CARDS_PLAN.md](GRAMMAR_CARDS_PLAN.md).
 - Reviews, memory, repairs, goals and the daily focus all have a plan below.
@@ -61,8 +91,8 @@ House rules:
 
 | Topic | Proposal | Section |
 |---|---|---|
-| Card kinds and hints | Meet, Build, Mix, Choose, with three hint steps | [The card](#the-card) |
-| Reviews | One schedule per pattern. A card is collected after three different sentences. | [Reviews](#reviews) |
+| Card kinds and hints | Meet, Build, Mix, Choose, with on-demand guidance | [The card](#the-card) |
+| Reviews | One schedule per exercise. Correct unrevealed answers collect cards. | [Reviews](#reviews) |
 | Memory and repair | Grammar mistakes bring back the matching card | [Memory and repair](#memory-and-repair) |
 | Goals | A goal picks from the written cards. AI never writes new ones. | [Goals](#goals) |
 | Daily focus size | Three cards, every day | [Daily focus](#daily-focus) |
@@ -85,7 +115,9 @@ The threads are the same for every language. The patterns inside them are not.
 
 | | Pre-A1 | A1 | A2 | B1 | B2 | C1 | C2 | All |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Spanish cards | 20 | 34 | 42 | 45 | 42 | 32 | 19 | 234 |
+| Spanish patterns | 20 | 34 | 42 | 45 | 42 | 32 | 19 | 234 |
+| Spanish cards | 80 | 136 | 168 | 180 | 168 | 128 | 76 | 936 |
+| Cards per other draft target | 96 | 160 | 192 | 192 | 160 | 112 | 80 | 992 |
 
 ### What earns a card
 
@@ -97,7 +129,7 @@ Some patterns first appear as a ready-made phrase and are taught properly at a l
 
 ### How much writing this is
 
-The first version needs four sentences per card, about 940 for Spanish. Three are needed to collect a card, and the fourth keeps the next review fresh. More can be added later. Every card also needs a name, a first hint and a short reason in all ten app languages. This writing is the largest part of the project, much larger than the code.
+Each Spanish pattern supplies four exercise cards. Each card inherits a localized title, hint and explanation. The sentence has its own translation and accepted answers.
 
 ## The card
 
@@ -105,36 +137,34 @@ The first version needs four sentences per card, about 940 for Spanish. Three ar
 
 | Kind | What the learner does | Example | How it is checked |
 |---|---|---|---|
-| Meet | Swaps one word in a ready-made phrase | ¿Me da **un té**, por favor? | Speak or type |
+| Meet | Responds to a question or situation in their own words | ¿De dónde eres? | Speak or type |
 | Build | Changes one thing and fixes what it affects | Yo como → Nosotros **comemos** | Speak or type |
 | Mix | Joins two ideas into one sentence | Llego a casa + ceno → **Cuando** llego a casa, ceno | Speak or type |
 | Choose | Reads a short scene and picks what fits | **Dormía** or dormí cuando sonó el teléfono | Tap, no AI needed |
 
-### Hints
+### Guidance
 
-1. Where to look: "Look at the end of the verb."
-2. The same pattern in another sentence.
-3. The start of the answer: "com…"
+The deck exposes one new exercise at a time. Future cards are gray and locked. Tiles show the thread and task. The regular deck launches from the tile. Focused practice can resume with its own button.
 
-After the third hint, the button shows the full answer.
+The front shows the instruction and prompt. It withholds the translation, rule and sample answer. The assistant icon opens a reference answer and concrete explanation beneath the visible question. AnimatedEllipsis shows loading. Assistance records an assisted Companion Memory entry and brings the exact exercise’s review forward. It does not submit an answer or open ratings. Subsequent submissions retain the assisted flag and earn no unassisted collection credit or XP. The card omits proficiency labels, position numbers, optional ideas and collection marks.
 
 ### The answer side
 
 - The full sentence, with only the changed part highlighted
-- One short reason in the learner's app language
+- Explain my answer combines the rule and grading feedback with the learner’s response on request
 - What the app heard or what they typed
 - Listen, Explain my answer, Save to notes and the rating buttons, as in Flashcards
 
 ### Collecting a card
 
-A card is **collected** after three different sentences are right without showing the answer. Hints are allowed. The review schedule is separate and is described under [Reviews](#reviews).
+A card is **collected** when the learner answers correctly without showing the answer. Hints are allowed. The review schedule is separate and is described under [Reviews](#reviews).
 
 ### Checking answers
 
 Flashcards tells the AI to "ignore minor grammatical errors", which is the opposite of what Grammar needs. Grammar gets its own rules:
 
 1. Compare the answer with the accepted answers saved on the card. A match is right immediately, with no AI call.
-2. If it does not match, the AI judges **only the pattern being practiced**. A slip somewhere else is mentioned but does not fail the card.
+2. For other responses, the AI checks the entire response, including articles and agreement. Open prompts accept different details. A valid alternative is displayed and played back as submitted. A correction should preserve the learner’s meaning.
 3. Missing accents are fine unless the accent is the point, as in "hablo" and "habló".
 4. If the AI gives no clear verdict, the learner can try again. Nothing is saved as wrong.
 
@@ -153,46 +183,22 @@ App files are named here by function rather than line number, because `App.jsx` 
 | `src/data/grammar/es/a1.js` and so on | The cards |
 | `src/data/grammar/grammar.test.js` | Checks the decks for gaps |
 | `src/utils/grammarGrading.js` | Matching saved answers, plus the AI rules |
-| `src/utils/grammarReview.js` | Picks the next sentence, decides when a card is collected, and calls the existing scheduler |
+| `src/utils/grammarReview.js` | Orders exercises and determines collection credit |
 | `src/components/GrammarDeck.jsx` | The deck screen |
 | `src/components/GrammarPractice.jsx` | The card window |
 | `tests/browser/grammar-cards.html` and `.jsx` | A test page for trying cards outside the app |
 
-### One card's data
+### Exercise identity
 
-```js
-{
-  id: "grammar:es:present-er-ir",   // never changes after release
-  level: "A1",
-  thread: "time",
-  kind: "build",
-  label: "grammar:es-present-er-ir", // how memory finds this card, 36 characters or fewer
-  buildsOn: ["grammar:es:present-ar"],
-  name: { en: "-er and -ir verbs now", /* all ten app languages */ },
-  hint: { en: "Look at the end of the verb.", /* ... */ },
-  why:  { en: "With nosotros, verbs like comer end in -emos.", /* ... */ },
-  sentences: [
-    {
-      id: "comer-nosotros",
-      from: "Yo como pan.",
-      change: "nosotros",
-      answer: "Nosotros comemos pan.",
-      alsoRight: ["Comemos pan."],
-      highlight: ["comemos"],       // a list, because some languages change two places
-      start: "com",
-      meaning: { en: "We eat bread.", /* ... */ },
-    },
-  ],
-}
-```
+The loader turns each pattern into independently reviewable cards. The card ID is the existing sentence ID, such as `grammar:es:present-er-ir:1`. The parent `patternId` remains `grammar:es:present-er-ir`. Each card has one `sentence`. The short pattern label still connects mistakes in other modes to the deck.
 
 The other kinds change only the sentence part:
 
-- **Meet** has a phrase and the word to swap in.
+- **Meet** asks for an original response. Its saved answer is an example.
 - **Mix** has two short sentences and a joining word.
 - **Choose** has a scene, two options and the right one. It also says why the other option is wrong.
 
-A reason can differ between sentences on the same card, so a sentence may carry its own `why`.
+Build also supports ordering phrase groups to form a sentence.
 
 ### What to share with Flashcards
 
@@ -205,7 +211,7 @@ A reason can differ between sentences on the same card, so a sentence may carry 
 ### Saving progress
 
 - Each card is saved in a new collection: `users/{id}/languageGrammarCards/{language}_{cardId}`.
-- It stores the usual review fields, which sentences were right, the last sentence shown, and whether the card is collected.
+- It stores the usual review fields, the pattern ID and whether this exercise is collected. The first visit after upgrading converts old preview records once. Seen exercises start due, previously correct sentences retain credit and the old pattern record stays marked as converted.
 - Level totals go in the existing `courseProgress` summary under a new `grammar` part.
 - Existing accounts have no `grammar` part. Treat that as zero, so no account migration is needed.
 
@@ -296,7 +302,7 @@ Outside a lesson, "open grammar" and "open vocabulary" currently start a lesson 
 
 ### Reviews
 
-Grammar uses the same schedule as Flashcards (`flashcardReview.js`): a few short steps on the first day, then days, weeks and months. Each pattern has one schedule. Sentences do not have their own.
+Grammar uses the same schedule as Flashcards (`flashcardReview.js`): a few short steps on the first day, then days, weeks and months. Each sentence has its own schedule.
 
 | What happened | Suggested rating |
 |---|---|
@@ -304,13 +310,7 @@ Grammar uses the same schedule as Flashcards (`flashcardReview.js`): a few short
 | Right, with hints | Hard |
 | Wrong, or the answer was shown | Again |
 
-**Learned is not the same as collected.** The schedule marks a card as done after a single Easy and then hides it for about six days. For Grammar, that would mean one sentence. So Grammar saves its own "collected" mark, and level totals count that instead.
-
-**Which sentence comes next**
-
-1. Never the one just shown
-2. One the learner has not gotten right yet
-3. Otherwise, the one not seen for the longest time
+Collection and scheduling are independent. A revealed answer never earns collection credit. An exercise that was already collected stays collected after a mistake. New exercises are interleaved across patterns.
 
 **Which card comes next**
 
@@ -342,7 +342,7 @@ For matching to work, every card needs a short fixed label of 36 characters or f
 
 **Repair**
 
-- When a weak spot has a matching card, Repair opens that card with three different sentences.
+- When a weak spot has a matching card, Repair opens three exercises from that pattern, beginning with the missed exercise when known.
 - When it does not, Repair gives a short lesson, as today.
 
 **Watch out:** the path that turns mistakes into vocabulary cards skips Flashcards but not grammar. Grammar answers must be excluded, or one mistake could create a vocabulary card too.
@@ -441,7 +441,7 @@ The code can be built in one run. Each step should work before the next one star
 8. **Goals.**
 9. **The rest of Spanish,** one level at a time, running the deck tests after each.
 
-**Switching a language on:** keep one list of languages with a finished deck, `GRAMMAR_READY_LANGS`. The menu, daily focus, goals, repair and voice all read it. Spanish joins only when all seven levels are written. Otherwise someone placed at B2 would open Grammar and find nothing. Until then, use a local-only switch to see the mode.
+**Switching a language on:** a language has Grammar as soon as `GRAMMAR_COUNTS` lists its deck. The menu, daily focus, goals, repair and voice all read that. Add it only when all seven levels are written. Otherwise someone placed at B2 would open Grammar and find nothing.
 
 **If the run has to stop early,** stop between steps. Writing 234 cards with explanations in ten languages may take several runs, and the list above keeps unfinished work away from learners.
 
@@ -464,8 +464,8 @@ The code can be built in one run. Each step should work before the next one star
 - All ten app languages are filled in.
 - Saved answers pass, and known wrong answers fail.
 - Grammar practice leaves vocabulary counts and achievements unchanged, and never finishes the Flashcards task.
-- One Easy does not collect a card.
-- Every card label is unique, and every label mistakes can receive has a card.
+- An Easy rating alone cannot collect a revealed or incorrect answer.
+- Every pattern label is unique, and sibling cards share that label.
 - A grammar mistake never creates a vocabulary card.
 - A language with no deck never gets a Grammar task, goal or repair.
 - Three finished Grammar cards make the secret key reminder due, with Grammar in the daily focus and without it. Two do not.

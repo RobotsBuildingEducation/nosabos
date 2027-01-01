@@ -7,6 +7,9 @@ import * as model from "./learningIntelligenceModel.js";
 import { applyUserGradedOutcome } from "./performanceEloModel.js";
 import * as pet from "./dailyGoalPet.js";
 import * as schema from "./userDataSchema.js";
+import { GRAMMAR_COUNTS } from "../data/grammar/constants.js";
+import { loadGrammarLevel } from "../data/grammar/loader.js";
+import { grammarCredit, grammarXp } from "./grammarReview.js";
 import { COURSE_PROGRESS_COLLECTION, COURSE_PROGRESS_SCHEMA_VERSION, isChallengeLesson, normalizeCourseLevel, toCourseLevelKey } from "./courseProgress.js";
 import { LESSON_COUNTS, getLessonLevelFromId } from "./cefrProgress.js";
 
@@ -35,7 +38,7 @@ const firestore = {
     const task = queue.then(async () => {
       const draft = clone(records);
       let hasWritten = false;
-      await fn({
+      const result = await fn({
         get: async (ref) => {
           assert.ok(!hasWritten, "Firestore needs every read before the first write");
           return { exists: () => Boolean(draft[ref]), data: () => clone(draft[ref]) };
@@ -46,6 +49,7 @@ const firestore = {
       if (failWrite) throw new Error("Test write rejected");
       records = draft;
       if (loseAcknowledgement) throw new Error("Connection lost after commit");
+      return result;
     });
     queue = task.catch(() => {});
     return task;
@@ -63,7 +67,7 @@ const imports = {
   "../firebaseResources/firebaseResources": "const database = {};",
   "../hooks/useUserStore": "const useUserStore = globalThis.__goalXpTest.store;",
   "./dailyGoalPet": "const { DAILY_GOAL_PET_HEALTH_GAIN, applyDailyGoalPetDelta, buildDailyGoalResetFields, getConfiguredDailyGoalXp, getDailyGoalPetHealth, getEffectiveDailyGoalXp, hasDailyGoalResetExpired } = globalThis.__goalXpTest.pet;",
-  "./dailyPlate": 'const PLATE_XP_SOURCE_FIELDS = { lesson: "lessonDailyActivity" };',
+  "./dailyPlate": 'const PLATE_XP_SOURCE_FIELDS = { lesson: "lessonDailyActivity", grammar: "grammarDailyActivity" };',
   "./userDataSchema": "const { buildDailyXpRecent, getLocalCalendarDayKey, getNextGoalSummary, monthKeyFromDayKey, pruneDayEntries } = globalThis.__goalXpTest.schema;",
 };
 let source = await readFile(new URL("./utils.js", import.meta.url), "utf8");
@@ -81,6 +85,59 @@ function reset() {
   localUser = clone(user); failWrite = false; loseAcknowledgement = false;
   return { skillTreeLessonId: `goal-coffee-${dayKey}` };
 }
+test("Grammar saves XP, daily credit and distinct sentences together, isolated from Vocabulary", async () => {
+  reset();
+  focus = null;
+  const app = await readFile(new URL("../App.jsx", import.meta.url), "utf8");
+  const callback = app.slice(app.indexOf("  const persistGrammarReview ="), app.indexOf("  const persistFlashcardReview ="));
+  const scheduler = (await readFile(new URL("./flashcardReview.js", import.meta.url), "utf8"))
+    .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "");
+  const { buildFlashcardReviewUpdate } = await import(`data:text/javascript;base64,${Buffer.from(scheduler).toString("base64")}`);
+  const dependencies = {
+    ...firestore, awardXp, database: {}, useUserStore: store, patchUser: store.getState().patchUser,
+    increment: incrementBy => ({ incrementBy }), useCallback: fn => fn, resolveNpub: () => "learner",
+    resolvedTargetLang: "es", hasGrammarDeck: lang => lang === "es", GRAMMAR_COUNTS,
+    COURSE_PROGRESS_COLLECTION, COURSE_PROGRESS_SCHEMA_VERSION, toCourseLevelKey,
+    buildFlashcardReviewUpdate, grammarCredit, grammarXp, getLocalDayKey: schema.getLocalCalendarDayKey,
+    pruneDayEntries: schema.pruneDayEntries,
+  };
+  const save = Function(...Object.keys(dependencies), callback + "\nreturn persistGrammarReview;")(...Object.values(dependencies));
+  const cards = await loadGrammarLevel("es", "Pre-A1");
+  const review = (i, attemptId, correct = true) => save({
+    card: cards[i], sentence: cards[i].sentence, attemptId, correct, rating: correct ? "easy" : "again",
+  });
+  const record = i => "users/learner/languageGrammarCards/es_" + cards[i].id;
+  const path = record(0);
+  const summary = "users/learner/courseProgress/es";
+  failWrite = true;
+  await assert.rejects(review(0, "first"), /rejected/);
+  assert.equal(records[path], undefined);
+  assert.equal(records["users/learner"].progress.grammarDailyActivity, undefined);
+  failWrite = false;
+  await review(0, "first");
+  await review(0, "first");
+  assert.equal(records[path].reviewCount, 1);
+  assert.equal(records[path].collected, true);
+  await review(1, "miss", false);
+  await review(1, "miss", false);
+  await review(2, "third");
+  assert.equal(records[record(1)].collected, false);
+  assert.equal(records[summary].grammar.levels.pre_a1.completed, 2);
+  const day = schema.getLocalCalendarDayKey(new Date());
+  assert.equal(localUser.progress.grammarDailyActivity.es[day], 3);
+  await Promise.all([review(1, "fourth"), review(3, "fifth")]);
+  assert.equal(records[path].reviewCount, 1);
+  assert.equal(records[record(1)].reviewCount, 2);
+  assert.equal(records[path].collected, true);
+  assert.equal(records[summary].grammar.levels[toCourseLevelKey("Pre-A1")].completed, 4);
+  assert.equal(records[summary].flashcards, undefined);
+  const { progress } = records["users/learner"];
+  assert.equal(progress.grammarDailyActivity.es[day], 5);
+  assert.equal(progress.languageXp.es, 20);
+  assert.equal(progress.flashcardDailyActivity, undefined);
+  assert.ok(!Object.keys(records).some(key => key.includes("languageFlashcards")));
+});
+
 test("Goal XP is atomic, shared across exercises, and isolated from curriculum completion", async () => {
   const options = reset();
   await awardXp("learner", 5, "en", options);

@@ -1,21 +1,26 @@
+import { hasGrammarDeck } from "../data/grammar/constants.js";
+
 // Pure, bounded contracts. No conversation preferences belong in this model.
 export const INTELLIGENCE_VERSION = 1;
 export const GOAL_MODES = [
   "tutor",
   "phonics",
   "flashcards",
+  "grammar",
   "lesson",
 ];
 export const GOAL_MODE_TARGETS = Object.freeze({
   lesson: 20,
   tutor: 25,
   flashcards: 3,
+  grammar: 2,
   phonics: 2,
 });
 export const GOAL_SURFACES = {
   tutor: "tutor",
   phonics: "alphabet",
   flashcards: "flashcards",
+  grammar: "grammar",
   lesson: "lesson",
   conversation: "tutor",
 };
@@ -71,6 +76,7 @@ const GOAL_MODE_TO_SKILL = Object.freeze({
   tutor: "speaking",
   lesson: "grammar",
   flashcards: "vocabulary",
+  grammar: "grammar",
   phonics: "pronunciation",
 });
 
@@ -84,10 +90,11 @@ export function selectGoalModes({
   dayKey = "today",
   preferredMode = "",
   allowFocusedCards = true,
+  targetLang = "",
   skillProfile = null,
 } = {}) {
   const available = GOAL_MODES.filter(
-    (mode) => allowFocusedCards || !["phonics", "flashcards"].includes(mode),
+    (mode) => mode === "grammar" ? hasGrammarDeck(targetLang) : allowFocusedCards || !["phonics", "flashcards"].includes(mode),
   );
   const random = seededGoalRandom(`${goalId}:${dayKey}:${preferredMode}`);
   const shuffled = [...available];
@@ -121,7 +128,8 @@ export function goalModesFor(blueprint = {}) {
   const modes = Array.isArray(blueprint.modes)
     ? blueprint.modes.filter((mode) => GOAL_MODES.includes(mode))
     : [];
-  return [...new Set(modes.length ? modes : [blueprint.mode].filter(Boolean))];
+  return [...new Set(modes.length ? modes : [blueprint.mode].filter(Boolean))]
+    .filter(mode => mode !== "grammar" || hasGrammarDeck(blueprint.lang));
 }
 
 export function goalModeTarget(mode) {
@@ -155,7 +163,7 @@ export function composeQuestKinds(
       : Boolean(isFirstSession);
 
   const normal = [...new Set([...carry, ...base])].filter((k) =>
-    ["speak", "learn", "review", "conversation", "phonics"].includes(k),
+    ["speak", "learn", "review", "conversation", "phonics"].includes(k) || (!firstSession && k === "grammar"),
   );
 
   if (firstSession) {
@@ -650,7 +658,8 @@ export function normalizeGoalBlueprint(
   const targetLanguage = list(raw?.targetLanguage);
   const isValidSoundOrCard =
     ["phonics", "flashcards"].includes(raw?.mode) && targetLanguage.length > 0;
-  const isDirectMode = ["tutor", "lesson"].includes(raw?.mode);
+  const isDirectMode = ["tutor", "lesson"].includes(raw?.mode) ||
+    (raw?.mode === "grammar" && hasGrammarDeck(targetLang));
   const preferredMode =
     isDirectMode || isValidSoundOrCard ? raw.mode : "tutor";
   const selectedModes = selectGoalModes({
@@ -658,6 +667,7 @@ export function normalizeGoalBlueprint(
     dayKey,
     preferredMode,
     allowFocusedCards: targetLanguage.length > 0,
+    targetLang,
     skillProfile: performance?.skillProfile || null,
   });
   return {

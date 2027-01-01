@@ -149,7 +149,7 @@ export const refresh = {
   "memoryTomorrow": "Für morgen",
   "memoryLesson": "Lektion",
   "memoryTutorSession": "Tutor-Sitzung",
-  "memoryFlashcards": "Karteikarten",
+  "memoryFlashcards": "Wortschatz",
   "browse": "Alle Werkzeuge entdecken",
   "close": "Werkzeuge schließen",
   "journey": "Lerne eine Sprache mit Selbstvertrauen",
@@ -173,7 +173,7 @@ export const capabilities = {
   "lessonReviews": "Lektionen und Wiederholungen",
   "modes": "Übungsmodi",
   "vocabularyCards": "Vokabelkarten",
-  "modeNames": ["Wortschatz", "Grammatik", "Lesen", "Geschichten", "Gespräche", "Spielerischer Rückblick", "Karteikarten", "Tutor", "Phonetik"],
+  "modeNames": ["Wortschatz", "Grammatik", "Lesen", "Geschichten", "Gespräche", "Spielerischer Rückblick", "Vokabelkarten", "Tutor", "Phonetik"],
   "scoreLabel": "Score",
   "curriculumBenefit": "Strukturierter GER-Lernweg von Pre-A1 bis C2, mit {modules} Modulen und {lessonReviews} Lektionen und Wiederholungen."
 };

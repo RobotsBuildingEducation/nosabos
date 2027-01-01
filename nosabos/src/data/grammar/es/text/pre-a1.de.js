@@ -1,0 +1,23 @@
+// slug: [name, the reason, and what each sentence means]
+export default {
+  origin: ["Ich komme aus", "Soy de plus ein Ort sagt, woher du kommst.", "Ich komme aus Peru.", "Ich komme aus Chile.", "Ich komme aus Spanien.", "Ich komme aus Kolumbien."],
+  feeling: ["Wie es mir gerade geht", "Estoy sagt, wie du dich jetzt fühlst. Das kann sich wieder ändern.", "Mir geht es schlecht.", "Ich bin glücklich.", "Ich bin traurig.", "Mir geht es sehr gut."],
+  have: ["Was ich habe", "Tengo heißt ich habe. Das Wort für ich brauchst du nicht.", "Ich habe eine Katze.", "Ich habe eine Schwester.", "Ich habe drei Kinder.", "Ich habe einen Hund."],
+  name: ["Deinen Namen sagen", "Me llamo heißt wörtlich ich nenne mich. Lern es erst einmal als Ganzes.", "Ich heiße Luis.", "Ich heiße Carmen.", "Ich heiße Diego.", "Ich heiße Sofía."],
+  articles: ["Der, die und ein, eine", "Jedes Nomen ist männlich (el, un) oder weiblich (la, una). Sächlich gibt es nicht.", "der Kaffee", "der Tisch", "ein Haus", "ein Buch"],
+  plural: ["Eins oder mehrere", "Nach einem Vokal kommt -s dazu, nach einem Konsonanten -es.", "zwei Bücher", "drei Tische", "vier Hotels", "zwei Städte"],
+  owners: ["Mein und dein", "Mi heißt mein und tu heißt dein. Sie sind bei el und la gleich.", "deine Mama", "mein Haus", "dein Hund", "mein Name"],
+  description: ["Es ist + eine Beschreibung", "Es sagt, wie etwas ist.", "Es ist klein.", "Es ist einfach.", "Es ist teuer.", "Es ist wichtig."],
+  colors: ["Die Farbe kommt danach", "Die Farbe steht nach dem Ding und passt sich an. Azul ist bei beiden gleich.", "das weiße Haus", "das rote Auto", "der schwarze Tisch", "die blaue Tür"],
+  what: ["Fragen, was etwas ist", "¿Qué es…? fragt, was etwas ist.", "Was ist das da?", "Was ist das dort drüben?", "Was ist eine Arepa?", "Was ist Mate?"],
+  where: ["Fragen, wo etwas ist", "¿Dónde está…? fragt, wo eine einzelne Sache ist.", "Wo ist der Ausgang?", "Wo ist das Hotel?", "Wo ist der Bahnhof?", "Wo ist meine Tasche?"],
+  no: ["„no“ davorstellen", "Zum Verneinen steht no direkt vor dem Verb. Sonst ändert sich nichts.", "Ich verstehe nicht.", "Ich möchte keinen Kaffee.", "Ich habe keinen Hunger.", "Ich spreche kein Englisch."],
+  want: ["Etwas wollen", "Quiero heißt ich will oder ich möchte. Danach kommt das Ding.", "Ich möchte Brot.", "Ich möchte einen Kaffee.", "Ich möchte einen Apfel.", "Ich möchte einen Tisch."],
+  need: ["Etwas brauchen", "Necesito heißt ich brauche. Danach kommt das Ding.", "Ich brauche Wasser.", "Ich brauche ein Taxi.", "Ich brauche einen Arzt.", "Ich brauche mehr Zeit."],
+  like: ["Eine Sache mögen", "Me gusta ist wie mir gefällt, für eine einzelne Sache. El oder la bleibt stehen.", "Ich mag Musik.", "Ich mag Schokolade.", "Ich mag den Strand.", "Mir gefällt dein Haus."],
+  "and-or": ["Und, oder", "Y fügt etwas hinzu, o lässt die Wahl.", "Brot und Kaffee", "Tee oder Kaffee?", "meine Mama und mein Papa", "Heute oder morgen?"],
+  with: ["Mit, ohne", "Con heißt mit und sin heißt ohne.", "Kaffee mit Milch", "Tee ohne Zucker", "Reis mit Hähnchen", "stilles Wasser"],
+  "think-so": ["Ich glaube ja", "Creo que sí heißt ich glaube ja. Im Spanischen darf que nicht fehlen.", "Ich glaube nicht.", "Ich glaube, er schon.", "Ich glaube, heute nicht.", "Ich glaube, morgen schon."],
+  greeting: ["Zwei Arten zu fragen, wie es geht", "¿Cómo estás? ist für Freunde und Familie. ¿Cómo está? ist höflicher, wie mit Sie.", "Wie geht es Ihnen, Frau Ruiz?", "Wie geht es dir, Luis?", "Wie geht es Ihnen, Herr Professor?", "Wie geht es dir, Pedro?"],
+  order: ["Höflich bestellen", "Mit ¿Me da…? bittest du jemanden höflich um etwas.", "Könnte ich bitte einen Tee haben?", "Könnte ich bitte die Rechnung haben?", "Könnte ich bitte eine Flasche Wasser haben?", "Könnte ich bitte die Speisekarte haben?"],
+};
