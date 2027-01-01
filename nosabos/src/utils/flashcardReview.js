@@ -260,10 +260,9 @@ function buildLearningDelayMinutes({
 }) {
   const safeSteps = Array.isArray(steps) && steps.length > 0 ? steps : [1];
   const firstStep = safeSteps[0];
-  const normalizedIndex =
-    schedulerState === FLASHCARD_SCHEDULER_STATES.NEW
-      ? -1
-      : clamp(Number(stepIndex) || 0, 0, safeSteps.length - 1);
+  // A new card starts on the first step, so Good moves it to the second one and
+  // always waits longer than Hard.
+  const normalizedIndex = clamp(Number(stepIndex) || 0, 0, safeSteps.length - 1);
 
   if (rating === "again") {
     return {
@@ -483,7 +482,7 @@ export function buildFlashcardReviewUpdate(
   if (schedulerState === FLASHCARD_SCHEDULER_STATES.NEW) {
     const learningUpdate = buildLearningDelayMinutes({
       schedulerState,
-      stepIndex: -1,
+      stepIndex: 0,
       rating,
       steps: preset.learningStepsMinutes,
     });
