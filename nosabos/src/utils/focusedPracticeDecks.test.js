@@ -1,3 +1,4 @@
+import { grammarExerciseForMemory } from "./grammarReview.js";
 import { Buffer } from "node:buffer";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -171,10 +172,15 @@ test("Grammar repairs rotate three authored sentences and goals cannot invent ca
   const { loadGrammarLevel } = await import("../data/grammar/loader.js");
   const catalog = await loadGrammarLevel("es", "Pre-A1");
   const focus = repair("grammar");
-  focus.plan.grammarCardId = catalog[0].patternId;
+  const siblings = catalog.filter(c => c.patternId === catalog[0].patternId);
+  const latest = siblings.at(-1);
+  const pattern = { sentences: siblings.map(c => c.sentence) };
+  const item = { sourceContext: latest.id, expectedAnswer: siblings[0].sentence.answer };
+  focus.plan.grammarCardId = grammarExerciseForMemory(pattern, item).id;
   const calls = modelCalls;
   const { entries } = await decks.getFocusedGrammarDeck(focus, catalog);
   assert.equal(modelCalls, calls);
+  assert.equal(entries[0].id, latest.id);
   assert.equal(new Set(entries.map(e => e.id)).size, 3);
   assert.ok(entries.every(e => e.card.patternId === catalog[0].patternId && e.card.sentence === e.sentence));
   await decks.savePracticeOutcome(focus, "grammar", entries[0], true);

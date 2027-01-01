@@ -379,7 +379,7 @@ import { LESSON_COUNTS, getLessonLevelFromId } from "./utils/cefrProgress";
 import { GRAMMAR_COUNTS, hasGrammarDeck } from "./data/grammar/constants";
 import { grammarCopy } from "./data/grammar/copy";
 import { matchGrammarCard } from "./utils/grammarMemoryBridge";
-import { grammarCredit, grammarLevels, grammarXp } from "./utils/grammarReview";
+import { grammarCredit, grammarExerciseForMemory, grammarLevels, grammarXp } from "./utils/grammarReview";
 import { CEFR_LEVELS as COURSE_LEVELS, CEFR_LEVEL_COUNTS as FLASHCARD_LEVEL_COUNTS } from "./data/flashcards/constants";
 import {
   COURSE_PROGRESS_COLLECTION,
@@ -11152,7 +11152,7 @@ export default function App() {
           const matched = await matchGrammarCard(resolvedTargetLang, step.item?.skillTag);
           if (matched) {
             step.mode = "grammar";
-            step.plan = { ...step.plan, grammarCardId: matched.sentences.find(s => s.id === step.item?.sourceContext || s.answer === step.item?.expectedAnswer)?.id ?? matched.id, recommendedMode: "grammar" };
+            step.plan = { ...step.plan, grammarCardId: grammarExerciseForMemory(matched, step.item)?.id ?? matched.id, recommendedMode: "grammar" };
           } else if (step.mode === "grammar" || step.item?.skillTag?.startsWith("grammar:")) {
             step.mode = "lesson";
           }

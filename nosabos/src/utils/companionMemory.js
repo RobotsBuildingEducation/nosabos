@@ -947,7 +947,7 @@ async function enrichNoteFields({
 async function enrichAndPatchNote({
   npub,
   langKey,
-  noteId,
+  capturedNote,
   fields,
   supportLang = "",
   concept = "",
@@ -956,10 +956,17 @@ async function enrichAndPatchNote({
   if (!fields) return;
   const store = useUserStore.getState?.();
   const bucket = readBucket(store?.user || {}, langKey);
-  const idx = bucket.notes.findIndex((n) => n.id === noteId);
+  const idx = bucket.notes.findIndex((n) => n.id === capturedNote.id);
   if (idx < 0) return;
   const notes = [...bucket.notes];
   const prev = notes[idx];
+  // A later miss can reuse this note ID while feedback is still in flight.
+  if (
+    prev.sourceContext !== capturedNote.sourceContext ||
+    prev.userAnswer !== capturedNote.userAnswer ||
+    prev.expectedAnswer !== capturedNote.expectedAnswer ||
+    prev.assisted !== capturedNote.assisted
+  ) return;
   notes[idx] = {
     ...prev,
     supportLang: supportLang
@@ -1263,13 +1270,37 @@ export async function captureCompanionMemory({
     const supportLanguageChanged =
       normalizeMemorySupportLang(existing.supportLang) !==
       normalizedSupportLang;
-    const needsNewText = supportLanguageChanged || Boolean(existing.assisted);
+    // A grammar pattern groups several exercises. Keep the note's history,
+    // but replace the entire example when a different answer is captured.
+    const grammarExample = inheritedTag.startsWith("grammar:") ||
+      existing.skillTag?.startsWith("grammar:");
+    const latestAnswer = String(userAnswer || "").slice(0, 240);
+    const latestExpected = String(expectedAnswer || "").slice(0, 240);
+    const replaceExample = grammarExample && (
+      existing.sourceContext !== (sourceContext || "") ||
+      existing.sourceMode !== sourceMode ||
+      existing.userAnswer !== latestAnswer ||
+      existing.expectedAnswer !== latestExpected ||
+      Boolean(existing.assisted)
+    );
+    const needsNewText = replaceExample || supportLanguageChanged || Boolean(existing.assisted);
     stored = {
       ...existing,
       supportLang: normalizedSupportLang,
       skillTag: existing.skillTag || inheritedTag || "",
       severity: Math.min(3, (Number(existing.severity) || 1) + 1),
-      userAnswer: String(userAnswer || existing.userAnswer || "").slice(0, 240),
+      userAnswer: grammarExample ? latestAnswer : latestAnswer || existing.userAnswer || "",
+      ...(replaceExample && {
+        sourceMode,
+        sourceContext: sourceContext || "",
+        skillTag: inheritedTag || existing.skillTag,
+        concept: trimmedConcept.slice(0, 240),
+        cefrLevel: displayCEFRLevel(cefrLevel, "Pre-A1"),
+        errorType: errorTypeForMode(sourceMode),
+        recommendedRepairMode: repairModeForError(errorTypeForMode(sourceMode)),
+        expectedAnswer: latestExpected,
+        correction: latestExpected,
+      }),
       createdAt: now.getTime(),
       companionSummary: companionMemorySummary(
         normalizedSupportLang,
@@ -1374,7 +1405,7 @@ export async function captureCompanionMemory({
       return enrichAndPatchNote({
         npub,
         langKey,
-        noteId: stored.id,
+        capturedNote: stored,
         fields,
         supportLang: normalizedSupportLang,
         replaceLocalizedFields: true,
@@ -1634,7 +1665,7 @@ export async function ensureCompanionMemoryLocalization({
       await enrichAndPatchNote({
         npub,
         langKey,
-        noteId: note.id,
+        capturedNote: note,
         fields,
         supportLang: normalizedSupportLang,
         concept: cleanMemoryConceptForSupportLanguage(

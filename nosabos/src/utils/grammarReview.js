@@ -1,5 +1,13 @@
 import { scoreSrsUrgency } from "./focusFlow.js";
 
+// An authored exercise ID is authoritative. Generated repair prompts may
+// have a different answer, and several exercises can accept the same one.
+export function grammarExerciseForMemory(pattern, source = {}) {
+  const answer = source.originalAnswer || source.expectedAnswer;
+  return pattern.sentences.find(s => s.id === source.sourceContext)
+    ?? (answer ? pattern.sentences.find(s => s.answer === answer) : undefined);
+}
+
 export function suggestedGrammarRating({ correct, revealed, hints }, progress = {}) {
   if (!correct || revealed) return "again";
   if (hints) return "hard";

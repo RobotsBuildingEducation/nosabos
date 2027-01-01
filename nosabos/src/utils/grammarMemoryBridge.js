@@ -2,6 +2,7 @@ import { doc, runTransaction } from "firebase/firestore";
 import { database } from "../firebaseResources/firebaseResources";
 import { hasGrammarDeck } from "../data/grammar/constants";
 import { loadGrammarPatternCatalog } from "../data/grammar/loader";
+import { grammarExerciseForMemory } from "./grammarReview.js";
 import { applyImplicitSrsSignal } from "./flashcardReview";
 
 export function canMatchGrammar(lang, sourceMode) {
@@ -30,8 +31,7 @@ export async function signalGrammar(npub, lang, tag, outcome, now = new Date(), 
   if (!npub) return;
   const pattern = await matchGrammarCard(lang, tag);
   if (!pattern) return;
-  const card = pattern.sentences.find(s => s.id === source.sourceContext || s.answer === source.expectedAnswer)
-    ?? pattern.sentences[0];
+  const card = grammarExerciseForMemory(pattern, source) ?? pattern.sentences[0];
   const ref = doc(database, "users", npub, "languageGrammarCards", lang + "_" + card.id);
   await runTransaction(database, async (tx) => {
     const prior = (await tx.get(ref)).data() || {};

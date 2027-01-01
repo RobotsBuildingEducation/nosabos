@@ -202,9 +202,10 @@ test("only typed questions to the menu assistant are checked, once the reply is 
 });
 
 for (const dialogue of [false, true]) {
-  test(`Grammar help stays on the question without recording an attempt (dialogue=${dialogue})`, async () => {
+  test(`Grammar logs help once without submitting or completing the card (dialogue=${dialogue})`, async () => {
     const guidance = { answer: "la casa blanca", explanation: "The adjective agrees with casa." };
-    const { run, called } = screen("GrammarPractice.jsx", "function showHelp(", {
+    const state = {
+      card: { id: "grammar:es:agreement:1" },
       result: null, help: null, input: "la casa", mounted: { current: true },
       sentence: { dialogue, answer: dialogue ? "" : guidance.answer },
       grammarHelp: async () => guidance.explanation,
@@ -213,11 +214,43 @@ for (const dialogue of [false, true]) {
         assert.equal(action, "help");
         return work();
       },
-    });
+    };
+    const { run, called } = screen("GrammarPractice.jsx", "function showHelp(", state);
     assert.equal((await run()).ok, true);
     assert.deepEqual(called("setHelp"), [["setHelp", guidance]]);
-    for (const action of ["setInput", "setResult", "onAssistance", "onAttempt", "onComplete", "submit", "rate"]) {
+    Object.assign(state, { help: guidance, example: guidance.answer, helpText: guidance.explanation });
+    assert.equal((await run()).ok, true);
+    assert.deepEqual(called("onAssistance"), [["onAssistance", state.card, guidance.answer]]);
+    for (const action of ["setInput", "setResult", "onAttempt", "onComplete", "submit", "rate"]) {
       assert.equal(called(action).length, 0, action);
     }
   });
 }
+
+test("Grammar saves the revealed exercise as assisted, then records only a real miss", () => {
+  const saved = [];
+  const card = {
+    id: "grammar:es:agreement:1", language: "es", level: "A1",
+    name: "Agreement", label: "grammar:es-agreement", buildsOn: [],
+  };
+  const { run: saveGrammarMemory } = screen("GrammarMode.jsx", "function saveGrammarMemory(", {
+    captureCompanionMemory: async (args) => { saved.push(args); },
+  });
+  saveGrammarMemory("learner", "en", card, "la casa blanca", "", true);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].sourceContext, card.id);
+  assert.equal(saved[0].skillTag, card.label);
+  assert.equal(saved[0].expectedAnswer, "la casa blanca");
+  assert.equal(saved[0].assisted, true);
+  assert.equal(saved[0].gradedOutcome, false);
+
+  const { run, called } = screen("GrammarMode.jsx", "function recordAttempt(", { saveGrammarMemory });
+  const result = { card, revealed: true, exampleAnswer: "la casa blanca" };
+  run("learner", "en", { ...result, correct: true, answer: "la casa blanca" });
+  assert.equal(saved.length, 1);
+  run("learner", "en", { ...result, correct: false, answer: "la casa blanco" });
+  assert.equal(saved.length, 2);
+  assert.equal(saved[1].userAnswer, "la casa blanco");
+  assert.equal(saved[1].assisted, false);
+  assert.equal(called("recordGradedOutcome").length, 0);
+});

@@ -23,6 +23,23 @@ import { repairCopy } from "../utils/companionMemoryCopy";
 import { awardXp } from "../utils/utils";
 import GrammarDeck from "./GrammarDeck";
 
+function saveGrammarMemory(npub, lang, card, expectedAnswer, userAnswer = "", assisted = false) {
+  void captureCompanionMemory({
+    npub,
+    targetLang: card.language,
+    supportLang: lang,
+    sourceMode: "grammar",
+    sourceContext: card.id,
+    concept: card.name,
+    skillTag: card.label,
+    userAnswer,
+    expectedAnswer,
+    cefrLevel: card.level,
+    gradedOutcome: false,
+    assisted,
+  }).catch((error) => console.warn("Grammar memory", error));
+}
+
 function recordAttempt(npub, lang, result) {
   const { card, sentence, correct, answer, revealed, hints } = result;
   const targetLang = card.language;
@@ -48,21 +65,8 @@ function recordAttempt(npub, lang, result) {
       concept,
     }).catch((error) => console.warn("Grammar score", error));
   }
-  if (!correct || revealed) {
-    void captureCompanionMemory({
-      npub,
-      targetLang,
-      supportLang: lang,
-      sourceMode: "grammar",
-      sourceContext: card.id,
-      concept,
-      skillTag,
-      userAnswer: answer,
-      expectedAnswer: result.correction || result.exampleAnswer || sentence.answer,
-      cefrLevel: card.level,
-      gradedOutcome: false,
-      assisted: revealed,
-    }).catch((error) => console.warn("Grammar memory", error));
+  if (!correct) {
+    saveGrammarMemory(npub, lang, card, result.correction || result.exampleAnswer || sentence.answer, answer);
     if (!revealed && card.buildsOn.length) {
       const prerequisite = card.buildsOn[0].replace(
         "grammar:" + targetLang + ":",
@@ -215,6 +219,7 @@ export default function GrammarMode({ npub, targetLang, lang, current, onComplet
       targetLang={targetLang}
       progress={progress}
       onComplete={focus ? finishFocus : onComplete}
+      onAssistance={focus ? undefined : (card, example) => saveGrammarMemory(npub, lang, card, example, "", true)}
       onAttempt={focus ? undefined : (result) => recordAttempt(npub, lang, result)}
       focus={
         focus && {

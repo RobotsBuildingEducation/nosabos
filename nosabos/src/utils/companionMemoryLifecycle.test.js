@@ -587,3 +587,44 @@ test("a question answered after switching accounts is dropped", async () => {
   assert.equal(await pending, null);
   assert.equal(mem.getCompanionNotes(localUser, "es").length, 0);
 });
+
+test("same-day Grammar misses keep the latest exercise and correction together through repair", async () => {
+  resetState();
+  const pattern = { sourceMode: "grammar", concept: "Origin", skillTag: "grammar:es-origin" };
+  const first = { ...pattern, sourceContext: "grammar:es:origin:1", userAnswer: "Estoy de Perú", expectedAnswer: "Soy de Perú" };
+  const latest = { ...pattern, sourceContext: "grammar:es:origin:2", userAnswer: "Está de Chile", expectedAnswer: "Es de Chile" };
+  aiReplies = [JSON.stringify({ did: "First mistake", fix: first.expectedAnswer, tip: "First tip" }),
+    JSON.stringify({ did: "Second mistake", fix: latest.expectedAnswer, tip: "Second tip" })];
+  const original = await miss(first);
+  await new Promise(resolve => setImmediate(resolve));
+  const updated = await miss(latest);
+  assert.equal(updated.id, original.id);
+  assert.equal(updated.severity, 2);
+  assert.equal(updated.correction, latest.expectedAnswer);
+  assert.equal(updated.tip, "");
+  await new Promise(resolve => setImmediate(resolve));
+  const notes = mem.getCompanionNotes(localUser, "es");
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].tip, "Second tip");
+  const plan = mem.buildRepairPlan({ user: localUser, targetLang: "es", now: new Date("2026-10-02T12:00:00") });
+  const { item } = mem.getNextRepairStep(plan);
+  assert.equal(item.sourceContext, latest.sourceContext);
+  assert.equal(item.userAnswer, latest.userAnswer);
+  assert.equal(item.expectedAnswer, latest.expectedAnswer);
+});
+
+test("late Grammar feedback cannot overwrite a newer miss", async () => {
+  resetState();
+  let release;
+  aiReplies = [new Promise(resolve => { release = resolve; }), JSON.stringify({ tip: "Latest tip" })];
+  const pattern = { sourceMode: "grammar", concept: "Origin", skillTag: "grammar:es-origin" };
+  await miss({ ...pattern, sourceContext: "grammar:es:origin:1", expectedAnswer: "Soy de Perú" });
+  await new Promise(resolve => setImmediate(resolve));
+  await miss({ ...pattern, sourceContext: "grammar:es:origin:2", expectedAnswer: "Es de Chile" });
+  await new Promise(resolve => setImmediate(resolve));
+  release(JSON.stringify({ fix: "Soy de Perú", tip: "Old tip" }));
+  await new Promise(resolve => setImmediate(resolve));
+  const [note] = mem.getCompanionNotes(localUser, "es");
+  assert.equal(note.correction, "Es de Chile");
+  assert.equal(note.tip, "Latest tip");
+});

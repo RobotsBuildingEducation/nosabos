@@ -28,6 +28,7 @@ export default function GrammarDeck({
   pauseMs,
   onComplete,
   onAttempt,
+  onAssistance,
   dailyActive,
   focus,
 }) {
@@ -269,6 +270,7 @@ export default function GrammarDeck({
           focusKind={focus?.kind}
           onComplete={finish}
           onAttempt={onAttempt}
+          onAssistance={onAssistance}
           onClose={() => {
             setPaused(true);
             close();

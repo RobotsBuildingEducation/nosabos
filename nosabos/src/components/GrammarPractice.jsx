@@ -87,6 +87,7 @@ export default function GrammarPractice({
   onClose,
   onComplete,
   onAttempt,
+  onAssistance,
   attemptId,
   focusKind,
 }) {
@@ -105,7 +106,7 @@ export default function GrammarPractice({
   const [help, setHelp] = useState(null);
   const helpText = help?.explanation;
   const example = help?.answer || sentence.answer;
-  const hints = helpText ? 1 : 0;
+  const hints = help ? 1 : 0;
   const responding = isOpenGrammarTask(sentence);
   const question = grammarQuestion(card, sentence, lang);
   const { instruction } = question;
@@ -201,7 +202,7 @@ export default function GrammarPractice({
         setMessage(verdict ? copy("accents") : t.flashcard_grading_error_desc);
         return { ok: false, error: "No verdict yet. Ask them to try once more." };
       }
-      finishAnswer({ ...verdict, answer: value, hints, revealed: Boolean(helpText) });
+      finishAnswer({ ...verdict, answer: value, hints, revealed: Boolean(help) });
       return { ok: true, ...verdict, answer: verdict.accepted || verdict.correction || sentence.answer, reason };
     }, heardNow);
   }
@@ -214,8 +215,11 @@ export default function GrammarPractice({
       const guidance = sentence.dialogue
         ? await dialogueHelp(card, sentence, lang, input, ask)
         : { answer: sentence.answer, explanation: await grammarHelp(card, sentence, lang, input, ask) };
-      // A peek stays local until the learner submits an answer.
-      if (mounted.current) setHelp(guidance);
+      // Reopening cached guidance never records a second reveal.
+      if (mounted.current) {
+        setHelp(guidance);
+        onAssistance?.(card, guidance.answer);
+      }
       return { ok: true, hint: guidance.answer + " " + guidance.explanation };
     });
   }
@@ -469,9 +473,11 @@ export default function GrammarPractice({
                 <Box mt={4} pt={4} w="100%" borderTop="1px solid var(--app-border)" textAlign="start">
                   {busy === "help" ? <AnimatedEllipsis color="currentColor" ariaLabel={copy("guidance")} /> : (
                     <VStack align="stretch" spacing={2} role="status">
-                      <Text fontSize="xl" fontWeight="bold" lang={targetLang} dir="auto">
-                        <MarkedText text={example} offsets={sentence.offsets} color={mark} />
-                      </Text>
+                      {help && (
+                        <Text fontSize="xl" fontWeight="bold" lang={targetLang} dir="auto">
+                          <MarkedText text={example} offsets={sentence.offsets} color={mark} />
+                        </Text>
+                      )}
                       <Text fontSize="sm" lineHeight="1.6" color="var(--app-text-secondary)" lang={lang} dir="auto">
                         {helpText || message}
                       </Text>
