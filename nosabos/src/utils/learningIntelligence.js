@@ -117,6 +117,7 @@ export function recordGradedOutcome({
   npub,
   targetLang,
   id = globalThis.crypto.randomUUID(),
+  focusDayKey,
   success,
   questionLevel,
   worth,
@@ -129,11 +130,18 @@ export function recordGradedOutcome({
   const currentUser = useUserStore.getState().user;
   const account = npub || userId(currentUser);
   if (!account) return Promise.resolve(null);
-  return updateBucket(account, targetLang, (bucket, storedUser) =>
-    applyUserGradedOutcome(bucket, storedUser, targetLang, {
+  return updateBucket(account, targetLang, (bucket, storedUser) => {
+    // A focused exercise can be retried after the Elo model's rolling list
+    // of recent events has expired. Keep the day's first grades atomically.
+    const prior = bucket.focusedGrades;
+    const ids = focusDayKey && prior?.dayKey === focusDayKey ? prior.ids : [];
+    if (focusDayKey && ids.includes(id)) return bucket;
+    const next = applyUserGradedOutcome(bucket, storedUser, targetLang, {
       id, success, questionLevel, worth, support, mode, concept, skillTag,
-    }),
-  );
+    });
+    if (!focusDayKey) return next;
+    return { ...next, focusedGrades: { dayKey: focusDayKey, ids: [...ids, id] } };
+  });
 }
 export function consolidateRepairGuidance({ npub, targetLang, nextGuidance }) {
   if (!npub || !nextGuidance || typeof nextGuidance !== "object") {

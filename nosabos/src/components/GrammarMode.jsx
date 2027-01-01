@@ -13,7 +13,7 @@ import {
   recordGoalAttempt,
   recordGradedOutcome,
 } from "../utils/learningIntelligence";
-import { getFocusedGrammarDeck, savePracticeOutcome } from "../utils/focusedPracticeDecks";
+import { getFocusedGrammarDeck, practiceArtifactKey, savePracticeOutcome } from "../utils/focusedPracticeDecks";
 import { GRAMMAR_FOCUS_XP } from "../utils/grammarReview";
 import { signalGrammar } from "../utils/grammarMemoryBridge";
 import useRepairFocusStore, { currentRepairFocus } from "../hooks/useRepairFocusStore";
@@ -40,23 +40,25 @@ function saveGrammarMemory(npub, lang, card, expectedAnswer, userAnswer = "", as
   }).catch((error) => console.warn("Grammar memory", error));
 }
 
-function recordAttempt(npub, lang, result) {
+function recordAttempt(npub, lang, result, focus = null) {
   const { card, sentence, correct, answer, revealed, hints } = result;
   const targetLang = card.language;
   const concept = card.name;
   const skillTag = card.label;
   if (!revealed) {
-    const support =
-      card.kind === "choose"
-        ? hints
-          ? "modeled"
-          : "prompted"
-        : hints
-          ? "lightly supported"
-          : "independent";
+    // Only the original repair exercise repeats the learner's saved example.
+    const repeated = focus?.plan?.grammarCardId === card.id;
+    const supported = hints || repeated;
+    const support = card.kind === "choose"
+      ? (supported ? "modeled" : "prompted")
+      : (supported ? "lightly supported" : "independent");
     void recordGradedOutcome({
       npub,
       targetLang,
+      ...(focus && {
+        id: practiceArtifactKey(focus, "grammar") + ":" + card.id,
+        focusDayKey: focus.blueprint?.dayKey || focus.plan?.dayKey,
+      }),
       success: correct,
       questionLevel: card.level,
       mode: "grammar",
@@ -65,6 +67,8 @@ function recordAttempt(npub, lang, result) {
       concept,
     }).catch((error) => console.warn("Grammar score", error));
   }
+  // Focused decks own their own outcome history and never reschedule cards.
+  if (focus) return;
   if (!correct) {
     saveGrammarMemory(npub, lang, card, result.correction || result.exampleAnswer || sentence.answer, answer);
     if (!revealed && card.buildsOn.length) {
@@ -220,7 +224,7 @@ export default function GrammarMode({ npub, targetLang, lang, current, onComplet
       progress={progress}
       onComplete={focus ? finishFocus : onComplete}
       onAssistance={focus ? undefined : (card, example) => saveGrammarMemory(npub, lang, card, example, "", true)}
-      onAttempt={focus ? undefined : (result) => recordAttempt(npub, lang, result)}
+      onAttempt={(result) => recordAttempt(npub, lang, result, focus)}
       focus={
         focus && {
           ...picked,

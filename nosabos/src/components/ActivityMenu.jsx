@@ -1096,12 +1096,12 @@ export default function ActivityMenu({
     },
   };
 
-  // One slim row per mode, taller on phones so it is easy to press. They get lower on
-  // short phones, so the list and its Back row always fit without scrolling.
+  // On short phones, shrink the rows so Back stays in view.
   const modeRowProps = {
     ...fullWidthBarProps,
     borderRadius: "16px",
-    py: 0,
+    px: { ...fullWidthBarProps.px, md: 5 },
+    py: { base: 0, md: 3 },
     minH: {
       base: `clamp(40px, calc((100dvh - 230px) / ${modes.length + 1}), 54px)`,
       md: "46px",

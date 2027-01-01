@@ -254,3 +254,42 @@ test("Grammar saves the revealed exercise as assisted, then records only a real 
   assert.equal(saved[1].assisted, false);
   assert.equal(called("recordGradedOutcome").length, 0);
 });
+
+test("Grammar scores focused attempts without creating another memory or rescheduling prerequisites", () => {
+  const grades = [];
+  const { run, called } = screen("GrammarMode.jsx", "function recordAttempt(", {
+    recordGradedOutcome: async event => { grades.push(event); },
+    practiceArtifactKey: focus => focus.blueprint ? "goal" : "repair",
+  });
+  const card = { id: "grammar:es:origin:1", language: "es", level: "A1", name: "Origin",
+    label: "grammar:es-origin", kind: "build", buildsOn: ["grammar:es:home"] };
+  const dayKey = "2026-09-10";
+  const goal = { blueprint: { dayKey } };
+  const repair = { plan: { dayKey, grammarCardId: card.id } };
+  const attempt = (focus, overrides) =>
+    run("learner", "en", { card, correct: true, revealed: false, ...overrides }, focus);
+  attempt(goal, { revealed: true });
+  attempt(repair, { revealed: true, correct: false });
+  assert.equal(grades.length, 0);
+  attempt(goal, { correct: false });
+  attempt(goal);
+  attempt(repair);
+  attempt(repair, { card: { ...card, id: "grammar:es:origin:2" } });
+  attempt(repair, { card: { ...card, kind: "choose" } });
+  attempt(goal, { card: { ...card, kind: "choose" } });
+  assert.deepEqual(grades.map(g => g.support), [
+    "independent", "independent", "lightly supported", "independent", "modeled", "prompted",
+  ]);
+  assert.equal(grades[0].success, false);
+  assert.equal(grades[1].success, true);
+  assert.equal(grades[0].id, grades[1].id);
+  assert.notEqual(grades[1].id, grades[2].id);
+  assert.notEqual(grades[2].id, grades[3].id);
+  assert.ok(grades.every(g => g.focusDayKey === dayKey && g.mode === "grammar" &&
+    g.questionLevel === card.level && g.skillTag === card.label && g.targetLang === "es"));
+  assert.equal(called("saveGrammarMemory").length, 0);
+  assert.equal(called("signalGrammar").length, 0);
+  attempt(null);
+  assert.equal(grades.at(-1).focusDayKey, undefined);
+  assert.equal(grades.at(-1).id, undefined);
+});

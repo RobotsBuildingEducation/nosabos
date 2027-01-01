@@ -325,3 +325,32 @@ test("goal blueprint receives archived goals and folds AI nextGuidance into goal
     /follow-up questions/,
   );
 });
+
+test("focused Grammar counts only the first grade across retries, reloads and intervening practice", async () => {
+  const day = reset();
+  const grade = { npub: "test-account", targetLang: "es", mode: "grammar", questionLevel: "A1",
+    id: "goal:grammar:es:origin:1", focusDayKey: day, success: false, skillTag: "grammar:es-origin" };
+  const retry = { ...grade, success: true };
+  await Promise.all([service.recordGradedOutcome(grade), service.recordGradedOutcome(retry)]);
+  const bucket = () => databaseUser.learningIntelligence.es;
+  assert.equal(bucket().elo.totalGraded, 1);
+  assert.equal(bucket().performanceSummary.byLevel.A1.missed, 1);
+  assert.equal(bucket().performanceSummary.byLevel.A1.correct, 0);
+  const repair = { ...retry, id: "repair:grammar:es:origin:1", support: "lightly supported" };
+  await service.recordGradedOutcome(repair);
+  assert.equal(bucket().elo.skills.grammar.count, 2);
+  assert.equal(bucket().performanceSummary.lastSupport, "lightly supported");
+  for (let i = 0; i < 42; i++) {
+    await service.recordGradedOutcome({ ...retry, id: "practice-" + i, focusDayKey: undefined });
+  }
+  assert.ok(!bucket().elo.recentEventIds.includes(repair.id));
+  localUser = clone(databaseUser);
+  const before = clone(bucket());
+  await service.recordGradedOutcome(retry);
+  await service.recordGradedOutcome(repair);
+  assert.deepEqual(bucket(), before);
+  const nextDay = { ...retry, focusDayKey: "2099-01-01", id: "next-day:grammar:es:origin:1" };
+  await service.recordGradedOutcome(nextDay);
+  assert.equal(bucket().elo.totalGraded, before.elo.totalGraded + 1);
+  assert.deepEqual(bucket().focusedGrades.ids, [nextDay.id]);
+});
