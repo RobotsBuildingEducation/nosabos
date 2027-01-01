@@ -24,3 +24,18 @@ test("each card glow pauses while the card is off screen", () => {
   assert.equal(glows.length, 2);
   assert.equal(pauses.length, glows.length);
 });
+
+test("all eight grammar threads retain their colors even when locked", async () => {
+  const { GRAMMAR_THREADS } = await import("../data/grammar/constants.js");
+  const { GRAMMAR_THREAD_COLORS } = await import("./grammarLook.js");
+  const { flashcardAccent } = await import("./flashcardAccent.js");
+  for (const light of [true, false]) {
+    assert.equal(flashcardAccent(undefined, light), null);
+    for (const locked of [true, false]) {
+      const styles = GRAMMAR_THREADS.map(thread =>
+        flashcardAccent(GRAMMAR_THREAD_COLORS[thread].paper, light, locked));
+      assert.equal(new Set(styles.map(s => s.background)).size, 8);
+      assert.equal(new Set(styles.map(s => s.borderColor)).size, 8);
+    }
+  }
+});

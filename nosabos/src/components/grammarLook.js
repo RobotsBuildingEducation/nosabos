@@ -28,4 +28,3 @@ export const GRAMMAR_LIGHT_GRID = paperGrid("#604d38", 0.035);
 export const GRAMMAR_DARK_GRID = paperGrid("#94a3b8", 0.06);
 
 export const GRAMMAR_PAPER_BACKGROUND = `${GRAMMAR_COLOR_GRID}, linear-gradient(155deg, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0.22) 46%, rgba(34,48,60,0.045) 100%)`;
-export const GRAMMAR_PAPER_SHADOW = "inset 0 1px 0 rgba(255,255,255,0.75), inset 0 0 0 1px rgba(255,255,255,0.23), 0 3px 0 rgba(34,48,60,0.10), 0 10px 22px rgba(34,48,60,0.12)";

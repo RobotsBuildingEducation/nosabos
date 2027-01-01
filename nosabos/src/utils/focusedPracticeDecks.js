@@ -249,7 +249,7 @@ export async function getFocusedGrammarDeck(focus, catalog) {
     }
     const reply = await callResponses({
       input: "Choose exactly two different grammar cards that help most with this goal. Return only a JSON array with their two IDs. " +
-        JSON.stringify({ goal: goal.objective, scenario: goal.scenario, cards: [...patterns.values()].map(c => [c.patternId, c.name, c.sentence.answer]) }),
+        JSON.stringify({ goal: goal.objective, scenario: goal.scenario, cards: [...patterns.values()].map(c => [c.patternId, c.name, c.sentence.answer || c.sentence.from]) }),
     });
     const ids = new Set(String(reply || "").match(/grammar:[\w-]+:[\w-]+/g));
     const selected = [...ids].map(id => patterns.get(id)).filter(Boolean);

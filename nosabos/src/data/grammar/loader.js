@@ -1,3 +1,4 @@
+import { balanceLevel } from "./variety.js";
 import { conversationExercise } from "./conversation.js";
 import { GRAMMAR_COUNTS } from "./constants.js";
 
@@ -73,7 +74,12 @@ export function exerciseCards(patterns) {
       });
     });
   }
-  return cards;
+  const levels = new Map();
+  for (const card of cards) {
+    if (!levels.has(card.level)) levels.set(card.level, []);
+    levels.get(card.level).push(card);
+  }
+  return [...levels.values()].flatMap(balanceLevel);
 }
 
 export async function loadGrammarLevel(language, level, supportLang) {

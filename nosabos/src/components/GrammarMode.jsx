@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Spinner } from "@chakra-ui/react";
+import { Button } from "@chakra-ui/react";
 import { collection, doc, increment, onSnapshot, query, runTransaction, where } from "firebase/firestore";
 import { database } from "../firebaseResources/firebaseResources";
 import { loadGrammarCatalog } from "../data/grammar/loader";
@@ -48,7 +48,7 @@ function recordAttempt(npub, lang, result) {
       concept,
     }).catch((error) => console.warn("Grammar score", error));
   }
-  if (!correct) {
+  if (!correct || revealed) {
     void captureCompanionMemory({
       npub,
       targetLang,
@@ -58,7 +58,7 @@ function recordAttempt(npub, lang, result) {
       concept,
       skillTag,
       userAnswer: answer,
-      expectedAnswer: result.correction || sentence.answer,
+      expectedAnswer: result.correction || result.exampleAnswer || sentence.answer,
       cefrLevel: card.level,
       gradedOutcome: false,
       assisted: revealed,
@@ -184,7 +184,8 @@ export default function GrammarMode({ npub, targetLang, lang, current, onComplet
         {grammarCopy.error[lang]}
       </Button>
     );
-  if (!progress || (focus && artifact?.focus !== focus)) return <Spinner />;
+  // Until its cards are picked, a focus shows only its title.
+  const picked = artifact?.focus === focus ? artifact : null;
   async function finishFocus(result) {
     const success = result.correct && !result.revealed;
     const updated = await savePracticeOutcome(
@@ -215,15 +216,9 @@ export default function GrammarMode({ npub, targetLang, lang, current, onComplet
       progress={progress}
       onComplete={focus ? finishFocus : onComplete}
       onAttempt={focus ? undefined : (result) => recordAttempt(npub, lang, result)}
-      onAssistance={result => {
-        recordAttempt(npub, lang, result);
-        void signalGrammar(npub, targetLang, result.card.label, "slip", new Date(), {
-          sourceContext: result.card.id, expectedAnswer: result.sentence.answer,
-        }).catch(error => console.warn("Grammar assistance review", error));
-      }}
       focus={
         focus && {
-          ...artifact,
+          ...picked,
           kind: focus.blueprint ? "goal" : "repair",
           title: focus.blueprint ? goalCopy(lang).title : repairCopy(lang, "title"),
         }

@@ -200,3 +200,24 @@ test("only typed questions to the menu assistant are checked, once the reply is 
   assert.deepEqual(await send({ text: "bread?", how: { typed: false } }), [], "voice mode's question is not checked");
   assert.match(read("HelpChatFab.jsx"), /await handleSend\(payload, \{ typed: false \}\)/);
 });
+
+for (const dialogue of [false, true]) {
+  test(`Grammar help stays on the question without recording an attempt (dialogue=${dialogue})`, async () => {
+    const guidance = { answer: "la casa blanca", explanation: "The adjective agrees with casa." };
+    const { run, called } = screen("GrammarPractice.jsx", "function showHelp(", {
+      result: null, help: null, input: "la casa", mounted: { current: true },
+      sentence: { dialogue, answer: dialogue ? "" : guidance.answer },
+      grammarHelp: async () => guidance.explanation,
+      dialogueHelp: async () => guidance,
+      run: (action, work) => {
+        assert.equal(action, "help");
+        return work();
+      },
+    });
+    assert.equal((await run()).ok, true);
+    assert.deepEqual(called("setHelp"), [["setHelp", guidance]]);
+    for (const action of ["setInput", "setResult", "onAssistance", "onAttempt", "onComplete", "submit", "rate"]) {
+      assert.equal(called(action).length, 0, action);
+    }
+  });
+}

@@ -4,6 +4,7 @@ import { SUPPORT_LANGUAGE_CODES } from "../../constants/supportLanguages.js";
 import { gradeGrammar } from "../../utils/grammarGrading.js";
 import { GRAMMAR_PATTERN_COUNTS, GRAMMAR_THREADS, GRAMMAR_KINDS, PARALLEL_TARGETS } from "./constants.js";
 import { loadGrammarPatternCatalog } from "./loader.js";
+import { orderSyllabus } from "./orderSyllabus.js";
 import { taskCopy } from "./copy.js";
 
 for (const target of PARALLEL_TARGETS) {
@@ -18,7 +19,14 @@ for (const target of PARALLEL_TARGETS) {
     }
     for (const card of raw) {
       assert.equal(card.id, `grammar:${target}:${card.slug}`);
-      assert.equal(card.sentences.length, card.sentences[0].task === "order" ? 16 : 4, card.id);
+      const expanded = orderSyllabus[card.level].some(([slug]) => slug === card.slug);
+      assert.equal(card.sentences.length, expanded ? 16 : 4, card.id);
+      if (expanded) {
+        for (const task of ["order", "complete", "compose"]) {
+          const count = card.sentences.filter(s => s.task === task).length;
+          assert.ok(count === 5 || count === 6, card.id + " " + task + " " + count);
+        }
+      }
       assert.equal(new Set(card.sentences.map(s => s.answer)).size, card.sentences.length, card.id);
       for (const s of card.sentences) {
         assert.ok(!ids.has(s.id), s.id);

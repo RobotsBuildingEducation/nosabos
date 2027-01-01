@@ -1261,7 +1261,13 @@ export default function ActivityMenu({
                 </MenuItem>
               </>
             ) : (
-              <Box gridColumn="1 / -1" display="grid" gap={1.5}>
+              <Box
+                gridColumn="1 / -1"
+                display="grid"
+                gap={1.5}
+                px={{ md: 3 }}
+                pb={{ md: 3 }}
+              >
                 {modes.map((mode, index) => {
                   const ModeIcon = mode.icon;
                   const selected = mode.id === selectedMode;

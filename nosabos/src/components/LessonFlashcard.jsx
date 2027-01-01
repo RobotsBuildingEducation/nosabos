@@ -25,7 +25,7 @@ import QuestionActionArea from "./QuestionActionArea";
 import FeedbackRail from "./FeedbackRail";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  RiVolumeUpLine, RiKeyboardLine, RiMicLine, RiStackLine, MdOutlineSupportAgent, MdKeyboard,
+  RiVolumeUpLine, RiKeyboardLine, RiStackLine, MdOutlineSupportAgent, MdKeyboard,
 } from "../paperIcons";
 import { oneColor } from "../paperIcons/tone";
 import ReactMarkdown from "react-markdown";
@@ -46,7 +46,7 @@ import {
   SOFT_STOP_BUTTON_BG,
   SOFT_STOP_BUTTON_HOVER_BG,
 } from "../utils/softStopButton";
-import VoiceWaveIcon from "./VoiceWaveIcon";
+import CardMicButton from "./CardMicButton";
 import { submitActionSound } from "../constants/sounds";
 import RandomCharacter from "./RandomCharacter";
 import AnimatedEllipsis from "./AnimatedEllipsis";
@@ -656,15 +656,7 @@ export default function LessonFlashcard({
   const t = (key) => getFlashcardUiText(userLanguage, targetLang, key);
 
   // Speech
-  const {
-    startRecording,
-    stopRecording,
-    isRecording,
-    isConnecting,
-    isEvaluating,
-    stream,
-    supportsSpeech,
-  } = useSpeechPractice({
+  const speech = useSpeechPractice({
     targetText: "answer",
     targetLang,
     onResult: ({ recognizedText: rt, error }) => {
@@ -678,6 +670,8 @@ export default function LessonFlashcard({
     },
     pauseMs,
   });
+  const { startRecording, stopRecording, isRecording, isConnecting, isEvaluating } = speech;
+  const speechCaptureBusy = isConnecting || isRecording || isEvaluating;
 
   const checkAnswerWithAI = (answer) => submitOnce(gradeAnswer, answer);
 
@@ -760,7 +754,7 @@ export default function LessonFlashcard({
   }));
 
   const handleTextSubmit = () => {
-    if (textAnswer.trim()) {
+    if (!speechCaptureBusy && textAnswer.trim()) {
       playSound(submitActionSound);
       setExplanationText("");
       checkAnswerWithAI(textAnswer);
@@ -1279,31 +1273,6 @@ Provide a brief response in ${LANG_NAME(supportLang)} with two parts:
                   </VStack>
                 ) : (
                   <VStack spacing={2} w="100%">
-                    {/* Record Button */}
-                    <Button
-                      w="100%"
-                      size="md"
-                      colorScheme={isConnecting ? "yellow" : "teal"}
-                      leftIcon={
-                        isConnecting ? (
-                          <Spinner size="xs" thickness="2px" color="currentColor" />
-                        ) : !isRecording ? (
-                          <RiMicLine size={16} />
-                        ) : undefined
-                      }
-                      onClick={handleRecord}
-                      isLoading={isEvaluating}
-                      isDisabled={!supportsSpeech || isConnecting || isEvaluating}
-                    >
-                      {isConnecting ? (
-                        t("connecting")
-                      ) : isRecording ? (
-                        <VoiceWaveIcon stream={stream} size={20} color="currentColor" />
-                      ) : (
-                        t("record")
-                      )}
-                    </Button>
-
                     {/* Recognized speech text */}
                     {recognizedText && (
                       <Box
@@ -1329,9 +1298,20 @@ Provide a brief response in ${LANG_NAME(supportLang)} with two parts:
                     )}
 
                     {/* Text Input */}
-                    <VStack spacing={3} w="100%" mt={4}>
+                    <VStack spacing={3} w="100%">
                       <HStack spacing={2} w="100%">
+                        <CardMicButton
+                          speech={speech}
+                          onClick={handleRecord}
+                          size="md"
+                          recordLabel={t("record")}
+                          stopLabel={t("stop_recording")}
+                          connectingLabel={t("connecting")}
+                          evaluatingLabel={t("grading")}
+                        />
                         <Input
+                          flex={1}
+                          minW={0}
                           value={textAnswer}
                           onChange={(e) => setTextAnswer(e.target.value)}
                           onKeyPress={handleKeyPress}
@@ -1401,7 +1381,7 @@ Provide a brief response in ${LANG_NAME(supportLang)} with two parts:
                 <Button
                   colorScheme="blue"
                   onClick={handleTextSubmit}
-                  isDisabled={!textAnswer.trim() || isGrading}
+                  isDisabled={speechCaptureBusy || !textAnswer.trim() || isGrading}
                   isLoading={isGrading}
                   loadingText={t("grading")}
                   leftIcon={<RiKeyboardLine size={16} />}

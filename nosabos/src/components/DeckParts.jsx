@@ -3,6 +3,7 @@ import { Box, VStack, HStack, Text } from "@chakra-ui/react";
 import { keyframes } from "@emotion/react";
 import { motion, AnimatePresence, useInView } from "framer-motion";
 import { RiCheckLine, LockMark } from "../paperIcons";
+import { flashcardAccent } from "./flashcardAccent";
 import { CEFR_COLORS } from "../data/flashcards/constants.js";
 import { useThemeStore } from "../useThemeStore";
 import { APP_SQUIRCLE_SHAPE } from "../theme";
@@ -138,6 +139,8 @@ export const DeckTile = React.memo(function DeckTile({
   onClick,
   stackPosition,
   title,
+  accent,
+  asButton = false,
   skipInitialAnimation = false,
 }) {
   const themeMode = useThemeStore((s) => s.themeMode);
@@ -150,6 +153,7 @@ export const DeckTile = React.memo(function DeckTile({
   const isStacked = stackPosition !== undefined;
   const isCompletedStyle =
     status === "scheduled" || status === "learning" || isDue || isWeak;
+  const tint = flashcardAccent(accent, isLightTheme, isLocked);
   const decor = getCardDecor(status, cefrColor, isLightTheme);
   const isActionable = isActive || isDue || isWeak;
   const cardTextColor = isLightTheme
@@ -169,12 +173,12 @@ export const DeckTile = React.memo(function DeckTile({
       ? "none"
       : "0 2px 12px rgba(0,0,0,0.4)";
 
-  const glowColor = isDue
+  const glowColor = accent ? `${accent}90` : isDue
     ? "rgba(251, 191, 36, 0.65)"
     : isWeak
       ? "rgba(244,114,182,0.52)"
       : `${cefrColor.primary}90`;
-  const softGlowColor = isDue
+  const softGlowColor = accent ? `${accent}66` : isDue
     ? "rgba(251, 191, 36, 0.3)"
     : isWeak
       ? "rgba(244,114,182,0.22)"
@@ -198,11 +202,11 @@ export const DeckTile = React.memo(function DeckTile({
 
   // Every glowing card costs work on each frame, so only visible ones run.
   const cardRef = useRef(null);
-  const glowPlayState = useInView(cardRef) ? "running" : "paused";
+  const glowPlayState = useInView(cardRef) && isActionable ? "running" : "paused";
 
   const stackOffset = isStacked ? stackPosition * 4 : 0;
   const animateProps = {
-    opacity: decor.opacity,
+    opacity: tint && isLocked ? 0.86 : decor.opacity,
     scale: isStacked ? 0.96 - stackPosition * 0.03 : 1,
     y: isStacked ? stackOffset : 0,
   };
@@ -210,6 +214,12 @@ export const DeckTile = React.memo(function DeckTile({
   return (
     <MotionBox
       ref={cardRef}
+      {...(asButton && {
+        as: "button",
+        type: "button",
+        borderRadius: "48px",
+        _focusVisible: { outline: "3px solid var(--app-text-primary)", outlineOffset: "3px" },
+      })}
       initial={skipInitialAnimation ? false : { opacity: 0.8, scale: 0.95 }}
       animate={animateProps}
       exit={{ opacity: 0, scale: 0.9 }}
@@ -219,25 +229,26 @@ export const DeckTile = React.memo(function DeckTile({
           : { duration: 0.22, ease: "easeOut" }
       }
       onClick={onClick}
-      cursor={isActionable ? "pointer" : isLocked ? "not-allowed" : "default"}
+      cursor={isActionable || asButton ? "pointer" : isLocked ? "not-allowed" : "default"}
       position={isStacked ? "absolute" : "relative"}
       top={isStacked ? 0 : "auto"}
       w="220px"
       h="280px"
       flexShrink={0}
       zIndex={isStacked ? 100 - stackPosition : 1}
-      filter={isLocked ? "grayscale(100%)" : "none"}
+      filter={isLocked && !tint ? "grayscale(100%)" : "none"}
       style={{ willChange: "transform, opacity" }}
     >
       <Box
         w="100%"
         h="100%"
-        bg={decor.bg}
-        bgGradient={decor.bgGradient}
+        {...(tint
+          ? { background: isLightTheme ? tint.background : "#08142b" }
+          : { bg: decor.bg, bgGradient: decor.bgGradient })}
         borderRadius="48px"
         style={{ cornerShape: APP_SQUIRCLE_SHAPE }}
         border="2px solid"
-        borderColor={decor.borderColor}
+        borderColor={tint?.borderColor ?? decor.borderColor}
         boxShadow={
           isLightTheme
             ? isActionable
@@ -255,7 +266,7 @@ export const DeckTile = React.memo(function DeckTile({
         backdropFilter={isLightTheme ? "none" : "blur(10px)"}
         position="relative"
         overflow="hidden"
-        opacity={decor.opacity}
+        opacity={tint ? 1 : decor.opacity}
         sx={
           isLightTheme
             ? {
@@ -270,15 +281,14 @@ export const DeckTile = React.memo(function DeckTile({
                   pointerEvents: "none",
                 },
               }
-            : isActionable
+            : isActionable || tint
             ? {
                 animationPlayState: glowPlayState,
                 "&::before": {
                   content: '""',
                   position: "absolute",
                   inset: 0,
-                  background:
-                    isDue
+                  background: tint ? tint.background : isDue
                       ? "radial-gradient(circle at 20% 15%, rgba(251,191,36,0.18) 0%, transparent 40%), radial-gradient(circle at 82% 25%, rgba(249,115,22,0.16) 0%, transparent 42%), linear-gradient(180deg, rgba(36,20,11,0.94) 0%, rgba(69,26,3,0.98) 100%)"
                       : isWeak
                         ? "radial-gradient(circle at 20% 15%, rgba(244,114,182,0.14) 0%, transparent 40%), radial-gradient(circle at 82% 25%, rgba(125,211,252,0.12) 0%, transparent 40%), radial-gradient(circle at 50% 100%, rgba(59,130,246,0.18) 0%, transparent 60%), linear-gradient(180deg, rgba(17,36,61,0.95) 0%, rgba(10,24,45,0.98) 100%)"
@@ -339,13 +349,13 @@ export const DeckTile = React.memo(function DeckTile({
         {isLocked ? (
           <Box
             position="absolute"
-            top="50%"
+            top={tint ? "15%" : "50%"}
             left="50%"
             transform="translate(-50%, -50%)"
-            opacity={isLightTheme ? 0.3 : 0.5}
+            opacity={tint ? 0.72 : isLightTheme ? 0.3 : 0.5}
           >
             <LockMark
-              size={80}
+              size={tint ? 28 : 80}
               color={isLightTheme ? "rgba(96,77,56,0.54)" : "white"}
             />
           </Box>
@@ -365,7 +375,7 @@ export const DeckTile = React.memo(function DeckTile({
             <Text
               fontSize="3xl"
               fontWeight="black"
-              color={cardTextColor}
+              color={tint && isLightTheme ? APP_TEXT_PRIMARY : cardTextColor}
               textAlign="center"
               lineHeight="1.2"
               textShadow={cardTextShadow}

@@ -9,12 +9,13 @@ import {
   hasGrammarDeck,
 } from "./constants.js";
 import { loadGrammarPatternCatalog, loadGrammarLevel } from "./loader.js";
-import { grammarCopy, taskCopy, threadCopy } from "./copy.js";
-import { gradeGrammar, matchGrammar } from "../../utils/grammarGrading.js";
+import { grammarQuestion, grammarCopy, taskCopy, threadCopy } from "./copy.js";
+import { dialogueHelp, gradeGrammar, matchGrammar } from "../../utils/grammarGrading.js";
 import {
   grammarCredit,
   grammarLevels,
   grammarQueues,
+  grammarSequence,
   grammarXp,
   suggestedGrammarRating,
 } from "../../utils/grammarReview.js";
@@ -314,6 +315,17 @@ test("preview migration credits seen answers once and keeps newer exercise histo
   assert.equal(records[d].collected, false);
 });
 
+test("Grammar waits for progress even when the level loads first", async () => {
+  const deck = await loadGrammarLevel("es", "Pre-A1", "en");
+  const empty = { due: [], learning: [], weak: [], new: [], scheduled: [], locked: [] };
+  for (const pending of [null, undefined]) {
+    assert.deepEqual(grammarQueues([], new Map(), pending, "Pre-A1"), empty);
+    assert.deepEqual(grammarQueues(deck, new Map(), pending, "Pre-A1"), empty);
+  }
+  const snapshots = new Map(deck.map(card => [card.id, { reviewState: "new" }]));
+  assert.deepEqual(grammarQueues(deck, snapshots, {}, "Pre-A1").new, [deck[0]]);
+});
+
 test("only one new exercise opens at once, and the next one practices a different pattern", async () => {
   const deck = await loadGrammarLevel("en", "Pre-A1", "en");
   const snapshots = new Map(deck.map(card => [card.id, { reviewState: "new" }]));
@@ -327,25 +339,92 @@ test("only one new exercise opens at once, and the next one practices a differen
   assert.deepEqual(next.learning, [deck[0]]);
 });
 
+test("screen and voice get only the question for beginner replies in every language pair", async () => {
+  for (const target of Object.keys(GRAMMAR_COUNTS)) {
+    for (const lang of SUPPORT_LANGUAGE_CODES) {
+      for (const level of ["Pre-A1", "A1"]) {
+        const deck = await loadGrammarLevel(target, level, lang);
+        const replies = deck.filter(c => c.sentence.task === "respond");
+        assert.ok(replies.length > 0, target + level);
+        for (const card of deck) {
+          const s = card.sentence;
+          const question = grammarQuestion(card, s, lang);
+          assert.ok(question.instruction);
+          assert.doesNotMatch(question.sentence, /undefined/);
+          if (s.dialogue) {
+            assert.equal(s.answer, "");
+            assert.deepEqual(question, { instruction: taskCopy[s.instruction][lang], sentence: s.from });
+          } else assert.ok(!question.sentence.includes(s.answer), card.id);
+          if (s.task !== "respond") continue;
+          assert.deepEqual(question, {
+            instruction: taskCopy[card.slug === "home" ? "fullReply" : "respond"][lang],
+            sentence: s.from,
+          });
+          assert.equal(s.change, undefined);
+          assert.equal(s.idea, undefined);
+          assert.doesNotMatch(s.from, /___/);
+        }
+      }
+    }
+  }
+});
+
+test("plural questions put the quantity in the instruction and leave the original phrase alone", async () => {
+  const deck = await loadGrammarLevel("es", "Pre-A1", "en");
+  const plurals = deck.filter(card => card.slug === "plural");
+  assert.equal(plurals.length, 4);
+  for (const lang of SUPPORT_LANGUAGE_CODES) {
+    plurals.forEach((card, i) => {
+      const question = grammarQuestion(card, card.sentence, lang);
+      assert.equal(question.sentence, card.sentence.from);
+      assert.ok(question.instruction.includes(String([2, 3, 4, 2][i])));
+      assert.ok(!question.instruction.includes(card.sentence.change));
+    });
+  }
+  assert.deepEqual(grammarQuestion(plurals[0], plurals[0].sentence, "en"), {
+    instruction: "Say the whole phrase with 2 instead of 1",
+    sentence: "un libro",
+  });
+});
+
+test("personal questions never expose the saved name or pet and accept other details", async () => {
+  const deck = await loadGrammarLevel("es", "Pre-A1", "en");
+  for (const [slug, prompt, reply] of [
+    ["name", "¿Cómo te llamas?", "Me llamo Julia."],
+    ["have", "¿Qué tienes?", "Tengo dos perros."],
+  ]) {
+    const card = deck.find(c => c.slug === slug);
+    const s = card.sentence;
+    assert.equal(grammarQuestion(card, s, "en").sentence, prompt);
+    for (const spoken of [true, false]) {
+      const result = await gradeGrammar(card, s, reply, { spoken, judge: input => {
+        assert.match(input, /Accept different facts/);
+        return "YES";
+      } });
+      assert.equal(result.accepted, reply);
+      assert.equal(grammarCredit({}, result).collected, true);
+    }
+  }
+});
+
 test("open replies allow different details and never award a contradictory correction", async () => {
-  const [card] = await loadGrammarLevel("en", "Pre-A1", "en");
+  const card = (await loadGrammarLevel("es", "A1", "en")).find(c => c.slug === "going");
   const s = card.sentence;
   assert.equal(s.task, "respond");
-  assert.equal(s.from, "Where do you live?");
+  assert.equal(s.from, "¿Qué vas a hacer?");
   assert.equal(s.change, undefined);
-  assert.equal(s.idea, undefined);
   const grade = (value, reply) => gradeGrammar(card, s, value, { judge: prompt => {
     assert.match(prompt, /articles/);
     assert.match(prompt, /Accept different facts/);
     return reply;
   } });
-  assert.deepEqual(await grade("I live in a treehouse.", "YES"),
-    { correct: true, accepted: "I live in a treehouse." });
-  assert.deepEqual(await grade("I live in doghouse", "NO | Add an article. | I live in a doghouse."),
-    { correct: false, feedback: "Add an article.", correction: "I live in a doghouse." });
-  assert.equal(await grade("I live in doghouse", "YES | You forgot the article."), null);
-  assert.deepEqual(await grade("I live in doghouse", "NO | Use an article before a singular count noun."),
-    { correct: false, feedback: "Use an article before a singular count noun." });
+  assert.deepEqual(await grade("Voy a comprar un libro.", "YES"),
+    { correct: true, accepted: "Voy a comprar un libro." });
+  assert.deepEqual(await grade("Voy comprar un libro", "NO | Add a after voy. | Voy a comprar un libro."),
+    { correct: false, feedback: "Add a after voy.", correction: "Voy a comprar un libro." });
+  assert.equal(await grade("Voy comprar un libro", "YES | You forgot a."), null);
+  assert.deepEqual(await grade("Voy comprar un libro", "NO | Use a before the infinitive."),
+    { correct: false, feedback: "Use a before the infinitive." });
 });
 
 
@@ -370,4 +449,161 @@ test("assistant presentation rejects verbose meta commentary and removes Markdow
   assert.equal(await help(JSON.stringify({explanation: "Use **de** for origin."})), "Use de for origin.");
   const fallback = await help("Here is a brief explanation for a Pre-A1 learner: What the JSON data means...");
   assert.ok(!/JSON|learner|Pre-A1|Here is/.test(fallback));
+});
+
+test("new grammar cards rotate formats without losing cards or reordering siblings", async () => {
+  for (const [lang, levels] of Object.entries(GRAMMAR_COUNTS)) {
+    for (const level of Object.keys(levels)) {
+      const deck = await loadGrammarLevel(lang, level, "en");
+      const sequence = grammarSequence(deck);
+      assert.equal(sequence.length, deck.length);
+      assert.deepEqual(new Set(sequence), new Set(deck));
+      assert.deepEqual(grammarSequence(deck), sequence);
+      const siblings = new Map();
+      const prompts = new Set();
+      for (const [i, card] of sequence.entries()) {
+        const s = card.sentence;
+        assert.notEqual(card.patternId, sequence[i - 1]?.patternId, card.id);
+        if (sequence[i - 1]?.sentence.task === s.task) {
+          assert.notEqual(sequence[i - 2]?.sentence.task, s.task, card.id);
+        }
+        const position = (siblings.get(card.patternId) ?? 0) + 1;
+        siblings.set(card.patternId, position);
+        assert.equal(card.id, card.patternId + ":" + position);
+        if (!["complete", "compose"].includes(s.task)) continue;
+        assert.ok(!prompts.has(s.from), card.id);
+        prompts.add(s.from);
+        assert.ok(!s.from.includes(s.answer), card.id);
+        if (s.task === "complete") {
+          assert.equal(s.before + s.highlight[0] + s.after, s.answer);
+        } else {
+          assert.ok(s.left && s.right && s.answer.includes(s.left) && s.answer.includes(s.right));
+        }
+      }
+    }
+  }
+});
+
+test("new open formats accept other sentences and keep the model behind help", async () => {
+  const deck = await loadGrammarLevel("en", "Pre-A1", "es");
+  for (const [id, answer, rule] of [
+    ["bag:2", "I lost my bag.", /Accept any natural completion/],
+    ["at:2", "They are at the market.", /using both supplied parts/],
+  ]) {
+    const card = deck.find(c => c.id === "grammar:en:" + id);
+    const s = card.sentence;
+    assert.notEqual(answer, s.answer);
+    const question = grammarQuestion(card, s, "es");
+    assert.deepEqual(question, { instruction: taskCopy[s.task].es, sentence: s.from });
+    for (const spoken of [false, true]) {
+      const result = await gradeGrammar(card, s, answer, { spoken, judge: prompt => {
+        assert.match(prompt, rule);
+        return "YES";
+      } });
+      assert.deepEqual(result, { correct: true, accepted: answer });
+      assert.equal(grammarCredit({}, result).collected, true);
+      assert.equal((await gradeGrammar(card, s, s.answer, { spoken, judge: noJudge })).correct, true);
+      assert.equal((await gradeGrammar(card, s, s.from, { spoken, judge: noJudge })).correct, false);
+    }
+  }
+});
+
+test("each course distributes the eleven skills and reserves reporting for B1 onward", async () => {
+  const totals = {};
+  for (const [language, levels] of Object.entries(GRAMMAR_COUNTS)) {
+    const counts = {};
+    let size = 0;
+    for (const level of Object.keys(levels)) {
+      const deck = await loadGrammarLevel(language, level, "en");
+      size += deck.length;
+      const formats = new Set();
+      for (const card of deck) {
+        const s = card.sentence;
+        formats.add(s.task);
+        counts[s.task] = (counts[s.task] || 0) + 1;
+        totals[s.task] = (totals[s.task] || 0) + 1;
+        const q = grammarQuestion(card, s, "en");
+        assert.ok(q.instruction && q.sentence && !q.sentence.includes("undefined"), card.id);
+        if (s.dialogue) {
+          assert.equal(matchGrammar(card, s, s.from), null);
+          assert.equal(s.meaning, undefined);
+          assert.equal(s.options, undefined);
+          assert.equal(s.change, undefined);
+        } else {
+          const saved = s.correct ?? s.answer;
+          assert.ok(saved, card.id);
+          assert.ok((await gradeGrammar(card, s, saved, { judge: noJudge })).correct, card.id);
+        }
+      }
+      assert.equal(formats.has("report"), ["B1", "B2", "C1", "C2"].includes(level));
+      assert.ok(formats.size >= 9, language + level);
+    }
+    assert.equal(Object.keys(counts).length, 11);
+    for (const [task, n] of Object.entries(counts)) {
+      assert.ok(n / size >= 0.08 && n / size <= 0.10, language + task + n);
+    }
+  }
+  for (const n of Object.values(totals)) assert.ok(n / 11848 >= 0.085 && n / 11848 <= 0.095);
+});
+
+test("dialogue grades the stated task and only generates an example on explicit help", async () => {
+  const deck = await loadGrammarLevel("en", "B1", "es");
+  for (const task of ["respond", "answer", "change", "ask", "report", "join"]) {
+    const card = deck.find(c => c.sentence.dialogue && c.sentence.task === task);
+    const s = card.sentence;
+    const grade = (attempt, verdict) => gradeGrammar(card, s, attempt, {
+      supportLang: "es",
+      judge: prompt => {
+        assert.ok(prompt.includes(taskCopy[s.instruction].en));
+        assert.ok(prompt.includes(s.from));
+        return verdict;
+      },
+    });
+    assert.equal(await grade(s.from, "YES"), null);
+    assert.equal(await grade("test", "UNKNOWN"), null);
+    assert.equal(await grade("test", "NO | try again"), null);
+    assert.deepEqual(await grade("my reply", "YES"), { correct: true, accepted: "my reply" });
+    assert.deepEqual(await grade("oops", "NO | Revisa el verbo. | A corrected reply."),
+      { correct: false, feedback: "Revisa el verbo.", correction: "A corrected reply." });
+    const example = { answer: "A possible reply.", explanation: "Una explicación." };
+    assert.deepEqual(await dialogueHelp(card, s, "es", "", prompt => {
+      assert.ok(prompt.includes(taskCopy[s.instruction].en));
+      return JSON.stringify(example);
+    }), example);
+    await assert.rejects(dialogueHelp(card, s, "es", "", () => JSON.stringify({ ...example, answer: s.from })));
+  }
+});
+
+test("color questions name the requested color and leave the noun phrase alone", async () => {
+  const deck = await loadGrammarLevel("es", "Pre-A1", "en");
+  const colors = deck.filter(card => card.slug === "colors");
+  assert.equal(colors.length, 4);
+  for (const [i, card] of colors.entries()) {
+    const color = ["white", "red", "black", "blue"][i];
+    assert.deepEqual(grammarQuestion(card, card.sentence, "en"), {
+      instruction: "Add the color " + color + " and say the whole phrase",
+      sentence: ["la casa", "el coche", "la mesa", "la puerta"][i],
+    });
+    for (const lang of SUPPORT_LANGUAGE_CODES) {
+      const q = grammarQuestion(card, card.sentence, lang);
+      assert.equal(q.sentence, card.sentence.from);
+      assert.ok(!q.instruction.includes(card.sentence.answer));
+      assert.notEqual(q.instruction, taskCopy.change[lang]);
+    }
+  }
+});
+
+test("screen and voice prompts never use arrows, color symbols or unresolved instructions", async () => {
+  for (const [language, levels] of Object.entries(GRAMMAR_COUNTS)) {
+    for (const level of Object.keys(levels)) {
+      for (const card of await loadGrammarLevel(language, level, "en")) {
+        for (const lang of SUPPORT_LANGUAGE_CODES) {
+          const q = grammarQuestion(card, card.sentence, lang);
+          assert.equal(q.sentence, card.sentence.from);
+          assert.ok(q.instruction?.trim(), card.id);
+          assert.doesNotMatch(q.instruction + q.sentence, /[→⚪🔴⚫🔵]|undefined|\{\w+\}/u, card.id);
+        }
+      }
+    }
+  }
 });

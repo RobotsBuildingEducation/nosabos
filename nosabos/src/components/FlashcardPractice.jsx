@@ -12,7 +12,6 @@ import {
   IconButton,
   Modal,
   ModalOverlay,
-  ModalContent,
   ModalBody,
   Popover,
   PopoverTrigger,
@@ -25,7 +24,7 @@ import {
 import { useToast } from "../paperIcons/chakra";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  RiCheckLine, RiCloseLine, RiStarLine, RiMicLine, RiKeyboardLine, RiEyeLine, RiVolumeUpLine,
+  RiCheckLine, RiCloseLine, RiStarLine, RiKeyboardLine, RiEyeLine, RiVolumeUpLine,
   MdOutlineSupportAgent, RiBookmarkLine, FiHelpCircle,
 } from "../paperIcons";
 import {
@@ -75,13 +74,12 @@ import {
   SOFT_STOP_BUTTON_GLOW,
   SOFT_STOP_BUTTON_HOVER_BG,
 } from "../utils/softStopButton";
-import VoiceWaveIcon from "./VoiceWaveIcon";
+import CardMicButton from "./CardMicButton";
 import { submitActionSound, deliciousSound, selectSound, nextButtonSound } from "../constants/sounds";
 import AnimatedEllipsis from "./AnimatedEllipsis";
 import { useThemeStore } from "../useThemeStore";
 import {
   buildFlashcardReviewUpdate,
-  FLASHCARD_REVIEW_STATES,
   getSchedulerRatingOptions,
   isLeechFlashcardSnapshot,
   mapXpToReviewOutcome,
@@ -92,10 +90,9 @@ import {
   normalizeSupportLanguage,
 } from "../constants/languages";
 import {
-  nativeModalMotionProps,
   nativeOverlayMotionProps,
 } from "../utils/modalMotion";
-import { APP_CARD_RADIUS, APP_SQUIRCLE_SHAPE } from "../theme";
+import FlashcardShell from "./FlashcardShell";
 
 const MotionBox = motion(Box);
 const APP_SURFACE = "var(--app-surface)";
@@ -105,7 +102,6 @@ const APP_BORDER = "var(--app-border)";
 const APP_TEXT_PRIMARY = "var(--app-text-primary)";
 const APP_TEXT_SECONDARY = "var(--app-text-secondary)";
 const APP_TEXT_MUTED = "var(--app-text-muted)";
-const APP_SHADOW = "var(--app-shadow-soft)";
 
 // Get app language from localStorage (UI language setting)
 const getAppLanguage = () => {
@@ -203,64 +199,6 @@ Where <xp_amount> is 4-7 based on:
 - 5 XP: Acceptable translation with some awkwardness
 - 4 XP: Barely acceptable but conveys basic meaning
 `.trim();
-}
-
-function getFlashcardModalTrimTheme(card, cefrColor, isLightTheme) {
-  const practiceStatus =
-    card?.practiceStatus ||
-    (card?.reviewState === FLASHCARD_REVIEW_STATES.DUE
-      ? "due"
-      : card?.reviewState === FLASHCARD_REVIEW_STATES.LEARNING
-        ? "learning"
-        : card?.reviewState === FLASHCARD_REVIEW_STATES.SCHEDULED
-          ? "scheduled"
-          : "active");
-
-  switch (practiceStatus) {
-    case "due":
-      return {
-        borderColor: isLightTheme
-          ? "rgba(181, 137, 71, 0.34)"
-          : "rgba(251, 191, 36, 0.55)",
-        ringColor: isLightTheme
-          ? "rgba(181, 137, 71, 0.1)"
-          : "rgba(251, 191, 36, 0.22)",
-      };
-    case "weak":
-      return {
-        borderColor: isLightTheme
-          ? "rgba(194, 103, 132, 0.3)"
-          : "rgba(244, 114, 182, 0.36)",
-        ringColor: isLightTheme
-          ? "rgba(194, 103, 132, 0.1)"
-          : "rgba(244, 114, 182, 0.18)",
-      };
-    case "learning":
-      return {
-        borderColor: isLightTheme
-          ? "rgba(69, 145, 122, 0.28)"
-          : "rgba(45, 212, 191, 0.34)",
-        ringColor: isLightTheme
-          ? "rgba(69, 145, 122, 0.1)"
-          : "rgba(45, 212, 191, 0.18)",
-      };
-    case "scheduled":
-      return {
-        borderColor: isLightTheme ? APP_BORDER : "rgba(255, 255, 255, 0.22)",
-        ringColor: isLightTheme
-          ? "rgba(122, 94, 61, 0.08)"
-          : "rgba(255, 255, 255, 0.12)",
-      };
-    default:
-      return {
-        borderColor: isLightTheme
-          ? `${cefrColor.primary}52`
-          : `${cefrColor.primary}80`,
-        ringColor: isLightTheme
-          ? `${cefrColor.primary}14`
-          : `${cefrColor.primary}26`,
-      };
-  }
 }
 
 export default function FlashcardPractice({
@@ -371,10 +309,6 @@ export default function FlashcardPractice({
   }, [isOpen, showResult, isCorrect, assessmentMode, card]);
 
   const cefrColor = CEFR_COLORS[card.cefrLevel];
-  const modalTrimTheme = useMemo(
-    () => getFlashcardModalTrimTheme(card, cefrColor, isLightTheme),
-    [card, cefrColor, isLightTheme],
-  );
   const currentLanguageXp = Number(languageXp) || 0;
   const updatedTotalXp = currentLanguageXp + xpAwarded;
   const xpLevelNumber = Math.floor(updatedTotalXp / 100) + 1;
@@ -416,81 +350,11 @@ export default function FlashcardPractice({
     label: ratingLabel(option.rating),
     description: ratingDescription(option.rating),
   }));
-  const defaultModalShell = {
-    bg: isLightTheme ? APP_SURFACE_ELEVATED : "#08142b",
-    background: isLightTheme
-      ? "linear-gradient(180deg, rgba(255, 251, 245, 0.98) 0%, rgba(246, 237, 224, 0.98) 100%)"
-      : "radial-gradient(circle at 20% 15%, rgba(56,189,248,0.14) 0%, transparent 42%), " +
-        "radial-gradient(circle at 82% 25%, rgba(45,212,191,0.12) 0%, transparent 40%), " +
-        "radial-gradient(circle at 50% 100%, rgba(30,64,175,0.28) 0%, transparent 62%), " +
-        "linear-gradient(180deg, rgba(8,20,43,0.95) 0%, rgba(5,16,36,0.98) 100%)",
-  };
-  const resultTheme =
-    assessmentMode === "self"
-      ? {
-          title: getTranslation("flashcard_rate_recall"),
-          icon: (
-            <RiEyeLine size={30} color={isLightTheme ? "#7b8794" : "#93C5FD"} />
-          ),
-          shellBg: isLightTheme ? APP_SURFACE_ELEVATED : "#10233d",
-          shellBorderColor: isLightTheme
-            ? "rgba(113, 145, 186, 0.28)"
-            : "rgba(96, 165, 250, 0.38)",
-          shellRingColor: isLightTheme
-            ? "rgba(113, 145, 186, 0.08)"
-            : "rgba(96, 165, 250, 0.2)",
-          shellBackground: isLightTheme
-            ? "linear-gradient(180deg, rgba(249, 247, 243, 0.98) 0%, rgba(236, 242, 250, 0.96) 100%)"
-            : "radial-gradient(circle at 20% 15%, rgba(125,211,252,0.14) 0%, transparent 42%), " +
-              "radial-gradient(circle at 82% 22%, rgba(96,165,250,0.16) 0%, transparent 38%), " +
-              "radial-gradient(circle at 50% 100%, rgba(37,99,235,0.24) 0%, transparent 60%), " +
-              "linear-gradient(180deg, rgba(18,44,84,0.95) 0%, rgba(10,26,54,0.98) 100%)",
-        }
-      : isCorrect
-        ? {
-            title: getTranslation("flashcard_correct"),
-            icon: <RiCheckLine size={32} color="#22C55E" />,
-            shellBg: isLightTheme ? APP_SURFACE_ELEVATED : "#1c6668",
-            shellBorderColor: isLightTheme
-              ? "rgba(74, 160, 112, 0.28)"
-              : "rgba(74, 222, 128, 0.42)",
-            shellRingColor: isLightTheme
-              ? "rgba(74, 160, 112, 0.08)"
-              : "rgba(45, 212, 191, 0.2)",
-            shellBackground: isLightTheme
-              ? "linear-gradient(180deg, rgba(248, 250, 244, 0.98) 0%, rgba(230, 242, 234, 0.98) 100%)"
-              : "radial-gradient(circle at 20% 15%, rgba(74,222,128,0.14) 0%, transparent 40%), " +
-                "radial-gradient(circle at 82% 20%, rgba(45,212,191,0.18) 0%, transparent 38%), " +
-                "radial-gradient(circle at 50% 100%, rgba(34,197,94,0.16) 0%, transparent 60%), " +
-                "linear-gradient(180deg, rgba(58,155,155,0.95) 0%, rgba(49,140,140,0.98) 100%)",
-          }
-        : {
-            title: getTranslation("flashcard_incorrect"),
-            icon: <RiCloseLine size={32} color="#EF4444" />,
-            shellBg: isLightTheme ? APP_SURFACE_ELEVATED : "#6b1d25",
-            shellBorderColor: isLightTheme
-              ? "rgba(198, 112, 126, 0.3)"
-              : "rgba(248, 113, 113, 0.5)",
-            shellRingColor: isLightTheme
-              ? "rgba(198, 112, 126, 0.08)"
-              : "rgba(239, 68, 68, 0.24)",
-            shellBackground: isLightTheme
-              ? "linear-gradient(180deg, rgba(252, 246, 246, 0.98) 0%, rgba(248, 233, 236, 0.98) 100%)"
-              : "radial-gradient(circle at 20% 15%, rgba(251,113,133,0.12) 0%, transparent 40%), " +
-                "radial-gradient(circle at 82% 20%, rgba(248,113,113,0.18) 0%, transparent 36%), " +
-                "radial-gradient(circle at 50% 100%, rgba(127,29,29,0.22) 0%, transparent 60%), " +
-                "linear-gradient(180deg, rgba(112,28,39,0.96) 0%, rgba(96,22,32,0.98) 100%)",
-          };
-  const modalShellTheme = showResult
-    ? {
-        ...modalTrimTheme,
-        bg: resultTheme.shellBg,
-        background: resultTheme.shellBackground,
-      }
-    : {
-        ...defaultModalShell,
-        ...modalTrimTheme,
-      };
+  const resultTheme = assessmentMode === "self"
+    ? { title: getTranslation("flashcard_rate_recall"), icon: <RiEyeLine size={30} color={isLightTheme ? "#7b8794" : "#93C5FD"} /> }
+    : isCorrect
+      ? { title: getTranslation("flashcard_correct"), icon: <RiCheckLine size={32} color="#22C55E" /> }
+      : { title: getTranslation("flashcard_incorrect"), icon: <RiCloseLine size={32} color="#EF4444" /> };
   const shouldCenterModalContent = !(
     showResult &&
     assessmentMode === "ai" &&
@@ -511,16 +375,7 @@ export default function FlashcardPractice({
     playSound(selectSound);
   };
   // Speech practice hook
-  const {
-    startRecording,
-    stopRecording,
-    cancelRecording,
-    isRecording,
-    isConnecting,
-    isEvaluating,
-    stream,
-    supportsSpeech,
-  } = useSpeechPractice({
+  const speech = useSpeechPractice({
     targetText: "answer", // Placeholder - we use AI grading instead of strict matching
     targetLang: targetLang,
     onResult: ({ recognizedText, error }) => {
@@ -540,6 +395,7 @@ export default function FlashcardPractice({
     },
     pauseMs,
   });
+  const { startRecording, stopRecording, cancelRecording, isRecording, isConnecting, isEvaluating } = speech;
 
   // The card's own mic is recording the learner: keep the voice's mic shut so
   // it never treats that answer as talk meant for it (and grades it twice).
@@ -612,7 +468,7 @@ export default function FlashcardPractice({
   };
 
   const handleTextSubmit = () => {
-    if (textAnswer.trim()) {
+    if (!speechCaptureBusy && textAnswer.trim()) {
       playSound(submitActionSound);
       setExplanationText("");
       checkAnswerWithAI(textAnswer);
@@ -1385,58 +1241,12 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
         motionProps={nativeOverlayMotionProps}
         bg="var(--app-overlay)"
       />
-      <ModalContent
-        motionProps={nativeModalMotionProps}
-        bg={modalShellTheme.bg}
-        borderRadius={{ base: "64px", md: APP_CARD_RADIUS }}
-        style={{ cornerShape: APP_SQUIRCLE_SHAPE }}
-        overflow="hidden"
-        w={{ base: "95%", md: "100%" }}
-        mx={{ base: "auto", md: 0 }}
+      <FlashcardShell
+        level={card.cefrLevel}
+        status={card.practiceStatus || card.reviewState}
+        state={!showResult ? "question" : assessmentMode === "self" ? "self" : isCorrect ? "correct" : "incorrect"}
         h={{ base: "clamp(540px, 82svh, 700px)", md: "620px" }}
         maxH={{ base: "calc(100svh - 2rem)", md: "620px" }}
-        boxShadow={
-          isLightTheme
-            ? `${APP_SHADOW}, 0 0 0 1px ${modalShellTheme.ringColor}`
-            : `0 20px 60px rgba(0, 0, 0, 0.5), 0 0 0 2px ${modalShellTheme.ringColor}`
-        }
-        border="2px solid"
-        borderColor={modalShellTheme.borderColor}
-        position="relative"
-        display="flex"
-        flexDirection="column"
-        sx={{
-          "&::before": {
-            content: '""',
-            position: "absolute",
-            inset: 0,
-            background: modalShellTheme.background,
-            animation: isLightTheme
-              ? "none"
-              : "matrixGlowShift 10s ease-in-out infinite",
-            zIndex: 0,
-            borderRadius: "inherit",
-            cornerShape: APP_SQUIRCLE_SHAPE,
-          },
-          "&::after": {
-            content: '""',
-            position: "absolute",
-            inset: 0,
-            backgroundImage: isLightTheme
-              ? "repeating-linear-gradient(0deg, rgba(96,77,56,0.03) 0px, rgba(96,77,56,0.03) 1px, transparent 1px, transparent 28px), repeating-linear-gradient(90deg, rgba(96,77,56,0.026) 0px, rgba(96,77,56,0.026) 1px, transparent 1px, transparent 28px)"
-              : "repeating-linear-gradient(0deg, rgba(148,163,184,0.06) 0px, rgba(148,163,184,0.06) 1px, transparent 1px, transparent 28px), " +
-                "repeating-linear-gradient(90deg, rgba(148,163,184,0.05) 0px, rgba(148,163,184,0.05) 1px, transparent 1px, transparent 28px)",
-            opacity: isLightTheme ? 0.28 : 0.45,
-            mixBlendMode: isLightTheme ? "normal" : "screen",
-            zIndex: 0,
-            borderRadius: "inherit",
-            cornerShape: APP_SQUIRCLE_SHAPE,
-          },
-          "@keyframes matrixGlowShift": {
-            "0%, 100%": { transform: "translate(0, 0) scale(1)" },
-            "50%": { transform: "translate(0, -2%) scale(1.02)" },
-          },
-        }}
       >
         <ModalBody
           p={{ base: 6, md: 8 }}
@@ -1685,50 +1495,6 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
                       </VStack>
                     ) : (
                       <VStack spacing={4} w="100%">
-                        {/* Record Button - Top */}
-                        <Button
-                          w="100%"
-                          size="lg"
-                          colorScheme={isConnecting ? "yellow" : "teal"}
-                          bg={
-                            isLightTheme && !isConnecting
-                              ? "#56a89b"
-                              : undefined
-                          }
-                          color={
-                            isLightTheme && !isConnecting
-                              ? "white"
-                              : undefined
-                          }
-                          leftIcon={
-                            isConnecting ? (
-                              <Spinner size="xs" thickness="3px" />
-                            ) : !isRecording ? (
-                              <RiMicLine size={20} />
-                            ) : undefined
-                          }
-                          onClick={handleRecord}
-                          isLoading={isEvaluating}
-                          isDisabled={!supportsSpeech || isConnecting || isEvaluating}
-                          _hover={{
-                            transform: "translateY(-2px)",
-                            boxShadow: isLightTheme
-                              ? "0 6px 14px rgba(86, 168, 155, 0.18)"
-                              : `0 8px 20px ${cefrColor.primary}40`,
-                          }}
-                          padding={9}
-                          _active={{ transform: "translateY(0)" }}
-                          aria-label={getTranslation("flashcard_record_answer")}
-                        >
-                          {isConnecting ? (
-                            getTranslation("vocab_connecting")
-                          ) : isRecording ? (
-                            <VoiceWaveIcon stream={stream} size={24} color="currentColor" />
-                          ) : (
-                            getTranslation("flashcard_record_answer")
-                          )}
-                        </Button>
-
                         {/* Recognized speech text */}
                         {recognizedText && (
                           <Box
@@ -1761,37 +1527,49 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
                         )}
 
                         {/* Text Input and Submit Group */}
-                        <VStack spacing={3} w="100%" pt={6}>
+                        <VStack spacing={3} w="100%">
                           {/* Text Input */}
-                          <Input
-                            value={textAnswer}
-                            onChange={(e) => setTextAnswer(e.target.value)}
-                            onKeyPress={handleKeyPress}
-                            placeholder={getTranslation(
-                              "flashcard_type_placeholder",
-                            )}
-                            size="lg"
-                            fontSize="16px"
-                            dir={targetTextProps.dir}
-                            lang={targetTextProps.lang}
-                            textAlign={targetTextProps.textAlign}
-                            bg={
-                              isLightTheme ? APP_SURFACE_ELEVATED : "#f4f5ffff"
-                            }
-                            border="2px solid"
-                            borderColor={
-                              isLightTheme ? APP_BORDER : "whiteAlpha.200"
-                            }
-                            color={isLightTheme ? APP_TEXT_PRIMARY : "black"}
-                            _placeholder={{
-                              color: isLightTheme ? APP_TEXT_MUTED : "gray.500",
-                            }}
-                            _focus={{
-                              borderColor: cefrColor.primary,
-                              boxShadow: `0 0 0 1px ${cefrColor.primary}`,
-                            }}
-                            sx={targetTextProps.sx}
-                          />
+                          <HStack spacing={2} w="100%">
+                            <CardMicButton
+                              speech={speech}
+                              onClick={handleRecord}
+                              recordLabel={getTranslation("flashcard_record_answer")}
+                              stopLabel={getTranslation("flashcard_stop_recording")}
+                              connectingLabel={getTranslation("vocab_connecting")}
+                              evaluatingLabel={getTranslation("flashcard_grading")}
+                            />
+                            <Input
+                              flex={1}
+                              minW={0}
+                              value={textAnswer}
+                              onChange={(e) => setTextAnswer(e.target.value)}
+                              onKeyPress={handleKeyPress}
+                              placeholder={getTranslation(
+                                "flashcard_type_placeholder",
+                              )}
+                              size="lg"
+                              fontSize="16px"
+                              dir={targetTextProps.dir}
+                              lang={targetTextProps.lang}
+                              textAlign={targetTextProps.textAlign}
+                              bg={
+                                isLightTheme ? APP_SURFACE_ELEVATED : "#f4f5ffff"
+                              }
+                              border="2px solid"
+                              borderColor={
+                                isLightTheme ? APP_BORDER : "whiteAlpha.200"
+                              }
+                              color={isLightTheme ? APP_TEXT_PRIMARY : "black"}
+                              _placeholder={{
+                                color: isLightTheme ? APP_TEXT_MUTED : "gray.500",
+                              }}
+                              _focus={{
+                                borderColor: cefrColor.primary,
+                                boxShadow: `0 0 0 1px ${cefrColor.primary}`,
+                              }}
+                              sx={targetTextProps.sx}
+                            />
+                          </HStack>
 
                           {/* Submit Button */}
                           <Button
@@ -1800,7 +1578,7 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
                             bg={isLightTheme ? "#6b8ecf" : undefined}
                             color="white"
                             onClick={handleTextSubmit}
-                            isDisabled={!textAnswer.trim()}
+                            isDisabled={speechCaptureBusy || !textAnswer.trim()}
                             leftIcon={<RiKeyboardLine size={20} />}
                             _hover={{
                               transform: "translateY(-2px)",
@@ -2270,7 +2048,7 @@ Provide a brief response in ${LANG_NAME(effectiveCardLanguage)} with two parts:
             </Box>
           </VStack>
         </ModalBody>
-      </ModalContent>
+      </FlashcardShell>
     </Modal>
   );
 }

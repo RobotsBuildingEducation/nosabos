@@ -27,7 +27,7 @@ export function MarkedText({ text, offsets = [], color }) {
 // What the learner starts from: the sentence to change, the two ideas to join, or
 // the sentence with a gap.
 export function GrammarPrompt({ sentence, color }) {
-  if (sentence.task === "join") {
+  if (sentence.left && sentence.right) {
     return (
       <>
         <Text as="span" display="block">{sentence.left}</Text>
@@ -36,7 +36,7 @@ export function GrammarPrompt({ sentence, color }) {
       </>
     );
   }
-  if (sentence.task === "choose") {
+  if (sentence.task === "choose" || sentence.task === "complete") {
     return (
       <>
         {sentence.before}

@@ -31,6 +31,16 @@ function practicedPatterns(progress) {
 // Interleave the entire level before filtering out reviewed cards. That keeps
 // the order stable as each new exercise moves into the review queues.
 export function grammarSequence(cards) {
+  // Loading other levels for due reviews must not reshuffle this level.
+  const levels = new Map();
+  for (const card of cards) {
+    if (!levels.has(card.level)) levels.set(card.level, []);
+    levels.get(card.level).push(card);
+  }
+  return [...levels.values()].flatMap(sequenceLevel);
+}
+
+function sequenceLevel(cards) {
   const positions = new Map();
   const rounds = [];
   for (const card of cards) {
@@ -38,12 +48,49 @@ export function grammarSequence(cards) {
     (rounds[index] ??= []).push(card);
     positions.set(card.patternId, index + 1);
   }
-  return rounds.flat();
+  // Each round visits every pattern once. Rotate formats, reserving enough
+  // intervening cards to separate the most common format in the round.
+  const sequence = [];
+  const lastSeen = new Map();
+  for (const round of rounds) {
+    const buckets = new Map();
+    for (const card of round) {
+      const task = card.sentence?.task ?? card.kind;
+      if (!buckets.has(task)) buckets.set(task, []);
+      buckets.get(task).push(card);
+    }
+    for (let remaining = round.length; remaining; remaining--) {
+      const previous = sequence.at(-1);
+      const priority = ([task, bucket]) => {
+        if (bucket.length === 1 && bucket[0].patternId === previous?.patternId) return -Infinity;
+        const repeat = lastSeen.get(task) === sequence.length - 1;
+        // If one format dominates a level, spread its unavoidable pairs
+        // throughout the round instead of exhausting other tasks early.
+        if (repeat && (bucket.length * 2 <= remaining || sequence.at(-2)?.sentence?.task === task)) {
+          return -sequence.length - 1;
+        }
+        if (bucket.length * 2 >= remaining) return 2;
+        return -(lastSeen.get(task) ?? -1);
+      };
+      const candidates = [...buckets];
+      if (previous) candidates.sort((a, b) => priority(b) - priority(a));
+      const [task, bucket] = candidates[0];
+      let next = bucket.findIndex(c => c.thread !== previous?.thread);
+      if (next < 0) next = bucket.findIndex(c => c.patternId !== previous?.patternId);
+      lastSeen.set(task, sequence.length);
+      sequence.push(...bucket.splice(Math.max(0, next), 1));
+      if (!bucket.length) buckets.delete(task);
+    }
+  }
+  return sequence;
 }
 
 export function grammarQueues(cards, snapshots, progress, level, now = Date.now()) {
-  const practiced = practicedPatterns(progress);
   const groups = { due: [], learning: [], weak: [], new: [], scheduled: [], locked: [] };
+  // The deck can mount before the first progress snapshot. Only an actual
+  // empty snapshot ({}) means the learner has no review history.
+  if (progress == null) return groups;
+  const practiced = practicedPatterns(progress);
   for (const card of grammarSequence(cards)) {
     const snapshot = snapshots.get(card.id);
     if (snapshot.isDue) groups.due.push(card);

@@ -17,9 +17,11 @@ export async function orderPatterns(language, level, supportLang) {
     read(language),
     supportLang && supportLang !== language && read(supportLang),
   ]);
-  return orderSyllabus[level].map(([slug, bank, thread, key]) => {
+  const prompts = new Set();
+  return orderSyllabus[level].map(([slug, bank, thread, key], patternIndex) => {
     const examples = rows(target, slug, bank);
-    const exercise = order(examples, slug);
+    const detail = target.frames[slug].split("/").findIndex(part => part.includes("~"));
+    const exercise = order(examples, slug, detail, patternIndex, prompts);
     const [pattern] = deck(language, level, { [thread]: { [slug]: [key, exercise] } });
     if (!supportLang) return pattern;
     const meanings = support && rows(support, slug, bank);
