@@ -6,11 +6,16 @@ import parser from "@babel/parser";
 // Run App.jsx's real celebration queues against a pretend screen and clock.
 const source = readFileSync(new URL("../App.jsx", import.meta.url), "utf8");
 const callbacks = new Map();
+let grammarLevelEffect = "";
 (function collect(node) {
   if (!node || typeof node !== "object") return;
   if (node.type === "VariableDeclarator" && node.init?.callee?.name === "useCallback") {
     const [callback] = node.init.arguments;
     callbacks.set(node.id.name, source.slice(callback.start, callback.end));
+  }
+  if (node.type === "CallExpression" && node.callee.name === "useEffect") {
+    const text = source.slice(node.arguments[0].start, node.arguments[0].end);
+    if (text.includes("setFinishedGrammarLevel(null)")) grammarLevelEffect = text;
   }
   for (const [key, value] of Object.entries(node)) {
     if (key === "loc") continue;
@@ -46,11 +51,15 @@ function createScreen() {
     companionUnlockQueueRef: ref([]),
     companionUnlockFlushTimerRef: ref(null),
     companionUnlockModal: null,
+    isRepairStepOpeningRef: ref(false),
+    setCompletedProficiencyData() {},
     isCompanionUnlockCelebrated: () => false,
     markCompanionUnlockCelebrated() {},
     playSound() {},
   };
+  let finishedGrammarLevel = null;
   const render = () => { scope.plateCelebrationBlockersRef.current = {
+    finishedGrammarLevel, showProficiencyCompletionModal: open.has("level"),
     celebrateOpen: open.has("daily goal"), plateCelebrationOpen: open.has("task"), companionUnlockModalOpen: open.has("companion"),
   }; };
   const choose = (name) => {
@@ -64,15 +73,22 @@ function createScreen() {
   scope.openDailyGoalCelebration = () => choose("daily goal");
   scope.setPlateCelebration = () => choose("task");
   scope.setCompanionUnlockModal = () => choose("companion");
-  const names = ["openPendingDailyGoalCelebration", "isCelebrationBusy", "flushCompanionUnlockWhenQuiet", "flushPlateCelebrationWhenQuiet"]
+  scope.setShowProficiencyCompletionModal = () => choose("level");
+  scope.setFinishedGrammarLevel = (level) => { finishedGrammarLevel = level; };
+  const names = ["openPendingDailyGoalCelebration", "isCelebrationBusy", "flushCompanionUnlockWhenQuiet", "flushPlateCelebrationWhenQuiet", "isGrammarCardHeld"]
     .filter((name) => callbacks.has(name));
   const queues = Function(...Object.keys(scope),
-    `${names.map((name) => `const ${name} = ${callbacks.get(name)};`).join("\n")}\nreturn { ${names.join(", ")} };`,
+    `${names.map((name) => `const ${name} = ${callbacks.get(name)};`).join("\n")}
+    const showGrammarLevel = (finishedGrammarLevel) => (${grammarLevelEffect})();
+    return { ${names.join(", ")}, showGrammarLevel };`,
   )(...Object.values(scope));
   return {
     ...scope, shown, overlaps, at: setTimer,
     dailyGoal() { scope.pendingDailyGoalCelebrationRef.current = {}; },
     task(options = {}) { scope.pendingPlateCelebrationRef.current = { type: "course", ...options }; queues.flushPlateCelebrationWhenQuiet(); },
+    grammarLevel() { finishedGrammarLevel = { level: "A1" }; render(); queues.showGrammarLevel(finishedGrammarLevel); },
+    openDailyGoal() { scope.plateCelebrationBlockersRef.current.celebrateOpen = true; choose("daily goal"); },
+    isGrammarCardHeld: () => queues.isGrammarCardHeld(),
     companion() { scope.companionUnlockQueueRef.current.push({ type: "alien", expectsModal: true }); queues.flushCompanionUnlockWhenQuiet(); },
     run(ms = 30_000) {
       for (const end = now + ms; ;) {
@@ -142,4 +158,36 @@ test("without a daily goal, a guided task appears right away", () => {
   screen.task();
   screen.run(400);
   assert.deepEqual(screen.shown, ["task"]);
+});
+
+test("a finished grammar level follows the daily goal and comes before the task", () => {
+  const screen = createScreen();
+  screen.grammarLevel();
+  screen.openDailyGoal();
+  screen.task();
+  screen.companion();
+  screen.run();
+  assert.deepEqual(screen.shown, ["daily goal", "level", "task", "companion"]);
+  // This screen keeps its own list of open windows, so check App.jsx's too.
+  assert.match(source, /plateCelebrationBlockersRef\.current = \{[^}]*\bfinishedGrammarLevel,/);
+  assert.deepEqual(screen.overlaps, []);
+});
+
+test("the next grammar card waits for every celebration and for the next repair step", () => {
+  const screen = createScreen();
+  assert.equal(screen.isGrammarCardHeld(), false);
+  screen.grammarLevel();
+  screen.openDailyGoal();
+  screen.task();
+  let shownAtRelease = null;
+  const watch = () => {
+    if (screen.isGrammarCardHeld()) screen.at(watch, 10);
+    else shownAtRelease = [...screen.shown];
+  };
+  watch();
+  screen.run();
+  assert.deepEqual(shownAtRelease, ["daily goal", "level", "task"], "never released between two windows");
+  assert.equal(screen.isGrammarCardHeld(), false);
+  screen.isRepairStepOpeningRef.current = true;
+  assert.equal(screen.isGrammarCardHeld(), true);
 });

@@ -20,7 +20,6 @@ import {
   CONFIRM_REQUIRED_CONTROL_ACTIONS,
   canonicalControlAction,
   describeControlActionForConfirmation,
-  normalizeSpokenCefrLevel,
   isClarifyingVoiceQuestion,
   isExplicitVoiceConsent,
   isExplicitVoiceRefusal,
@@ -261,7 +260,6 @@ function setPendingConfirmation(value) {
       action: String(value.args?.action || "").toLowerCase(),
       targetLang: value.args?.targetLang || "",
       supportLang: value.args?.supportLang || "",
-      level: value.args?.level || "",
       noteLabel:
         value.preview?.deletedExample ||
         value.preview?.deletedTitle ||
@@ -1785,17 +1783,10 @@ async function executeToolCall(call) {
   }
 
   if (name === "control_app") {
-    // Old action names (set_cefr_level / set_proficiency_level) map to the
-    // intent-named ones, so the confirmation rule can't be dodged by an alias.
+    // Older names map to the current ones. Every level request becomes
+    // browse_level here, so nothing said can change the learner's own level.
     const action = canonicalControlAction(args?.action);
     const controlArgs = { ...args, action };
-    if (action === "change_proficiency_level") {
-      const level = normalizeSpokenCefrLevel(args?.level);
-      if (!level) {
-        return { ok: false, error: "Which level? Choose one of: Pre-A1, A1, A2, B1, B2, C1, C2." };
-      }
-      controlArgs.level = level;
-    }
     if (!CONFIRM_REQUIRED_SET.has(action)) {
       return runControlApp(controlArgs);
     }
@@ -2668,6 +2659,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
       // already-completed/correct questions: when the learner clearly confirms
       // ("yes", "next", "ready", "let's go", "siguiente", "listo"), advance
       // immediately with zero awkward filler speech.
+      const acceptsCardRating = adapter?.allowedTools?.includes("grade_flashcard");
       const isAdvanceablePostCorrect =
         adapter &&
         (adapter.snapshot?.result === "correct" ||
@@ -2688,7 +2680,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
       const matchesFastConfirm = isAdvanceablePostCorrect
         ? isPostAnswerAdvanceConfirmation(transcript, {
             ...languages,
-            isFlashcard: adapter?.id === "flashcard-practice",
+            isFlashcard: acceptsCardRating,
           })
         : isAffirmativeVoiceConfirmation(transcript, languages);
 
@@ -2795,7 +2787,7 @@ async function handleBridgeEvent(epoch, rawEvent) {
         return;
       }
 
-      if (adapter?.id === "flashcard-practice" && adapter.allowedTools?.includes("grade_flashcard")) {
+      if (acceptsCardRating) {
         const rating = localizedFlashcardRating(normalizeVoiceText(transcript), languages.supportLang);
         if (rating) {
           await runLocalizedGuideTool({ name: "grade_flashcard", args: { rating } });

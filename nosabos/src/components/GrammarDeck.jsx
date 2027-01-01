@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Box, Button, HStack, Text, VStack } from "@chakra-ui/react";
 import { motion, AnimatePresence } from "framer-motion";
 import { APP_SQUIRCLE_SHAPE } from "../theme";
@@ -11,12 +11,16 @@ import { grammarCopy } from "../data/grammar/copy";
 import { GRAMMAR_DAILY_TARGET } from "../data/grammar/constants";
 import { translations } from "../utils/translation";
 import { formatAbsoluteReviewTime, getFlashcardReviewSnapshot } from "../utils/flashcardReview";
-import { grammarQueues } from "../utils/grammarReview";
+import { grammarQueues, pickGrammarForFocus } from "../utils/grammarReview";
 import useModalStore from "../hooks/useModalStore";
 import { useHandsFreeVoiceAdapter } from "../hooks/useHandsFreeVoiceStore";
 
 const MotionBox = motion(Box);
 const EMPTY = [];
+const neverHeld = () => false;
+// A beat after a saved card, so whatever it finished can claim the screen first.
+const AFTER_CARD_MS = 140;
+const HELD_RECHECK_MS = 120;
 const corners = { cornerShape: APP_SQUIRCLE_SHAPE };
 
 export default function GrammarDeck({
@@ -25,20 +29,32 @@ export default function GrammarDeck({
   level,
   progress,
   dailyCount,
+  languageXp,
   pauseMs,
   onComplete,
   onAttempt,
   onAssistance,
+  onStruggle,
   dailyActive,
   focus,
+  isHeld = neverHeld, // true while a celebration is on screen or on its way
 }) {
   const t = translations[lang] || translations.en;
   const [loaded, setLoaded] = useState(null);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [paused, setPaused] = useState(false);
+  // A card was just saved: the deck is only the backdrop until the next card
+  // opens or the celebrations are over.
+  const [settling, setSettling] = useState(false);
   const [now, setNow] = useState(Date.now);
-  const reviewed = useRef(new Set());
+  const sessionKey = focus?.ownerKey || (dailyActive ? "daily" : "browse");
+  const [session, setSession] = useState({});
+  const currentSession = session.key === sessionKey ? session : {};
+  useEffect(() => {
+    setSession({});
+    setPaused(false);
+  }, [sessionKey, level]);
   const practice = useModalStore((s) => s.grammarPractice);
   const open = useModalStore((s) => s.openGrammarPractice);
   const close = useModalStore((s) => s.closeGrammarPractice);
@@ -57,7 +73,6 @@ export default function GrammarDeck({
   // The deck stays mounted between levels, so leaving a level (or the mode)
   // puts its open card away.
   useEffect(() => {
-    setPaused(false);
     return close;
   }, [level, close]);
   useEffect(() => {
@@ -92,22 +107,20 @@ export default function GrammarDeck({
     [cards, progress, now],
   );
   const queues = grammarQueues(cards, snapshots, progress, level, now);
-  const next = [
-    ...queues.due,
-    ...queues.learning,
-    ...queues.weak,
-    ...queues.new,
-    ...queues.scheduled,
-  ];
-  const pick = next.find((c) => !reviewed.current.has(c.id)) || next[0];
+  const selection = pickGrammarForFocus(queues, snapshots, focus, currentSession, now);
+  const pick = selection?.card;
+  const practiceStatus = selection?.practiceStatus;
   // A focus has no entries until its cards are picked.
   const todo = focus?.entries?.filter((item) => !focus.outcomes[item.id]?.success);
   const wantsNext = focus ? !!todo?.length : dailyActive && dailyCount < GRAMMAR_DAILY_TARGET;
+  const opensNext = ready && !practice && !paused && wantsNext && !!pick;
+  const isBackdrop = !paused && (settling || opensNext || (!!focus && !todo));
 
   function start(card = pick) {
     if (!ready || !card || (!focus && queues.locked.includes(card))) return false;
     setPaused(false);
     open({
+      practiceStatus: card === pick ? practiceStatus : undefined,
       card,
       sentence: card.sentence,
       attemptId: crypto.randomUUID(),
@@ -115,25 +128,35 @@ export default function GrammarDeck({
     return true;
   }
   function startNext() {
-    if (focus) return !!todo?.length && start(todo[0].card);
     return start();
   }
   useEffect(() => {
-    if (!ready || practice || !wantsNext || paused) return;
-    const card = focus ? todo[0].card : pick;
-    if (card)
-      open({
-        card,
-        sentence: card.sentence,
-        attemptId: crypto.randomUUID(),
-      });
-  }, [ready, practice, wantsNext, paused, pick, progress, open, focus, todo]);
+    if (practice || paused || !(settling || opensNext)) return;
+    let timer = null;
+    const tick = () => {
+      if (isHeld()) {
+        timer = setTimeout(tick, HELD_RECHECK_MS);
+        return;
+      }
+      setSettling(false);
+      if (opensNext)
+        open({
+          practiceStatus,
+          card: pick,
+          sentence: pick.sentence,
+          attemptId: crypto.randomUUID(),
+        });
+    };
+    timer = setTimeout(tick, settling ? AFTER_CARD_MS : 0);
+    return () => clearTimeout(timer);
+  }, [practice, paused, settling, opensNext, pick, practiceStatus, open, isHeld]);
 
   useHandsFreeVoiceAdapter({
     id: "grammar-deck",
     priority: 25,
     courseKind: focus?.kind || "grammar",
-    ready: !!ready,
+    // The voice never talks about the deck while a card or window is coming.
+    ready: ready && !isBackdrop,
     itemKey: [level, dailyCount, pick?.id, todo?.length].join("/"),
     snapshot: { level, dailyCount, due: queues.due.length, target: GRAMMAR_DAILY_TARGET },
     hostingStyle: "Offer to practice a grammar pattern. Use next_item when asked.",
@@ -143,7 +166,14 @@ export default function GrammarDeck({
 
   async function finish(result) {
     await onComplete(result);
-    reviewed.current.add(result.card.id);
+    const status = practice?.practiceStatus;
+    setSession({
+      key: sessionKey,
+      last: result.card.id,
+      reviewed: new Set(currentSession.reviewed).add(result.card.id),
+      weak: status === "weak" ? (currentSession.weak || 0) + 1 : status === "active" ? 0 : currentSession.weak,
+    });
+    setSettling(true);
     if (useModalStore.getState().grammarPractice === practice) close();
     setNow(Date.now());
   }
@@ -267,10 +297,12 @@ export default function GrammarDeck({
           lang={lang}
           pauseMs={pauseMs}
           dailyCount={dailyCount}
+          languageXp={languageXp}
           focusKind={focus?.kind}
           onComplete={finish}
           onAttempt={onAttempt}
           onAssistance={onAssistance}
+          onStruggle={onStruggle}
           onClose={() => {
             setPaused(true);
             close();

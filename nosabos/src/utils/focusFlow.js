@@ -303,6 +303,21 @@ export function scoreSrsUrgency(snapshot = {}, nowMs = Date.now()) {
   return score;
 }
 
+export function getWeaknessScore(snapshot) {
+  return (
+    snapshot.lapseCount * 6 +
+    (snapshot.reviewState === "due" ? 4 : 0) +
+    (6 - snapshot.masteryStage) * 2 -
+    snapshot.consecutiveCorrect
+  );
+}
+
+export function isWeakCardSnapshot(snapshot) {
+  if (!snapshot) return false;
+  if (snapshot.reviewState !== "scheduled") return false;
+  return getWeaknessScore(snapshot) >= 6;
+}
+
 function isFragileSrsSnapshot(snapshot) {
   if (!snapshot) return false;
   if (snapshot.reviewState !== "scheduled") return false;

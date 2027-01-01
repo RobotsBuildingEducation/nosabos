@@ -475,16 +475,15 @@ export function isClarifyingVoiceQuestion(transcript = "", { targetLang = "" } =
   );
 }
 
-// Two different "level" intents, kept apart on purpose:
-// - browse_level: navigation ("go to B2", "view A2 flashcards", "switch to B1
-//   in lessons"). Moves the lessons / flashcards / tutor skill tree to a level
-//   the learner has unlocked. Never touches their Score.
-// - change_proficiency_level: the learner's OWN level ("change my proficiency
-//   level to C1"). Restarts their Score there, so the app confirms first.
-// Older names stay accepted so a cached model/tool schema keeps working.
+// By voice, a level is only ever a place to go (browse_level): "go to B2",
+// "view A2 flashcards", and "change my proficiency level to A1" too. The
+// learner's own level decides their Score and what is unlocked, so only a tap
+// can change it. The other names all mean browse_level, which also covers a
+// model still holding an older list of tools.
 const CONTROL_ACTION_ALIASES = Object.freeze({
   set_cefr_level: "browse_level",
-  set_proficiency_level: "change_proficiency_level",
+  set_proficiency_level: "browse_level",
+  change_proficiency_level: "browse_level",
 });
 
 export function canonicalControlAction(action = "") {
@@ -517,11 +516,12 @@ const BROWSE_PATH_MODE = Object.freeze({ lessons: "path", flashcards: "flashcard
 /**
  * Decide what a voice "go to B2" (browse_level) should do — pure, no side
  * effects. Where: the place the learner named ("in lessons", "flashcards",
- * "tutor"), else the skill tree on screen (pathMode path / flashcards /
- * tutor); anywhere else (e.g. Daily Focus) it asks which one. Then it checks
+ * "grammar", "tutor"), else the skill tree on screen (pathMode path /
+ * flashcards / grammar / tutor); anywhere else (e.g. Daily Focus) it asks which one. Then it checks
  * the level is unlocked there.
  *
- * ceilings: highest unlocked level per place { lessons, flashcards, tutor }.
+ * ceilings: highest unlocked level per place { lessons, flashcards, grammar,
+ * tutor }; grammar is left out when the language has no grammar cards.
  * Returns { ok, level, place, pathMode } or { ok:false, error, locked?, needsPlace? }.
  */
 export function resolveVoiceLevelBrowse({
@@ -552,8 +552,11 @@ export function resolveVoiceLevelBrowse({
       ok: false,
       needsPlace: true,
       level: normalized,
-      error: `Where should ${normalized} open: lessons, flashcards, or the tutor?`,
+      error: `Where should ${normalized} open: lessons, flashcards, ${ceilings.grammar ? "grammar, " : ""}or the tutor?`,
     };
+  }
+  if (place === "grammar" && !ceilings.grammar) {
+    return { ok: false, error: "No grammar deck for this language." };
   }
   const ceiling = normalizeSpokenCefrLevel(ceilings[place]) ||
     (BROWSE_LEVELS.includes(ceilings[place]) ? ceilings[place] : "Pre-A1");
@@ -569,21 +572,19 @@ export function resolveVoiceLevelBrowse({
       unlockedLevels,
       error: place === "tutor"
         ? `${normalized} is still locked in the tutor. You've unlocked up to ${highest}. Keep practicing with the tutor or take the placement test to unlock more.`
-        : `${normalized} ${place} are still locked. You've unlocked up to ${highest}. Finish the ${highest} ${place} or take the placement test to unlock more.`,
+        : `${normalized} ${place} ${place === "grammar" ? "is" : "are"} still locked. You've unlocked up to ${highest}. Finish the ${highest} ${place} or take the placement test to unlock more.`,
     };
   }
   return { ok: true, level: normalized, place, pathMode: BROWSE_PATH_MODE[place], unlockedLevels };
 }
 
 // control_app actions the app confirms before running: deleting something the
-// learner can't get back, or restarting their Score at a new proficiency
-// level. Language switches and level BROWSING run immediately — confirming a
+// learner can't get back. Language switches and level BROWSING run immediately — confirming a
 // language switch in the language they're trying to leave is worse than
 // useless, and browsing changes nothing about the learner.
 export const CONFIRM_REQUIRED_CONTROL_ACTIONS = Object.freeze([
   "delete_note",
   "clear_learning_goal",
-  "change_proficiency_level",
 ]);
 
 /** The yes/no question the tutor asks before a destructive control_app action. */
@@ -597,10 +598,6 @@ export function describeControlActionForConfirmation(args = {}, preview = null) 
     }
     case "clear_learning_goal":
       return "Clear your personal learning goal? Your goal progress will be archived.";
-    case "change_proficiency_level": {
-      const level = normalizeSpokenCefrLevel(args.level) || String(args.level || "").trim();
-      return `Change your proficiency level to ${level}? Your Score restarts at ${level}.`;
-    }
     default:
       return "Are you sure you want to do that?";
   }
@@ -648,19 +645,6 @@ const CONFIRM_CARD_COPY = {
     ru: "Убрать твою учебную цель?",
     ar: "تمسح هدفك في التعلم؟",
     hi: "अपना सीखने का लक्ष्य हटाएँ?",
-  },
-  change_proficiency_level: {
-    en: "Change your level to {level}? Your Score restarts at {level}.",
-    es: "¿Cambiar tu nivel a {level}? Tu puntuación empezará de nuevo en {level}.",
-    pt: "Mudar seu nível para {level}? Sua pontuação recomeça em {level}.",
-    fr: "Passer ton niveau à {level} ? Ton score repartira de {level}.",
-    it: "Cambiare il tuo livello in {level}? Il punteggio riparte da {level}.",
-    de: "Dein Niveau auf {level} ändern? Deine Punktzahl startet neu bei {level}.",
-    ja: "レベルを{level}に変更しますか？スコアは{level}から再スタートします。",
-    zh: "把你的等级改为{level}？你的分数将从{level}重新开始。",
-    ru: "Сменить твой уровень на {level}? Счёт начнётся заново с {level}.",
-    ar: "تغيّر مستواك لـ {level}؟ نقاطك هتبدأ من جديد عند {level}.",
-    hi: "अपना स्तर {level} करें? आपका स्कोर {level} से फिर शुरू होगा।",
   },
   confirm: {
     en: "Confirm",
@@ -732,11 +716,6 @@ export function confirmationCardCopy(lang = "en", pending = null) {
           label: String(pending.noteLabel).slice(0, 60),
         })
       : pickCopy(lang, CONFIRM_CARD_COPY.delete_note_unnamed);
-  } else if (action === "change_proficiency_level") {
-    const level = normalizeSpokenCefrLevel(pending?.level);
-    title = level
-      ? fillVars(pickCopy(lang, CONFIRM_CARD_COPY.change_proficiency_level), { level })
-      : "";
   } else if (CONFIRM_CARD_COPY[action]) {
     title = pickCopy(lang, CONFIRM_CARD_COPY[action]);
   }
@@ -1955,12 +1934,12 @@ export function buildHandsFreeLiveTools(Schema) {
       {
         name: "control_app",
         description:
-          "Perform app actions, change ANY setting hands-free, manage personal learning goals, move between CEFR levels, inspect/play/delete Memory items, read Achievements progress, or control Voice Journey recording/playback. LEVELS — two different intents: (1) browse_level is NAVIGATION: 'go to B2', 'view A2', 'switch to B1', 'navigate to C1', 'show me A1 flashcards', 'go to B2 in lessons'. It only moves the lessons, flashcards or tutor skill tree to that level and never changes the learner's level or Score. (2) change_proficiency_level is ONLY when the learner explicitly asks to change their OWN level or proficiency ('change my proficiency level to C1', 'set my level to B1', 'my level is wrong, make it A2'); it restarts their Score, so the app confirms first. When unsure, it is browse_level. If browse_level fails because a level is locked or the place is unclear, tell the learner the result's message in one short sentence. Language changes apply immediately — when the learner asks for several (e.g. new support AND target language), call control_app once per change. delete_note, clear_learning_goal and change_proficiency_level are confirmed by the app: when the result has needsConfirmation, ask the learner that exact question and wait — the app performs or cancels the action itself when they answer or tap, so never call control_app again for it.",
+          "Perform app actions, change ANY setting hands-free, manage personal learning goals, move between CEFR levels, inspect/play/delete Memory items, read Achievements progress, or control Voice Journey recording/playback. LEVELS — by voice, a level is only ever somewhere to go. Use browse_level for every level request: 'go to B2', 'view A2', 'switch to B1', 'navigate to C1', 'show me A1 flashcards', 'go to A1 in grammar', 'go to B2 in lessons', and also 'change my proficiency level to A1' or 'set my level to B1'. It moves the lessons, flashcards, grammar or tutor skill tree to that level and never changes the learner's own level, Score or unlocked content. You cannot change those, so never say or offer that you did or will: say you are showing that level. If browse_level fails because a level is locked or the place is unclear, tell the learner the result's message in one short sentence. Language changes apply immediately — when the learner asks for several (e.g. new support AND target language), call control_app once per change. delete_note and clear_learning_goal are confirmed by the app: when the result has needsConfirmation, ask the learner that exact question and wait — the app performs or cancels the action itself when they answer or tap, so never call control_app again for it.",
         parameters: Schema.object({
           properties: {
             action: Schema.string({
               description:
-                "One of: 'set_theme', 'set_sound_effects', 'set_volume', 'set_daily_goal', 'customize_companion', 'set_target_language', 'set_support_language', 'browse_level', 'change_proficiency_level', 'set_learning_goal', 'clear_learning_goal', 'get_learning_goal', 'set_tutor_voice', 'set_tutor_persona', 'set_translations', 'set_pronunciation_practice', 'set_pause_time', 'list_repairs', 'delete_note', 'play_note_audio', 'list_achievements', 'voice_journey', 'ask_help', 'close_overlays'.",
+                "One of: 'set_theme', 'set_sound_effects', 'set_volume', 'set_daily_goal', 'customize_companion', 'set_target_language', 'set_support_language', 'browse_level', 'set_learning_goal', 'clear_learning_goal', 'get_learning_goal', 'set_tutor_voice', 'set_tutor_persona', 'set_translations', 'set_pronunciation_practice', 'set_pause_time', 'list_repairs', 'delete_note', 'play_note_audio', 'list_achievements', 'voice_journey', 'ask_help', 'close_overlays'.",
             }),
             theme: Schema.string({
               description: "For set_theme: 'light', 'dark', or 'toggle'.",
@@ -1991,11 +1970,11 @@ export function buildHandsFreeLiveTools(Schema) {
             }),
             level: Schema.string({
               description:
-                "For browse_level or change_proficiency_level: CEFR level ('Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2').",
+                "For browse_level: CEFR level ('Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2').",
             }),
             mode: Schema.string({
               description:
-                "For browse_level: 'lessons', 'flashcards', or 'tutor' — only when the learner names the place ('in lessons', 'flashcards', 'tutor'). Omit it otherwise: the app uses the skill tree on screen, or asks which one.",
+                "For browse_level: 'lessons', 'flashcards', 'grammar', or 'tutor' — only when the learner names the place ('in lessons', 'flashcards', 'in grammar', 'tutor'). Omit it otherwise: the app uses the skill tree on screen, or asks which one.",
             }),
             goalText: Schema.string({
               description:
@@ -2182,7 +2161,7 @@ export function buildHandsFreeSystemInstructions({
     "- NEVER call next_item in the same turn or immediately after submit_answer. After submit_answer returns { correct: true }, celebrate warmly in 1 brief sentence (e.g. 'Spot on! Nice work.') and ask 'Ready for the next one?' (or similar), then STOP speaking and wait for the learner to confirm before calling next_item.",
     "- After submit_answer returns { correct: false }, give warm, concise feedback without dumping a lecture, offer 'Want me to explain why, try again, or move on?', and STOP speaking to wait for the learner.",
     "- Respect universal learner voice verbs anytime: 'repeat' / 'slower' (just repeat clearly/slower, no tool needed), 'I need help' / 'hint' (call request_hint and read the generated assistant text aloud naturally without inventing separate advice), 'explain' / 'why' (call request_explanation and read the generated explanation aloud naturally), 'save that' / 'bookmark' (call bookmark_current_item), 'skip' (call skip_item for one question, or navigate_app('next_task') when they want to skip the whole task/mode), 'next' / 'ready' (call next_item or advance_to_next_course), 'pause voice mode' (call pause_or_end_voice_mode('pause')), 'stop voice mode' (call pause_or_end_voice_mode('end')).",
-    "- FULL APP-WIDE VOICE CONTROL & INTENT-FIRST UX: The entire Nosabos app is operable by voice! Act directly on the learner's END INTENT rather than mimicking manual clicking steps: if they say 'set my daily goal to 400', call control_app('set_daily_goal', { dailyGoalXp: 400 }) directly; if they say 'change my personal learning goal to ordering food in Tokyo' or 'clear my goal', call control_app('set_learning_goal' / 'clear_learning_goal'); if they ask to change ANY setting (support/app language, target learning language, proficiency level, unlocked CEFR level on lessons/flashcards, tutor voice Naomi/John/Zephyr/Michael, tutor personality, volume, theme, sound effects, translations on/off, pronunciation practice on/off, pause time), call control_app directly! If they say 'open my account settings' or 'open subscription', call navigate_app('settings_account' or 'settings_subscription'). If they say 'start repair' or 'start my goal course', call navigate_app('start_repair' or 'start_goal'). If they want to hear their Repairs list, delete/play a saved Note, hear their Achievements progress, or list/record/play a Voice Journey milestone, call control_app('list_repairs' / 'delete_note' / 'play_note_audio' / 'list_achievements' / 'voice_journey'). If they say 'open the session timer, set it to 20 minutes, then pause it', call manage_session_timer('start', { minutes: 20, startPaused: true }); if they say 'ask the assistant ...', call control_app('ask_help', { message }) and read the reply aloud; if they ask about or want to check off/uncheck any or all real-world Daily Immersion Tasks, call manage_immersion_tasks directly (NEVER call start_daily_focus for immersion tasks!). Anywhere in the app, honor navigate_app, control_app, manage_immersion_tasks, get_progress_summary, list_saved_notes, and manage_session_timer.",
+    "- FULL APP-WIDE VOICE CONTROL & INTENT-FIRST UX: The entire Nosabos app is operable by voice! Act directly on the learner's END INTENT rather than mimicking manual clicking steps: if they say 'set my daily goal to 400', call control_app('set_daily_goal', { dailyGoalXp: 400 }) directly; if they say 'change my personal learning goal to ordering food in Tokyo' or 'clear my goal', call control_app('set_learning_goal' / 'clear_learning_goal'); if they ask to change ANY setting (support/app language, target learning language, which unlocked CEFR level is showing in lessons/flashcards/grammar/tutor, tutor voice Naomi/John/Zephyr/Michael, tutor personality, volume, theme, sound effects, translations on/off, pronunciation practice on/off, pause time), call control_app directly! If they say 'open my account settings' or 'open subscription', call navigate_app('settings_account' or 'settings_subscription'). If they say 'start repair' or 'start my goal course', call navigate_app('start_repair' or 'start_goal'). If they want to hear their Repairs list, delete/play a saved Note, hear their Achievements progress, or list/record/play a Voice Journey milestone, call control_app('list_repairs' / 'delete_note' / 'play_note_audio' / 'list_achievements' / 'voice_journey'). If they say 'open the session timer, set it to 20 minutes, then pause it', call manage_session_timer('start', { minutes: 20, startPaused: true }); if they say 'ask the assistant ...', call control_app('ask_help', { message }) and read the reply aloud; if they ask about or want to check off/uncheck any or all real-world Daily Immersion Tasks, call manage_immersion_tasks directly (NEVER call start_daily_focus for immersion tasks!). Anywhere in the app, honor navigate_app, control_app, manage_immersion_tasks, get_progress_summary, list_saved_notes, and manage_session_timer.",
     "- CALL CONTROLS: In Tutor, Conversations, and Chat, 'this conversation' refers to the current call. 'Start this conversation', 'pause this conversation', 'play', 'hang up', and microphone requests are control_activity actions. Outside those screens, 'start a conversation' uses control_activity(start_conversation) to open Conversations and connect. Only a request such as 'go to Conversations' uses navigate_app to open that screen; no call starts until the learner asks. 'Start the lesson' starts what is selected or on screen, 'Go to Lessons' opens the lesson list, and 'Stop voice mode' exits the guide itself.",
     "- If the learner asks a quick follow-up question about grammar, pronunciation, or vocabulary before moving on, answer briefly in 1-2 sentences, then invite them to continue.",
     // The learner's tutor personality applies here too, so the host sounds

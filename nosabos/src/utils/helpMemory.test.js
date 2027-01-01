@@ -255,28 +255,39 @@ test("Grammar saves the revealed exercise as assisted, then records only a real 
   assert.equal(called("recordGradedOutcome").length, 0);
 });
 
-test("Grammar scores focused attempts without creating another memory or rescheduling prerequisites", () => {
+test("Grammar scores focused attempts without creating another memory or rescheduling prerequisites", async () => {
   const grades = [];
+  const evidence = [];
   const { run, called } = screen("GrammarMode.jsx", "function recordAttempt(", {
     recordGradedOutcome: async event => { grades.push(event); },
+    recordLearningEvidence: async entry => { evidence.push(entry); },
     practiceArtifactKey: focus => focus.blueprint ? "goal" : "repair",
   });
   const card = { id: "grammar:es:origin:1", language: "es", level: "A1", name: "Origin",
     label: "grammar:es-origin", kind: "build", buildsOn: ["grammar:es:home"] };
   const dayKey = "2026-09-10";
-  const goal = { blueprint: { dayKey } };
+  const goal = { blueprint: { dayKey, goalId: "introductions" } };
   const repair = { plan: { dayKey, grammarCardId: card.id } };
   const attempt = (focus, overrides) =>
-    run("learner", "en", { card, correct: true, revealed: false, ...overrides }, focus);
+    run("learner", "en", { card, correct: true, answer: "Soy de Perú", evidenceId: "visit:" + evidence.length, revealed: false, ...overrides }, focus);
   attempt(goal, { revealed: true });
   attempt(repair, { revealed: true, correct: false });
   assert.equal(grades.length, 0);
-  attempt(goal, { correct: false });
+  const worth = { difficultyScore: 22 };
+  attempt(goal, { correct: false, worth: Promise.resolve(worth) });
   attempt(goal);
   attempt(repair);
   attempt(repair, { card: { ...card, id: "grammar:es:origin:2" } });
   attempt(repair, { card: { ...card, kind: "choose" } });
   attempt(goal, { card: { ...card, kind: "choose" } });
+  await Promise.resolve();
+  assert.equal(grades[0].worth, worth);
+  assert.deepEqual(evidence.map(e => e.event.success), [false, false, true, true]);
+  assert.equal(evidence[0].event.support, "modeled");
+  assert.equal(new Set(evidence.map(e => e.event.id)).size, 4);
+  assert.ok(evidence.every(e => e.kind === "goal" && e.event.goalId === "introductions" &&
+    e.event.skillTag === card.label && e.event.observation === "Soy de Perú"));
+  assert.equal(called("recordGoalAttempt").length, 0);
   assert.deepEqual(grades.map(g => g.support), [
     "independent", "independent", "lightly supported", "independent", "modeled", "prompted",
   ]);
@@ -290,6 +301,55 @@ test("Grammar scores focused attempts without creating another memory or resched
   assert.equal(called("saveGrammarMemory").length, 0);
   assert.equal(called("signalGrammar").length, 0);
   attempt(null);
+  await Promise.resolve();
   assert.equal(grades.at(-1).focusDayKey, undefined);
   assert.equal(grades.at(-1).id, undefined);
+});
+
+test("Grammar captures an abandoned draft or a self-rated struggle once, never a blank close or duplicate", async () => {
+  const card = { id: "grammar:es:origin:2" };
+  const sentence = { answer: "Soy de Chile." };
+  const saved = [];
+  const state = {
+    card, sentence, input: "  ", heard: "", result: null, busy: "", help: null,
+    struggleCaptured: { current: false }, onStruggle: (...args) => saved.push(args),
+    speech: { cancelRecording() {} },
+  };
+  state.captureStruggle = screen("GrammarPractice.jsx", "function captureStruggle(", state).run;
+  const close = screen("GrammarPractice.jsx", "function closeByHand(", state).run;
+  close();
+  assert.equal(saved.length, 0);
+  state.heard = "Estoy de Chile";
+  close();
+  close();
+  assert.deepEqual(saved, [[card, sentence.answer, state.heard]]);
+  state.struggleCaptured.current = false;
+  state.help = { answer: sentence.answer };
+  close();
+  assert.equal(saved.length, 1);
+  state.help = null;
+  const patch = { nextReviewAt: "2027-01-01T00:01:00Z" };
+  Object.assign(state, {
+    result: { correct: true, answer: sentence.answer }, displayedAnswer: sentence.answer,
+    ratings: [{ rating: "again", patch }], run: (_, work) => work(),
+  });
+  const rate = screen("GrammarPractice.jsx", "function rate(", state);
+  await rate.run("again");
+  await rate.run("again");
+  assert.deepEqual(saved[1], [card, sentence.answer, sentence.answer]);
+  assert.equal(saved.length, 2);
+  assert.equal(rate.called("onComplete")[0][1].reviewPatch, patch);
+});
+
+test("Grammar Try again resets the question without rating, recapturing help, or granting progress", () => {
+  const state = { result: { correct: false }, working: { current: false } };
+  const retry = screen("GrammarPractice.jsx", "function tryAgain(", state);
+  assert.equal(retry.run(), true);
+  assert.deepEqual(retry.called("setResult"), [["setResult", null]]);
+  assert.deepEqual(retry.called("setInput"), [["setInput", ""]]);
+  for (const action of ["setHelp", "onComplete", "onAttempt", "onAssistance", "onStruggle"]) {
+    assert.equal(retry.called(action).length, 0, action);
+  }
+  state.result.correct = true;
+  assert.equal(retry.run(), false);
 });

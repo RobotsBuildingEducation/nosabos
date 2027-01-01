@@ -182,9 +182,31 @@ export async function gradeGrammar(
   return { correct, feedback: repeats ? "" : note };
 }
 
+// The sentences inside an AI explanation. The prompts carry JSON, so a reply
+// sometimes comes back wrapped in it, under any name ("feedback", "explanation").
+// Returns "" for a reply that can't be read, so raw data never reaches the card.
+export function readExplanation(reply) {
+  let text = String(reply || "").trim().replace(/^```\w*\s*|\s*```$/g, "");
+  const start = text.search(/[{[]\s*["{]/);
+  if (start >= 0) {
+    const sentences = (value) => {
+      if (typeof value === "string") return /\s|[。！？]/.test(value.trim()) ? [value.trim()] : [];
+      if (!value || typeof value !== "object") return [];
+      return Object.values(value.explanation || value.feedback ? [value.explanation || value.feedback] : value).flatMap(sentences);
+    };
+    try {
+      const end = Math.max(text.lastIndexOf("}"), text.lastIndexOf("]")) + 1;
+      text = sentences(JSON.parse(text.slice(start, end))).join(" ");
+    } catch {
+      text = "";
+    }
+  }
+  return text.replace(/^[\s*#>-]+/gm, "").replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
+}
+
 // Presentation is fixed by the card. The model supplies only a short explanation.
 export async function grammarHelp(card, sentence, supportLang, draft, ask) {
-  const raw = String(await ask([
+  let text = readExplanation(await ask([
     `Write a direct explanation in ${supportLang} for someone learning ${card.language}.`,
     'Return only the explanation field. At most TWO short sentences, at most 35 words. Explain the useful grammar in the reference answer. If a draft is provided, focus on its specific mistake. Do not repeat the answer. No introduction, headings, lists, Markdown, or comments about the data, draft being absent, learner level, or your instructions.',
     JSON.stringify({ question: sentence.from, ...(draft.trim() ? { learnerAnswer: draft } : {}),
@@ -192,13 +214,9 @@ export async function grammarHelp(card, sentence, supportLang, draft, ask) {
   ].join('\n'), {
     responseSchema: { type: 'object', properties: { explanation: { type: 'string' } }, required: ['explanation'], additionalProperties: false },
     responseSchemaName: 'grammar_assistance',
-  }) || '').trim();
-  let text = raw;
-  try { text = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, '')).explanation || ''; } catch { /* Plain text from the primary provider is supported too. */ }
-  const clean = value => String(value).replace(/^[\s*#>-]+/gm, '').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
-  text = clean(text);
+  }));
   if (!text || /\b(?:JSON|data means|here is|here's|draft|learner|pre-a1|brief explanation)\b/i.test(text) || text.length > 300) {
-    text = clean(card.why || '');
+    text = readExplanation(card.why);
   }
   return (text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [text]).slice(0, 2).join('').trim();
 }

@@ -210,7 +210,6 @@ import {
   canonicalControlAction,
   handsFreeCopy,
   isVoiceRestingStatus,
-  normalizeSpokenCefrLevel,
   resolveImmersionTaskIndices,
   resolveVoiceLevelBrowse,
 } from "./utils/handsFreeVoice";
@@ -4850,6 +4849,11 @@ export default function App() {
     useState(false);
   const [completedProficiencyData, setCompletedProficiencyData] =
     useState(null);
+  // A grammar level whose last card was just collected. It waits for a quiet
+  // screen, and every other celebration waits behind it.
+  const [finishedGrammarLevel, setFinishedGrammarLevel] = useState(null);
+  const saveGrammarLevelRef = useRef(null);
+  const shownGrammarLevelRef = useRef(null);
 
   const [companionUnlockModal, setCompanionUnlockModal] = useState(null);
   const [companionUnlockQueueTick, setCompanionUnlockQueueTick] = useState(0);
@@ -7048,16 +7052,47 @@ export default function App() {
     if (!npub || lang !== resolvedTargetLang || !hasGrammarDeck(lang)) throw new Error("Invalid grammar session");
     const now = new Date();
     const ref = doc(database, "users", npub, "languageGrammarCards", lang + "_" + card.id);
+    const summaryRef = doc(database, "users", npub, COURSE_PROGRESS_COLLECTION, lang);
+    const celebration = "grammar-" + lang;
+    // Like Vocabulary, only the level on screen is celebrated. Daily reviews
+    // also bring back older levels, which must not move the learner backwards.
+    const isShownLevel = card.level === shownGrammarLevelRef.current;
+    let collectedBefore = 0;
+    let finishedLevel = null;
     const alongside = {
-      read: async tx => (await tx.get(ref)).data() || {},
+      async read(tx) {
+        const [prior, summary] = await Promise.all([tx.get(ref), tx.get(summaryRef)]);
+        finishedLevel = null;
+        collectedBefore = getCourseLevelStats(summary.data(), "grammar", card.level).completed || 0;
+        return prior.data() || {};
+      },
+      // Ahead of the daily count, so the windows that follow wait their turn.
+      onSaved() {
+        if (finishedLevel && resolveNpub() === npub && !wasCelebrationShown(card.level, celebration)) {
+          setFinishedGrammarLevel(finishedLevel);
+        }
+      },
       write(tx, prior) {
         const credit = grammarCredit(prior, result);
+        // Use the displayed interval unless another review changed this card.
+        const preview = result.reviewPatch;
+        const review = preview && preview.lastReviewOutcome === rating &&
+          preview.reviewCount === (Number(prior.reviewCount) || 0) + 1 &&
+          !(Date.parse(prior.lastImplicitSignalAt) > Date.parse(preview.lastReviewedAt))
+          ? preview
+          : buildFlashcardReviewUpdate(prior, rating, now, { skipFuzz: true });
         tx.set(ref, {
           targetLang: lang, cardId: card.id, patternId: card.patternId, cefrLevel: card.level, lastAttemptId: result.attemptId,
-          ...buildFlashcardReviewUpdate(prior, rating, now), ...credit,
+          ...review, ...credit,
         }, { merge: true });
         if (credit.collected && !prior.collected) {
-          tx.set(doc(database, "users", npub, COURSE_PROGRESS_COLLECTION, lang), {
+          if (isShownLevel && collectedBefore + 1 >= GRAMMAR_COUNTS[lang][card.level]) {
+            finishedLevel = {
+              level: card.level, nextLevel: COURSE_LEVELS[COURSE_LEVELS.indexOf(card.level) + 1] || null,
+              mode: "grammar", lang, celebration,
+            };
+          }
+          tx.set(summaryRef, {
             schemaVersion: COURSE_PROGRESS_SCHEMA_VERSION,
             targetLang: lang, updatedAt: now.toISOString(),
             grammar: { levels: { [toCourseLevelKey(card.level)]: {
@@ -7087,12 +7122,13 @@ export default function App() {
         return next;
       });
       if (resolveNpub() !== npub) return;
+      alongside.onSaved();
       const progress = useUserStore.getState().user?.progress || {};
       patchUser({ progress: {
         ...progress, grammarDailyActivity: { ...progress.grammarDailyActivity, [lang]: days },
       } });
     }
-  }, [resolveNpub, resolvedTargetLang, patchUser]);
+  }, [resolveNpub, resolvedTargetLang, patchUser, wasCelebrationShown]);
 
   const persistFlashcardReview = useCallback(
     async (card) => {
@@ -7846,7 +7882,7 @@ export default function App() {
 
     // Mark this celebration as shown so it won't appear again on refresh
     if (data?.level && data?.mode) {
-      markCelebrationShown(data.level, data.mode);
+      markCelebrationShown(data.level, data.celebration || data.mode);
     }
 
     setShowProficiencyCompletionModal(false);
@@ -7858,6 +7894,8 @@ export default function App() {
         setActiveLessonLevel(data.nextLevel);
       } else if (data.mode === "flashcard") {
         setActiveFlashcardLevel(data.nextLevel);
+      } else if (data.mode === "grammar") {
+        saveGrammarLevelRef.current?.(data.nextLevel, data.lang);
       }
     }
   }, [completedProficiencyData, markCelebrationShown]);
@@ -9615,15 +9653,19 @@ export default function App() {
     unlockAll: isTestUnlockActive,
   }), [userProgress.courseSummary, resolvedTargetLang, user?.proficiencyPlacements,
     user?.progress?.activeGrammarLevels, isTestUnlockActive]);
-  const changeGrammarLevel = useCallback((level) => {
-    const lang = resolvedTargetLang;
-    if (!activeNpub || !hasGrammarDeck(lang) || !grammarCourse.unlocked.includes(level)) return;
+  const saveGrammarLevel = useCallback((level, lang) => {
+    if (!activeNpub || !hasGrammarDeck(lang)) return;
     const progress = useUserStore.getState().user?.progress || {};
     patchUser({ progress: { ...progress, activeGrammarLevels: { ...progress.activeGrammarLevels, [lang]: level } } });
     updateDoc(doc(database, "users", activeNpub), {
       [`progress.activeGrammarLevels.${lang}`]: level,
     }).catch(error => console.warn("Could not save grammar level", error));
-  }, [resolvedTargetLang, activeNpub, grammarCourse, patchUser]);
+  }, [activeNpub, patchUser]);
+  saveGrammarLevelRef.current = saveGrammarLevel;
+  shownGrammarLevelRef.current = grammarCourse.level;
+  const changeGrammarLevel = useCallback((level) => {
+    if (grammarCourse.unlocked.includes(level)) saveGrammarLevel(level, resolvedTargetLang);
+  }, [resolvedTargetLang, grammarCourse, saveGrammarLevel]);
 
   // Legacy: Combined current level (for backwards compatibility)
   const currentCEFRLevel = useMemo(() => {
@@ -12210,32 +12252,6 @@ export default function App() {
             message: `Switched the app and support language to ${normalized}.`,
           };
         }
-        case "change_proficiency_level": {
-          // The learner's OWN level. The voice host has already confirmed it
-          // (it restarts the Score); browsing levels is browse_level below.
-          const normalizedLevel =
-            normalizeSpokenCefrLevel(args.level) ||
-            (ELO_LEVELS.includes(args.level) ? args.level : "");
-          if (!normalizedLevel) {
-            return {
-              ok: false,
-              error: `Choose one of: ${CEFR_LEVELS.join(", ")}.`,
-            };
-          }
-          await handleProficiencyStartAtLevel({
-            level: normalizedLevel,
-            rating: normalizedLevel === "Pre-A1" ? 0 : undefined,
-            selectedIds: [],
-            source: normalizedLevel === "Pre-A1" ? "completely_new" : "voice",
-          });
-          setProficiencyTestOpen(false);
-          return {
-            ok: true,
-            action: "change_proficiency_level",
-            level: normalizedLevel,
-            message: `Changed your proficiency level to ${normalizedLevel}. Your Score now starts at ${normalizedLevel}.`,
-          };
-        }
         case "browse_level": {
           // Phonics open (or named): its own level picker takes the tap.
           const phonicsBrowse = browsePhonicsLevelByVoice({
@@ -12256,7 +12272,7 @@ export default function App() {
             ceilings: {
               lessons: currentLessonLevel,
               flashcards: currentFlashcardLevel,
-              grammar: grammarCourse.current,
+              grammar: hasGrammarDeck(resolvedTargetLang) ? grammarCourse.current : "",
               // Tutor's ceiling mirrors SkillTree's maxProficiencyLevel.
               tutor:
                 CEFR_LEVELS[
@@ -12273,10 +12289,7 @@ export default function App() {
           const { level: normalizedLevel, place } = browse;
           const placeName = place === "tutor" ? "the tutor" : place;
           if (place === "lessons") handleLessonLevelChange(normalizedLevel);
-          if (place === "grammar") {
-            if (!hasGrammarDeck(resolvedTargetLang)) return { ok: false, error: "No grammar deck for this language." };
-            changeGrammarLevel(normalizedLevel);
-          }
+          if (place === "grammar") changeGrammarLevel(normalizedLevel);
           if (place === "flashcards")
             handleFlashcardLevelChange(normalizedLevel);
           if (place === "tutor") {
@@ -13452,6 +13465,7 @@ export default function App() {
   plateCelebrationBlockersRef.current = {
     celebrateOpen,
     companionUnlockModalOpen: Boolean(companionUnlockModal),
+    finishedGrammarLevel,
     gettingStartedOpen,
     inviteRewardOpen: inviteReward.isOpen,
     paperPencilOpen,
@@ -13480,6 +13494,37 @@ export default function App() {
       hasVisibleChakraModalSurface(),
     );
   }, [isTutorCompletionSequencePending]);
+
+  useEffect(() => {
+    if (!finishedGrammarLevel) return undefined;
+    let timer = null;
+    const tick = () => {
+      // Everything else waits for this one, so it only waits for what is open.
+      const open = { ...plateCelebrationBlockersRef.current, finishedGrammarLevel: null };
+      if (Object.values(open).some(Boolean) || hasVisibleChakraModalSurface()) {
+        timer = setTimeout(tick, 120);
+        return;
+      }
+      // Set now, not on the next render, so no other modal opens in between.
+      plateCelebrationBlockersRef.current.showProficiencyCompletionModal = true;
+      setCompletedProficiencyData(finishedGrammarLevel);
+      setShowProficiencyCompletionModal(true);
+      setFinishedGrammarLevel(null);
+    };
+    timer = setTimeout(tick, 100);
+    return () => clearTimeout(timer);
+  }, [finishedGrammarLevel]);
+
+  // Grammar opens its next card by itself. It asks here first, so a card never
+  // covers a celebration or opens while the next repair step is on its way.
+  const isRepairStepOpeningRef = useRef(false);
+  const isGrammarCardHeld = useCallback(
+    () =>
+      isRepairStepOpeningRef.current ||
+      Boolean(pendingPlateCelebrationRef.current) ||
+      isCelebrationBusy(),
+    [isCelebrationBusy],
+  );
 
   const flushCompanionUnlockWhenQuiet = useCallback(() => {
     if (companionUnlockFlushTimerRef.current) {
@@ -14146,8 +14191,11 @@ export default function App() {
         !nowRepair.done &&
         nowRepair.count > prevRepair.count;
       if (!repairStepped) return;
+      isRepairStepOpeningRef.current = true;
       window.setTimeout(() => {
-        void navigateToPlateCourse("repair");
+        void navigateToPlateCourse("repair").finally(() => {
+          isRepairStepOpeningRef.current = false;
+        });
       }, 0);
       return;
     }
@@ -15014,6 +15062,7 @@ export default function App() {
                       ...grammarCourse, lang: appLanguage, change: changeGrammarLevel,
                       dailyCount: user?.progress?.grammarDailyActivity?.[resolvedTargetLang]?.[plateDayKey] || 0,
                       onComplete: persistGrammarReview,
+                      isHeld: isGrammarCardHeld,
                     } : null}
                     onCompleteFlashcard={handleCompleteFlashcard}
                     onRandomPracticeFlashcard={handleRandomPracticeFlashcard}
@@ -15464,6 +15513,7 @@ export default function App() {
         isOpen={proficiencyTestOpen}
         appChainOpen={appOnboardingChainOpen}
         onStartAtLevel={handleProficiencyStartAtLevel}
+        canStartByVoice={!hasImmersionPlacement(user, resolvedTargetLang)}
         onTakeTest={handleProficiencyTakeTest}
         onClose={
           proficiencyModalDismissible &&

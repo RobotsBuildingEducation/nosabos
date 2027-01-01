@@ -963,26 +963,16 @@ test("the on-screen confirmation card is localized; only destructive actions ask
   // Language switches and level browsing run immediately — no card.
   assert.deepEqual(
     [...CONFIRM_REQUIRED_CONTROL_ACTIONS].sort(),
-    ["change_proficiency_level", "clear_learning_goal", "delete_note"],
+    ["clear_learning_goal", "delete_note"],
   );
   for (const action of ["set_target_language", "set_support_language", "browse_level", "set_theme"]) {
     assert.equal(confirmationCardCopy("en", { action }).title, "", action);
   }
-  // Changing your own level asks first, in the app language, with the level.
-  for (const lang of ["en", "es", "pt", "fr", "it", "de", "ja", "zh", "ru", "ar", "hi"]) {
-    const copy = confirmationCardCopy(lang, { action: "change_proficiency_level", level: "c1" });
-    assert.ok(copy.title.includes("C1") && copy.confirmLabel && copy.cancelLabel, lang);
-    assert.equal(copy.destructive, false, lang);
-  }
-  assert.equal(
-    confirmationCardCopy("en", { action: "change_proficiency_level", level: "b 2" }).title,
-    "Change your level to B2? Your Score restarts at B2.",
-  );
 });
 
-test("level intents: 'change my proficiency level' vs navigation words", () => {
-  // Old tool names map to the intent-named ones.
-  assert.equal(canonicalControlAction("set_proficiency_level"), "change_proficiency_level");
+test("every level request by voice is navigation, 'change my proficiency level' included", () => {
+  assert.equal(canonicalControlAction("set_proficiency_level"), "browse_level");
+  assert.equal(canonicalControlAction("Change_Proficiency_Level"), "browse_level");
   assert.equal(canonicalControlAction("SET_CEFR_LEVEL"), "browse_level");
   assert.equal(canonicalControlAction("set_theme"), "set_theme");
   // Spoken level forms.
@@ -995,10 +985,12 @@ test("level intents: 'change my proficiency level' vs navigation words", () => {
   const passthroughSchema = new Proxy({}, { get: () => (value) => value ?? {} });
   const control = buildHandsFreeLiveTools(passthroughSchema).functionDeclarations
     .find((fn) => fn.name === "control_app");
-  for (const phrase of ["go to B2", "view A2", "switch to B1", "navigate to C1", "change my proficiency level"]) {
+  for (const phrase of ["go to B2", "view A2", "switch to B1", "navigate to C1", "in grammar", "change my proficiency level"]) {
     assert.ok(control.description.includes(phrase), phrase);
   }
-  assert.match(control.description, /When unsure, it is browse_level/);
+  assert.match(control.description, /never changes the learner's own level, Score or unlocked content/);
+  const offered = JSON.stringify(control);
+  assert.ok(!/(?:change|set)_proficiency_level/.test(offered), "no account-changing action is offered");
   // "go to B two in lessons" is level browsing, never a bare jump to lessons.
   assert.equal(detectVoiceNavigationIntent("go to B two in lessons", { targetLang: "es" }), "");
   assert.equal(detectVoiceNavigationIntent("go to b2 in flashcards", { targetLang: "es" }), "");
@@ -1031,6 +1023,16 @@ test("'go to B2' opens the skill tree on screen, or asks where on Daily Focus", 
   const unclear = resolveVoiceLevelBrowse({ level: "B2", pathMode: "plate", ceilings });
   assert.equal(unclear.needsPlace, true);
   assert.match(unclear.error, /lessons, flashcards, or the tutor\?/);
+  // Grammar is a place like the others, when the language has grammar cards.
+  const withGrammar = { ...ceilings, grammar: "C1" };
+  assert.deepEqual(
+    resolveVoiceLevelBrowse({ level: "A1", pathMode: "grammar", ceilings: withGrammar }),
+    { ok: true, level: "A1", place: "grammar", pathMode: "grammar", unlockedLevels: ["Pre-A1", "A1", "A2", "B1", "B2", "C1"] },
+  );
+  assert.equal(resolveVoiceLevelBrowse({ level: "A1", mode: "grammar", pathMode: "plate", ceilings: withGrammar }).place, "grammar");
+  assert.match(resolveVoiceLevelBrowse({ level: "C2", pathMode: "grammar", ceilings: withGrammar }).error, /C2 grammar is still locked/);
+  assert.match(resolveVoiceLevelBrowse({ level: "A1", pathMode: "plate", ceilings: withGrammar }).error, /flashcards, grammar, or the tutor\?/);
+  assert.match(resolveVoiceLevelBrowse({ level: "A1", mode: "grammar", pathMode: "path", ceilings }).error, /No grammar deck/);
   // A named place wins over the screen; test unlock opens everything.
   assert.equal(resolveVoiceLevelBrowse({ level: "A1", mode: "tutor", pathMode: "path", ceilings }).place, "tutor");
   assert.equal(resolveVoiceLevelBrowse({ level: "C2", pathMode: "path", ceilings, allUnlocked: true }).ok, true);

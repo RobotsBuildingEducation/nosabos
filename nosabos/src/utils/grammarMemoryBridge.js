@@ -32,9 +32,19 @@ export async function signalGrammar(npub, lang, tag, outcome, now = new Date(), 
   const pattern = await matchGrammarCard(lang, tag);
   if (!pattern) return;
   const card = grammarExerciseForMemory(pattern, source) ?? pattern.sentences[0];
+  return signalGrammarExercise(npub, {
+    language: lang, id: card.id, patternId: pattern.id, level: pattern.level,
+  }, outcome, now);
+}
+
+export async function signalGrammarExercise(npub, card, outcome, now = new Date()) {
+  if (!npub) return;
+  const lang = card.language;
   const ref = doc(database, "users", npub, "languageGrammarCards", lang + "_" + card.id);
   await runTransaction(database, async (tx) => {
     const prior = (await tx.get(ref)).data() || {};
+    // A delayed help signal must not undo a rating submitted after the reveal.
+    if (outcome === "slip" && Date.parse(prior.lastReviewedAt) >= now.getTime()) return;
     const patch = applyImplicitSrsSignal(prior, { outcome, now });
     if (patch)
       tx.set(
@@ -43,8 +53,8 @@ export async function signalGrammar(npub, lang, tag, outcome, now = new Date(), 
           ...patch,
           targetLang: lang,
           cardId: card.id,
-          patternId: pattern.id,
-          cefrLevel: pattern.level,
+          patternId: card.patternId,
+          cefrLevel: card.level,
         },
         { merge: true },
       );

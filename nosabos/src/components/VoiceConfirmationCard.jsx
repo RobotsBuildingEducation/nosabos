@@ -1,7 +1,7 @@
 // src/components/VoiceConfirmationCard.jsx
 //
 // On-screen Confirm / Cancel for destructive Voice-Only actions (delete a note,
-// clear the learning goal, switch target/support language, change level).
+// clear the learning goal, switch target/support language).
 // Shown exactly while the voice host is waiting for the learner's yes/no, so
 // confirming works in every UI language — including ones whose spoken
 // "yes"/"no" the app can't recognize — and never depends on speech at all.

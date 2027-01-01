@@ -31,6 +31,9 @@ import { useHandsFreeVoiceAdapter } from "../hooks/useHandsFreeVoiceStore";
 export default function ProficiencyTestModal({
   isOpen,
   onStartAtLevel,
+  // Voice may pick a learner's first level. Changing one that is already set
+  // restarts the Score and locks content, so that always takes a tap.
+  canStartByVoice = false,
   onTakeTest,
   onClose,
   lang = "en",
@@ -96,6 +99,20 @@ export default function ProficiencyTestModal({
   const selectionPage = scene === "first_five" ? 0 : 1;
   const options = SELF_ASSESSMENT_OPTIONS.slice(selectionPage * 5, selectionPage * 5 + 5);
 
+  const startByVoice = async (level, rating, ids, source, message) => {
+    if (!canStartByVoice) {
+      return {
+        ok: false,
+        error: `Nothing changed. Voice can't change the level this learner already has. If they want ${level}, they need to tap the button on screen.`,
+      };
+    }
+    await handleStart(level, rating, ids, source);
+    return { ok: true, level, message };
+  };
+  const tapOnly = canStartByVoice
+    ? ""
+    : " They already have a level, and you cannot change it: choosing a new one restarts their Score, so it only happens when they tap the button on screen themselves. Say so if they ask you to start at a level.";
+
   useHandsFreeVoiceAdapter(
     isOpen
       ? {
@@ -105,10 +122,10 @@ export default function ProficiencyTestModal({
           itemKey: `proficiency:${scene}:${selectedIds.join(",")}:${estimate?.level || ""}`,
           hostingStyle:
             scene === "choice"
-              ? `Ask the learner warmly in 1-2 short sentences whether they are completely new to ${language}, want to quickly find their level with a few questions, or want to jump straight into the live speaking placement test. Call submit_answer with choiceIndex 0 (completely new), choiceIndex 1 (find my level), or answer 'take placement test'.`
+              ? `Ask the learner warmly in 1-2 short sentences whether they are completely new to ${language}, want to quickly find their level with a few questions, or want to jump straight into the live speaking placement test. Call submit_answer with choiceIndex 0 (completely new), choiceIndex 1 (find my level), or answer 'take placement test'.${tapOnly}`
               : scene === "first_five" || scene === "second_five"
                 ? `Briefly summarize the 5 ${language} skill statements in part ${selectionPage + 1} of 2 and ask which ones they can already do (they can say numbers, topics, 'all of them', or 'none'). Call submit_answer with choiceIndices (0-4) or answer ('all'/'none') to check statements, then call next_item to continue to ${selectionPage === 0 ? "part 2" : "their estimated level"}.`
-                : `Warmly share their estimated starting level (${estimate?.level || "Pre-A1"}${levelDetails?.name ? ` — ${levelDetails.name}` : ""}) in 1-2 short sentences and ask whether they want to start at ${estimate?.level || "Pre-A1"} now or take the live speaking placement test instead. Call next_item (or submit_answer with choiceIndex 0) to start at this level, or submit_answer with answer 'take placement test' (choiceIndex 1) to take the test.`,
+                : `Warmly share their estimated starting level (${estimate?.level || "Pre-A1"}${levelDetails?.name ? ` — ${levelDetails.name}` : ""}) in 1-2 short sentences and ask whether they want to start at ${estimate?.level || "Pre-A1"} now or take the live speaking placement test instead. ${canStartByVoice ? "Call next_item (or submit_answer with choiceIndex 0) to start at this level, or submit_answer" : "Call submit_answer"} with answer 'take placement test' (choiceIndex 1) to take the test.${tapOnly}`,
           snapshot: {
             scene,
             language,
@@ -157,12 +174,7 @@ export default function ProficiencyTestModal({
                     raw,
                   )
                 ) {
-                  await handleStart("Pre-A1", 0, [], "completely_new");
-                  return {
-                    ok: true,
-                    level: "Pre-A1",
-                    message: `Started ${language} at Pre-A1 (complete beginner).`,
-                  };
+                  return startByVoice("Pre-A1", 0, [], "completely_new", `Started ${language} at Pre-A1 (complete beginner).`);
                 }
                 if (
                   /\b(test|placement|speaking|live|examen|prueba)\b/.test(raw)
@@ -197,12 +209,7 @@ export default function ProficiencyTestModal({
                     goTo("result");
                     return { ok: true, message: "Moved to your estimated level result." };
                   }
-                  await handleStart("Pre-A1", 0, [], "completely_new");
-                  return {
-                    ok: true,
-                    level: "Pre-A1",
-                    message: "Starting at Pre-A1 based on your answers.",
-                  };
+                  return startByVoice("Pre-A1", 0, [], "completely_new", "Starting at Pre-A1 based on your answers.");
                 }
                 if (/\b(all|every|everything|todos|todas)\b/.test(raw)) {
                   const pageIds = options.map((o) => o.id);
@@ -282,12 +289,7 @@ export default function ProficiencyTestModal({
                 return { ok: true, message: "Went back to part 2." };
               }
               if (estimate) {
-                await handleStart(estimate.level, estimate.rating, selectedIds);
-                return {
-                  ok: true,
-                  level: estimate.level,
-                  message: `Starting ${language} at ${estimate.level}!`,
-                };
+                return startByVoice(estimate.level, estimate.rating, selectedIds, "self_report", `Starting ${language} at ${estimate.level}!`);
               }
               return { ok: false, error: "No estimated level ready yet." };
             },
@@ -305,12 +307,10 @@ export default function ProficiencyTestModal({
                   goTo("result");
                   return { ok: true, estimatedLevel: estimate.level, message: "Showing your estimated level." };
                 }
-                await handleStart("Pre-A1", 0, [], "completely_new");
-                return { ok: true, level: "Pre-A1", message: "Starting at Pre-A1." };
+                return startByVoice("Pre-A1", 0, [], "completely_new", "Starting at Pre-A1.");
               }
               if (estimate) {
-                await handleStart(estimate.level, estimate.rating, selectedIds);
-                return { ok: true, level: estimate.level, message: `Starting at ${estimate.level}!` };
+                return startByVoice(estimate.level, estimate.rating, selectedIds, "self_report", `Starting at ${estimate.level}!`);
               }
               return { ok: true };
             },

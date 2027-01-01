@@ -11,11 +11,12 @@ import { captureCompanionMemory, completeRepairFocus } from "../utils/companionM
 import {
   currentGoalFocus,
   recordGoalAttempt,
+  recordLearningEvidence,
   recordGradedOutcome,
 } from "../utils/learningIntelligence";
 import { getFocusedGrammarDeck, practiceArtifactKey, savePracticeOutcome } from "../utils/focusedPracticeDecks";
-import { GRAMMAR_FOCUS_XP } from "../utils/grammarReview";
-import { signalGrammar } from "../utils/grammarMemoryBridge";
+import { GRAMMAR_FOCUS_XP, grammarFocusSuccess } from "../utils/grammarReview";
+import { signalGrammar, signalGrammarExercise } from "../utils/grammarMemoryBridge";
 import useRepairFocusStore, { currentRepairFocus } from "../hooks/useRepairFocusStore";
 import useGoalFocusStore from "../hooks/useGoalFocusStore";
 import { goalCopy } from "../utils/learningGoalCopy";
@@ -45,14 +46,30 @@ function recordAttempt(npub, lang, result, focus = null) {
   const targetLang = card.language;
   const concept = card.name;
   const skillTag = card.label;
+  const repeated = focus?.plan?.grammarCardId === card.id;
+  const supported = hints || repeated;
+  const support = card.kind === "choose"
+    ? (supported ? "modeled" : "prompted")
+    : (supported ? "lightly supported" : "independent");
+  if (focus?.blueprint) {
+    // Evidence is per submission. Only completing the deck advances the goal.
+    void recordLearningEvidence({
+      npub, targetLang, kind: "goal",
+      event: {
+        id: "grammar:" + result.evidenceId,
+        goalId: focus.blueprint.goalId,
+        target: concept, skillTag, mode: "grammar", domain: "grammar",
+        success: correct && !revealed,
+        support: revealed ? "modeled" : support,
+        observation: answer || "",
+        expectedAnswer: result.accepted || result.correction || result.exampleAnswer || sentence?.answer || "",
+      },
+    }).catch(error => console.warn("Grammar goal evidence", error));
+  }
+  if (result.repeatMiss) return;
   if (!revealed) {
-    // Only the original repair exercise repeats the learner's saved example.
-    const repeated = focus?.plan?.grammarCardId === card.id;
-    const supported = hints || repeated;
-    const support = card.kind === "choose"
-      ? (supported ? "modeled" : "prompted")
-      : (supported ? "lightly supported" : "independent");
-    void recordGradedOutcome({
+    void Promise.resolve(result.worth).then(worth => recordGradedOutcome({
+      worth,
       npub,
       targetLang,
       ...(focus && {
@@ -65,7 +82,7 @@ function recordAttempt(npub, lang, result, focus = null) {
       skillTag,
       support,
       concept,
-    }).catch((error) => console.warn("Grammar score", error));
+    })).catch((error) => console.warn("Grammar score", error));
   }
   // Focused decks own their own outcome history and never reschedule cards.
   if (focus) return;
@@ -195,7 +212,7 @@ export default function GrammarMode({ npub, targetLang, lang, current, onComplet
   // Until its cards are picked, a focus shows only its title.
   const picked = artifact?.focus === focus ? artifact : null;
   async function finishFocus(result) {
-    const success = result.correct && !result.revealed;
+    const success = grammarFocusSuccess(result);
     const updated = await savePracticeOutcome(
       focus,
       "grammar",
@@ -223,7 +240,12 @@ export default function GrammarMode({ npub, targetLang, lang, current, onComplet
       targetLang={targetLang}
       progress={progress}
       onComplete={focus ? finishFocus : onComplete}
-      onAssistance={focus ? undefined : (card, example) => saveGrammarMemory(npub, lang, card, example, "", true)}
+      onAssistance={focus ? undefined : (card, example) => {
+        saveGrammarMemory(npub, lang, card, example, "", true);
+        void signalGrammarExercise(npub, card, "slip")
+          .catch(error => console.warn("Grammar help review", error));
+      }}
+      onStruggle={focus ? undefined : (card, expected, answer) => saveGrammarMemory(npub, lang, card, expected, answer)}
       onAttempt={(result) => recordAttempt(npub, lang, result, focus)}
       focus={
         focus && {

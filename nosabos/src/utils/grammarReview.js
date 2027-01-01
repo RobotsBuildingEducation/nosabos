@@ -1,4 +1,4 @@
-import { scoreSrsUrgency } from "./focusFlow.js";
+import { isWeakCardSnapshot, pickNextFlashcardForFocus, scoreSrsUrgency } from "./focusFlow.js";
 
 // An authored exercise ID is authoritative. Generated repair prompts may
 // have a different answer, and several exercises can accept the same one.
@@ -16,6 +16,12 @@ export function suggestedGrammarRating({ correct, revealed, hints }, progress = 
 
 // Goal and repair cards earn the same small amount in every mode.
 export const GRAMMAR_FOCUS_XP = 2;
+
+// A high rating confirms recall. It cannot turn a revealed or incorrect
+// answer into a completed exercise.
+export function grammarFocusSuccess({ correct, revealed, rating }) {
+  return Boolean(correct && !revealed && (rating === "good" || rating === "easy"));
+}
 
 // What an answer earns. A hint, or picking one of two, is worth less.
 export function grammarXp({ card, correct, revealed, hints }) {
@@ -119,6 +125,37 @@ export function grammarQueues(cards, snapshots, progress, level, now = Date.now(
     (a, b) => snapshots.get(a.id).nextReviewDate - snapshots.get(b.id).nextReviewDate,
   );
   return groups;
+}
+
+// The browser can display locked tiles. Only pass playable exercises to
+// the shared picker, including its final fallback when a session runs long.
+export function pickGrammarForFocus(queues, snapshots, focus, session, nowMs) {
+  if (focus && !focus.entries?.length) return null;
+  const scheduled = [...queues.weak, ...queues.scheduled];
+  const eligible = [...queues.due, ...queues.learning, ...queues.new, ...scheduled];
+  const pick = pickNextFlashcardForFocus({
+    activePracticeFocus: focus,
+    repairDeck: focus?.entries?.map(entry => entry.card),
+    isRepairCardAnswered: card => focus.outcomes[card.id]?.success,
+    dueCards: queues.due,
+    learningCards: queues.learning,
+    newCards: queues.new,
+    weakCards: scheduled.filter(card => isWeakCardSnapshot(snapshots.get(card.id))),
+    scheduledCards: scheduled,
+    deckData: eligible,
+    reviewSnapshotMap: snapshots,
+    getCardStatus: card => queues.new.includes(card) ? "active" : snapshots.get(card.id)?.reviewState,
+    excludeCardId: session.last,
+    sessionReviewedIds: session.reviewed,
+    sessionWeakReviewedCount: session.weak,
+    nowMs,
+  });
+  if (pick) return pick;
+  // The last unfinished exercise must remain playable even after a miss.
+  const only = focus
+    ? focus.entries.find(entry => !focus.outcomes[entry.id]?.success)?.card
+    : eligible[0];
+  return only ? { card: only, practiceStatus: "active" } : null;
 }
 
 // Placement unlocks earlier levels for browsing. Vocabulary, lessons and Tutor

@@ -3070,7 +3070,7 @@ export default function SkillTree({
             <FeatureErrorBoundary>
               <Suspense fallback={<SkillTreeModeFallback />}>
                 <GrammarMode key={[activeNpub, targetLang, goalSessionKey].join("/")}
-                  {...grammar} targetLang={targetLang} npub={activeNpub} pauseMs={pauseMs}
+                  {...grammar} languageXp={totalXp} targetLang={targetLang} npub={activeNpub} pauseMs={pauseMs}
                   dailyActive={plateSessionActive && dailyPlateSnapshot?.byKind?.grammar?.done === false} />
               </Suspense>
             </FeatureErrorBoundary>

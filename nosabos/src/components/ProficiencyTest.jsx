@@ -2222,6 +2222,7 @@ Return ONLY valid JSON:
               level: savedPlacement,
               activeLessonLevels: { [targetLang]: savedPlacement },
               activeFlashcardLevels: { [targetLang]: savedPlacement },
+              activeGrammarLevels: { [targetLang]: savedPlacement },
             },
           } : {}),
           updatedAt: now,
@@ -2258,6 +2259,10 @@ Return ONLY valid JSON:
                 },
                 activeFlashcardLevels: {
                   ...(user?.progress?.activeFlashcardLevels || {}),
+                  [targetLang]: savedPlacement,
+                },
+                activeGrammarLevels: {
+                  ...(user?.progress?.activeGrammarLevels || {}),
                   [targetLang]: savedPlacement,
                 },
               },

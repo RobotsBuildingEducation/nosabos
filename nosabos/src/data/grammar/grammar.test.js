@@ -13,6 +13,8 @@ import { grammarQuestion, grammarCopy, taskCopy, threadCopy } from "./copy.js";
 import { dialogueHelp, gradeGrammar, matchGrammar } from "../../utils/grammarGrading.js";
 import {
   grammarCredit,
+  grammarFocusSuccess,
+  pickGrammarForFocus,
   grammarLevels,
   grammarQueues,
   grammarSequence,
@@ -605,5 +607,43 @@ test("screen and voice prompts never use arrows, color symbols or unresolved ins
         }
       }
     }
+  }
+});
+
+test("Grammar Focus uses the Vocabulary queue without exposing locked cards", () => {
+  const [weak, fresh, locked, due] = cards;
+  const queues = { due: [], learning: [], weak: [weak], new: [fresh], scheduled: [], locked: [locked] };
+  const snapshots = new Map([
+    [weak.id, { reviewState: "scheduled", lapseCount: 2, masteryStage: 2, consecutiveCorrect: 0 }],
+    [fresh.id, { reviewState: "new" }],
+    [due.id, { reviewState: "due", schedulerState: "relearning" }],
+  ]);
+  const pick = session => pickGrammarForFocus(queues, snapshots, null, session, 1000);
+  assert.equal(pick({}).practiceStatus, "weak");
+  assert.equal(pick({ weak: 2 }).card, fresh);
+  queues.due.push(due);
+  assert.equal(pick({ reviewed: new Set([due.id]) }).card, due);
+  assert.equal(pick({ last: due.id }).card, weak);
+  queues.due = queues.new = queues.weak = [];
+  assert.equal(pick({}), null);
+});
+
+test("Grammar Focus rotates missed cards and keeps the final unfinished exercise playable", () => {
+  const [a, b] = cards;
+  const focus = { entries: [a, b].map(card => ({ id: card.id, card })), outcomes: {} };
+  const queues = { due: [], learning: [], weak: [], new: [cards[2]], scheduled: [] };
+  const pick = () => pickGrammarForFocus(queues, new Map(), focus, { last: a.id });
+  assert.equal(pick().card, b);
+  focus.outcomes[b.id] = { success: true };
+  assert.equal(pick().card, a);
+  focus.outcomes[a.id] = { success: true };
+  assert.equal(pick(), null);
+});
+
+test("Grammar Goal and Repair require both independent correctness and a passing recall rating", () => {
+  for (const rating of ["again", "hard", "good", "easy"]) {
+    assert.equal(grammarFocusSuccess({ rating, correct: true }), ["good", "easy"].includes(rating));
+    assert.equal(grammarFocusSuccess({ rating, correct: false }), false);
+    assert.equal(grammarFocusSuccess({ rating, correct: true, revealed: true }), false);
   }
 });

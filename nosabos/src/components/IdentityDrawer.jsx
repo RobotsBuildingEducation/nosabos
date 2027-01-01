@@ -1014,6 +1014,26 @@ export function IdentityPanel({
             <AlertDialogBody pt={0}>
               {t?.app_sign_out_confirm_body ||
                 "Are you sure you want to sign out? Make sure you have your secret key saved before signing out."}
+              {/* Browser-extension accounts store "nip07" here, not a key. */}
+              {currentSecret.startsWith("nsec") ? (
+                <Button
+                  mt={4}
+                  size="sm"
+                  display="flex"
+                  px={6}
+                  py={5}
+                  colorScheme="orange"
+                  leftIcon={<LuKeyRound size={16} />}
+                  onClick={() =>
+                    copy(
+                      currentSecret,
+                      t?.toast_secret_copied || "Secret copied",
+                    )
+                  }
+                >
+                  {t?.app_copy_secret || "Copy Secret Key"}
+                </Button>
+              ) : null}
             </AlertDialogBody>
             <AlertDialogFooter>
               <Button

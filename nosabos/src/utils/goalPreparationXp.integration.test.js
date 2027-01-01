@@ -8,9 +8,10 @@ import { applyUserGradedOutcome } from "./performanceEloModel.js";
 import * as pet from "./dailyGoalPet.js";
 import * as schema from "./userDataSchema.js";
 import { GRAMMAR_COUNTS } from "../data/grammar/constants.js";
+import { CEFR_LEVELS as COURSE_LEVELS } from "../data/flashcards/constants.js";
 import { loadGrammarLevel } from "../data/grammar/loader.js";
 import { grammarCredit, grammarXp } from "./grammarReview.js";
-import { COURSE_PROGRESS_COLLECTION, COURSE_PROGRESS_SCHEMA_VERSION, isChallengeLesson, normalizeCourseLevel, toCourseLevelKey } from "./courseProgress.js";
+import { COURSE_PROGRESS_COLLECTION, COURSE_PROGRESS_SCHEMA_VERSION, getCourseLevelStats, isChallengeLesson, normalizeCourseLevel, toCourseLevelKey } from "./courseProgress.js";
 import { LESSON_COUNTS, getLessonLevelFromId } from "./cefrProgress.js";
 
 // Exercise the real XP transaction with an isolated, serialized Firestore boundary.
@@ -85,23 +86,33 @@ function reset() {
   localUser = clone(user); failWrite = false; loseAcknowledgement = false;
   return { skillTreeLessonId: `goal-coffee-${dayKey}` };
 }
-test("Grammar saves XP, daily credit and distinct sentences together, isolated from Vocabulary", async () => {
-  reset();
-  focus = null;
+// App.jsx's real Grammar save, with the windows around it replaced.
+async function grammarSave(screen = {}) {
   const app = await readFile(new URL("../App.jsx", import.meta.url), "utf8");
   const callback = app.slice(app.indexOf("  const persistGrammarReview ="), app.indexOf("  const persistFlashcardReview ="));
   const scheduler = (await readFile(new URL("./flashcardReview.js", import.meta.url), "utf8"))
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "");
-  const { buildFlashcardReviewUpdate } = await import(`data:text/javascript;base64,${Buffer.from(scheduler).toString("base64")}`);
+  const scheduling = await import(`data:text/javascript;base64,${Buffer.from(scheduler).toString("base64")}`);
   const dependencies = {
     ...firestore, awardXp, database: {}, useUserStore: store, patchUser: store.getState().patchUser,
     increment: incrementBy => ({ incrementBy }), useCallback: fn => fn, resolveNpub: () => "learner",
     resolvedTargetLang: "es", hasGrammarDeck: lang => lang === "es", GRAMMAR_COUNTS,
     COURSE_PROGRESS_COLLECTION, COURSE_PROGRESS_SCHEMA_VERSION, toCourseLevelKey,
-    buildFlashcardReviewUpdate, grammarCredit, grammarXp, getLocalDayKey: schema.getLocalCalendarDayKey,
-    pruneDayEntries: schema.pruneDayEntries,
+    buildFlashcardReviewUpdate: scheduling.buildFlashcardReviewUpdate,
+    grammarCredit, grammarXp, getLocalDayKey: schema.getLocalCalendarDayKey,
+    pruneDayEntries: schema.pruneDayEntries, COURSE_LEVELS, getCourseLevelStats,
+    shownGrammarLevelRef: { current: "Pre-A1" }, wasCelebrationShown: () => false, setFinishedGrammarLevel() {},
+    ...screen,
   };
   const save = Function(...Object.keys(dependencies), callback + "\nreturn persistGrammarReview;")(...Object.values(dependencies));
+  return { save, scheduling };
+}
+
+test("Grammar saves XP, daily credit and distinct sentences together, isolated from Vocabulary", async () => {
+  reset();
+  focus = null;
+  const { save, scheduling } = await grammarSave();
+  const { getSchedulerRatingOptions, applyImplicitSrsSignal } = scheduling;
   const cards = await loadGrammarLevel("es", "Pre-A1");
   const review = (i, attemptId, correct = true) => save({
     card: cards[i], sentence: cards[i].sentence, attemptId, correct, rating: correct ? "easy" : "again",
@@ -136,6 +147,55 @@ test("Grammar saves XP, daily credit and distinct sentences together, isolated f
   assert.equal(progress.languageXp.es, 20);
   assert.equal(progress.flashcardDailyActivity, undefined);
   assert.ok(!Object.keys(records).some(key => key.includes("languageFlashcards")));
+
+  const bridge = await readFile(new URL("./grammarMemoryBridge.js", import.meta.url), "utf8");
+  const signal = Function("database", "doc", "runTransaction", "applyImplicitSrsSignal",
+    bridge.slice(bridge.indexOf("async function signalGrammarExercise")) + "\nreturn signalGrammarExercise;"
+  )({}, firestore.doc, firestore.runTransaction, applyImplicitSrsSignal);
+  const sibling = clone(records[path]);
+  const now = new Date();
+  await signal("learner", cards[5], "slip", now);
+  assert.equal(records[record(5)].nextReviewAt, now.toISOString());
+  assert.equal(records[record(5)].reviewCount, undefined);
+  assert.deepEqual(records[path], sibling);
+  assert.equal(records["users/learner"].progress.grammarDailyActivity.es[day], 5);
+  const preview = getSchedulerRatingOptions(records[path], now).find(o => o.rating === "easy");
+  await save({ card: cards[0], correct: true, attemptId: "preview", rating: "easy", reviewPatch: preview.patch });
+  assert.equal(records[path].nextReviewAt, preview.patch.nextReviewAt);
+  await signal("learner", cards[0], "slip", new Date(now.getTime() - 1000));
+  assert.equal(records[path].nextReviewAt, preview.patch.nextReviewAt, "late help respects a newer rating");
+  await signal("learner", cards[0], "slip", new Date(now.getTime() + 1000));
+  assert.equal(records[path].reviewCount, 2);
+  assert.equal(records[path].collected, true);
+  assert.equal(records[path].nextReviewAt, new Date(now.getTime() + 1000).toISOString());
+});
+
+test("collecting a Grammar level's last card queues its celebration once, ahead of the daily goal", async () => {
+  const cards = await loadGrammarLevel("es", "Pre-A1");
+  const total = GRAMMAR_COUNTS.es["Pre-A1"];
+  const play = async ({ collected = total - 1, shownLevel = "Pre-A1", celebrated = [] } = {}) => {
+    reset();
+    focus = null;
+    records["users/learner"].dailyGoalXp = 1;
+    records["users/learner/courseProgress/es"] = { grammar: { levels: { pre_a1: { completed: collected } } } };
+    const events = [];
+    const { save } = await grammarSave({
+      shownGrammarLevelRef: { current: shownLevel },
+      wasCelebrationShown: (level, mode) => celebrated.includes(level + "-" + mode),
+      setFinishedGrammarLevel: (data) => events.push(data),
+    });
+    const answer = { card: cards[0], sentence: cards[0].sentence, attemptId: "last", correct: true, rating: "easy" };
+    globalThis.window = { dispatchEvent: (event) => events.push(event.type) };
+    try { await save(answer); await save(answer); await save({ ...answer, attemptId: "again" }); }
+    finally { delete globalThis.window; }
+    return events.filter((event) => event !== "xp:awarded");
+  };
+  const finished = { level: "Pre-A1", nextLevel: "A1", mode: "grammar", lang: "es", celebration: "grammar-es" };
+  assert.deepEqual(await play(), [finished, "daily:goalAchieved"]);
+  assert.deepEqual(await play({ collected: total - 2 }), ["daily:goalAchieved"]);
+  assert.deepEqual(await play({ celebrated: ["Pre-A1-grammar-es"] }), ["daily:goalAchieved"]);
+  assert.deepEqual(await play({ celebrated: ["Pre-A1-grammar-fr"] }), [finished, "daily:goalAchieved"]);
+  assert.deepEqual(await play({ shownLevel: "B1" }), ["daily:goalAchieved"], "an older level in the daily reviews stays quiet");
 });
 
 test("Goal XP is atomic, shared across exercises, and isolated from curriculum completion", async () => {

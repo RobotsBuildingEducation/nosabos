@@ -153,7 +153,8 @@ export const DeckTile = React.memo(function DeckTile({
   const isStacked = stackPosition !== undefined;
   const isCompletedStyle =
     status === "scheduled" || status === "learning" || isDue || isWeak;
-  const tint = flashcardAccent(accent, isLightTheme, isLocked);
+  // Locked cards are gray in every mode, so they lose their subject color.
+  const tint = isLocked ? null : flashcardAccent(accent, isLightTheme);
   const decor = getCardDecor(status, cefrColor, isLightTheme);
   const isActionable = isActive || isDue || isWeak;
   const cardTextColor = isLightTheme
@@ -206,7 +207,7 @@ export const DeckTile = React.memo(function DeckTile({
 
   const stackOffset = isStacked ? stackPosition * 4 : 0;
   const animateProps = {
-    opacity: tint && isLocked ? 0.86 : decor.opacity,
+    opacity: decor.opacity,
     scale: isStacked ? 0.96 - stackPosition * 0.03 : 1,
     y: isStacked ? stackOffset : 0,
   };
@@ -236,7 +237,7 @@ export const DeckTile = React.memo(function DeckTile({
       h="280px"
       flexShrink={0}
       zIndex={isStacked ? 100 - stackPosition : 1}
-      filter={isLocked && !tint ? "grayscale(100%)" : "none"}
+      filter={isLocked ? "grayscale(100%)" : "none"}
       style={{ willChange: "transform, opacity" }}
     >
       <Box
@@ -349,13 +350,13 @@ export const DeckTile = React.memo(function DeckTile({
         {isLocked ? (
           <Box
             position="absolute"
-            top={tint ? "15%" : "50%"}
+            top="50%"
             left="50%"
             transform="translate(-50%, -50%)"
-            opacity={tint ? 0.72 : isLightTheme ? 0.3 : 0.5}
+            opacity={isLightTheme ? 0.3 : 0.5}
           >
             <LockMark
-              size={tint ? 28 : 80}
+              size={80}
               color={isLightTheme ? "rgba(96,77,56,0.54)" : "white"}
             />
           </Box>

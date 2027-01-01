@@ -59,6 +59,8 @@ import { selectSound } from "../constants/sounds";
 import { getFlashcardDailyTarget } from "../utils/dailyQuestTargets";
 import {
   extractProgressCefrLevels,
+  getWeaknessScore,
+  isWeakCardSnapshot,
   pickNextFlashcardForFocus,
 } from "../utils/focusFlow";
 import { mergeFlashcardActivityCounts } from "../utils/flashcardActivity.js";
@@ -147,21 +149,6 @@ function sortByReviewDate(cardA, cardB, reviewSnapshotMap) {
   const bTime =
     reviewSnapshotMap.get(cardB.id)?.nextReviewDate?.getTime?.() ?? Number.MIN_SAFE_INTEGER;
   return aTime - bTime;
-}
-
-function getWeaknessScore(snapshot) {
-  return (
-    snapshot.lapseCount * 6 +
-    (snapshot.reviewState === FLASHCARD_REVIEW_STATES.DUE ? 4 : 0) +
-    (6 - snapshot.masteryStage) * 2 -
-    snapshot.consecutiveCorrect
-  );
-}
-
-function isWeakCardSnapshot(snapshot) {
-  if (!snapshot) return false;
-  if (snapshot.reviewState !== FLASHCARD_REVIEW_STATES.SCHEDULED) return false;
-  return getWeaknessScore(snapshot) >= 6;
 }
 
 function DeckSection({ supportLang, ...props }) {

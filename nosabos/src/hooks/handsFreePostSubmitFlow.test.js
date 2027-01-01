@@ -91,10 +91,10 @@ source = source.replace(/import\s+([\s\S]*?)\s+from\s+"([^"]+)";/g, (match, clau
 const storeModule = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 const useHandsFreeVoiceStore = storeModule.default;
 
-async function startSession() {
+async function startSession(supportLang = "en") {
   harness.bridges.length = 0;
   const store = useHandsFreeVoiceStore.getState();
-  const started = await store.startSession({ targetLang: "es", supportLang: "en" });
+  const started = await store.startSession({ targetLang: "es", supportLang });
   assert.equal(started, true);
   return harness.bridges.at(-1);
 }
@@ -397,5 +397,32 @@ test("Vocabulary and GrammarBook never leave OpenAI fallback timeouts uncaught",
         `Uncaught OpenAI fallback timeout in ${relPath} near index ${match.index}`,
       );
     }
+  }
+});
+
+test("Grammar hears a localized rating before treating an affirmative as Next", async () => {
+  const bridge = await startSession("fr");
+  const store = useHandsFreeVoiceStore.getState();
+  const actions = [];
+  const register = (back) => store.registerAdapter({
+    id: "grammar-practice", courseKind: "grammar", priority: 80,
+    itemKey: back ? "card:back" : "next:front",
+    snapshot: back ? { result: "correct", suggestedRating: "good" } : {},
+    allowedTools: back ? ["grade_flashcard", "next_item"] : ["submit_answer"],
+    handlers: {
+      nextItem: () => actions.push("next"),
+      gradeCard: rating => { actions.push(rating); register(false); return { ok: true, rating }; },
+    },
+  });
+  try {
+    register(true);
+    await emit(bridge, {
+      type: "conversation.item.input_audio_transcription.completed",
+      transcript: "Oui, difficile.",
+    });
+    assert.deepEqual(actions, ["hard"]);
+  } finally {
+    store.unregisterAdapter("grammar-practice");
+    await store.stopSession();
   }
 });
