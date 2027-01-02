@@ -17,7 +17,7 @@ import { goalModesFor, goalModeTarget } from "./learningIntelligenceModel.js";
 
 const language = "es", source = "nosabos", dayKey = "2026-10-04";
 const levels = createEmptyCourseProgressSummary(language);
-const modeFields = { tutor: "tutorLanguageLessons", skillTree: "languageLessons", flashcards: "languageFlashcards" };
+const modeFields = { tutor: "tutorLanguageLessons", skillTree: "languageLessons", flashcards: "languageFlashcards", grammar: "languageGrammarCards" };
 const tutorSource = readFileSync(new URL("../components/Tutor.jsx", import.meta.url), "utf8");
 const tutorAst = parser.parse(tutorSource, { sourceType: "module", plugins: ["jsx"] });
 let tutorEarnedNode;
@@ -37,6 +37,7 @@ function curriculum(mode, count, onlyLevel) {
     const n = Math.min(count, levels[mode].levels[levelKey(level)].total);
     for (let i = 0; i < n; i++) records.push(mode === "flashcards"
       ? { cardId: `${level.toLowerCase()}-${i + 1}`, cefrLevel: level, completed: true }
+      : mode === "grammar" ? { cardId: `grammar:es:audit-${levelKey(level)}-${i}:0`, cefrLevel: level, collected: true }
       : { lessonId: `lesson-${level.toLowerCase()}-audit-${i + 1}`, cefrLevel: level, status: "completed" });
     count -= n;
   }
@@ -93,7 +94,7 @@ async function perform(npub, item, complete) {
   }
   if (r.type === "counter") {
     const count = r.target - (complete ? 0 : 1);
-    const mode = { tutor_lessons: "tutor", skill_tree_lessons: "skillTree" }[r.metric];
+    const mode = { tutor_lessons: "tutor", skill_tree_lessons: "skillTree", grammar_cards: "grammar" }[r.metric];
     if (mode) return committed(npub, { summary: curriculum(mode, count) });
     if (r.metric === "flashcards_completed") {
       const summary = curriculum("flashcards", count);
@@ -120,13 +121,13 @@ async function perform(npub, item, complete) {
   assert.fail(`Unmapped Piyali trigger: ${item.id}`);
 }
 
-test("all 75 Piyali awards reject incomplete work, unlock at completion, persist and don't repeat", async t => {
+test("all 89 Piyali awards reject incomplete work, unlock at completion, persist and don't repeat", async t => {
   const previous = { window: globalThis.window, storage: globalThis.localStorage };
   const storage = new Map();
   globalThis.window = {};
   globalThis.localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
   const items = Object.values(ACHIEVEMENTS).filter(item => item.source === source);
-  assert.equal(items.length, 75);
+  assert.equal(items.length, 89);
   try {
     for (const item of items) await t.test(item.id, async () => {
       const account = `audit-${item.id}`;

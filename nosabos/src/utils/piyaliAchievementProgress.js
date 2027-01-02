@@ -30,7 +30,7 @@ export function piyaliCompletionProof({ profile, summary, quest, language, dayKe
   return { events, evidence: {
     language,
     levels: curriculum
-      ? Object.fromEntries(["tutor", "skillTree", "flashcards"].map(mode => [mode, curriculum[mode]?.levels || {}])) : {},
+      ? Object.fromEntries(["tutor", "skillTree", "flashcards", "grammar"].map(mode => [mode, curriculum[mode]?.levels || {}])) : {},
     counters: learningCompletionCounters(curriculum),
   } };
 }

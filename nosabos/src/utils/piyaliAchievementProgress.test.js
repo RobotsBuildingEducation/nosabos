@@ -80,7 +80,7 @@ test("every Piyali award is reachable through genuine completion evidence", asyn
   const npub = "full-piyali-completion-user";
   unlockStore.setIdentity(npub);
   try {
-    const summary = { migration: { complete: true }, ...Object.fromEntries(["tutor", "skillTree", "flashcards"].map(mode => [mode, {
+    const summary = { migration: { complete: true }, ...Object.fromEntries(["tutor", "skillTree", "flashcards", "grammar"].map(mode => [mode, {
       levels: Object.fromEntries(PROFICIENCY_LEVELS.map(level => [levelKey(level), { total: 40, completed: 40 }])),
     }])) };
     for (const [index, cefrLevel] of PROFICIENCY_LEVELS.entries()) {
@@ -111,10 +111,10 @@ test("every Piyali award is reachable through genuine completion evidence", asyn
     await awardTutorLevelAchievements({ npub, level: "C2" });
     const expected = Object.values(ACHIEVEMENTS).filter(item => item.source === "nosabos").map(item => item.id).sort();
     const records = getStoredAchievements(npub);
-    assert.equal(expected.length, 75);
+    assert.equal(expected.length, 89);
     assert.deepEqual(Object.keys(records).sort(), expected);
     assert.ok(Object.values(records).every(record => !record.test));
-    assert.equal(unlockStore.getSnapshot().queue.length, 75);
+    assert.equal(unlockStore.getSnapshot().queue.length, 89);
     assert.ok(unlockStore.getSnapshot().queue.every(item => !item.preview && !item.test));
   } finally {
     unlockStore.setIdentity("");

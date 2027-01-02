@@ -19,7 +19,7 @@ function trigger(item) {
 }
 const text = `# Achievement wiring audit
 
-Catalog: **104 active awards: 75 Piyali, 28 Robots, 1 shared**.
+Catalog: **118 active awards: 89 Piyali, 28 Robots, 1 shared**.
 
 This is a reproducible automated integration audit, using isolated accounts and
 transaction/listener fixtures. It does not complete work on real user accounts
@@ -35,8 +35,8 @@ second persistence adapter. Existing recovery suites also cover offline retries,
 storage failures, device unions and one-time historical catch-up.
 
 Proficiency completion is cumulative within its category: a complete higher
-level grants earlier level awards. C2 completion in all three tracks in one
-language qualifies for full-course completion. Placement and partial work do
+level grants earlier level awards. C2 completion in Lessons, Tutor and flashcards
+in one language qualifies for full-course completion. Placement and partial work do
 not qualify. The cumulative proficiency suite also checks existing-award
 recovery, test exclusion, duplicate feedback and unchanged actual task counts.
 
@@ -83,6 +83,6 @@ ${SORTED_ACHIEVEMENTS.map(item => {
   return `| ${host} | ${localized.title}<br>\`${item.id}\` | ${localized.desc} | ${trigger(item)} | Covered |`;
 }).join("\n")}
 `;
-if (SORTED_ACHIEVEMENTS.length !== 104) throw new Error("Update the audit coverage when the active catalog changes");
+if (SORTED_ACHIEVEMENTS.length !== 118) throw new Error("Update the audit coverage when the active catalog changes");
 await writeFile(new URL("../src/achievements/WIRING_AUDIT.md", import.meta.url), text);
-console.log("Generated the 104-achievement trigger and boundary checklist.");
+console.log("Generated the 118-achievement trigger and boundary checklist.");

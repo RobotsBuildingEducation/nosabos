@@ -188,10 +188,49 @@ test("Grammar repairs rotate three authored sentences and goals cannot invent ca
   assert.equal(restored.outcomes[entries[0].id].success, true);
 
   const goal = { ...focus, blueprint: { dayKey: day, goalId: "grammar", objective: "Introduce myself" } };
-  generated = JSON.stringify([catalog[0].patternId, "invented"]);
-  await assert.rejects(decks.getFocusedGrammarDeck(goal, catalog), /Invalid grammar/);
   generated = JSON.stringify([catalog[0].patternId, catalog[4].patternId]);
   const selected = await decks.getFocusedGrammarDeck(goal, catalog);
   assert.deepEqual(selected.entries.map(e => e.card), [catalog[0], catalog[4]]);
   assert.deepEqual(selected.outcomes, {});
+});
+
+test("a Grammar goal always gets two cards from the learner's own level", async () => {
+  const { loadGrammarCatalog, loadGrammarLevel } = await import("../data/grammar/loader.js");
+  const { GRAMMAR_COUNTS } = await import("../data/grammar/constants.js");
+  const catalog = await loadGrammarCatalog("es", "A2");
+  let goals = 0;
+  const pick = async (reply, cards = catalog, blueprint = {}) => {
+    generated = reply;
+    const goal = { npub: "backup", targetLang: "es", supportLang: "en",
+      blueprint: { dayKey: day, goalId: `backup-${goals++}`, objective: "Order food", ...blueprint } };
+    return { goal, ...(await decks.getFocusedGrammarDeck(goal, cards)) };
+  };
+  const patterns = [...new Set(catalog.map(c => c.patternId))];
+  const ids = ({ entries }) => entries.map(e => e.card.patternId);
+
+  for (const reply of [new Error("offline"), "", "Sorry, I can't.", JSON.stringify(["grammar:es:invented"])]) {
+    const picked = await pick(reply);
+    assert.equal(new Set(ids(picked)).size, 2, String(reply));
+    assert.ok(picked.entries.every(e => e.card.level === "A2"), String(reply));
+  }
+  // Good picks are kept, including one from an easier level.
+  const one = await pick(JSON.stringify([patterns[0], "grammar:es:invented"]));
+  assert.equal(ids(one)[0], patterns[0]);
+  assert.notEqual(ids(one)[1], patterns[0]);
+  assert.equal(one.entries[1].card.level, "A2");
+  assert.deepEqual(ids(await pick(JSON.stringify(patterns.slice(3, 8)))), patterns.slice(3, 5));
+
+  // The backup is saved with the goal, so reopening it shows the same cards.
+  const saved = await pick("");
+  generated = JSON.stringify(patterns.slice(0, 2));
+  assert.deepEqual(ids(await decks.getFocusedGrammarDeck(saved.goal, catalog)), ids(saved));
+  // A failing service must not show the same two cards every day.
+  const days = [];
+  for (const dayKey of ["2026-09-10", "2026-09-11", "2026-09-12"]) days.push(ids(await pick("", catalog, { goalId: "daily", dayKey })).join());
+  assert.equal(new Set(days).size, 3);
+
+  await Promise.all(Object.entries(GRAMMAR_COUNTS).flatMap(([language, levels]) => Object.keys(levels).map(async level => {
+    const own = new Set((await loadGrammarLevel(language, level)).map(c => c.patternId));
+    assert.ok(own.size >= 3, `${language} ${level} has enough cards for a backup`);
+  })));
 });

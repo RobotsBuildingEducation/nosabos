@@ -247,12 +247,25 @@ export async function getFocusedGrammarDeck(focus, catalog) {
     for (const card of catalog) {
       if (!patterns.has(card.patternId)) patterns.set(card.patternId, card);
     }
-    const reply = await callResponses({
-      input: "Choose exactly two different grammar cards that help most with this goal. Return only a JSON array with their two IDs. " +
-        JSON.stringify({ goal: goal.objective, scenario: goal.scenario, cards: [...patterns.values()].map(c => [c.patternId, c.name, c.sentence.answer || c.sentence.from]) }),
-    });
+    let reply = "";
+    try {
+      reply = await callResponses({
+        input: "Choose exactly two different grammar cards that help most with this goal. Return only a JSON array with their two IDs. " +
+          JSON.stringify({ goal: goal.objective, scenario: goal.scenario, cards: [...patterns.values()].map(c => [c.patternId, c.name, c.sentence.answer || c.sentence.from]) }),
+      });
+    } catch {
+      /* the learner's own level still has cards for this goal */
+    }
     const ids = new Set(String(reply || "").match(/grammar:[\w-]+:[\w-]+/g));
-    const selected = [...ids].map(id => patterns.get(id)).filter(Boolean);
+    const selected = [...ids].map(id => patterns.get(id)).filter(Boolean).slice(0, 2);
+    if (selected.length < 2) {
+      // Like Vocabulary's goal cards, the step is never left empty. The catalog
+      // ends at the learner's level, and each goal starts at a different card.
+      const level = catalog.at(-1)?.level;
+      const own = [...patterns.values()].filter(c => c.level === level && !selected.includes(c));
+      const start = [...`${goal.goalId}${goal.dayKey}`].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % (own.length || 1);
+      selected.push(...[...own.slice(start), ...own.slice(0, start)].slice(0, 2 - selected.length));
+    }
     if (selected.length !== 2) throw new Error("Invalid grammar goal selection");
     return selected.map(card => ({ id: card.id, cardId: card.patternId }));
   });
