@@ -3,6 +3,7 @@ import { nextGoalPreparationXp, getGoalPreparationXp } from "./lessonProgress";
 import { practiceXpAttribution } from "./learningIntelligenceModel";
 import { currentGoalFocus, recordGradedOutcome } from "./learningIntelligence";
 import { currentRepairFocus } from "../hooks/useRepairFocusStore";
+import useRepairLessonStore from "../hooks/useRepairLessonStore";
 // src/utils/xp.js
 import { doc, runTransaction, serverTimestamp } from "firebase/firestore";
 import { database } from "../firebaseResources/firebaseResources";
@@ -543,6 +544,14 @@ export async function awardXp(
       } });
     }
   }
+
+  // Saved but never confirmed is still a right answer, so duplicates count here
+  // too; the attempt id keeps one answer from counting twice.
+  useRepairLessonStore.getState().addXp({
+    lessonId: options.skillTreeLessonId,
+    amount: duplicateAward ? previousLessonCredit : delta,
+    attemptId,
+  });
 
   if (duplicateAward) {
     return { amount: 0, npub, source, targetLang, duplicate: true, previousLessonCredit };

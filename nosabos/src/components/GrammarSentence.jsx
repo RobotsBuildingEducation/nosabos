@@ -24,6 +24,24 @@ export function MarkedText({ text, offsets = [], color }) {
   );
 }
 
+// What the card's grammar means, on screen the whole time: the rule in words, or
+// the pattern beside its translation ("I used to work … = Antes trabajaba …").
+export function GrammarTip({ tip, targetLang }) {
+  if (!tip) return null;
+  const { rule, form, means } = tip;
+  return (
+    <Box mt={1.5} fontSize="md" fontWeight="semibold" lineHeight="1.4">
+      {rule && <Text>{rule}</Text>}
+      {form && (
+        <Text>
+          <bdi lang={targetLang}>{form}</bdi>
+          {means && <> = <bdi>{means}</bdi></>}
+        </Text>
+      )}
+    </Box>
+  );
+}
+
 // What the learner starts from: the sentence to change, the two ideas to join, or
 // the sentence with a gap.
 export function GrammarPrompt({ sentence, color }) {
@@ -36,7 +54,8 @@ export function GrammarPrompt({ sentence, color }) {
       </>
     );
   }
-  if (sentence.task === "choose" || sentence.task === "complete") {
+  // A yes or no question shows the whole sentence. There is no gap to fill.
+  if (sentence.before !== undefined && (sentence.task === "choose" || sentence.task === "complete")) {
     return (
       <>
         {sentence.before}

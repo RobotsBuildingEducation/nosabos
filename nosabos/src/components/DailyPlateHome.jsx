@@ -493,7 +493,7 @@ export default function DailyPlateHome({
   const repairConcept =
     repairPlan?.items?.[0]?.concept || reusableMemory[0]?.concept || "";
   const repairCount = repairPlan?.items?.length || reusableMemory.length;
-  // Notes now carry over up to 14 days, so the bubble must not claim every
+  // Notes wait in line until repaired, so the bubble must not claim every
   // slip is "from yesterday", and a due follow-up check gets its own lead.
   const repairLeadTiming = useMemo(() => {
     const leadItem = repairPlan?.items?.[0] || null;

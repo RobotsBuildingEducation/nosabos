@@ -5,6 +5,12 @@ export const words = {
   reason: "o trem atrasou|a porta estava trancada|a loja estava fechada|o preço tinha subido|o celular estava quebrado|a estrada estava bloqueada|as passagens tinham esgotado|o quarto estava vazio|o ônibus estava cheio|o voo tinha sido cancelado|a chave tinha sumido|o plano tinha mudado|a equipe estava cansada|a reunião tinha terminado|o prazo tinha passado|faltava luz",
 };
 
+// "Emprestado" agrees with the thing borrowed.
+export function render(frame, word) {
+  const text = frame.replace("~", word);
+  return word.startsWith("minha") ? text.replace("emprestado", "emprestada") : text;
+}
+
 export const frames = {
   bag: "Eu /tenho /~.",
   at: "Nós /estamos /~.",
@@ -19,7 +25,7 @@ export const frames = {
   later: "Talvez /a gente se encontre /~.",
   permission: "Você /me permite /~?",
   used: "Eu /trabalhava /~.",
-  borrow: "Ela /pegou ~ /por empréstimo.",
+  borrow: "Ela /pegou ~ /emprestado.",
   still: "Eles /ainda estão /~.",
   last: "Quando /você viu ~ /pela última vez?",
   promise: "Eu /prometo /~.",

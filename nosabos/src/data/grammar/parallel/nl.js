@@ -55,7 +55,7 @@ export const frames = {
     command: "Je [mag/mogen] hier niet ~!",
   },
   "B1": {
-    since: "~ woont hier [sinds/gedurende] mei.",
+    since: "~ woont hier [sinds/geleden] mei.",
     self: "~ heeft [zich/zij] bezeerd.",
     relative: "De vrouw [die/dat] belde, woont in ~.",
     indirect: "Weet je waar ~ [woont/wonen]?",
@@ -92,8 +92,18 @@ export const frames = {
     lest: "Ze bewaarde een kopie [voor het geval dat] ~ verloren zou gaan.",
     concession: "Hoezeer ~ het ook [proberen>probeerde], er veranderde niets.",
     unreal: "[Was/Zou] ~ ingelicht, dan had dit voorkomen kunnen worden.",
-    formal: "[Hoe/Wat] dan ook, we moeten ~.",
+    formal: "[Hoe/Als] dan ook, we moeten ~.",
   },
+};
+
+// How the second idea of a "join" card reads on its own, before the joining word
+// moves the verb.
+export const plain = {
+  because: "het regende|het was koud|het was donker|het sneeuwde",
+  although: "het regende|het was koud|het was donker|het sneeuwde",
+  purpose: "blijven|helpen|vertrekken|werken",
+  provided: "je houdt je aan de regels",
+  lest: "het plan kan verloren gaan|het contract kan verloren gaan|het bericht kan verloren gaan|het document kan verloren gaan",
 };
 
 export const rules = {
@@ -103,5 +113,3 @@ export const rules = {
   although: "order",
   tomorrow: "order",
 };
-
-export const homeQuestions = ["Waar woon je?", "Waar wonen jij en je familie?", "Waar woont Sara?", "Waar wonen je vrienden?"];

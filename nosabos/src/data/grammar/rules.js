@@ -11,6 +11,8 @@ const hints = {
   time: localize("When does it happen?|¿Cuándo ocurre?|Quando acontece?|Quando succede?|Quand cela se passe-t-il ?|Wann passiert das?|いつの出来事？|यह कब होता है?|إمتى بيحصل ده؟|什么时候发生？"),
   tone: localize("Who are you speaking to?|¿Con quién hablas?|Com quem você fala?|A chi parli?|À qui parles-tu ?|Mit wem sprichst du?|誰に話している？|आप किससे बात कर रहे हैं?|بتكلم مين؟|你在跟谁说话？"),
   mood: localize("Is it a fact or a possibility?|¿Es un hecho o una posibilidad?|É fato ou possibilidade?|È un fatto o una possibilità?|Est-ce un fait ou une possibilité ?|Tatsache oder Möglichkeit?|事実？それとも可能性？|तथ्य है या संभावना?|حقيقة ولا احتمال؟|是事实还是可能性？"),
+  place: localize("Is it already there, or on its way?|¿Ya está ahí o va de camino?|Já está lá ou está a caminho?|È già lì o sta arrivando?|Est-ce déjà là ou en chemin ?|Ist es schon da oder unterwegs?|もうそこにある？それとも移動中？|वह वहाँ है या जा रहा है?|موجود في المكان ولا لسه رايح؟|已经在那里，还是正要去？"),
+  being: localize("Does it say where, or what it is?|¿Dice dónde está o qué es?|Diz onde está ou o que é?|Dice dov’è o che cos’è?|Cela dit-il où c’est ou ce que c’est ?|Geht es darum, wo oder was es ist?|どこにある？それとも何である？|यह जगह बताता है या पहचान?|بيقول هو فين ولا هو إيه؟|说的是在哪里，还是是什么？"),
 };
 
 // Each explanation ends with a construction in the practice language.
@@ -49,7 +51,7 @@ export const rules = {
 };
 
 Object.assign(rules, {
-  past: rule("time", "Completed past|Pretérito|Pretérito perfeito|Passato remoto|Passé simple|Abgeschlossene Vergangenheit|点過去|पूर्ण भूतकाल|الماضي المنتهي|简单过去时",
+  past: rule("time", "Completed past|Pasado terminado|Passado concluído|Passato concluso|Passé achevé|Abgeschlossene Vergangenheit|終わった出来事|पूर्ण भूतकाल|الماضي المنتهي|已完成的过去",
     "The event is presented as finished.|La acción se presenta como terminada.|A ação é apresentada como concluída.|L’azione è presentata come conclusa.|L’action est présentée comme terminée.|Die Handlung wird als abgeschlossen dargestellt.|完了した出来事として表します。|घटना को पूरा हुआ बताया गया है।|الفعل هنا حصل وانتهى.|动作被视为已完成。"),
   background: rule("time", "Imperfect|Imperfecto|Imperfeito|Imperfetto|Imparfait|Imperfekt|線過去|अपूर्ण भूतकाल|الماضي المستمر|过去未完成时",
     "The imperfect describes the scene, a habit or an action in progress.|El imperfecto describe el fondo, un hábito o una acción en curso.|O imperfeito descreve o cenário, um hábito ou uma ação em curso.|L’imperfetto descrive lo sfondo, un’abitudine o un’azione in corso.|L’imparfait décrit le cadre, une habitude ou une action en cours.|Das Imperfekt beschreibt Hintergrund, Gewohnheit oder Verlauf.|線過去は背景、習慣、進行中の動作を表します。|यह रूप पृष्ठभूमि, आदत या जारी क्रिया बताता है।|الصيغة دي بتوصف الخلفية أو العادة أو الفعل المستمر.|用未完成过去时描述背景、习惯或正在进行的动作。"),
@@ -121,3 +123,20 @@ Object.assign(rules, {
   report: rule("mood", "Reported speech|Estilo indirecto|Discurso indireto|Discorso indiretto|Discours indirect|Indirekte Rede|伝聞|अप्रत्यक्ष कथन|الكلام المنقول|转述",
     "This form reports someone else’s words.|Esta forma transmite las palabras de otra persona.|Esta forma relata o que outra pessoa disse.|Questa forma riporta le parole altrui.|Cette forme rapporte les paroles de quelqu’un d’autre.|Diese Form gibt die Worte anderer wieder.|他の人の言葉を伝える形です。|यह रूप किसी और की बात बताता है।|هذه الصيغة تنقل كلام شخص آخر.|这个形式用于转述他人的话。"),
 });
+
+// Points that only one or two languages have.
+Object.assign(rules, {
+  here: rule("place", "Place|Lugar|Lugar|Luogo|Lieu|Ort|場所|स्थान|المكان|地点",
+    "Здесь says where something is. Сюда says where it is going.|Здесь indica dónde está algo. Сюда indica hacia dónde va.|Здесь diz onde algo está. Сюда diz para onde vai.|Здесь indica dove si trova qualcosa. Сюда indica dove va.|Здесь indique où se trouve quelque chose. Сюда indique où cela va.|Здесь sagt, wo etwas ist. Сюда sagt, wohin es kommt.|здесь は「ここに（ある）」、сюда は「ここへ（来る）」です。|здесь बताता है कि चीज़ कहाँ है। сюда बताता है कि वह कहाँ जा रही है।|здесь بتقول الحاجة فين. сюда بتقول رايحة فين.|здесь 表示在这里，сюда 表示到这里来。"),
+  being: rule("being", "To be|Ser y estar|Ser e estar|Essere|Être|Sein|「ある・いる」と「である」|होना|الكينونة|“在”和“是”",
+    "Tá says where or how something is. Is says what it is.|Tá dice dónde o cómo está algo. Is dice qué es.|Tá diz onde ou como algo está. Is diz o que é.|Tá dice dove o come sta qualcosa. Is dice che cos’è.|Tá dit où ou comment est quelque chose. Is dit ce que c’est.|Tá sagt, wo oder wie etwas ist. Is sagt, was es ist.|Tá は場所や状態、Is は「〜である」を表します。|Tá बताता है कि चीज़ कहाँ या कैसी है। Is बताता है कि वह क्या है।|Tá بتقول الحاجة فين أو حالتها إيه. Is بتقول هي إيه.|Tá 表示在哪里或怎么样，Is 表示是什么。"),
+  placeParticle: rule("role", "Particles|Partículas|Partículas|Particelle|Particules|Partikeln|助詞|निपात|الأدوات|助词",
+    "で marks the place where someone does something.|で marca el lugar donde alguien hace algo.|で marca o lugar onde alguém faz algo.|で indica il luogo in cui si fa qualcosa.|で indique le lieu où l’on fait quelque chose.|で zeigt den Ort, an dem jemand etwas tut.|で は何かをする場所を示します。|で उस जगह को दिखाता है जहाँ कोई कुछ करता है।|で بتحدد المكان اللي حد بيعمل فيه حاجة.|で 表示做某事的地点。"),
+  topicParticle: rule("role", "Particles|Partículas|Partículas|Particelle|Particules|Partikeln|助詞|निपात|الأدوات|助词",
+    "は marks who or what the sentence is about.|は marca de quién o de qué habla la frase.|は marca de quem ou do que a frase fala.|は indica di chi o di che cosa parla la frase.|は indique de qui ou de quoi parle la phrase.|は zeigt, um wen oder was es im Satz geht.|は は文の話題を示します。|は दिखाता है कि वाक्य किसके बारे में है।|は بتحدد الجملة بتتكلم عن مين أو إيه.|は 表示句子谈论的人或事物。"),
+});
+
+// Meanings for a short phrase that is the whole point of one card.
+export const terms = {
+  atWork: localize("at work|en el trabajo|no trabalho|al lavoro|au travail|bei der Arbeit|仕事中|काम पर|في الشغل|在上班"),
+};

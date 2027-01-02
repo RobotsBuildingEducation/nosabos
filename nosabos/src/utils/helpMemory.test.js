@@ -201,31 +201,28 @@ test("only typed questions to the menu assistant are checked, once the reply is 
   assert.match(read("HelpChatFab.jsx"), /await handleSend\(payload, \{ typed: false \}\)/);
 });
 
-for (const dialogue of [false, true]) {
-  test(`Grammar logs help once without submitting or completing the card (dialogue=${dialogue})`, async () => {
-    const guidance = { answer: "la casa blanca", explanation: "The adjective agrees with casa." };
-    const state = {
-      card: { id: "grammar:es:agreement:1" },
-      result: null, help: null, input: "la casa", mounted: { current: true },
-      sentence: { dialogue, answer: dialogue ? "" : guidance.answer },
-      grammarHelp: async () => guidance.explanation,
-      dialogueHelp: async () => guidance,
-      run: (action, work) => {
-        assert.equal(action, "help");
-        return work();
-      },
-    };
-    const { run, called } = screen("GrammarPractice.jsx", "function showHelp(", state);
-    assert.equal((await run()).ok, true);
-    assert.deepEqual(called("setHelp"), [["setHelp", guidance]]);
-    Object.assign(state, { help: guidance, example: guidance.answer, helpText: guidance.explanation });
-    assert.equal((await run()).ok, true);
-    assert.deepEqual(called("onAssistance"), [["onAssistance", state.card, guidance.answer]]);
-    for (const action of ["setInput", "setResult", "onAttempt", "onComplete", "submit", "rate"]) {
-      assert.equal(called(action).length, 0, action);
-    }
-  });
-}
+test("Grammar logs help once without submitting or completing the card", async () => {
+  const guidance = { answer: "la casa blanca", explanation: "The adjective agrees with casa." };
+  const state = {
+    card: { id: "grammar:es:agreement:1" },
+    result: null, help: null, input: "la casa", mounted: { current: true },
+    sentence: { answer: guidance.answer },
+    grammarHelp: async () => guidance.explanation,
+    run: (action, work) => {
+      assert.equal(action, "help");
+      return work();
+    },
+  };
+  const { run, called } = screen("GrammarPractice.jsx", "function showHelp(", state);
+  assert.equal((await run()).ok, true);
+  assert.deepEqual(called("setHelp"), [["setHelp", guidance]]);
+  Object.assign(state, { help: guidance, example: guidance.answer, helpText: guidance.explanation });
+  assert.equal((await run()).ok, true);
+  assert.deepEqual(called("onAssistance"), [["onAssistance", state.card, guidance.answer]]);
+  for (const action of ["setInput", "setResult", "onAttempt", "onComplete", "submit", "rate"]) {
+    assert.equal(called(action).length, 0, action);
+  }
+});
 
 test("Grammar saves the revealed exercise as assisted, then records only a real miss", () => {
   const saved = [];
@@ -258,21 +255,24 @@ test("Grammar saves the revealed exercise as assisted, then records only a real 
 test("Grammar scores focused attempts without creating another memory or rescheduling prerequisites", async () => {
   const grades = [];
   const evidence = [];
+  const missed = [];
   const { run, called } = screen("GrammarMode.jsx", "function recordAttempt(", {
     recordGradedOutcome: async event => { grades.push(event); },
     recordLearningEvidence: async entry => { evidence.push(entry); },
     practiceArtifactKey: focus => focus.blueprint ? "goal" : "repair",
+    noteRepairMiss: async entry => { missed.push(entry.memoryIds); },
   });
   const card = { id: "grammar:es:origin:1", language: "es", level: "A1", name: "Origin",
     label: "grammar:es-origin", kind: "build", buildsOn: ["grammar:es:home"] };
   const dayKey = "2026-09-10";
   const goal = { blueprint: { dayKey, goalId: "introductions" } };
-  const repair = { plan: { dayKey, grammarCardId: card.id } };
+  const repair = { plan: { dayKey, grammarCardId: card.id, items: [{ memoryId: "note" }, { memoryId: "other" }] } };
   const attempt = (focus, overrides) =>
     run("learner", "en", { card, correct: true, answer: "Soy de Perú", evidenceId: "visit:" + evidence.length, revealed: false, ...overrides }, focus);
   attempt(goal, { revealed: true });
   attempt(repair, { revealed: true, correct: false });
   assert.equal(grades.length, 0);
+  assert.deepEqual(missed, [["note"]], "a repair miss keeps its own note open");
   const worth = { difficultyScore: 22 };
   attempt(goal, { correct: false, worth: Promise.resolve(worth) });
   attempt(goal);
@@ -300,6 +300,7 @@ test("Grammar scores focused attempts without creating another memory or resched
     g.questionLevel === card.level && g.skillTag === card.label && g.targetLang === "es"));
   assert.equal(called("saveGrammarMemory").length, 0);
   assert.equal(called("signalGrammar").length, 0);
+  assert.equal(missed.length, 1, "goal misses and right answers reopen nothing");
   attempt(null);
   await Promise.resolve();
   assert.equal(grades.at(-1).focusDayKey, undefined);

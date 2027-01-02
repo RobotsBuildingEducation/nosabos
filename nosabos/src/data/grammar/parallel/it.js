@@ -55,7 +55,7 @@ export const frames = {
     command: "È [vietato/vietati] ~ qui!",
   },
   "B1": {
-    since: "~ abita qui [da/per] maggio.",
+    since: "~ abita qui [da/fa] maggio.",
     self: "~ si è [fare>fatta] male.",
     relative: "La donna [che/cui] ha chiamato abita a ~.",
     indirect: "Sai [dove/che] abita ~?",
@@ -92,8 +92,12 @@ export const frames = {
     lest: "Ha tenuto una copia [nel caso in cui] ~ andasse perso.",
     concession: "Per quanto ~ ci [provare>provasse], non è cambiato nulla.",
     unreal: "Se ~ fosse stata [informare>informata], si sarebbe potuto evitare tutto questo.",
-    formal: "[Comunque/Qualunque] sia, dobbiamo ~.",
+    formal: "Comunque [sia/è], dobbiamo ~.",
   },
+};
+
+export const plain = {
+  lest: "il piano può andare perso|il contratto può andare perso|il testo può andare perso|il documento può andare perso",
 };
 
 export const rules = {
@@ -104,5 +108,3 @@ export const rules = {
   self: "reflexive",
   insist: "subjunctive",
 };
-
-export const homeQuestions = ["Dove abiti?", "Dove abitate tu e la tua famiglia?", "Dove abita Sara?", "Dove abitano i tuoi amici?"];

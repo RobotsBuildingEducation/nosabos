@@ -21,7 +21,7 @@ export const frames = {
   used: "Prima /lavoravo /~.",
   borrow: "Lei /ha preso in prestito /~.",
   still: "Sono /ancora /~.",
-  last: "Quando /hai visto ~ /l’ultima volta?",
+  last: "Quando /hai visto ~ /per l’ultima volta?",
   promise: "Ti /prometto di /~.",
   cause: "Abbiamo aspettato /perché /~.",
   intend: "Ho /intenzione di /~.",

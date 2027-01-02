@@ -98,7 +98,7 @@ export default deck("es", "B2", {
     unknown: [
       "real-or-wanted",
       pick(
-        "Busco a alguien que [hable/habla] japonés.",
+        "Busco a cualquiera que [hable/habla] japonés.",
         "Conozco a alguien que [habla/hable] japonés.",
         "Necesito un apartamento que [tenga/tiene] balcón.",
         "Vivo en un apartamento que [tiene/tenga] balcón.",

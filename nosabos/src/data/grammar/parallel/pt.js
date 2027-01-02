@@ -55,8 +55,8 @@ export const frames = {
     command: "Não é [permitido/permitidos] ~ aqui!",
   },
   "B1": {
-    since: "~ mora aqui [desde/durante] maio.",
-    self: "~ [se/lhe] machucou.",
+    since: "~ mora aqui [desde/há] maio.",
+    self: "~ [se/si] machucou.",
     relative: "A mulher [que/qual] ligou mora em ~.",
     indirect: "Você sabe [onde/aonde] ~ mora?",
     purpose: "Chegamos cedo [para] ~.",
@@ -96,6 +96,11 @@ export const frames = {
   },
 };
 
+export const plain = {
+  provided: "você segue as regras",
+  lest: "o plano pode se perder|o contrato pode se perder|o texto pode se perder|o documento pode se perder",
+};
+
 export const rules = {
   here: "present",
   friend: "agreement",
@@ -103,5 +108,3 @@ export const rules = {
   self: "pronoun",
   insist: "subjunctive",
 };
-
-export const homeQuestions = ["Onde você mora?", "Onde você e sua família moram?", "Onde a Sara mora?", "Onde seus amigos moram?"];

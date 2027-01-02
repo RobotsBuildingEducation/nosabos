@@ -57,13 +57,16 @@ const firestore = {
   },
 };
 const store = { getState: () => ({ user: localUser, patchUser: (patch) => { localUser = { ...localUser, ...patch }; } }) };
-globalThis.__goalXpTest = { applyUserGradedOutcome, progress, model, pet, schema, firestore, store, getFocus: () => focus };
+let repairLesson = null;
+const repairLessonStore = { getState: () => ({ addXp: award => { repairLesson = progress.addRepairLessonXp(repairLesson, award); } }) };
+globalThis.__goalXpTest = { repairLessonStore, applyUserGradedOutcome, progress, model, pet, schema, firestore, store, getFocus: () => focus };
 const imports = {
   "./performanceEloModel": "const { applyUserGradedOutcome } = globalThis.__goalXpTest;",
   "./lessonProgress": "const { nextGoalPreparationXp, getGoalPreparationXp } = globalThis.__goalXpTest.progress;",
   "./learningIntelligenceModel": "const { practiceXpAttribution } = globalThis.__goalXpTest.model;",
   "./learningIntelligence": "const currentGoalFocus = globalThis.__goalXpTest.getFocus;",
   "../hooks/useRepairFocusStore": "const currentRepairFocus = () => null;",
+  "../hooks/useRepairLessonStore": "const useRepairLessonStore = globalThis.__goalXpTest.repairLessonStore;",
   "firebase/firestore": "const { doc, runTransaction, serverTimestamp } = globalThis.__goalXpTest.firestore;",
   "../firebaseResources/firebaseResources": "const database = {};",
   "../hooks/useUserStore": "const useUserStore = globalThis.__goalXpTest.store;",
@@ -428,4 +431,50 @@ test("completing a lesson works for accounts saved without a progress record", a
   assert.equal(records["users/learner"].progress.currentLesson, null);
   assert.equal(records["users/learner"].progress.languageXp.en, 25);
   assert.equal(records[LESSON].status, "completed");
+});
+
+test("right answers in a repair lesson finish it, and nothing else does", async () => {
+  reset();
+  focus = null;
+  const lesson = { id: "repair-en-2027-01-01-s1", isRepair: true, xpReward: 10 };
+  repairLesson = progress.startRepairLesson(null, { npub: "learner", lessonId: lesson.id });
+  const answer = (amount, options) => awardXp("learner", amount, "en", { skillTreeLessonId: lesson.id, ...options });
+
+  await awardXp("learner", 50, "en", { skillTreeLessonId: "lesson-a1-1" });
+  await awardXp("learner", 50, "en", "repairLesson");
+  assert.equal(progress.getRepairLessonXp(repairLesson, lesson), 0);
+
+  await answer(5, { lessonAttemptId: "one" });
+  assert.equal(progress.getRepairLessonXp(repairLesson, lesson), 5);
+  assert.equal(progress.isRepairLessonReady(repairLesson, lesson), false);
+  await answer(5, { lessonAttemptId: "one" });
+  assert.equal(progress.getRepairLessonXp(repairLesson, lesson), 5, "a retried save counts once");
+
+  // The answer was saved but the reply got lost; the retry still has to count.
+  loseAcknowledgement = true;
+  await assert.rejects(answer(6, { lessonAttemptId: "two" }));
+  loseAcknowledgement = false;
+  await answer(6, { lessonAttemptId: "two" });
+  assert.equal(progress.getRepairLessonXp(repairLesson, lesson), 11);
+  assert.equal(progress.isRepairLessonReady(repairLesson, lesson), true);
+  assert.equal(Object.keys(records).some(key => key.includes("repair-")), false, "never stored on the learning path");
+});
+
+test("a repair lesson keeps its points when reopened and starts over once finished", () => {
+  const lesson = { id: "repair-es-2027-01-01-s0", isRepair: true, xpReward: 10 };
+  const open = { npub: "learner", lessonId: lesson.id };
+  let saved = progress.startRepairLesson(null, open);
+  saved = progress.addRepairLessonXp(saved, { lessonId: lesson.id, amount: 6 });
+  saved = progress.startRepairLesson(JSON.parse(JSON.stringify(saved)), open);
+  assert.equal(progress.getRepairLessonXp(saved, lesson), 6);
+  saved = { ...progress.addRepairLessonXp(saved, { lessonId: lesson.id, amount: 6 }), finished: true };
+  assert.equal(progress.isRepairLessonReady(saved, lesson), false, "a finished lesson can't finish twice");
+  assert.equal(progress.getRepairLessonXp(progress.startRepairLesson(saved, open), lesson), 0);
+  assert.equal(progress.getRepairLessonXp(progress.startRepairLesson(saved, { ...open, npub: "someone else" }), lesson), 0);
+});
+
+test("the app finishes a repair lesson from its own points", async () => {
+  const app = await readFile(new URL("../App.jsx", import.meta.url), "utf8");
+  assert.match(app, /repairLessonReady &&\s+!lessonCompletionTriggeredRef\.current\s+\) \{\s+triggerLessonCompletion\("repair_goal"\)/);
+  assert.match(app, /if \(enrichedLesson\.isRepair\) \{\s+useRepairLessonStore\s+\.getState\(\)\s+\.start\(/);
 });

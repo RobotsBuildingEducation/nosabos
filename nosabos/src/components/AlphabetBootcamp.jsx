@@ -1074,6 +1074,11 @@ function LetterCard({
           cefrLevel: letter?.cefrLevel || cefrLevel,
           questionWorth: assessedWorth,
           gradedOutcome: false,
+          // The contrast card is extra practice and never decides the repair.
+          repairMemoryId:
+            letter.isRepair && letter.practiceRole !== "contrast"
+              ? currentRepairFocus()?.plan?.items?.[0]?.memoryId
+              : "",
           // The letter/sound card id, not a generic label — lets a routed
           // repair deep-seed the deck with this exact card instead of a
           // random one (see the repair-focus deck reorder on mount).

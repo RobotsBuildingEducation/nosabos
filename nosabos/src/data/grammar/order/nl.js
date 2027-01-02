@@ -58,6 +58,12 @@ export const frames = {
   irony: "Uitgerekend ~ /hebben we elkaar /eindelijk ontmoet.",
 };
 
+// How a pattern looks in the tip when part of it comes with the detail.
+export const shapes = {
+  advice: "Ik zou … moeten …",
+  expected: "Ik had … moeten …",
+};
+
 export const forms = {
   advice: "moeten",
   expected: "moeten",

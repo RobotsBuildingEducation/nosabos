@@ -37,10 +37,10 @@ export const frames = {
     friend: "~ est [mon/ma] amie.",
     quantity: "Nous avons [beaucoup de/beaucoup des] livres à ~.",
     when: "Quand ~ [commence-t-elle/commence-elle] ?",
-    can: "Tu [peux/peut] ~ aujourd’hui ?",
+    can: "Tu [peux/pouvez] ~ aujourd’hui ?",
     because: "On est restés à la maison [parce qu’]~.",
     perhaps: "Il se peut qu’elle [devoir>doive] ~.",
-    request: "Est-ce que je [pourrais/pourrait] avoir ~, s’il vous plaît ?",
+    request: "Est-ce que je [pourrais/pourriez] avoir ~, s’il vous plaît ?",
   },
   "A2": {
     arrived: [
@@ -55,15 +55,15 @@ export const frames = {
     plan: "Nous [comptons/comptez] ~.",
     while: "~ travaillait [quand] j’ai appelé.",
     tomorrow: "Si nous partons maintenant, nous [être>serons] à ~ demain.",
-    command: "Il est [interdit/interdits] de ~ ici !",
+    command: "Il est [interdit/interdite] de ~ ici !",
   },
   "B1": {
-    since: "~ habite ici [depuis/pendant] le mois de mai.",
+    since: "~ habite ici [depuis/il y a] le mois de mai.",
     self: "~ s’est [blesser>blessée].",
     relative: "La femme [qui/que] a appelé habite à ~.",
     indirect: "Sais-tu [où/que] habite ~ ?",
     purpose: "Nous sommes arrivés tôt [pour] ~.",
-    although: "Nous sommes sortis [même si] ~.",
+    although: "Nous sommes sortis [même s’]~.",
     would: "Si je pouvais, je [vouloir>voudrais] ~.",
     mind: "Ça te [déranger>dérangerait] d’appeler ~ ?",
   },
@@ -72,13 +72,13 @@ export const frames = {
     passive: "Hier, ~ a été [signer>signé].",
     participle: "J’ai trouvé ~ [rédiger>rédigé] en mai.",
     confirm: "~ a appelé, [n’est-ce pas/n’est-il pas ça] ?",
-    arrange: "Nous avons [fait/faits] traduire ~.",
+    arrange: "Nous avons [fait/faire] traduire ~.",
     despite: "[Malgré/Malgré de] la pluie, ~ est sortie.",
     regret: "Si j’avais su, [j’aurais/j’avais] appelé ~.",
     report: "~ a dit qu’elle [venir>viendrait] le lendemain.",
   },
   "C1": {
-    barely: "À peine [étions-nous/nous étions] arrivés à ~ qu’il s’est mis à pleuvoir.",
+    barely: "À peine [étions-nous/avions-nous] arrivés à ~ qu’il s’est mis à pleuvoir.",
     whoever: "Donnez ~ [à quiconque/de quiconque] en a besoin.",
     extent: "Plus ~ attend, [plus/le plus] elle s’impatiente.",
     why: "Pourquoi diable ~ [a-t-elle/a-elle] accepté ?",
@@ -99,6 +99,11 @@ export const frames = {
   },
 };
 
+export const plain = {
+  provided: "vous respectez les règles",
+  lest: "le plan peut se perdre|le contrat peut se perdre|le courrier peut se perdre|le document peut se perdre",
+};
+
 export const rules = {
   here: "present",
   friend: "agreement",
@@ -106,5 +111,3 @@ export const rules = {
   self: "reflexive",
   insist: "subjunctive",
 };
-
-export const homeQuestions = ["Où habites-tu ?", "Où habitez-vous, ta famille et toi ?", "Où habite Sara ?", "Où habitent tes amis ?"];

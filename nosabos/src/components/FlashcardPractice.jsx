@@ -301,6 +301,7 @@ export default function FlashcardPractice({
       userAnswer: textAnswer || recognizedText || "",
       cefrLevel: worth?.questionLevel || card?.cefrLevel,
       questionWorth: worth, sourceContext: "flashcards",
+      repairMemoryId: card?.memoryId,
     }));
     triggerDoneAnimation();
     // textAnswer/recognizedText are read at capture time but intentionally not
@@ -529,6 +530,7 @@ export default function FlashcardPractice({
         cefrLevel: card?.cefrLevel,
         sourceContext: "flashcard-again",
         gradedOutcome: false,
+        repairMemoryId: card?.memoryId,
       });
       triggerDoneAnimation();
     }
@@ -750,6 +752,7 @@ export default function FlashcardPractice({
       cefrLevel: card?.cefrLevel,
       sourceContext: "flashcard-reveal",
       assisted: true,
+      repairMemoryId: card?.memoryId,
     }).catch((error) => console.warn("Reveal memory save failed:", error));
   };
 

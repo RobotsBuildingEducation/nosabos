@@ -118,7 +118,7 @@ import {
   captureCompanionMemory,
   completeRepairFocus,
   completeRepairLesson,
-  REPAIR_MAX_ITEMS,
+  REPAIR_STEP_NOTES,
 } from "../utils/companionMemory";
 import { REPAIR_COPY } from "../utils/companionMemoryCopy";
 import useRepairFocusStore, { currentRepairFocus } from "../hooks/useRepairFocusStore";
@@ -1201,7 +1201,7 @@ function buildTutorRepairLessonFromFocus(focus) {
     items
       .map((it) => String(it?.expectedAnswer || it?.concept || "").trim())
       .filter(Boolean),
-  ).slice(0, REPAIR_MAX_ITEMS);
+  ).slice(0, REPAIR_STEP_NOTES);
   if (!phrases.length) return null;
   const cefrLevel = items[0]?.cefrLevel || "Pre-A1";
   const dayKey = focus?.plan?.dayKey || "today";
@@ -1212,7 +1212,8 @@ function buildTutorRepairLessonFromFocus(focus) {
     title: { ...REPAIR_COPY.title },
     description: { ...REPAIR_COPY.intro },
     cefrLevel,
-    xpRequired: TUTOR_REPAIR_LESSON_XP_REQUIRED,
+    // Room for every phrase to get its turn.
+    xpRequired: Math.max(TUTOR_REPAIR_LESSON_XP_REQUIRED, phrases.length * 6),
     // The regular agenda plumbing (context, focus items, completed-agenda
     // modal) reads content.*.focusPoints / topic.
     content: {
@@ -1230,6 +1231,14 @@ function buildTutorRepairLessonFromFocus(focus) {
       ? focus.plan.memoryIds
       : [],
   };
+}
+
+// The notes a Tutor repair step covers, in the order its judge numbers them.
+function getTutorRepairItems(focus) {
+  if (focus?.surface !== "tutor") return [];
+  return (focus.plan?.items || [])
+    .filter((item) => item?.concept)
+    .slice(0, REPAIR_STEP_NOTES);
 }
 
 function getTutorTaskVariationSentence(turnCount = 0, selectedLevel = "A1") {
@@ -4365,6 +4374,8 @@ export default function Tutor({
   // Focus cleared (skip) while the live session was still up: restore on stop
   // instead of yanking the lesson out from under the conversation.
   const pendingTutorRepairRestoreRef = useRef(false);
+  // Which of the repair step's phrases the learner has said correctly.
+  const tutorRepairSaidRef = useRef({ plan: null, ids: new Set() });
   const pendingFirstLessonCompletionFlowRef = useRef(false);
   const tutorFirstLessonCompleteNotifiedRef = useRef(false);
   const pendingTutorAgendaAfterDailyGoalRef = useRef(false);
@@ -7654,7 +7665,7 @@ export default function Tutor({
     const focus = currentRepairFocus();
     if (focus?.surface !== "tutor") return "";
     if (isTutorStarterAgendaLesson(selectedTutorLessonRef.current)) return "";
-    const items = (focus.plan?.items || []).slice(0, REPAIR_MAX_ITEMS);
+    const items = getTutorRepairItems(focus);
     const phraseList = items
       .map((it) => it.expectedAnswer || it.concept)
       .filter(Boolean)
@@ -7677,8 +7688,11 @@ export default function Tutor({
       return [
         `REPAIR SESSION (this entire short session IS the repair — there is no other lesson topic): the companion saved this ${targetLanguageName} material the learner found tricky recently: ${phraseList}.`,
         `Treat this as fresh practice in ${supportLanguageName} framing — never say they got it wrong before or present it as a test. Model a phrase, ask the learner to repeat or produce it, then use it in one tiny realistic exchange.`,
+        items.length > 1
+          ? "Give every one of these its own turn: once the learner produces one correctly, move to the next."
+          : "",
         "Stay on this material only — vary how it's practiced instead of introducing new topics. The app owns session completion; keep practicing in the selected personality until it ends the session.",
-      ].join(" ");
+      ].filter(Boolean).join(" ");
     }
     return [
       `REPAIR AGENDA (priority — run this ${isKickoff ? "first, before the regular lesson topic" : "before returning to the regular lesson topic"}): the companion saved these ${targetLanguageName} phrases the learner found tricky recently: ${phraseList}.`,
@@ -9502,6 +9516,8 @@ export default function Tutor({
               success: true,
               support: "prompted",
               observation: `Completed ${xpRequired} XP of Tutor repair practice with successful spoken turns.`,
+              // The judge recognized no phrase, so vouch only for the first.
+              practicedIds: (lesson.repairMemoryIds || []).slice(0, 1),
             },
           });
         }
@@ -10015,14 +10031,13 @@ export default function Tutor({
     const currentObjectiveItem =
       getOpenAIRegularTutorAgendaSnapshot()?.currentItem || null;
     // Routed repair: items the Daily Quest wants drilled here, if any.
-    const tutorRepairFocus = currentRepairFocus();
-    const repairFocusItems =
-      tutorRepairFocus?.surface === "tutor"
-        ? (tutorRepairFocus.plan?.items || [])
-            .map((it) => ({ concept: it.concept, answer: it.expectedAnswer }))
-            .filter((it) => it.concept)
-            .slice(0, REPAIR_MAX_ITEMS)
-        : [];
+    const repairFocusItems = getTutorRepairItems(currentRepairFocus()).map(
+      (it, index) => ({
+        number: index + 1,
+        concept: it.concept,
+        answer: it.expectedAnswer,
+      }),
+    );
 
     return [
       "You are a strict, language-neutral XP gate for a realtime language tutor.",
@@ -10088,7 +10103,7 @@ export default function Tutor({
         ? `Separately from "successful", set "objectiveAdvanced":true ONLY when this turn is a successful demonstration of that current agenda objective (per its evidence). A successful warm-up reply, side exchange, or answer about other lesson material keeps "objectiveAdvanced":false.`
         : "",
       repairFocusItems.length
-        ? `REPAIR WATCH: the Daily Quest routed a repair here for these weak spots from a previous day: ${JSON.stringify(repairFocusItems)}. Separately from the lesson XP judgment, set "repairAdvanced":true if THIS turn shows the learner correctly producing/using one of these phrases or concepts (even approximately, in their own words) — this clears today's repair, so only set it for a genuine, correct attempt at one of them.`
+        ? `REPAIR WATCH: the Daily Quest routed a repair here for these weak spots from a previous day: ${JSON.stringify(repairFocusItems)}. Separately from the lesson XP judgment, set "repairAdvanced":true if THIS turn shows the learner correctly producing/using one of these phrases or concepts (even approximately, in their own words) — this clears that weak spot, so only set it for a genuine, correct attempt at one of them. Set "repairItem" to the number of the weak spot this turn produced correctly, or got wrong when mistake=true; use 0 when the turn was about none of them.`
         : "",
       "Immediately previous tutor prompt:",
       `"""${String(latestAssistantText || "").slice(0, 1800)}"""`,
@@ -10107,7 +10122,7 @@ export default function Tutor({
         isQuiz ? ',"quizAnswered":true|false' : ""
       }${
         currentObjectiveItem ? ',"objectiveAdvanced":true|false' : ""
-      }${repairFocusItems.length ? ',"repairAdvanced":true|false' : ""}}`,
+      }${repairFocusItems.length ? ',"repairAdvanced":true|false,"repairItem":0' : ""}}`,
     ]
       .filter(Boolean)
       .join("\n");
@@ -10179,7 +10194,10 @@ export default function Tutor({
       if (parsed.mistake === true && hasConfidentOpenAIVerdict) {
         const slipConcept = String(parsed.concept || "").trim();
         const slipCorrection = String(parsed.correction || "").trim();
-        if (slipConcept || slipCorrection) {
+        const missedRepairItem = getTutorRepairItems(currentRepairFocus())[
+          Number(parsed.repairItem) - 1
+        ];
+        if (slipConcept || slipCorrection || missedRepairItem) {
           captureCompanionMemory({
             targetLang: targetLangRef.current,
             supportLang: supportLangRef.current || "en",
@@ -10190,29 +10208,43 @@ export default function Tutor({
             cefrLevel: selectedTutorLessonRef.current?.unit?.cefrLevel,
             sourceContext: "tutor",
             gradedOutcome: false,
+            repairMemoryId: missedRepairItem?.memoryId,
           });
         }
       }
 
       // Routed repair: the grader just confirmed the learner correctly produced
-      // one of the repair-agenda phrases (see REPAIR WATCH in the prompt). One
-      // good rep finishes the ephemeral repair session (stop + completion
-      // modal + one Repair-course increment). Self-terminating either way,
-      // since the next grader call won't see a focus once it's cleared.
+      // one of the repair-agenda phrases (see REPAIR WATCH in the prompt). Each
+      // phrase counts once; the step ends when all of them were said (stop +
+      // completion modal + one Repair-course increment). Self-terminating either
+      // way, since the next grader call won't see a focus once it's cleared.
       if (parsed.repairAdvanced === true) {
-        if (selectedTutorLessonRef.current?.isRepair) selectedTutorLessonRef.current.repairEvidence = { success: true, support: "prompted", observation: userMessage.slice(0, 600) };
         const tutorFocusNow = currentRepairFocus();
-        if (tutorFocusNow?.surface === "tutor") {
-          if ((selectedTutorLessonRef.current?.isRepair || selectedTutorLessonRef.current?.isGoal)) {
-            scheduleTutorRepairCompletion();
-          } else {
+        const repairItems = getTutorRepairItems(tutorFocusNow);
+        if (repairItems.length) {
+          const said =
+            tutorRepairSaidRef.current.plan === tutorFocusNow.plan
+              ? tutorRepairSaidRef.current.ids
+              : new Set();
+          const item =
+            repairItems[Number(parsed.repairItem) - 1] ||
+            repairItems.find((it) => !said.has(it.memoryId));
+          if (item) said.add(item.memoryId);
+          tutorRepairSaidRef.current = { plan: tutorFocusNow.plan, ids: said };
+          const evidence = {
+            success: true,
+            support: "prompted",
+            observation: userMessage.slice(0, 600),
+            practicedIds: [...said],
+          };
+          const isRepairSession = Boolean(selectedTutorLessonRef.current?.isRepair);
+          if (isRepairSession) selectedTutorLessonRef.current.repairEvidence = evidence;
+          if (!isRepairSession) {
             // Fallback: the focus rode on a regular lesson (no usable repair
             // phrases to build a session from) — silently bank the step.
-            void completeRepairFocus({
-              success: true,
-              support: "prompted",
-              observation: userMessage.slice(0, 600),
-            });
+            void completeRepairFocus(evidence);
+          } else if (repairItems.every((it) => said.has(it.memoryId))) {
+            scheduleTutorRepairCompletion();
           }
         }
       }

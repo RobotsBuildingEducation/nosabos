@@ -203,6 +203,7 @@ import { lockedInToastText } from "./utils/companionMemoryCopy";
 import VoiceConfirmationCard from "./components/VoiceConfirmationCard";
 import VoicePanelChoiceCard from "./components/VoicePanelChoiceCard";
 import useRepairFocusStore from "./hooks/useRepairFocusStore";
+import useRepairLessonStore from "./hooks/useRepairLessonStore";
 import useHandsFreeVoiceStore, {
   useHandsFreeVoiceAdapter,
 } from "./hooks/useHandsFreeVoiceStore";
@@ -284,6 +285,9 @@ import {
   resetTodayRepairArtifacts,
   runDailyBatch,
   shouldRunDailyBatch,
+  storeRepairPlan,
+  topUpRepairPlan,
+  getStoredBlueprint,
 } from "./utils/companionMemory";
 import {
   hasLegacyRootData,
@@ -303,7 +307,9 @@ import {
 } from "./utils/progressTracking";
 import {
   getLessonEarnedXp,
+  getRepairLessonXp,
   hasCompletedLessonXp,
+  isRepairLessonReady,
 } from "./utils/lessonProgress";
 import { awardXp } from "./utils/utils";
 import {
@@ -6957,6 +6963,12 @@ export default function App() {
       if (adoptedSession) adoptedSession.started = true;
       setPreparedLessonTicket(adoptedSession?.current || null);
 
+      if (enrichedLesson.isRepair) {
+        useRepairLessonStore
+          .getState()
+          .start({ npub: activeNpub, lessonId: enrichedLesson.id });
+      }
+
       // Set active lesson and persist it
       setActiveLesson(enrichedLesson);
       setLessonModuleNonce((nonce) => nonce + 1);
@@ -7437,6 +7449,7 @@ export default function App() {
           // appear the moment the objective completes, not after the writes
           // and the profile reload settle.
           lessonCompletionSequenceActiveRef.current = false;
+          useRepairLessonStore.getState().finish();
           // Repair XP is tagged "repairLesson" so it doesn't also advance the
           // separate Learn task; the plate count comes from
           // completeRepairLesson (uses the live focus, or the data embedded
@@ -9172,6 +9185,7 @@ export default function App() {
   const activeSkillTreeLessonProgress = activeLesson?.id
     ? userProgress.lessons?.[activeLesson.id]
     : null;
+  const repairLessonProgress = useRepairLessonStore((s) => s.progress);
   const goalLessonReady = isGoalLessonReady(
     user?.learningIntelligence?.[resolvedTargetLang],
     activeLesson,
@@ -9181,7 +9195,13 @@ export default function App() {
         user?.learningIntelligence?.[resolvedTargetLang],
         activeLesson.goalBlueprint,
       )
-    : getLessonEarnedXp(activeSkillTreeLessonProgress);
+    : activeLesson?.isRepair
+      ? getRepairLessonXp(repairLessonProgress, activeLesson)
+      : getLessonEarnedXp(activeSkillTreeLessonProgress);
+  const repairLessonReady = isRepairLessonReady(
+    repairLessonProgress,
+    activeLesson,
+  );
 
   // Completion is driven by the active lesson's own counter. Shared language
   // XP from Tutor, flashcards, conversations, or other surfaces cannot satisfy
@@ -9211,6 +9231,17 @@ export default function App() {
     triggerLessonCompletion,
     viewMode,
   ]);
+
+  // Same rule for a repair lesson, which counts its own points.
+  useEffect(() => {
+    if (
+      viewMode === "lesson" &&
+      repairLessonReady &&
+      !lessonCompletionTriggeredRef.current
+    ) {
+      triggerLessonCompletion("repair_goal");
+    }
+  }, [repairLessonReady, triggerLessonCompletion, viewMode]);
 
   // Passing a chapter's quiz finishes it. Passing it again changes nothing.
   const handleQuizPassed = useCallback(() => {
@@ -10842,8 +10873,8 @@ export default function App() {
     isLoadingApp,
   ]);
 
-  // Companion brain: expire stale memory once per day. Notes live through the
-  // day after capture (Day T+1 reinforcement), then this prunes them (Day T+2).
+  // Companion brain: once per day, remove the notes the learner is done with.
+  // Anything still waiting for practice stays in line.
   // Gated on a loaded user so it never runs against an empty store, and prune
   // itself only writes when it actually removed notes.
   const memoryPrunedRef = useRef("");
@@ -10957,6 +10988,46 @@ export default function App() {
     appLanguage,
     repairLessonCefrLevel,
     goalToday,
+  ]);
+
+  // Mistakes made after today's plan was written last night still get in when it
+  // has room. Runs once, before any of today's repair is done, and never on a
+  // day that is already cleared.
+  const repairTopUpRef = useRef("");
+  useEffect(() => {
+    if (isLoadingApp || !user || !activeNpub || !plateLangKey || !plateDayKey)
+      return;
+    const onceKey = `${activeNpub}:${plateLangKey}:${plateDayKey}`;
+    if (repairTopUpRef.current === onceKey) return;
+    if (
+      !user.companionBucketsLoaded?.[plateLangKey] ||
+      getStoredBlueprint(user, plateLangKey, plateDayKey)?.status !== "ready"
+    )
+      return;
+    repairTopUpRef.current = onceKey;
+    const repairsDone =
+      plateSnapshot.courses.find((course) => course.kind === "repair")?.count || 0;
+    if (plateSnapshot.isCleared || repairsDone > 0) return;
+    const plan = topUpRepairPlan({
+      plan: getStoredRepairPlan(user, plateLangKey, plateDayKey),
+      user,
+      targetLang: plateLangKey,
+      dayKey: plateDayKey,
+    });
+    if (!plan) return;
+    void storeRepairPlan({
+      npub: activeNpub,
+      targetLang: plateLangKey,
+      dayKey: plateDayKey,
+      plan,
+    });
+  }, [
+    isLoadingApp,
+    user,
+    activeNpub,
+    plateLangKey,
+    plateDayKey,
+    plateSnapshot,
   ]);
 
   // Repair surface (a short ephemeral flashcard pass) opens over the plate —
@@ -14374,6 +14445,7 @@ export default function App() {
     pendingPlateCelebrationRef.current = null;
     setPlateCelebration(null);
     endPlateSession();
+    useRepairLessonStore.getState().reset();
     await Promise.all([
       resetTodayPlate(activeNpub, resolvedTargetLang),
       resetGoalTask(activeNpub, resolvedTargetLang),

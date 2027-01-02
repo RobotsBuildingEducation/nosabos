@@ -105,7 +105,12 @@ export const frames = {
   },
 };
 
+export const plain = {
+  lest: "plan może zaginąć|kontrakt może zaginąć|list może zaginąć|dokument może zaginąć",
+};
+
 export const rules = {
+  here: "present",
   object: "case",
   quantity: "case",
   friend: "case",
@@ -114,4 +119,5 @@ export const rules = {
   exception: "case",
 };
 
-export const homeQuestions = ["Gdzie mieszkasz?", "Gdzie mieszkacie z rodziną?", "Gdzie mieszka Sara?", "Gdzie mieszkają twoi znajomi?"];
+// What a card teaches when it differs from the rest of its pattern.
+export const points = { work: { 1: ["w pracy", "atWork"] } };

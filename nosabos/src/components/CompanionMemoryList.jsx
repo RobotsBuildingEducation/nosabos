@@ -2,11 +2,11 @@
 //
 // The "companion brain" view inside the Memory drawer: a short, bounded list
 // of what the companion saved to practice. Today's captures read "Saved for
-// tomorrow"; earlier sessions' slips (kept up to 14 days) show whether they're
+// tomorrow"; earlier sessions' slips (kept until repaired) show whether they're
 // waiting for repair, scheduled for a follow-up check, back in practice after
 // a miss, or locked in for good. A "This week" row recaps the payoff.
 import React, { useEffect, useMemo, useState } from "react";
-import { Badge, Box, HStack, Text, VStack } from "@chakra-ui/react";
+import { Badge, Box, Button, HStack, Text, VStack } from "@chakra-ui/react";
 
 import useUserStore from "../hooks/useUserStore";
 import {
@@ -136,7 +136,6 @@ const STATUS_ACCENT = {
   check_due: { fg: "#D97706", bg: "rgba(217, 119, 6, 0.15)" },
   locked_in: { fg: "#15803D", bg: "rgba(22, 163, 74, 0.16)" },
   reopened: { fg: "#BE123C", bg: "rgba(225, 29, 72, 0.12)" },
-  expiring: { fg: "#C2620E", bg: "rgba(194, 98, 14, 0.16)" },
 };
 
 // Resolve the display status for one note relative to today.
@@ -153,13 +152,7 @@ function resolveStatus(note, isPriorSession, todayKey) {
     return "reopened";
   }
   if (note.status === MEMORY_STATUS.usedInQuest) return "used_in_quest";
-  if (isPriorSession) {
-    if (note.expiresAfterDayKey && note.expiresAfterDayKey <= todayKey) {
-      return "expiring";
-    }
-    return "queued_for_repair";
-  }
-  return "captured";
+  return isPriorSession ? "queued_for_repair" : "captured";
 }
 
 // A compact "label: value" row used for the answer / correction lines.
@@ -364,6 +357,10 @@ function SectionHeading({ children }) {
   );
 }
 
+// The line can get long, so the drawer opens with its newest cards only.
+const EARLIER_NOTES_SHOWN = 10;
+const SUMMARY_MAX_NOTES = 40;
+
 export default function CompanionMemoryList({ targetLang = "es", lang = "en" }) {
   const user = useUserStore((s) => s.user);
 
@@ -376,6 +373,13 @@ export default function CompanionMemoryList({ targetLang = "es", lang = "en" }) 
     };
   }, [user, targetLang, todayKey]);
 
+  const [showAll, setShowAll] = useState(false);
+  const shownEarlier = useMemo(
+    () => (showAll ? yesterdays : yesterdays.slice(0, EARLIER_NOTES_SHOWN)),
+    [showAll, yesterdays],
+  );
+  const hiddenCount = yesterdays.length - shownEarlier.length;
+
   const hasAny = todays.length > 0 || yesterdays.length > 0;
   const weekly = useMemo(
     () => getMemoryWeeklyStats(user, targetLang),
@@ -383,14 +387,14 @@ export default function CompanionMemoryList({ targetLang = "es", lang = "en" }) 
   );
   const showWeekly = weekly.repaired + weekly.lockedIn + weekly.reopened > 0;
   useEffect(() => {
-    const notes = [...todays, ...yesterdays];
+    const notes = [...todays, ...shownEarlier];
     if (!notes.length) return;
     void ensureCompanionMemoryLocalization({
       targetLang,
       supportLang: lang,
       notes,
     });
-  }, [todays, yesterdays, targetLang, lang]);
+  }, [todays, shownEarlier, targetLang, lang]);
 
   // Plain-text AI digest of the whole log (Flash-Lite). Keyed to the log's
   // content signature inside getOrBuildMemorySummary, so this effect is free
@@ -400,7 +404,7 @@ export default function CompanionMemoryList({ targetLang = "es", lang = "en" }) 
     getCachedMemorySummaryText(targetLang, lang),
   );
   useEffect(() => {
-    const notes = [...todays, ...yesterdays];
+    const notes = [...todays, ...yesterdays].slice(0, SUMMARY_MAX_NOTES);
     if (!notes.length) {
       setSummary("");
       return undefined;
@@ -528,7 +532,7 @@ export default function CompanionMemoryList({ targetLang = "es", lang = "en" }) 
                 {memoryCopy(lang, MEMORY_DRAWER_COPY.yesterdayHeading)}
               </SectionHeading>
               <VStack align="stretch" spacing={2}>
-                {yesterdays.map((note) => (
+                {shownEarlier.map((note) => (
                   <MemoryCard
                     key={note.id}
                     note={note}
@@ -538,6 +542,21 @@ export default function CompanionMemoryList({ targetLang = "es", lang = "en" }) 
                   />
                 ))}
               </VStack>
+              {hiddenCount > 0 ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  w="100%"
+                  mt={2}
+                  color="var(--app-text-secondary)"
+                  onClick={() => setShowAll(true)}
+                >
+                  {memoryCopy(lang, MEMORY_DRAWER_COPY.showMore).replace(
+                    "{count}",
+                    hiddenCount,
+                  )}
+                </Button>
+              ) : null}
             </Box>
           ) : null}
         </VStack>

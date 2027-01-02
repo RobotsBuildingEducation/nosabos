@@ -15,7 +15,7 @@ export default deck("es", "B1", {
       "scene-or-event",
       pick(
         "[Dormía/Dormí] cuando sonó el teléfono.",
-        "Cocinaba cuando [llegó/llegaba] Ana.",
+        "Cocinaba cuando [llegó/llegará] Ana.",
         "[Llovía/Llovió] cuando salimos de casa.",
         "Caminaba por el parque cuando [vi/veía] a Luis.",
       ),
@@ -53,7 +53,7 @@ export default deck("es", "B1", {
       "small-word",
       pick(
         "Dejé [de/a] fumar.",
-        "Volvió [a/de] llamar.",
+        "Volvió [a/en] llamar.",
         "Sigo [trabajando/trabajar] aquí.",
         "¿Cuándo vas a dejar de [gritar/gritando]?",
       ),

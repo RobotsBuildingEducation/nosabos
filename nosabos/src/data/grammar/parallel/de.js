@@ -39,7 +39,7 @@ export const frames = {
     when: "Wann [fängt/fangen] ~ an?",
     can: "[Kannst/Kann] du heute ~?",
     because: "Wir blieben zu Hause, [weil] ~.",
-    perhaps: "Vielleicht [muss/müssen] sie ~.",
+    perhaps: "Vielleicht [muss/musst] sie ~.",
     request: "[Könnte/Könnten] ich bitte etwas ~ haben?",
   },
   "A2": {
@@ -50,7 +50,7 @@ export const frames = {
       "Sie sind gestern nach Hause [gehen>gegangen].",
     ],
     object: "~ hat [mich/mir] angerufen.",
-    more: "Wir brauchen mehr ~ [als/denn] gestern.",
+    more: "Wir brauchen mehr ~ [als/wie] gestern.",
     did: "[Hat/Haben] ~ gestern angerufen?",
     plan: "Wir haben vor, [zu/zum] ~.",
     while: "~ arbeitete, [als] ich anrief.",
@@ -93,10 +93,22 @@ export const frames = {
     exception: "Alle Kopien [bis auf/bis von] eine wurden nach ~ geschickt.",
     rhetorical: "Was [können>könnte] ~ zum Rücktritt bewogen haben?",
     lest: "Sie behielt eine Kopie, [falls] ~ verloren gehen sollte.",
-    concession: "So sehr ~ sich auch [bemühen>bemühte], nichts änderte sich.",
+    concession: "Sosehr ~ sich auch [bemühen>bemühte], nichts änderte sich.",
     unreal: "[Wäre/Würde] ~ informiert worden, hätte sich das vermeiden lassen.",
     formal: "[Sei/Ist] dem, wie ihm wolle, wir müssen ~.",
   },
+};
+
+// How the second idea of a "join" card reads on its own, before the joining word
+// moves the verb.
+export const plain = {
+  because: "es regnete|es war kalt|es war dunkel|es schneite",
+  although: "es regnete|es war kalt|es war dunkel|es schneite",
+  while: "ich rief an",
+  purpose: "bleiben|helfen|gehen|arbeiten",
+  provided: "du hältst dich an die Regeln",
+  immediate: "das Telefon klingelte",
+  lest: "der Plan könnte verloren gehen|der Vertrag könnte verloren gehen|der Brief könnte verloren gehen|der Text könnte verloren gehen",
 };
 
 export const rules = {
@@ -108,5 +120,3 @@ export const rules = {
   because: "order",
   although: "order",
 };
-
-export const homeQuestions = ["Wo wohnst du?", "Wo wohnt ihr als Familie?", "Wo wohnt Sara?", "Wo wohnen deine Freunde?"];

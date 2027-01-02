@@ -54,6 +54,9 @@ export function grammarSequence(cards) {
   return [...levels.values()].flatMap(sequenceLevel);
 }
 
+// "What does this mean?" and "Which one fits?" are different things to do.
+const formatOf = (card) => card?.sentence?.instruction ?? card?.sentence?.task ?? card?.kind;
+
 function sequenceLevel(cards) {
   const positions = new Map();
   const rounds = [];
@@ -69,7 +72,7 @@ function sequenceLevel(cards) {
   for (const round of rounds) {
     const buckets = new Map();
     for (const card of round) {
-      const task = card.sentence?.task ?? card.kind;
+      const task = formatOf(card);
       if (!buckets.has(task)) buckets.set(task, []);
       buckets.get(task).push(card);
     }
@@ -80,7 +83,7 @@ function sequenceLevel(cards) {
         const repeat = lastSeen.get(task) === sequence.length - 1;
         // If one format dominates a level, spread its unavoidable pairs
         // throughout the round instead of exhausting other tasks early.
-        if (repeat && (bucket.length * 2 <= remaining || sequence.at(-2)?.sentence?.task === task)) {
+        if (repeat && (bucket.length * 2 <= remaining || formatOf(sequence.at(-2)) === task)) {
           return -sequence.length - 1;
         }
         if (bucket.length * 2 >= remaining) return 2;

@@ -29,7 +29,7 @@ export const frames = {
       "アンナはここ[で/を]働いています。",
       "私たち[は/を]仕事中です。",
       "彼はここ[で/に]勉強しています。",
-      "彼らはここ[で/を]教えています。",
+      "彼らはここ[で/に]教えています。",
     ],
     friend: "~は私[の/を]友達です。",
     quantity: "~に本がたくさん[あります/います]。",
@@ -62,7 +62,7 @@ export const frames = {
   "B1": {
     since: "~は五月[から/を]ここに住んでいます。",
     self: "~はけが[を/に]しました。",
-    relative: "電話を[かける>かけた]女性は~に住んでいます。",
+    relative: "電話を[かけた/かけたの]女性は~に住んでいます。",
     indirect: "~がどこに住んでいる[か/が]知っていますか。",
     purpose: "~[ために]早く来ました。",
     although: "~[のに]出かけました。",
@@ -72,7 +72,7 @@ export const frames = {
   "B2": {
     already: "昼までに~はもう[帰る>帰っていました]。",
     passive: "昨日、~に署名が[する>されました]。",
-    participle: "五月に[書く>書かれた]~を見つけました。",
+    participle: "五月に[書かれた/書かれたの]~を見つけました。",
     confirm: "~から電話がありました[よね/をね]。",
     arrange: "~を[翻訳する>翻訳して]もらいました。",
     despite: "雨[にもかかわらず/にかかわると]、~は出かけました。",
@@ -113,4 +113,8 @@ export const rules = {
   focus: "particle",
 };
 
-export const homeQuestions = ["どこに住んでいますか。", "家族とどこに住んでいますか。", "サラさんはどこに住んでいますか。", "友達はどこに住んでいますか。"];
+// What each card teaches when a pattern has more than one point.
+export const points = { work: ["placeParticle", "topicParticle", "placeParticle", "placeParticle"] };
+
+// The pattern as it looks beside its translation.
+export const shapes = { command: "ここで…ことは禁止されています" };

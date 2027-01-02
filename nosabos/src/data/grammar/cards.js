@@ -31,7 +31,7 @@ function startOf(answer, marks) {
   return word.slice(0, Math.max(1, Math.min(3, word.length - 1)));
 }
 
-function sentence(task, marked, shown, alsoRight = []) {
+export function sentence(task, marked, shown, alsoRight = []) {
   const answer = clean(marked);
   const offsets = marksOf(marked);
   return {
@@ -144,56 +144,5 @@ export function deck(language, level, threads) {
         id: `${idOf(slug)}:${index + 1}`,
       })),
     })),
-  );
-}
-
-// Slashes delimit three grammatical units, preserving spaces in the solution.
-// The cue order stays stable for a given exercise across languages and reloads.
-export function order(rows, slug, detail, patternIndex, prompts) {
-  const permutations = [[1, 2, 0], [2, 0, 1], [1, 0, 2], [2, 1, 0], [0, 2, 1]];
-  const offset = [...slug].reduce((value, char) => value + char.charCodeAt(0), 0);
-  return each("build", rows, (row, index) => {
-    const parts = row.split("/");
-    const cues = parts.map(part => part.trim().replace(/[.,?¿!;،؟。！？、।]+$/u, "").trim());
-    // Rotate within each 16-card pattern without reordering its saved IDs.
-    // Keep the variable detail visible so siblings have distinct questions.
-    const task = ["order", "complete", "compose"][(index + patternIndex) % 3];
-    const fixed = [0, 1, 2].filter(i => i !== detail);
-    const gap = detail === 1 ? 2 : 1;
-    const mark = (i) => {
-      const marked = [...parts];
-      marked[i] = parts[i].replace(cues[i], `[${cues[i]}]`);
-      return marked.join("");
-    };
-    if (task === "complete") {
-      // Two patterns can otherwise produce the same prompt, e.g. I ___ go.
-      for (const i of [gap, fixed.find(i => i !== gap)]) {
-        const model = mark(i);
-        const from = model.replace(/\[[^\]]+\]/, "___");
-        if (prompts.has(from)) continue;
-        prompts.add(from);
-        const [before, after] = from.split("___");
-        return sentence(task, model, { from, before, after });
-      }
-    }
-    if (task === "compose") {
-      for (const other of fixed.sort((a, b) => cues[b].length - cues[a].length)) {
-        const [left, right] = [detail, other].sort().map(i => cues[i]);
-        const from = `${left} + ${right}`;
-        if (prompts.has(from)) continue;
-        prompts.add(from);
-        return sentence(task, mark(fixed.find(i => i !== other)), { left, right, from });
-      }
-    }
-    const from = permutations[(offset + index) % permutations.length].map(i => cues[i]).join(" · ");
-    return sentence("order", mark(1), { from });
-  });
-}
-
-// The answer models one valid response. The question determines the person,
-// while the place and the learner's phrasing are open.
-export function respond(questions, examples) {
-  return each("meet", examples, (marked, index) =>
-    sentence("respond", marked, { from: questions[index] }),
   );
 }

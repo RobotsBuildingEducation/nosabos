@@ -7,7 +7,7 @@ import { legacyGrammarExercises, splitGrammarProgress } from "../utils/grammarMi
 import { COURSE_PROGRESS_COLLECTION, toCourseLevelKey } from "../utils/courseProgress";
 import { GRAMMAR_COUNTS } from "../data/grammar/constants";
 import { grammarCopy } from "../data/grammar/copy";
-import { captureCompanionMemory, completeRepairFocus } from "../utils/companionMemory";
+import { captureCompanionMemory, completeRepairFocus, noteRepairMiss } from "../utils/companionMemory";
 import {
   currentGoalFocus,
   recordGoalAttempt,
@@ -42,7 +42,11 @@ function saveGrammarMemory(npub, lang, card, expectedAnswer, userAnswer = "", as
 }
 
 function recordAttempt(npub, lang, result, focus = null) {
-  const { card, sentence, correct, answer, revealed, hints } = result;
+  const { card, sentence, correct, revealed, hints } = result;
+  // On a "what does this mean?" card the answer is in the app's language, so
+  // it is kept next to the sentence it was given for.
+  const read = (meaning) => sentence.answer + " = " + meaning;
+  const answer = sentence?.optionsInAppLanguage && result.answer ? read(result.answer) : result.answer;
   const targetLang = card.language;
   const concept = card.name;
   const skillTag = card.label;
@@ -84,10 +88,16 @@ function recordAttempt(npub, lang, result, focus = null) {
       concept,
     })).catch((error) => console.warn("Grammar score", error));
   }
+  if (focus?.plan && !correct) {
+    // The rule stays open through its first note, and comes back tomorrow.
+    void noteRepairMiss({ npub, targetLang, memoryIds: [focus.plan.items?.[0]?.memoryId] })
+      .catch((error) => console.warn("Grammar repair miss", error));
+  }
   // Focused decks own their own outcome history and never reschedule cards.
   if (focus) return;
   if (!correct) {
-    saveGrammarMemory(npub, lang, card, result.correction || result.exampleAnswer || sentence.answer, answer);
+    saveGrammarMemory(npub, lang, card, result.correction || result.exampleAnswer
+      || (sentence.optionsInAppLanguage ? read(sentence.correct) : sentence.answer), answer);
     if (!revealed && card.buildsOn.length) {
       const prerequisite = card.buildsOn[0].replace(
         "grammar:" + targetLang + ":",
@@ -112,7 +122,13 @@ async function completeFocusIfReady(focus, { entries, outcomes, ownerKey }) {
   if (focus.blueprint && currentGoalFocus("grammar") === focus) {
     await recordGoalAttempt(focus, { ...evidence, id: ownerKey });
   } else if (!focus.blueprint && currentRepairFocus() === focus) {
-    await completeRepairFocus(evidence);
+    // These exercises practice one rule, so notes about another one stay open.
+    const [lead, ...related] = focus.plan.items || [];
+    await completeRepairFocus({
+      ...evidence,
+      practicedIds: [lead, ...related.filter((item) => item.skillTag === lead?.skillTag)]
+        .map((item) => item?.memoryId).filter(Boolean),
+    });
   }
 }
 

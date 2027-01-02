@@ -2,12 +2,12 @@ export const words = {
   person: "Mia|Anna|Sara|Emma|Nina",
   city: "i mBeirlín|i bPáras|i Londain|sa Róimh|i Maidrid",
   food: "rís|arán|cáis|anraith|iasc",
-  action: "fanacht|fanacht anseo|cabhrú|imeacht|obair",
+  action: "fanacht|fanacht anseo|cabhrú|imeacht|oibriú",
   reason: "go raibh sé déanach|go raibh sé ag cur báistí|go raibh sé fuar|go raibh sé dorcha|go raibh sé ag cur sneachta",
   item: "an tuairisc|an plean|an conradh|an téacs|an doiciméad",
   hour: "sé|seacht|hocht|naoi|deich",
   more: "ríse|aráin|cáise|anraith|éisc",
-  purpose: "fanacht|fanacht anseo|cabhrú|imeacht|oibriú",
+  command: "fanacht|fanacht|cabhrú|imeacht|oibriú",
   barely: "go Beirlín|go Páras|go Londain|go dtí an Róimh|go Maidrid",
   exception: "go Beirlín|go Páras|go Londain|go dtí an Róimh|go Maidrid",
 };
@@ -31,7 +31,7 @@ export const frames = {
   "A1": {
     work: [
       "[Bíonn/Bím] Anna ag obair anseo.",
-      "[Táimid/Táim] ag an obair.",
+      "[Táimid/Tá] ag an obair.",
       "[Bíonn/Bímid] sé ag staidéar anseo.",
       "[Bíonn/Bím] siad ag múineadh anseo.",
     ],
@@ -92,7 +92,7 @@ export const frames = {
     immediate: "A luaithe a [tar>tháinig] ~, ghlaoigh an fón.",
     focus: "Ba í ~ [a/ar] d’ardaigh an cheist.",
     exception: "Seoladh na cóipeanna go léir [seachas/seachas ag] ceann amháin ~.",
-    rhetorical: "Cad a [spreag>spreagfadh] ~ chun éirí as?",
+    rhetorical: "Cad a spreagfadh ~ [chun/chuig] éirí as?",
     lest: "Choinnigh sí cóip [ar eagla go] gcaillfí ~.",
     concession: "Dá mhéad iarracht a rinne ~, níor [athraigh/athraíonn] aon rud.",
     unreal: "Dá [gcuirfí/cuirfear] ~ ar an eolas, d’fhéadfaí é seo a sheachaint.",
@@ -100,8 +100,18 @@ export const frames = {
   },
 };
 
+// How the second idea of a "join" card reads on its own, before the joining word
+// changes the verb.
+export const plain = {
+  because: "bhí sé ag cur báistí|bhí sé fuar|bhí sé dorcha|bhí sé ag cur sneachta",
+  although: "bhí sé ag cur báistí|bhí sé fuar|bhí sé dorcha|bhí sé ag cur sneachta",
+  provided: "cloífidh tú leis na rialacha",
+  lest: "d’fhéadfaí an plean a chailleadh|d’fhéadfaí an conradh a chailleadh|d’fhéadfaí an téacs a chailleadh|d’fhéadfaí an doiciméad a chailleadh",
+};
+
 export const rules = {
-  work: "auxiliary",
+  here: "being",
+  work: "present",
   friend: "pronoun",
   where: "mutation",
   when: "mutation",
@@ -110,5 +120,3 @@ export const rules = {
   unreal: "mutation",
   self: "pronoun",
 };
-
-export const homeQuestions = ["Cá bhfuil tú i do chónaí?", "Cá bhfuil tú féin agus do theaghlach in bhur gcónaí?", "Cá bhfuil Sara ina cónaí?", "Cá bhfuil do chairde ina gcónaí?"];

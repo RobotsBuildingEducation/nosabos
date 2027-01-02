@@ -37,7 +37,7 @@ export const frames = {
   effort: "Udało /mi się /~.",
   even: "Kontynuowaliśmy, /chociaż /~.",
   possible: "Być może /będę musiał /~.",
-  suggest: "Dlaczego /nie spotkamy się /~?",
+  suggest: "Dlaczego /by się nie spotkać /~?",
   knew: "Wiedziałem, /że /~.",
   unless: "W razie potrzeby /mogę /~.",
   expected: "Miałem /za zadanie /~.",

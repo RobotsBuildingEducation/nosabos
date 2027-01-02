@@ -28,7 +28,7 @@ export const frames = {
       "Я [здесь/сюда].",
       "Сумка [здесь/сюда].",
     ],
-    where: "[Где/Куда] ~?",
+    where: "[Где/Кого] ~?",
     want: "Я хочу ~.",
     together: "У нас есть ~ [и] вода.",
     maybe: "Может быть, в ~.",
@@ -37,7 +37,7 @@ export const frames = {
   "A1": {
     work: [
       "Анна здесь [работает/работают].",
-      "Мы [на/в] работе.",
+      "Мы [на/у] работе.",
       "Он здесь [учится/учатся].",
       "Они здесь [преподают/преподаёт].",
     ],
@@ -106,7 +106,12 @@ export const frames = {
   },
 };
 
+export const plain = {
+  lest: "план может потеряться|контракт может потеряться|договор может потеряться|документ может потеряться",
+};
+
 export const rules = {
+  here: "here",
   object: "case",
   quantity: "case",
   friend: "agreement",
@@ -116,4 +121,5 @@ export const rules = {
   exception: "case",
 };
 
-export const homeQuestions = ["Где ты живёшь?", "Где вы живёте всей семьёй?", "Где живёт Сара?", "Где живут твои друзья?"];
+// What a card teaches when it differs from the rest of its pattern.
+export const points = { work: { 1: ["на работе", "atWork"] } };

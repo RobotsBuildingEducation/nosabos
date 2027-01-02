@@ -71,3 +71,49 @@ export function isGoalLessonReady(bucket, lesson) {
     { earnedXp: getGoalPreparationXp(bucket, blueprint) }, lesson.xpReward,
   );
 }
+
+// Repair lessons are practice outside the learning path, so their points are
+// counted here per lesson instead of in a saved lesson record. Reopening an
+// unfinished lesson keeps its points; a finished one starts over.
+export function startRepairLesson(progress, { npub, lessonId }) {
+  if (
+    progress?.lessonId === lessonId &&
+    progress.npub === npub &&
+    !progress.finished
+  )
+    return progress;
+  return { npub, lessonId, earnedXp: 0, attemptIds: [], finished: false };
+}
+
+export function addRepairLessonXp(
+  progress,
+  { lessonId, amount, attemptId = "" },
+) {
+  // Points from any other lesson or mode never move the open repair lesson.
+  if (!progress || progress.lessonId !== lessonId || !(Number(amount) > 0))
+    return progress;
+  // A retried save must not count the same answer twice.
+  if (attemptId && progress.attemptIds.includes(attemptId)) return progress;
+  return {
+    ...progress,
+    earnedXp: getLessonEarnedXp(progress) + Number(amount),
+    attemptIds: attemptId
+      ? [...progress.attemptIds, attemptId]
+      : progress.attemptIds,
+  };
+}
+
+export function getRepairLessonXp(progress, lesson) {
+  return progress && progress.lessonId === lesson?.id
+    ? getLessonEarnedXp(progress)
+    : 0;
+}
+
+export function isRepairLessonReady(progress, lesson) {
+  return (
+    Boolean(lesson?.isRepair && progress) &&
+    progress.lessonId === lesson.id &&
+    !progress.finished &&
+    hasCompletedLessonXp(progress, lesson.xpReward)
+  );
+}

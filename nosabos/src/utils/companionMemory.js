@@ -16,7 +16,7 @@ import {
 //
 // The "companion brain": a bounded, session-aware memory of the learner's
 // recent weak spots. Captures high-signal mistakes during a session (Day T),
-// carries them across skipped days (up to 14 days) until repaired, then
+// keeps them in line until they are repaired, however long that takes, then
 // schedules a cold retention check a few days later before retiring them.
 //
 // Storage lives in bounded per-language companion docs and per-day quest docs.
@@ -58,9 +58,7 @@ import {
 } from "../constants/languages";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const MEMORY_RETENTION_DAYS = 14;
 const REINFORCED_VERIFY_DELAY_DAYS = 3;
-const REINFORCED_VERIFY_WINDOW_DAYS = 10;
 const SUPPORT_SCRIPT_REQUIREMENTS = {
   ar: { name: "Arabic script", pattern: /[\u0600-\u06ff]/u },
   hi: { name: "Devanagari script", pattern: /[\u0900-\u097f]/u },
@@ -409,6 +407,19 @@ export function getTodaysCapturedNotes(user, targetLang, now = new Date()) {
   );
 }
 
+// Time alone never removes a note. It leaves the day after its later check was
+// passed (or after its repair, for old notes that never had a check).
+function isRetiredNote(note, todayKey) {
+  if (note.status === MEMORY_STATUS.expired) return true;
+  if (note.status !== MEMORY_STATUS.reinforced) return false;
+  if (note.verifyAfterDayKey && (Number(note.verificationCount) || 0) < 2) {
+    return false;
+  }
+  const doneDayKey =
+    note.lastReinforcedDayKey || note.usedInQuestDayKey || note.createdDayKey || "";
+  return doneDayKey < todayKey;
+}
+
 export function isNoteDueForVerification(note, todayKey) {
   if (!note || !todayKey) return false;
   if (note.status !== MEMORY_STATUS.reinforced) return false;
@@ -416,30 +427,18 @@ export function isNoteDueForVerification(note, todayKey) {
   if (typeof note.verifyAfterDayKey !== "string" || !note.verifyAfterDayKey) {
     return false;
   }
-  const notExpired =
-    typeof note.expiresAfterDayKey !== "string" ||
-    !note.expiresAfterDayKey ||
-    note.expiresAfterDayKey >= todayKey;
-  return notExpired && note.verifyAfterDayKey <= todayKey;
+  return note.verifyAfterDayKey <= todayKey;
 }
 
-// Notes from any prior session still within their retention window — survives
-// skipped days so learners don't lose weak spots just because they missed a
-// calendar day. Also surfaces reinforced notes whose spaced retention check is
+// Notes from any prior session that still need practice, however old, so
+// learners don't lose weak spots because they skipped days or had too many. Also surfaces reinforced notes whose spaced retention check is
 // now due.
 export function getReusableMemory(user, targetLang, now = new Date()) {
   const todayKey = getCompanionDayKey(now);
   if (!todayKey) return [];
   return getCompanionNotes(user, targetLang).filter((n) => {
     if (!n?.createdDayKey || n.createdDayKey >= todayKey) return false;
-    if (n.status === MEMORY_STATUS.expired) return false;
-    if (
-      typeof n.expiresAfterDayKey === "string" &&
-      n.expiresAfterDayKey &&
-      n.expiresAfterDayKey < todayKey
-    ) {
-      return false;
-    }
+    if (isRetiredNote(n, todayKey)) return false;
     if (n.status === MEMORY_STATUS.reinforced) {
       return isNoteDueForVerification(n, todayKey);
     }
@@ -454,14 +453,7 @@ export function getPriorSessionNotes(user, targetLang, now = new Date()) {
   if (!todayKey) return [];
   return getCompanionNotes(user, targetLang).filter((n) => {
     if (!n?.createdDayKey || n.createdDayKey >= todayKey) return false;
-    if (n.status === MEMORY_STATUS.expired) return false;
-    if (
-      typeof n.expiresAfterDayKey === "string" &&
-      n.expiresAfterDayKey &&
-      n.expiresAfterDayKey < todayKey
-    ) {
-      return false;
-    }
+    if (isRetiredNote(n, todayKey)) return false;
     return true;
   });
 }
@@ -540,15 +532,23 @@ function resolveNpub(npub) {
   return "";
 }
 
-const MEMORY_MAX_NOTES = 40;
+// All notes of a language share one saved document, so there has to be a limit.
+// It is far above what a learner collects in normal use.
+const MEMORY_MAX_NOTES = 200;
 
-// Notes arrive newest first. Help is asked for far more often than answers are
-// missed, so when the log is full the oldest help notes leave before any mistake.
+// Notes arrive newest first. If the log is ever full, what was already repaired
+// leaves first, then looked-up answers, and mistakes still waiting leave last.
 function trimMemoryNotes(notes = []) {
   const overflow = notes.length - MEMORY_MAX_NOTES;
   if (overflow <= 0) return notes;
-  const dropped = new Set(notes.filter((n) => n?.assisted).slice(-overflow));
-  return notes.filter((n) => !dropped.has(n)).slice(0, MEMORY_MAX_NOTES);
+  const isRepaired = (n) => n?.status === MEMORY_STATUS.reinforced;
+  const leaving = [
+    (n) => isRepaired(n),
+    (n) => !isRepaired(n) && n?.assisted,
+    (n) => !isRepaired(n) && !n?.assisted,
+  ].flatMap((belongs) => notes.filter(belongs).reverse());
+  const dropped = new Set(leaving.slice(0, overflow));
+  return notes.filter((n) => !dropped.has(n));
 }
 
 function mergeMemoryNotes(remoteNotes = [], localNotes = []) {
@@ -763,6 +763,24 @@ async function persistBucket(rawNpub, langKey, bucket) {
 /* -----------------------------------
    Capture (Day T) — cheap, no AI
 ----------------------------------- */
+// How often the learner really got this wrong. Looking at an answer is not a
+// mistake, and notes saved before the count existed fall back to severity.
+function noteMisses(note) {
+  if (note?.assisted) return 0;
+  return Number(note?.misses) || Number(note?.severity) || 1;
+}
+
+// Everything that puts a note back in line for repair, from tomorrow on.
+function reopenedNoteFields(dayKey) {
+  return {
+    status: MEMORY_STATUS.captured,
+    queuedDayKey: dayKey,
+    verificationCount: 0,
+    verifyAfterDayKey: null,
+    expiresAfterDayKey: null,
+  };
+}
+
 function buildMemoryNote({
   concept,
   userAnswer,
@@ -819,12 +837,9 @@ function buildMemoryNote({
     correction: String(expectedAnswer || "").slice(0, 240), // the right form
     tip: "", // one short improvement tip (support language)
     enriched: false,
-    // Survives skipped days (up to MEMORY_RETENTION_DAYS) until repaired, then
-    // schedules a spaced retention check before expiring cleanly.
-    expiresAfterDayKey:
-      shiftDayKey(dayKey, MEMORY_RETENTION_DAYS) ||
-      getLocalDayKey(new Date(now.getTime() + MEMORY_RETENTION_DAYS * DAY_MS)) ||
-      "",
+    // Waits in line from this day until it is repaired; never runs out.
+    queuedDayKey: dayKey,
+    expiresAfterDayKey: null,
     usedInQuestDayKey: null,
     verificationCount: 0,
     verifyAfterDayKey: null,
@@ -1179,6 +1194,7 @@ export async function captureCompanionMemory({
   gradedOutcome = true,
   assisted = false,
   helpText = "", // what the help said, so the note can name the right answer
+  repairMemoryId = "", // the note this exercise is repairing, when known
   now = new Date(),
 }) {
   // Tutor, Conversations, and Flashcards capture without an npub prop; resolve
@@ -1230,6 +1246,12 @@ export async function captureCompanionMemory({
     }
     return null;
   }
+  const stepMemoryIds = currentRepairFocus()?.plan?.memoryIds || [];
+  if (repairMemoryId && stepMemoryIds.includes(repairMemoryId)) {
+    // Flipping a card is how self-rated recall works, so only a miss counts.
+    if (assisted) return null;
+    return noteRepairMiss({ npub, targetLang: langKey, memoryIds: [repairMemoryId], now });
+  }
   const trimmedConcept = cleanMemoryConceptForSupportLanguage(
     concept,
     normalizedSupportLang,
@@ -1252,21 +1274,47 @@ export async function captureCompanionMemory({
       (n) => normalizeConceptKey(n.concept) === conceptKey && n.skillTag,
     )?.skillTag ||
     "";
-  const dupeIndex = notes.findIndex(
+  const sameSlip = (n) =>
+    n.sourceMode === sourceMode &&
+    normalizeConceptKey(n.concept) === conceptKey;
+  let dupeIndex = notes.findIndex(
     (n) =>
       n.createdDayKey === dayKey &&
       ((inheritedTag && n.skillTag && n.skillTag === inheritedTag) ||
-        (n.sourceMode === sourceMode &&
-          normalizeConceptKey(n.concept) === conceptKey)),
+        sameSlip(n)),
   );
+  // The same word, sound or exercise from an earlier day is still one weak
+  // spot. Different examples of one grammar rule stay separate notes.
+  if (dupeIndex < 0) {
+    // Words also match on the answer: their tag may have been renamed since.
+    const wordKey = inheritedTag.startsWith("vocab:")
+      ? normalizeConceptKey(expectedAnswer)
+      : "";
+    dupeIndex = notes.findIndex(
+      (n) =>
+        !isRetiredNote(n, dayKey) &&
+        ((/^(vocab|phonics):/.test(inheritedTag) &&
+          n.skillTag === inheritedTag) ||
+          (wordKey &&
+            n.errorType === "vocabulary" &&
+            normalizeConceptKey(n.expectedAnswer) === wordKey) ||
+          sameSlip(n)),
+    );
+  }
 
   if (assisted && dupeIndex >= 0) return notes[dupeIndex];
 
   let stored;
   let shouldEnrich = false;
+  let missedAgainLater = false;
+  let stats = bucket.stats;
   if (dupeIndex >= 0) {
-    // Same slip again today — strengthen the signal rather than duplicate it.
+    // Same slip again — strengthen the signal rather than duplicate it.
     const existing = notes[dupeIndex];
+    missedAgainLater = existing.createdDayKey !== dayKey;
+    if (existing.status === MEMORY_STATUS.reinforced) {
+      stats = bumpMemoryStats(stats, dayKey, { reopened: 1 });
+    }
     const supportLanguageChanged =
       normalizeMemorySupportLang(existing.supportLang) !==
       normalizedSupportLang;
@@ -1286,8 +1334,17 @@ export async function captureCompanionMemory({
     const needsNewText = replaceExample || supportLanguageChanged || Boolean(existing.assisted);
     stored = {
       ...existing,
+      // Missing it again undoes an earlier repair and its planned check.
+      ...reopenedNoteFields(dayKey),
+      // One that was still waiting keeps its place in line.
+      ...(existing.status !== MEMORY_STATUS.reinforced && {
+        queuedDayKey: existing.queuedDayKey || existing.createdDayKey,
+      }),
+      createdDayKey: dayKey,
+      ...(stepMemoryIds.includes(existing.id) && { missedRepairDayKey: dayKey }),
       supportLang: normalizedSupportLang,
       skillTag: existing.skillTag || inheritedTag || "",
+      misses: noteMisses(existing) + 1,
       severity: Math.min(3, (Number(existing.severity) || 1) + 1),
       userAnswer: grammarExample ? latestAnswer : latestAnswer || existing.userAnswer || "",
       ...(replaceExample && {
@@ -1315,7 +1372,8 @@ export async function captureCompanionMemory({
     shouldEnrich =
       !stored.enriched ||
       !enrichmentMatchesSupportLanguage(stored, normalizedSupportLang);
-    notes[dupeIndex] = stored;
+    notes.splice(dupeIndex, 1);
+    notes.unshift(stored);
   } else {
     stored = buildMemoryNote({
       concept: trimmedConcept,
@@ -1340,10 +1398,11 @@ export async function captureCompanionMemory({
   await persistBucket(npub, langKey, {
     notes: trimmed,
     lastPrunedDayKey: bucket.lastPrunedDayKey,
+    ...(stats !== bucket.stats && { stats }),
   });
 
   void recordLearningEvidence({ npub, targetLang: langKey, event: {
-    id: `${stored.id}:${stored.severity}`, target: stored.concept, skillTag: stored.skillTag || "",
+    id: `${stored.id}:${stored.severity}${missedAgainLater ? `:${dayKey}` : ""}`, target: stored.concept, skillTag: stored.skillTag || "",
     expectedAnswer: stored.expectedAnswer,
     observation: stored.userAnswer, mode: stored.recommendedRepairMode, domain: stored.errorType,
     severity: stored.severity, success: false, support: assisted ? "modeled" : "prompted",
@@ -1532,7 +1591,6 @@ async function saveAssistantQuestion({ targetLang, supportLang, question, reply,
     (n) =>
       n.status !== MEMORY_STATUS.reinforced &&
       n.status !== MEMORY_STATUS.expired &&
-      (!n.expiresAfterDayKey || n.expiresAfterDayKey >= dayKey) &&
       ((found.skillTag && n.skillTag === found.skillTag) ||
         plainWords(n.expectedAnswer || n.correction) === plainWords(found.expectedAnswer) ||
         normalizeConceptKey(n.concept) === normalizeConceptKey(found.concept)),
@@ -1787,9 +1845,8 @@ export function buildEphemeralRepairLesson({
     description: { ...REPAIR_COPY.intro },
     cefrLevel: lessonCefrLevel,
     curriculumCefrLevel: displayCEFRLevel(cefrLevel, "Pre-A1"),
-    // Small goal: a handful of correct answers in the seeded engines completes
-    // the lesson through the normal XP-goal path.
-    xpReward: 10,
+    // Small goal: about one right answer per note, and never fewer than two.
+    xpReward: Math.max(10, items.length * 5),
     modes,
     content,
     // Completion data embedded in the lesson itself so finishing still flips
@@ -1839,32 +1896,36 @@ export async function completeRepairLesson({ lesson, npub, targetLang, evidence 
     pending.push(recordPlateActivity(npub, "repair", targetLang));
   }
   const outcome = resolveRepairOutcome(evidence, "Completed the repair lesson objective.");
-  for (const item of lesson?.repairItems || []) {
+  const { practicedItems, practicedMemoryIds } = repairStepResults({
+    items: lesson?.repairItems || [],
+    memoryIds: Array.isArray(lesson?.repairMemoryIds) ? lesson.repairMemoryIds : [],
+    outcome,
+    practicedIds: evidence?.practicedIds,
+    langKey: normalizePlateLang(targetLang),
+    now: new Date(),
+  });
+  for (const { item, success } of practicedItems) {
     pending.push(recordLearningEvidence({ npub, targetLang, event: {
       id: `repair:${lesson.id}:${item.memoryId || item.concept}`, target: item.originalConcept || item.concept,
       skillTag: item.skillTag || "",
       expectedAnswer: item.expectedAnswer, mode: "lesson", domain: item.errorType,
-      success: outcome.success, observation: outcome.observation, support: outcome.support,
+      success, observation: outcome.observation, support: outcome.support,
     } }));
   }
-  const memoryIds = Array.isArray(lesson?.repairMemoryIds)
-    ? lesson.repairMemoryIds
-    : [];
-  if (memoryIds.length) {
+  if (practicedMemoryIds.length) {
     pending.push(markMemoryReinforced({
-      npub, targetLang, memoryIds, success: outcome.success, support: outcome.support,
+      npub, targetLang, memoryIds: practicedMemoryIds, success: outcome.success, support: outcome.support,
     }));
   }
   await Promise.all(pending);
 }
 
 /* -----------------------------------
-   Expiry (session-aware) — runs at boot
+   Clean-up — runs at boot
 ----------------------------------- */
 /**
- * Drop notes whose retention window has passed (expiresAfterDayKey is strictly
- * before today) or that completed their second spaced verification on a prior
- * day. Idempotent per day via lastPrunedDayKey, and a no-op write when nothing
+ * Drop notes the learner is done with (see isRetiredNote). Anything still
+ * waiting for its repair or its later check stays. Idempotent per day via lastPrunedDayKey, and a no-op write when nothing
  * changed. Safe to call on every boot.
  */
 export async function pruneCompanionMemory({
@@ -1881,33 +1942,12 @@ export async function pruneCompanionMemory({
   const bucket = readBucket(currentUser, langKey);
   if (bucket.lastPrunedDayKey === dayKey) return; // already pruned today
 
-  const kept = bucket.notes.filter((n) => {
-    if (typeof n.expiresAfterDayKey === "string" && n.expiresAfterDayKey < dayKey) {
-      return false;
-    }
-    if (
-      n.status === MEMORY_STATUS.reinforced &&
-      Number(n.verificationCount || 0) >= 2 &&
-      n.lastReinforcedDayKey &&
-      n.lastReinforcedDayKey < dayKey
-    ) {
-      return false;
-    }
-    // Legacy reinforced notes (no verifyAfterDayKey) retire the day after use.
-    if (
-      n.status === MEMORY_STATUS.reinforced &&
-      !n.verifyAfterDayKey &&
-      (n.usedInQuestDayKey || n.createdDayKey || "") < dayKey
-    ) {
-      return false;
-    }
-    return true;
-  });
+  const kept = bucket.notes.filter((n) => !isRetiredNote(n, dayKey));
 
-  // Only write when we actually removed expired notes. This is deliberate: if
+  // Only write when we actually removed something. This is deliberate: if
   // this runs before the user doc has loaded (store notes empty), we must NOT
   // write an empty array back — that would clobber the real notes on the
-  // server. A no-op (nothing expired / nothing loaded) writes nothing.
+  // server. A no-op (nothing to remove / nothing loaded) writes nothing.
   if (kept.length === bucket.notes.length) return;
 
   await persistBucket(npub, langKey, {
@@ -1920,12 +1960,14 @@ export async function pruneCompanionMemory({
  * Record the outcome of a repair attempt on a set of notes.
  *
  * success → first repair schedules a cold follow-up check (timing shared with
- * the learning model via verificationDelayDaysForSupport, valid for 10 days);
+ * the learning model via verificationDelayDaysForSupport), which waits until done;
  * passing that check "locks in" the note, which retires after today.
  *
  * failure → the note is reopened (back to captured, severity +1, follow-up
  * reset) so tomorrow's repair picks it up again. A failed follow-up check is
  * real evidence the skill didn't stick, so it never counts as verified.
+ * A note missed during this repair (see noteRepairMiss) counts as a failure
+ * even though the learner got it right in the end.
  */
 export async function markMemoryReinforced({
   skipGrammarSchedule = false,
@@ -1948,28 +1990,21 @@ export async function markMemoryReinforced({
   let touched = false;
   const delta = { repaired: 0, lockedIn: 0, reopened: 0 };
   const newlyLockedIn = [];
+  const reinforcedIds = new Set();
   const notes = bucket.notes.map((n) => {
     if (!idSet.has(n.id)) return n;
     touched = true;
-    if (success === false) {
+    if (success === false || n.missedRepairDayKey === dayKey) {
       delta.reopened += 1;
-      const retentionKey =
-        shiftDayKey(dayKey, MEMORY_RETENTION_DAYS) ||
-        getLocalDayKey(new Date(now.getTime() + MEMORY_RETENTION_DAYS * DAY_MS)) ||
-        "";
       return {
         ...n,
-        status: MEMORY_STATUS.captured,
+        ...reopenedNoteFields(dayKey),
         severity: Math.min(3, (Number(n.severity) || 1) + 1),
-        verificationCount: 0,
-        verifyAfterDayKey: null,
         lastAttemptDayKey: dayKey,
         reopenedDayKey: dayKey,
-        expiresAfterDayKey:
-          [n.expiresAfterDayKey, retentionKey].filter(Boolean).sort().at(-1) ||
-          retentionKey,
       };
     }
+    reinforcedIds.add(n.id);
     const priorChecks = Number(n.verificationCount) || (n.status === MEMORY_STATUS.reinforced ? 1 : 0);
     const nextChecks = Math.min(2, priorChecks + 1);
     const isFullyVerified = nextChecks >= 2;
@@ -1992,11 +2027,7 @@ export async function markMemoryReinforced({
         : shiftDayKey(dayKey, verifyDelayDays) ||
           getLocalDayKey(new Date(now.getTime() + verifyDelayDays * DAY_MS)) ||
           null,
-      expiresAfterDayKey: isFullyVerified
-        ? dayKey
-        : shiftDayKey(dayKey, REINFORCED_VERIFY_WINDOW_DAYS) ||
-          getLocalDayKey(new Date(now.getTime() + REINFORCED_VERIFY_WINDOW_DAYS * DAY_MS)) ||
-          dayKey,
+      expiresAfterDayKey: isFullyVerified ? dayKey : null,
     };
   });
   if (!touched) return;
@@ -2021,9 +2052,8 @@ export async function markMemoryReinforced({
     }
   }
 
-  if (success === false) return;
   // Gently nudge matching started SRS cards when a companion memory note is reinforced.
-  const reinforcedNotes = notes.filter((n) => idSet.has(n.id));
+  const reinforcedNotes = notes.filter((n) => reinforcedIds.has(n.id));
   reinforcedNotes.forEach((n) => {
     if (n.skillTag?.startsWith("grammar:")) {
       if (!skipGrammarSchedule) void signalGrammar(npub, langKey, n.skillTag, "reinforce", now, n)
@@ -2044,6 +2074,66 @@ export async function markMemoryReinforced({
 }
 
 /**
+ * A wrong answer inside today's repair. The step still ends once the learner
+ * gets it right, but these notes then stay open and come back tomorrow instead
+ * of counting as repaired. Saved on the note, so a reload doesn't forget it.
+ */
+export async function noteRepairMiss({
+  npub: rawNpub,
+  targetLang,
+  memoryIds = [],
+  now = new Date(),
+}) {
+  const npub = resolveNpub(rawNpub);
+  const langKey = normalizePlateLang(targetLang);
+  const dayKey = getCompanionDayKey(now);
+  const ids = new Set(memoryIds.filter(Boolean));
+  const bucket = readBucket(useUserStore.getState?.()?.user || {}, langKey);
+  const missed = bucket.notes.filter((n) => ids.has(n.id));
+  if (!missed.length) return null;
+  if (missed.every((n) => n.missedRepairDayKey === dayKey)) return missed[0];
+  const notes = bucket.notes.map((n) =>
+    ids.has(n.id) && n.missedRepairDayKey !== dayKey
+      ? {
+          ...n,
+          missedRepairDayKey: dayKey,
+          misses: noteMisses(n) + 1,
+          // Getting it wrong turns something they only looked up into a mistake.
+          assisted: false,
+        }
+      : n,
+  );
+  await persistBucket(npub, langKey, {
+    notes,
+    lastPrunedDayKey: bucket.lastPrunedDayKey,
+  });
+  return notes.find((n) => ids.has(n.id));
+}
+
+// What one finished step proves, note by note. practicedIds names the notes
+// the step really covered; the others stay open, untouched.
+function repairStepResults({ items, memoryIds, outcome, practicedIds, langKey, now }) {
+  const practiced = Array.isArray(practicedIds)
+    ? memoryIds.filter((id) => practicedIds.includes(id))
+    : memoryIds;
+  const dayKey = getCompanionDayKey(now);
+  const missed = new Set(
+    readBucket(useUserStore.getState?.()?.user || {}, langKey)
+      .notes.filter((n) => n.missedRepairDayKey === dayKey)
+      .map((n) => n.id),
+  );
+  return {
+    practicedMemoryIds: practiced,
+    practicedItems: items
+      .filter((item) => !item.memoryId || practiced.includes(item.memoryId))
+      .map((item) => ({
+        item,
+        success: outcome.success && !missed.has(item.memoryId),
+      })),
+  };
+}
+
+/**
  * Complete the active routed repair step: the user practiced the weak concept
  * in the routed live engine (phonics/tutor), so bank that step's course
  * increment(s), reinforce the note(s) it covered, and clear the focus. The
@@ -2059,7 +2149,7 @@ export async function completeRepairFocus(evidence = {}) {
   if (!focus) return;
   const { plan, targetLang, npub } = focus;
   const memoryIds = Array.isArray(plan?.memoryIds) ? plan.memoryIds : [];
-  const target = Math.max(1, Number(plan?.target) || memoryIds.length || 1);
+  const target = Math.max(1, Number(plan?.target) || 1);
 
   // Clear first so any re-entrant completion (e.g. two quick successes) is a
   // no-op and can't double-count the course.
@@ -2071,12 +2161,20 @@ export async function completeRepairFocus(evidence = {}) {
   // round-trips), and the writes use increment(1), which is commutative.
   const pending = [];
   const outcome = resolveRepairOutcome(evidence);
-  for (const item of plan?.items || []) {
+  const { practicedItems, practicedMemoryIds } = repairStepResults({
+    items: plan?.items || [],
+    memoryIds,
+    outcome,
+    practicedIds: evidence?.practicedIds,
+    langKey: normalizePlateLang(targetLang),
+    now: new Date(),
+  });
+  for (const { item, success } of practicedItems) {
     pending.push(recordLearningEvidence({ npub, targetLang, event: {
       id: `repair:${plan.dayKey}:${focus.stepIndex}:${item.memoryId || item.concept}`,
       target: item.originalConcept || item.concept, skillTag: item.skillTag || "",
       expectedAnswer: item.expectedAnswer, mode: focus.mode,
-      domain: item.errorType, success: outcome.success,
+      domain: item.errorType, success,
       observation: outcome.observation, support: outcome.support,
     } }));
   }
@@ -2084,9 +2182,9 @@ export async function completeRepairFocus(evidence = {}) {
   for (let i = 0; i < target; i += 1) {
     pending.push(recordPlateActivity(npub, "repair", targetLang));
   }
-  if (memoryIds.length) {
+  if (practicedMemoryIds.length) {
     pending.push(markMemoryReinforced({
-      npub, targetLang, memoryIds, success: outcome.success, support: outcome.support, skipGrammarSchedule: focus.mode === "grammar",
+      npub, targetLang, memoryIds: practicedMemoryIds, success: outcome.success, support: outcome.support, skipGrammarSchedule: focus.mode === "grammar",
     }));
   }
   await Promise.all(pending);
@@ -2133,59 +2231,146 @@ export async function markMemoryUsedInQuest({
 /* -----------------------------------
    Repair plan (session-aware + spaced verification)
 ----------------------------------- */
+// A day's repair is at most this many short steps, each covering up to
+// REPAIR_STEP_NOTES related notes. Every open note is read; whatever doesn't
+// fit stays in line for the next days, and the front of the line always gets in.
 export const REPAIR_MAX_ITEMS = 3;
+export const REPAIR_STEP_NOTES = 3;
+
+// Notes that share a cause. A rule or sound has its own tag; single words have
+// nothing in common but fit together in one card set.
+function repairGroupKey(note) {
+  const tag = normalizeSkillTag(note?.skillTag);
+  const isWord = !tag || tag.startsWith("vocab:");
+  if (!isWord) return `tag:${tag}`;
+  if (tag || repairModeForError(note?.errorType) === "flashcards") return "words";
+  return `concept:${normalizeConceptKey(note?.concept)}`;
+}
+
+// The day a note got in line, for its repair or for its later check.
+const waitingSince = (note) =>
+  (note.status === MEMORY_STATUS.reinforced && note.verifyAfterDayKey) ||
+  note.queuedDayKey ||
+  note.createdDayKey ||
+  "";
+
+// The line: real mistakes before looked-up answers, longest wait first.
+function compareRepairWait(a, b) {
+  return (
+    Number(Boolean(a.assisted)) - Number(Boolean(b.assisted)) ||
+    waitingSince(a).localeCompare(waitingSince(b)) ||
+    (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0)
+  );
+}
+
+const firstInLine = (notes) => [...notes].sort(compareRepairWait)[0];
+
+// Real mistakes before looked-up answers, worst first, then the line.
+function compareRepairNotes(a, b) {
+  return (
+    Number(Boolean(a.assisted)) - Number(Boolean(b.assisted)) ||
+    (Number(b.severity) || 1) - (Number(a.severity) || 1) ||
+    compareRepairWait(a, b)
+  );
+}
+
+// A step practices a group's first notes, so the one that has waited longest
+// always gets one of those places.
+function orderRepairNotes(notes) {
+  const sorted = [...notes].sort(compareRepairNotes);
+  const next = firstInLine(sorted);
+  if (sorted.indexOf(next) < REPAIR_STEP_NOTES) return sorted;
+  const others = sorted.filter((note) => note !== next);
+  others.splice(REPAIR_STEP_NOTES - 1, 0, next);
+  return others;
+}
+
+const repairGroupWeight = (notes) =>
+  notes.reduce((sum, note) => sum + noteMisses(note), 0);
+
+function compareRepairGroups(a, b) {
+  return (
+    repairGroupWeight(b.notes) - repairGroupWeight(a.notes) ||
+    compareRepairNotes(a.notes[0], b.notes[0])
+  );
+}
+
+function groupRepairNotes(notes) {
+  const groups = new Map();
+  for (const note of notes) {
+    const key = repairGroupKey(note);
+    if (!groups.has(key)) groups.set(key, { key, notes: [] });
+    groups.get(key).notes.push(note);
+  }
+  return [...groups.values()]
+    .map((group) => ({ ...group, notes: orderRepairNotes(group.notes) }))
+    .sort(compareRepairGroups);
+}
 
 /**
- * Pick the strongest reusable notes into a small repair set. Dedupes by
- * canonical skillTag (falling back to normalized concept), leads with fresh
- * unrepaired slips but always reserves one slot for a due follow-up check
- * (exactly 1 check when fresh slips exist), prefers higher severity and
- * fresher slips, and caps at REPAIR_MAX_ITEMS so repair never dominates the
- * plate.
+ * Sort every reusable note into groups by cause and pick the day's groups: the
+ * causes behind the most mistakes first, keeping one place for whatever has
+ * waited longest and one for a follow-up check that is due.
  */
-export function rankReusableNotes(
+export function pickRepairGroups(
   reusable = [],
   max = REPAIR_MAX_ITEMS,
   now = new Date(),
 ) {
   const todayKey = getCompanionDayKey(now);
-  const seen = new Set();
-  const fresh = [];
-  const verifications = [];
+  const isDue = (note) => isNoteDueForVerification(note, todayKey);
+  const chosen = chooseRepairGroups(
+    [
+      ...groupRepairNotes(reusable.filter((note) => !isDue(note))),
+      ...groupRepairNotes(reusable.filter(isDue)),
+    ],
+    max,
+    todayKey,
+  );
+  return fillWithWaitingWords(chosen, reusable, max, todayKey);
+}
 
-  const deduped = [...reusable]
-    .sort((a, b) => {
-      const aVerify = isNoteDueForVerification(a, todayKey) ? 1 : 0;
-      const bVerify = isNoteDueForVerification(b, todayKey) ? 1 : 0;
-      if (aVerify !== bVerify) return aVerify - bVerify;
-      const sevDiff = (Number(b.severity) || 1) - (Number(a.severity) || 1);
-      if (sevDiff !== 0) return sevDiff;
-      return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
-    })
-    .filter((n) => {
-      const tag = normalizeSkillTag(n.skillTag);
-      const key = tag ? `tag:${tag}` : `concept:${normalizeConceptKey(n.concept)}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-
-  for (const note of deduped) {
-    if (isNoteDueForVerification(note, todayKey)) {
-      verifications.push(note);
-    } else {
-      fresh.push(note);
-    }
+function chooseRepairGroups(groups, max, todayKey) {
+  const isCheck = (group) =>
+    group.notes.every((note) => isNoteDueForVerification(note, todayKey));
+  const checks = groups
+    .filter(isCheck)
+    .sort((a, b) => compareRepairWait(firstInLine(a.notes), firstInLine(b.notes)));
+  const open = groups.filter((group) => !isCheck(group)).sort(compareRepairGroups);
+  const places = max - (checks.length && max > 1 ? 1 : 0);
+  const picked = open.slice(0, places);
+  const next = firstInLine(open.flatMap((group) => group.notes));
+  const longestWait = open.find((group) => group.notes.includes(next));
+  if (longestWait && places > 1 && !picked.includes(longestWait)) {
+    picked[places - 1] = longestWait;
   }
+  return [...picked, ...checks.slice(0, max - picked.length)];
+}
 
-  if (!fresh.length) return verifications.slice(0, max);
-  // Reserve one slot for a due follow-up check whenever one exists. The most
-  // active learners make the most fresh slips; without a reserved slot their
-  // checks were starved and quietly expired unverified.
-  const reserve = verifications.length > 0 && max > 1 ? 1 : 0;
-  const picked = fresh.slice(0, max - reserve);
-  if (verifications.length > 0) picked.push(verifications[0]);
-  return picked.slice(0, max);
+// A day with few causes has steps to spare. They go to more waiting words, which
+// share one group but don't have to share one step.
+function fillWithWaitingWords(chosen, notes, max, todayKey) {
+  const isDue = (note) => isNoteDueForVerification(note, todayKey);
+  const practiced = new Set(
+    chosen.flatMap((group) =>
+      group.items
+        ? group.items.map((item) => item.memoryId)
+        : group.notes.slice(0, REPAIR_STEP_NOTES).map((note) => note.id),
+    ),
+  );
+  let waiting = notes.filter(
+    (note) =>
+      !isDue(note) && !practiced.has(note.id) && repairGroupKey(note) === "words",
+  );
+  const added = [];
+  while (waiting.length && chosen.length + added.length < max) {
+    const step = orderRepairNotes(waiting).slice(0, REPAIR_STEP_NOTES);
+    added.push({ key: "words", notes: step });
+    waiting = waiting.filter((note) => !step.includes(note));
+  }
+  // Checks stay last.
+  const open = chosen.filter((group) => !group.notes.every(isDue));
+  return [...open, ...added, ...chosen.filter((group) => !open.includes(group))];
 }
 
 /**
@@ -2194,28 +2379,27 @@ export function rankReusableNotes(
  * spoken cue matches what today's plate will actually practice.
  */
 export function getVoiceMemoryHighlight(user, targetLang, { courses = [], now = new Date() } = {}) {
-  const ranked = rankReusableNotes(getReusableMemory(user, targetLang, now), REPAIR_MAX_ITEMS, now);
-  if (!ranked.length) return null;
+  const groups = pickRepairGroups(getReusableMemory(user, targetLang, now), REPAIR_MAX_ITEMS, now);
+  if (!groups.length) return null;
   const todayKey = getCompanionDayKey(now);
-  const lead = ranked[0];
+  const lead = groups[0].notes[0];
   return {
     concept: String(lead.concept || "").slice(0, 120),
     correction: String(lead.correction || lead.expectedAnswer || "").slice(0, 120),
     isCheck: isNoteDueForVerification(lead, todayKey),
     assisted: Boolean(lead.assisted),
     askedAssistant: Boolean(lead.assisted) && lead.sourceMode === "assistant",
-    count: ranked.length,
+    count: groups.length,
     hasRepairCourse: Array.isArray(courses)
       ? courses.some((course) => course?.kind === "repair" && !course?.done)
       : false,
   };
 }
 
-// Map ranked notes → repair items in the shape the repair modal renders
+// A note as a repair item in the shape the repair modal renders
 // (concept = prompt shown, expectedAnswer = revealed, summary = tip).
-function repairItemsFromNotes(ranked = [], now = new Date()) {
-  const todayKey = getCompanionDayKey(now);
-  return ranked.map((n) => ({
+function repairItemFromNote(n, todayKey) {
+  return {
     memoryId: n.id,
     concept: n.concept,
     expectedAnswer: n.expectedAnswer || n.correction || "",
@@ -2235,7 +2419,26 @@ function repairItemsFromNotes(ranked = [], now = new Date()) {
     originalAnswer: n.expectedAnswer || n.correction || "",
     cefrLevel: n.cefrLevel,
     summary: n.companionSummary || "",
-  }));
+  };
+}
+
+// One plan item per step: the lead note's item, with the other notes that step
+// practices alongside it in `related`.
+function repairStepItem(items) {
+  const [lead, ...related] = items.slice(0, REPAIR_STEP_NOTES);
+  return related.length ? { ...lead, related } : lead;
+}
+
+const repairItemNotes = ({ related = [], ...lead }) => [lead, ...related];
+
+const repairPlanMemoryIds = (items) =>
+  items.flatMap(repairItemNotes).map((item) => item.memoryId).filter(Boolean);
+
+function repairItemsFromGroups(groups = [], now = new Date()) {
+  const todayKey = getCompanionDayKey(now);
+  return groups.map((group) =>
+    repairStepItem(group.notes.map((note) => repairItemFromNote(note, todayKey))),
+  );
 }
 
 export function buildRepairPlan({
@@ -2244,11 +2447,12 @@ export function buildRepairPlan({
   now = new Date(),
   dayKey,
   max = REPAIR_MAX_ITEMS,
+  notes = getReusableMemory(user, targetLang, now),
 }) {
-  const ranked = rankReusableNotes(getReusableMemory(user, targetLang, now), max, now);
-  if (!ranked.length) return null;
+  const groups = pickRepairGroups(notes, max, now);
+  if (!groups.length) return null;
 
-  const items = repairItemsFromNotes(ranked, now);
+  const items = repairItemsFromGroups(groups, now);
   // Legacy hint only — actual routing is per-item/per-step via getRepairSteps,
   // which reads each item's own mode.
   const recommendedMode = items[0]?.mode || "lesson";
@@ -2260,8 +2464,37 @@ export function buildRepairPlan({
     recommendedMode,
     target: items.length,
     items,
-    memoryIds: items.map((i) => i.memoryId),
+    memoryIds: repairPlanMemoryIds(items),
     createdAt: now.getTime(),
+  };
+}
+
+/**
+ * A day's plan is usually written the evening before, so mistakes made after
+ * that are not in it. Returns the plan with them added as extra steps, or null
+ * when it is already full or nothing is waiting.
+ */
+export function topUpRepairPlan({ plan, user, targetLang, dayKey, now = new Date() }) {
+  const items = plan?.items || [];
+  const room = REPAIR_MAX_ITEMS - items.length;
+  if (room <= 0) return null;
+  const planned = new Set(repairPlanMemoryIds(items));
+  const added = buildRepairPlan({
+    user,
+    targetLang,
+    now,
+    dayKey,
+    max: room,
+    notes: getReusableMemory(user, targetLang, now).filter((n) => !planned.has(n.id)),
+  });
+  if (!added) return null;
+  const merged = [...items, ...added.items];
+  return {
+    ...added,
+    ...plan,
+    target: merged.length,
+    items: merged,
+    memoryIds: repairPlanMemoryIds(merged),
   };
 }
 
@@ -2415,10 +2648,10 @@ export function normalizeRepairMode(mode) {
 }
 
 /**
- * Split a day's repair plan into per-step mini-plans: one item per step, each
+ * Split a day's repair plan into per-step mini-plans: one cause per step, each
  * with its own practice mode (per-item AI/heuristic pick, deduped across steps
  * so a multi-item repair uses different modes). Each step's `plan` has the
- * exact stored-plan shape with target 1 and just that item, so every existing
+ * exact stored-plan shape with target 1 and just that step's notes, so every existing
  * consumer (the focus store, the ephemeral lesson builder, the completion
  * paths) works on one step without knowing about steps — completing a step
  * increments the plate's repair course by exactly 1, which is why the course
@@ -2428,13 +2661,16 @@ export function getRepairSteps(plan) {
   const items = Array.isArray(plan?.items) ? plan.items : [];
   if (!items.length) return [];
   const used = new Set();
-  return items.map((item, index) => {
+  return items.map((stepItem, index) => {
+    const notes = repairItemNotes(stepItem);
+    const item = notes[0];
     const preferred =
       normalizeRepairMode(item?.mode) ||
       normalizeRepairMode(repairModeForError(item?.errorType)) ||
       "lesson";
     let mode = preferred;
-    if (used.has(mode)) {
+    // Several words need their card set, where each one is answered by itself.
+    if (used.has(mode) && !(mode === "flashcards" && notes.length > 1)) {
       mode = REPAIR_STEP_FALLBACK_MODES.find((m) => !used.has(m)) || preferred;
     }
     used.add(mode);
@@ -2446,8 +2682,8 @@ export function getRepairSteps(plan) {
         ...plan,
         recommendedMode: mode,
         target: 1,
-        items: [item],
-        memoryIds: item?.memoryId ? [item.memoryId] : [],
+        items: notes,
+        memoryIds: notes.map((note) => note.memoryId).filter(Boolean),
       },
     };
   });
@@ -2515,6 +2751,7 @@ function buildRepairCard({
   stepIndex,
   cardIndex,
   level,
+  memoryId = "",
 }) {
   const supportText = String(support || "").trim().slice(0, 160);
   const targetText = String(target || "").trim().slice(0, 160);
@@ -2530,6 +2767,8 @@ function buildRepairCard({
     category: "repair",
     type: (targetText || supportText).split(/\s+/).length > 1 ? "phrase" : "word",
     isRepair: true,
+    // The note this card repairs, so a wrong answer reopens the right one.
+    memoryId,
   };
 }
 
@@ -2613,32 +2852,42 @@ export async function getOrBuildRepairDeck({ focus, now = new Date() }) {
     stepIndex,
     level,
   };
-  // The floor: the weak item itself, cue = its concept label (target-language
+  // The weak items themselves, cue = its concept label (target-language
   // practice cue for AI plans, support-language label for heuristic ones).
-  const floorCard = buildRepairCard({
-    ...common,
-    support: item.concept,
-    target: item.originalAnswer || item.expectedAnswer || item.concept,
-    cardIndex: 0,
-  });
-  if (!floorCard) return [];
+  // These need no AI, so the step is never empty.
+  const cards = plan.items
+    .slice(0, REPAIR_DECK_SIZE)
+    .map((note, cardIndex) =>
+      buildRepairCard({
+        ...common,
+        support: note.concept,
+        target: note.originalAnswer || note.expectedAnswer || note.concept,
+        memoryId: note.memoryId,
+        cardIndex,
+      }),
+    )
+    .filter(Boolean);
+  if (!cards.length) return [];
 
-  let cards = [floorCard];
-  const entries = await generateRepairDeckEntries({
-    item,
-    targetLang: langKey,
-    supportLang: supportBase,
-    level,
-    count: REPAIR_DECK_SIZE,
-  });
-  if (entries?.length) {
-    cards = [floorCard, ...entries
-      .slice(1, REPAIR_DECK_SIZE)
-      .map((entry, index) =>
-        buildRepairCard({ ...common, ...entry, cardIndex: index + 1 }),
-      )
-      .filter(Boolean)];
-    if (!cards.length) cards = [floorCard];
+  // Fewer notes than cards: fill the set with variations of the first note.
+  const missing = REPAIR_DECK_SIZE - cards.length;
+  if (missing > 0) {
+    const entries = await generateRepairDeckEntries({
+      item,
+      targetLang: langKey,
+      supportLang: supportBase,
+      level,
+      count: missing + 1,
+    });
+    for (const entry of (entries || []).slice(1, missing + 1)) {
+      const card = buildRepairCard({
+        ...common,
+        ...entry,
+        memoryId: item.memoryId,
+        cardIndex: cards.length,
+      });
+      if (card) cards.push(card);
+    }
   }
 
   writeCachedRepairDeck(cacheKey, cards);
@@ -2872,8 +3121,10 @@ function langName(code) {
 
 // The single batch prompt. English instructions, output written in the user's
 // app language for the message/tips and the target language for practice.
+const BATCH_DETAILED_NOTES = 60;
+
 function buildBatchInput({
-  ranked,
+  sourceNotes,
   targetLang,
   appLanguage,
   todayCleared,
@@ -2886,7 +3137,7 @@ function buildBatchInput({
 }) {
   const targetName = langName(targetLang);
   const supportName = langName(appLanguage);
-  const level = displayCEFRLevel(cefrLevel || ranked[0]?.cefrLevel, "Pre-A1");
+  const level = displayCEFRLevel(cefrLevel || sourceNotes[0]?.cefrLevel, "Pre-A1");
   const levelGuard = repairLessonLevelGuard(level);
   const todayKey = getCompanionDayKey(now);
   const repairSummary = repairSummaryFor(useUserStore.getState().user, targetLang);
@@ -2894,9 +3145,23 @@ function buildBatchInput({
     repairSummary,
     now.toISOString(),
   ).map((entry) => entry.target);
-  const notes = ranked.map((n) => ({
+  const next = firstInLine(
+    sourceNotes.filter((n) => !isNoteDueForVerification(n, todayKey)),
+  );
+  // Every note is sent. In a very long line the ones at the back go in short.
+  const notes = orderRepairNotes(sourceNotes).map((n, index) => index >= BATCH_DETAILED_NOTES && n !== next ? {
     memoryId: n.id,
     concept: n.concept,
+    ...(n.skillTag ? { skillTag: n.skillTag } : {}),
+    correctAnswer: n.expectedAnswer || n.correction || "",
+    ...(n.assisted ? helpFlag(n) : {}),
+    ...(isNoteDueForVerification(n, todayKey)
+      ? { isVerificationCheck: true }
+      : {}),
+  } : ({
+    memoryId: n.id,
+    concept: n.concept,
+    ...(n === next ? { waitingLongest: true } : {}),
     ...(n.skillTag ? { skillTag: n.skillTag } : {}),
     theirAnswer: n.userAnswer || "",
     correctAnswer: n.expectedAnswer || n.correction || "",
@@ -2907,6 +3172,7 @@ function buildBatchInput({
     improvementTip: n.tip || "",
     errorType: n.errorType,
     severity: n.severity || 1,
+    ...(noteMisses(n) > 1 ? { timesMissed: noteMisses(n) } : {}),
     ...(n.assisted ? helpFlag(n) : {}),
     ...(isNoteDueForVerification(n, todayKey)
       ? { isVerificationCheck: true }
@@ -2922,7 +3188,7 @@ function buildBatchInput({
   return [
     `You are the learner's friendly language-learning companion (a small pet character) for a ${targetName} course.`,
     `Write the "message" and every "tip" in ${supportName}. Write each practice "prompt" and "answer" in ${targetName}.`,
-    `These are the weak spots the learner struggled with most recently (JSON). An item with askedForTheAnswer:true was not a mistake: they looked at the answer, so give them a chance to produce it on their own. One with askedTheAssistant:true was a question they typed to the study assistant, not a mistake either. If an item has isVerificationCheck:true, the learner repaired it a few days ago — give them a fresh, less-hinted transfer check to verify retention:`,
+    `These are ALL of the learner's open weak spots (JSON). Read every one and look for the causes behind them. An item with askedForTheAnswer:true was not a mistake: they looked at the answer, so give them a chance to produce it on their own. One with askedTheAssistant:true was a question they typed to the study assistant, not a mistake either. If an item has isVerificationCheck:true, the learner repaired it a few days ago — give them a fresh, less-hinted transfer check to verify retention:`,
     JSON.stringify(notes),
     completion,
     carry,
@@ -2942,17 +3208,19 @@ function buildBatchInput({
     dueForVerification.length
       ? `Previously repaired patterns now due for cold retention check: ${JSON.stringify(dueForVerification)}`
       : "",
-    `The repair runs as a SEQUENCE of short activities — one per item — so pick each item's "mode" to match how THAT weak concept is best PRACTICED. Every mode is a real interactive surface, so choose deliberately:`,
+    `Group the weak spots by their underlying CAUSE: several mistakes that come from one misunderstood rule, one confusion or one sound belong in one group, even when they look different or carry different skill tags. Never force unrelated mistakes together. Single words with nothing in common may share one "flashcards" group. Keep isVerificationCheck items in a group of their own.`,
+    `Return the ${REPAIR_MAX_ITEMS} groups that matter most: the causes behind the most mistakes first (timesMissed counts repeats), and real mistakes before items they only looked up. Always include the item with waitingLongest:true, in its group's "items" too. In "memoryIds" list the weak spots that share the cause (at most 15). In "items" write practice for at most ${REPAIR_STEP_NOTES} of them, the most useful ones. A weak spot belongs to one group only.`,
+    `The repair runs as a SEQUENCE of short activities — one per group — so pick each group's "mode" to match how THAT cause is best PRACTICED. Every mode is a real interactive surface, so choose deliberately:`,
     `- "tutor": producing a specific target-language phrase or sentence correctly out loud, functional language you'd say to another person, or focused grammar-in-speech coaching.`,
     `- "phonics": pronunciation, specific sounds, letters, or minimal pairs.`,
     `- "flashcards": fast recall of vocabulary words or short set phrases (meaning ⇄ form) — best when the weak spot is a discrete item to memorize.`,
     `- "lesson": a richer concept that benefits from VARIED practice (a grammar pattern, conjugations, agreement, word order) — this generates a short mixed-question mini-lesson.`,
-    `Match each mode to its concept; when there are multiple items, give them DIFFERENT modes whenever sensible so the repair sequence feels varied. Use "flashcards" for pure recall and "lesson" for anything with structure/rules.`,
+    `Match each mode to its cause; when there are multiple groups, give them DIFFERENT modes whenever sensible so the repair sequence feels varied. Use "flashcards" for pure recall and "lesson" for anything with structure/rules.`,
     `Compose a short, game-like repair for their next session.`,
     `SCOPE: a repair is only ONE small task inside today's quest, while the Goal task moves the learner toward their personal destination. When the message explains what you lined up and why, name both when both exist. Attribute weak material specifically to a "repair" or quick warm-up, then connect the Goal task to forward progress. Never imply the whole quest is repair, and never claim the long-term goal is already mastered.`,
     `Return ONLY strict minified JSON (no markdown, no commentary) with EXACTLY this shape:`,
-    `{"message":{"short":"one playful sentence in a manga speech-bubble voice","long":"2-4 warm sentences naming what the repair task focuses on and why, explicitly scoped to the repair task with the rest of the quest framed as their normal progress; never say the learner got something wrong"},"repair":{"items":[{"memoryId":"an id copied from the notes above","mode":"one of ${REPAIR_MODES.filter(mode => mode !== "grammar").join("/")}","prompt":"a FRESH ${level}-appropriate practice cue in ${targetName} that exercises the same concept (do not copy the original)","answer":"the correct answer in ${targetName}","tip":"a short encouraging memory tip in ${supportName}"}]},"summary":"one short line in ${supportName}: why this repair","nextGuidance":{"target":"short next repair priority","support":"best support strategy","avoid":"what to avoid next"}}`,
-    `Use one item per weak spot, max ${REPAIR_MAX_ITEMS}, each memoryId from the list. Stay positive and encouraging.`,
+    `{"message":{"short":"one playful sentence in a manga speech-bubble voice","long":"2-4 warm sentences naming what the repair task focuses on and why, explicitly scoped to the repair task with the rest of the quest framed as their normal progress; never say the learner got something wrong"},"repair":{"groups":[{"cause":"the shared cause, a few words in ${supportName}","memoryIds":["ids sharing this cause"],"mode":"one of ${REPAIR_MODES.filter(mode => mode !== "grammar").join("/")}","items":[{"memoryId":"an id copied from the notes above","prompt":"a FRESH ${level}-appropriate practice cue in ${targetName} that exercises the same concept (do not copy the original)","answer":"the correct answer in ${targetName}","tip":"a short encouraging memory tip in ${supportName}"}]}]},"summary":"one short line in ${supportName}: why this repair","nextGuidance":{"target":"short next repair priority","support":"best support strategy","avoid":"what to avoid next"}}`,
+    `At most ${REPAIR_MAX_ITEMS} groups, each memoryId from the list. Stay positive and encouraging.`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -2999,7 +3267,7 @@ function appendGoalToMessage(message, goal, appLanguage) {
 }
 
 function buildDeterministicBlueprint({
-  ranked,
+  sourceNotes,
   langKey,
   appLanguage,
   todayCleared,
@@ -3008,9 +3276,10 @@ function buildDeterministicBlueprint({
   now,
   goal,
 }) {
-  const items = repairItemsFromNotes(ranked, now);
+  const groups = pickRepairGroups(sourceNotes, REPAIR_MAX_ITEMS, now);
+  const items = repairItemsFromGroups(groups, now);
   const concept = items[0]?.concept || "";
-  const leadNote = ranked[0] || null;
+  const leadNote = groups[0]?.notes[0] || null;
   const isOlderSlip = Boolean(
     leadNote?.createdDayKey && leadNote.createdDayKey < getYesterdayKey(now),
   );
@@ -3031,7 +3300,7 @@ function buildDeterministicBlueprint({
     cleared: false,
   });
   const recommendedMode = items[0]?.mode || "lesson";
-  const memoryIds = items.map((i) => i.memoryId).filter(Boolean);
+  const memoryIds = repairPlanMemoryIds(items);
 
   return {
     status: "ready",
@@ -3066,11 +3335,118 @@ function buildDeterministicBlueprint({
   };
 }
 
-// Merge the AI's JSON with the ranked notes (which own the real memory ids,
-// original answers, and error types) into a stored-shape blueprint.
+// Turn the AI's groups into the day's steps. The saved notes own the real ids,
+// answers and error types, and the app keeps the last word on the order: it
+// groups whatever the AI left out and picks from everything by the same rules.
+function repairItemsFromAi(aiGroups, sourceNotes, now) {
+  const todayKey = getCompanionDayKey(now);
+  const noteById = new Map(sourceNotes.map((n) => [n.id, n]));
+  const taken = new Set();
+  const groups = [];
+  for (const aiGroup of aiGroups) {
+    const mode = normalizeRepairMode(aiGroup?.mode);
+    let items = (Array.isArray(aiGroup?.items) ? aiGroup.items : [])
+      .map((it) => {
+        const note = noteById.get(it?.memoryId);
+        if (!note || taken.has(note.id)) return null;
+        taken.add(note.id);
+        const base = repairItemFromNote(note, todayKey);
+        return {
+          ...base,
+          concept: String(it?.prompt || it?.concept || note.concept || "").trim(),
+          expectedAnswer: String(
+            it?.answer || it?.expectedAnswer || base.expectedAnswer,
+          ).trim(),
+          // The AI's practice mode when valid, else the heuristic one.
+          mode: mode || normalizeRepairMode(base.mode) || "lesson",
+          originalAnswer: note.expectedAnswer || "",
+          cefrLevel: displayCEFRLevel(note.cefrLevel, "Pre-A1"),
+          summary: String(it?.tip || it?.summary || base.summary).trim(),
+        };
+      })
+      .filter((item) => item?.concept)
+      .slice(0, REPAIR_STEP_NOTES);
+    if (!items.length) continue;
+    const keys = items.map((item) => repairGroupKey(noteById.get(item.memoryId)));
+    if (mode === "phonics") {
+      // A sound deck practices one sound.
+      items = items.filter((_item, index) => keys[index] === keys[0]);
+    } else if (items.length > 1 && keys.every((key) => key === "words")) {
+      // A mixed lesson can't show which word was learned; a card set can.
+      items = items.map((item) =>
+        item.mode === "lesson" ? { ...item, mode: "flashcards" } : item,
+      );
+    }
+    const ids = new Set(items.map((item) => item.memoryId));
+    for (const id of Array.isArray(aiGroup.memoryIds) ? aiGroup.memoryIds : []) {
+      if (noteById.has(id)) ids.add(id);
+    }
+    groups.push({
+      items,
+      notes: [...ids].map((id) => noteById.get(id)).sort(compareRepairNotes),
+    });
+  }
+  if (!groups.length) return [];
+
+  // The front of the line gets in even when the AI passed over it: inside the
+  // group it belongs to, or else as a group of its own further down.
+  const isDue = (note) => isNoteDueForVerification(note, todayKey);
+  const next = firstInLine(sourceNotes.filter((note) => !isDue(note)));
+  if (next && !groups.some(({ items }) => items.some((item) => item.memoryId === next.id))) {
+    const sharesKey = ({ items }) =>
+      items.some((item) => repairGroupKey(noteById.get(item.memoryId)) === repairGroupKey(next));
+    const host = groups.find(
+      (group) => sharesKey(group) || (group.notes.includes(next) && group.items[0].mode !== "phonics"),
+    );
+    for (const group of groups) group.notes = group.notes.filter((note) => note !== next);
+    if (host) {
+      host.items = [
+        ...host.items.slice(0, REPAIR_STEP_NOTES - 1),
+        { ...repairItemFromNote(next, todayKey), mode: host.items[0].mode },
+      ];
+      host.notes = [...host.notes, next].sort(compareRepairNotes);
+    }
+  }
+
+  const practiced = new Set();
+  const practicedKeys = new Set();
+  for (const { items } of groups) {
+    for (const { memoryId } of items) {
+      practiced.add(memoryId);
+      practicedKeys.add(repairGroupKey(noteById.get(memoryId)));
+    }
+  }
+  const claimed = new Set(groups.flatMap(({ notes }) => notes.map((n) => n.id)));
+  const rest = sourceNotes.filter(
+    (note) =>
+      !practiced.has(note.id) &&
+      (isDue(note) || !practicedKeys.has(repairGroupKey(note))),
+  );
+  const choose = (leftOver) =>
+    chooseRepairGroups(
+      [
+        ...groups,
+        ...groupRepairNotes(leftOver.filter((note) => !isDue(note))),
+        ...groupRepairNotes(leftOver.filter(isDue)),
+      ],
+      REPAIR_MAX_ITEMS,
+      todayKey,
+    );
+  let chosen = choose(rest.filter((note) => !claimed.has(note.id)));
+  // Room left over: a cause the AI made too wide still gets practiced.
+  if (chosen.length < REPAIR_MAX_ITEMS) chosen = choose(rest);
+  chosen = fillWithWaitingWords(chosen, sourceNotes, REPAIR_MAX_ITEMS, todayKey);
+  return chosen.map((group) =>
+    group.items
+      ? repairStepItem(group.items)
+      : repairItemsFromGroups([group], now)[0],
+  );
+}
+
+// Merge the AI's JSON with the saved notes into a stored-shape blueprint.
 function assembleAiBlueprint({
   parsed,
-  ranked,
+  sourceNotes,
   fallback,
   langKey,
   todayCleared,
@@ -3078,44 +3454,14 @@ function assembleAiBlueprint({
   targetDayKey,
   now,
 }) {
-  const todayKey = getCompanionDayKey(now);
-  const noteById = new Map(ranked.map((n) => [n.id, n]));
-  const aiItems = Array.isArray(parsed?.repair?.items) ? parsed.repair.items : [];
-  const items = aiItems
-    .map((it) => {
-      const note = noteById.get(it?.memoryId) || null;
-      if (!note) return null;
-      const concept = String(it?.prompt || it?.concept || note?.concept || "").trim();
-      if (!concept) return null;
-      const errorType = note?.errorType || "unknown";
-      return {
-        memoryId: note?.id || it?.memoryId || "",
-        concept,
-        expectedAnswer: String(
-          it?.answer || it?.expectedAnswer || note?.expectedAnswer || "",
-        ).trim(),
-        userAnswer: note?.userAnswer || "",
-        errorType,
-        skillTag: note?.skillTag || "",
-        isVerificationCheck: isNoteDueForVerification(note, todayKey),
-        sourceMode: note?.sourceMode || "",
-        // The AI's per-item practice mode when valid, else the heuristic one.
-        mode:
-          normalizeRepairMode(it?.mode) ||
-          normalizeRepairMode(repairModeForError(errorType)) ||
-          "lesson",
-        sourceContext: note?.sourceContext || "",
-        originalConcept: note?.concept || concept,
-        originalAnswer: note?.expectedAnswer || "",
-        cefrLevel: displayCEFRLevel(note?.cefrLevel, "Pre-A1"),
-        summary: String(it?.tip || it?.summary || note?.companionSummary || "").trim(),
-      };
-    })
-    .filter(Boolean)
-    .slice(0, REPAIR_MAX_ITEMS);
+  const items = repairItemsFromAi(
+    Array.isArray(parsed?.repair?.groups) ? parsed.repair.groups : [],
+    sourceNotes,
+    now,
+  );
 
   const useItems = items.length ? items : fallback.repair?.items || [];
-  const memoryIds = useItems.map((i) => i.memoryId).filter(Boolean);
+  const memoryIds = repairPlanMemoryIds(useItems);
   // Legacy hint (routing is per-item via getRepairSteps): the first step's mode.
   const recommendedMode =
     useItems[0]?.mode || fallback.repair?.recommendedMode || "lesson";
@@ -3184,7 +3530,6 @@ export async function runDailyBatch({
     targetLang: langKey,
   });
 
-  const ranked = rankReusableNotes(sourceNotes, REPAIR_MAX_ITEMS, now);
   const currentUser = useUserStore.getState?.()?.user || {};
   const goal = activeGoalFor(currentUser, langKey);
   const goalProgress = compactSummary(
@@ -3192,7 +3537,7 @@ export async function runDailyBatch({
     "goal",
   );
   const fallback = buildDeterministicBlueprint({
-    ranked,
+    sourceNotes,
     langKey,
     appLanguage,
     todayCleared,
@@ -3204,11 +3549,11 @@ export async function runDailyBatch({
 
   let blueprint = fallback;
   let aiNextGuidance = null;
-  if (ranked.length || goal) {
+  if (sourceNotes.length || goal) {
     try {
       const raw = await callResponses({
         input: buildBatchInput({
-          ranked,
+          sourceNotes,
           targetLang: langKey,
           appLanguage,
           todayCleared,
@@ -3227,7 +3572,7 @@ export async function runDailyBatch({
         }
         blueprint = assembleAiBlueprint({
           parsed,
-          ranked,
+          sourceNotes,
           fallback,
           langKey,
           todayCleared,

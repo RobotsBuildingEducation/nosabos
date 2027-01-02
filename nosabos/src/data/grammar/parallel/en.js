@@ -96,10 +96,13 @@ export const frames = {
   },
 };
 
+// How the second idea of a "join" card reads on its own.
+export const plain = {
+  lest: "the plan might get lost|the contract might get lost|the letter might get lost|the document might get lost",
+};
+
 export const rules = {
   here: "present",
   friend: "pronoun",
   self: "pronoun",
 };
-
-export const homeQuestions = ["Where do you live?", "Where do you and your family live?", "Where does Sara live?", "Where do your friends live?"];

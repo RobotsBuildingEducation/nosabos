@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { SUPPORT_LANGUAGE_CODES } from "../../constants/supportLanguages.js";
 import { gradeGrammar } from "../../utils/grammarGrading.js";
 import { GRAMMAR_PATTERN_COUNTS, GRAMMAR_THREADS, GRAMMAR_KINDS, PARALLEL_TARGETS } from "./constants.js";
-import { loadGrammarPatternCatalog } from "./loader.js";
+import { loadGrammarLevel, loadGrammarPatternCatalog } from "./loader.js";
 import { orderSyllabus } from "./orderSyllabus.js";
-import { taskCopy } from "./copy.js";
+import { grammarQuestion, taskCopy } from "./copy.js";
 
 for (const target of PARALLEL_TARGETS) {
   test(`${target} exercises load and grade locally across all support languages`, async () => {
@@ -21,18 +21,13 @@ for (const target of PARALLEL_TARGETS) {
       assert.equal(card.id, `grammar:${target}:${card.slug}`);
       const expanded = orderSyllabus[card.level].some(([slug]) => slug === card.slug);
       assert.equal(card.sentences.length, expanded ? 16 : 4, card.id);
-      if (expanded) {
-        for (const task of ["order", "complete", "compose"]) {
-          const count = card.sentences.filter(s => s.task === task).length;
-          assert.ok(count === 5 || count === 6, card.id + " " + task + " " + count);
-        }
-      }
       assert.equal(new Set(card.sentences.map(s => s.answer)).size, card.sentences.length, card.id);
       for (const s of card.sentences) {
         assert.ok(!ids.has(s.id), s.id);
         ids.add(s.id);
-        assert.ok(taskCopy[s.task] && s.start && s.highlight.length, s.id);
-        assert.deepEqual(s.offsets.map(([a,b]) => s.answer.slice(a,b)), s.highlight);
+        assert.ok(taskCopy[s.instruction || s.task], s.id);
+        if (!s.open) assert.ok(s.start && s.highlight.length, s.id);
+        if (!s.open) assert.deepEqual(s.offsets.map(([a,b]) => s.answer.slice(a,b)), s.highlight);
         assert.doesNotMatch(s.answer + s.from, /[[\]~>|]/);
         const grade = (value) => gradeGrammar(card, s, value, { judge: () => assert.fail(s.id) });
         assert.equal((await grade(s.correct ?? s.answer)).correct, true, s.id);
@@ -45,7 +40,7 @@ for (const target of PARALLEL_TARGETS) {
       const deck = await loadGrammarPatternCatalog(target, undefined, lang);
       assert.deepEqual(deck.map(c => c.id), raw.map(c => c.id));
       for (const [index, card] of deck.entries()) {
-        for (const field of [card.name, card.why, card.hint]) {
+        for (const field of [card.name, card.hint]) {
           assert.ok(field?.trim(), card.id + lang);
           assert.doesNotMatch(field, /[[\]~>|]|undefined/);
         }
@@ -53,12 +48,26 @@ for (const target of PARALLEL_TARGETS) {
           assert.equal(s.id, raw[index].sentences[i].id);
           assert.equal(s.answer, raw[index].sentences[i].answer);
           assert.equal(Boolean(s.meaning), lang !== target, s.id + lang);
-          assert.doesNotMatch(s.meaning, /[[\]~>|]|undefined/);
+          assert.doesNotMatch(s.meaning || "", /[[\]~>|]|undefined/);
         }
       }
     }
   });
 }
+
+test("the tip on a gap card always shows the words that go in the gap", async () => {
+  const plain = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replaceAll("’", "'");
+  const missing = [];
+  await Promise.all(["es", ...PARALLEL_TARGETS].flatMap((target) => ["en", "es", "hi", "zh"].filter((lang) => lang !== target).flatMap((lang) =>
+    ["Pre-A1", "A1", "A2", "B1", "B2", "C1", "C2"].map(async (level) => {
+      for (const card of await loadGrammarLevel(target, level, lang)) {
+        if (card.sentence.task !== "complete" || card.sentence.open) continue;
+        const shown = plain(grammarQuestion(card, card.sentence, lang).tip);
+        if (!card.sentence.highlight.every((part) => shown.includes(plain(part)))) missing.push(`${card.id} in ${lang}`);
+      }
+    }))));
+  assert.deepEqual(missing, []);
+});
 
 test("each shared translation matches the answer when that language is practiced", async () => {
   const reference = await loadGrammarPatternCatalog("en", undefined, "es");

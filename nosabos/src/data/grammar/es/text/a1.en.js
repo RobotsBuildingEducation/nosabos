@@ -11,7 +11,7 @@ export default {
   agree: ["Everything agrees", "When the thing becomes plural, the words around it do too.", "the red books", "the white houses", "some black cats", "some long streets"],
   possessive: ["Our, his, her, their", "Su and nuestro match the thing, not the owner. So her keys is sus llaves.", "We live here. It's our house.", "Ana is looking for her keys.", "They walk their dog.", "Luis and I read our books."],
   "this-that": ["This and that", "Este is close to you and ese is farther away. Both match the thing.", "This book is mine.", "That table is expensive.", "These shoes are new.", "Those keys are Ana's."],
-  of: ["Whose it is, with \"de\"", "Spanish has no 's. You say the car of Ana.", "Ana's car", "my parents' house", "Luis's phone", "Eva's sister"],
+  of: ["Whose it is, with \"de\"", "Spanish has no 's. Say the thing first, then de and the owner.", "Ana's car", "my parents' house", "Luis's phone", "Eva's sister"],
   "ser-vs-estar": ["What it's like or how it is now", "Es says what someone or something is. Está says how it is right now.", "Ana is tired today.", "Pablo is a doctor.", "The soup is cold.", "My brother is tall."],
   hay: ["There is, or it is there", "Hay says that something exists. Está says where a known thing is.", "There's a bench in the square.", "The bench is over there.", "Is there a pharmacy nearby?", "Where is the pharmacy?"],
   adjectives: ["Describing words agree", "The describing word matches the person or thing: alto, alta, altos, altas.", "Ana is tall.", "They are nice.", "The female cat is small.", "The houses are pretty."],

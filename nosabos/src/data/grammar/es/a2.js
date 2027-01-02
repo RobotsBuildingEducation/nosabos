@@ -207,7 +207,7 @@ export default deck("es", "A2", {
     which: [
       "choice-or-meaning",
       pick(
-        "¿[Cuál/Qué] prefieres, este o ese?",
+        "¿[Cuál/Cuáles] prefieres, este o ese?",
         "¿[Qué/Cuál] significa esto?",
         "¿[Cuál/Qué] es tu número?",
         "¿[Qué/Cuál] hora es?",
